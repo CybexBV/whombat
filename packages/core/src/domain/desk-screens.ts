@@ -18,6 +18,7 @@
 import { z } from 'zod';
 import { coreTree, type WordTree } from '../i18n/catalog.js';
 import { DeskFlowThreadDoing } from './desk-flow-doing.js';
+import { DeskFlowNight } from './desk-flow-night.js';
 import { DeskShow } from './desk-glance.js';
 import { displayLine as line } from './display-text.js';
 import { LOOK_FIX_LABEL_MAX, LookResearchState } from './look-research.js';
@@ -886,17 +887,7 @@ export const DeskFlowShip = z.object({
    * project's main version, and releases put in Beta.
    */
   today: z.object({ checked: Count, caught: Count, joined: Count, released: Count }).optional(),
-  /**
-   * The last night's full check of the main versions: how the feed's own project's went (`running` while it runs),
-   * when it ended, and how many other projects' found a problem or couldn't run (`others`).
-   */
-  night: z
-    .object({
-      state: z.enum(['running', 'passed', 'failed']),
-      at: Timestamp.optional(),
-      others: Count.optional(),
-    })
-    .optional(),
+  night: DeskFlowNight.optional(),
 });
 export type DeskFlowShip = z.infer<typeof DeskFlowShip>;
 
@@ -981,7 +972,8 @@ export type DeskFlowMachineWork = z.infer<typeof DeskFlowMachineWork>;
  * server card), its processor (`model`, `threads`) and how busy it is now (`cpu`, `memory` in %, `memoryUsedGb` of
  * `memoryGb`, `diskPct` storage in use), its hottest sensor (`tempC`, `hot` at or over its limit), how long it's been
  * up, its processor and memory over the last hour (oldest first), and what of the page is at work on it now (`work`, at
- * most three).
+ * most three). `busyWith` names what keeps it busy when nothing of the page does: its containers and machines that use
+ * the most of it.
  */
 export const DeskFlowMachine = z.object({
   id: line(64),
@@ -1001,6 +993,7 @@ export const DeskFlowMachine = z.object({
   cpuLine: z.array(Pct).max(DESK_FLOW_MACHINE_POINTS).optional(),
   memoryLine: z.array(Pct).max(DESK_FLOW_MACHINE_POINTS).optional(),
   work: z.array(DeskFlowMachineWork).max(3).optional(),
+  busyWith: z.array(line(60)).max(2).optional(),
 });
 export type DeskFlowMachine = z.infer<typeof DeskFlowMachine>;
 

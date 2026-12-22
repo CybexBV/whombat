@@ -4,6 +4,7 @@ import { deskFleetOf } from '../glance';
 import {
   ADDRESS_EVERY_MS,
   ADDRESS_RETRY_MS,
+  busiestGuests,
   chooseMachines,
   FLEET_EVERY_MS,
   findT3Machine,
@@ -318,6 +319,34 @@ describe('the machines’ cards', () => {
     expect(d?.memoryLine?.at(-1)).toBe(52);
     // The Beast is at its sensor's limit: hot, and its card says so; it has the name the feed gives it.
     expect(b).toMatchObject({ name: 'The Beast', cpu: 88, tempC: 92, hot: true, state: 'bad' });
+  });
+
+  it('names what else keeps a busy server busy, by how much of its processor each really uses', async () => {
+    const guest = (name: string, platform: string, cpu_pct: number, more = {}) => ({
+      name,
+      platform,
+      cpu_pct,
+      state: 'running',
+      ...more,
+    });
+    const detail = {
+      workloads: {
+        // A container's percent is of one thread, a VM's of its own processors.
+        docker: { guests: [guest('gradle', 'docker', 900), guest('postgres', 'docker', 4)] },
+        incus: {
+          guests: [
+            guest('ci-worker', 'incus', 80, { vcpu: 16 }),
+            guest('old', 'incus', 99, { state: 'stopped' }),
+          ],
+        },
+      },
+    };
+    expect(busiestGuests(detail, 64)).toEqual(['ci-worker', 'gradle']);
+    const got = await read({}, { ...fakeReads().reads, detail: async () => detail });
+    expect(got.machines.find((m) => m.machine.id === 'the-beast')?.machine.busyWith).toEqual([
+      'ci-worker',
+      'gradle',
+    ]);
   });
 
   it('reads a server’s last hour at most once a minute and the fleet once per ten seconds', async () => {

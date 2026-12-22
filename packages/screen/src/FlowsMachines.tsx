@@ -6,12 +6,14 @@
 import { HourLine, LiveEta, Note } from './FlowsParts';
 import f from './flows.module.css';
 import { ROOMS, roomBox } from './flowsLayout';
-import { branch, type FlowWords, releaseName, type Words } from './flowsText';
+import { branch, type FlowWords, helpersText, releaseName, type Words } from './flowsText';
 import { keyed, useEnv } from './parts';
 import type { DeskFlowMachine, DeskFlowMachineWork, DeskFlowsView } from './types';
 import { fillWords, screenNumberText } from './words';
 
 const CHART_H = 48;
+/** As busy as this (%), a machine doesn't rest because nothing of the page runs on it. */
+const BUSY_PCT = 20;
 
 export function Rooms({
   v,
@@ -126,7 +128,13 @@ function Room({
           {off || work.length === 0
             ? off
               ? '\u00a0'
-              : w.nothing
+              : m.busyWith?.length
+                ? fillWords(w.busyWith, {
+                    what: m.busyWith.reduce((a, b) => fillWords(w.busyBoth, { a, b })),
+                  })
+                : (m.cpu ?? 0) >= BUSY_PCT
+                  ? w.busyOther
+                  : w.nothing
             : keyed(work, (x) => `${x.kind}:${x.label ?? ''}:${x.what ?? ''}`).map(([key, x], i) => (
                 <span key={key}>
                   {i > 0 && ' · '}
@@ -156,7 +164,7 @@ function WorkWords({
   if (x.kind === 'code') {
     const n = x.n ?? 0;
     const threads = n === 1 ? fw.threadsOne : n ? fillWords(fw.threadsMany, { n }) : (x.label ?? 'T3 Code');
-    return <>{x.helpers ? `${threads}, ${fillWords(fw.helpers, { n: x.helpers })}` : threads}</>;
+    return <>{x.helpers ? `${threads}, ${helpersText(x.helpers, fw)}` : threads}</>;
   }
   const name = x.kind === 'app' ? (x.platform ? fw.apps[x.platform] : fw.appsLabel) : fw.machine.work[x.kind];
   const what = x.kind === 'candidate' ? x.what && releaseName(x.what, fw, locale) : x.what && branch(x.what);

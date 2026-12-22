@@ -58,7 +58,7 @@ import {
 import { cachedRead, getJson, ReadProblem, withDeadline } from '../../things/kinds/read';
 import { list, rec, str } from '../../things/words';
 import { deskFleet } from '../glance';
-import { type AgentCard, type BranchThread, namedNews, nameShip, threadBranches } from './software-changes';
+import { type BranchThread, namedNews, nameShip, threadBranches } from './software-changes';
 import {
   COUNCIL_WRAP_MS,
   completedSeatChildren,
@@ -81,6 +81,7 @@ import {
   readMachines,
 } from './software-machines';
 import { type NewsFacts, type NewsThread, noteNews } from './software-news';
+import { agentCardOf, atWork, nightFix, threadsOnTheWay } from './software-on-the-way';
 import {
   estimateJobEta,
   flowKey,
@@ -817,27 +818,6 @@ async function readBranchThreads(
   return out;
 }
 
-/**
- * The card of the thread whose agent ran a change's check or join, from T3 Code's id of that thread: its own card when
- * the page shows it, else its lead's (a helper works under its lead's card), up to the thread at the top.
- */
-export function agentCardOf(
-  code: Pick<CodeRead, 'connectionId' | 'threads'>,
-  shown: ReadonlySet<string>,
-): AgentCard {
-  const parents = new Map(code.threads.map((t) => [t.id, t.parent]));
-  return (t3Thread) => {
-    let id: string | null | undefined = t3Thread;
-    for (let depth = 0; id && depth < 8; depth++) {
-      const key = flowKey(code.connectionId, id);
-      if (shown.has(key)) return key;
-      id = parents.get(id);
-    }
-    return undefined;
-  };
-}
-
-const atWork = (status: string) => (AT_WORK as readonly string[]).includes(status);
 const startingStates = new Set(['preparing', 'queued', 'starting']);
 
 /** Whether a thread waits for the person: it asks something, or a permission or an answer is pending. */
@@ -938,18 +918,28 @@ export async function readSoftware(
   ]);
   const shipNow = ship?.value ?? (builds ? keptShip(services, builds.id, ctx.now) : null);
   const key = softwarePageKey(ctx, opts);
-  const [branchThreads, seatResults, doings] = await Promise.all([
-    // Only a feed that says its changes needs to know which branch each thread works on.
+  // Only a feed that says its changes needs to know which branch each thread works on.
+  const branches =
     shipNow?.changes?.length && code?.value && t3
       ? readBranchThreads(services, t3, code.value, ctx.now).catch(() => undefined)
-      : Promise.resolve(undefined),
+      : Promise.resolve(undefined);
+  const [branchThreads, seatResults, doings] = await Promise.all([
+    branches,
     code?.value && t3
       ? readT3SeatResults(services, t3, code.value, ctx.now.getTime()).catch(() => undefined)
       : Promise.resolve(undefined),
+    // The threads with a change on its way are read first, as the page shows them first.
     code?.value && t3
-      ? readDoings(code.value, (a) => callT3(services, t3, 't3_thread_read', a), ctx.now).catch(
-          () => undefined,
-        )
+      ? branches
+          .then((on) =>
+            readDoings(
+              code.value as CodeRead,
+              (a) => callT3(services, t3, 't3_thread_read', a),
+              ctx.now,
+              threadsOnTheWay(code.value as CodeRead, shipNow, on),
+            ),
+          )
+          .catch(() => undefined)
       : Promise.resolve(undefined),
   ]);
   // After the builds, which name the machines they run on.
@@ -1053,6 +1043,7 @@ export function codeParts(
   locale?: string | null,
   nowMs?: number,
   results?: ReadonlyMap<string, SeatResult>,
+  onTheWay: ReadonlySet<string> = new Set(),
 ): {
   threads: DeskFlowThread[];
   more: number;
@@ -1091,13 +1082,14 @@ export function codeParts(
 
   const activity = code.snapshot?.activity;
   const waits = (t: Listed) => waitsForPerson(code, t);
-  // Those waiting for the person always show; then the ones that moved last; drawn in the order they started, so a
-  // row keeps its place while it works.
+  // Those waiting for the person always show, then a council's lead and those with a change being checked, fixed or
+  // joined; then the ones that moved last. Drawn in the order they started, so a row keeps its place while it works.
   const chosen = [...top]
     .sort(
       (a, b) =>
         Number(waits(b)) - Number(waits(a)) ||
         Number(leads.has(b.id)) - Number(leads.has(a.id)) ||
+        Number(onTheWay.has(b.id)) - Number(onTheWay.has(a.id)) ||
         b.updatedAt.localeCompare(a.updatedAt),
     )
     .slice(0, DESK_FLOW_THREADS_MAX)
@@ -1286,7 +1278,9 @@ const round1 = (n: number) => Math.round(n * 10) / 10;
 /** The page's view from one read. */
 export function softwareView(id: string, p: SoftwareParts): Resolved {
   const nowMs = p.now.getTime();
-  const code = p.code ? codeParts(p.code, p.locale, nowMs, p.seatResults) : null;
+  const code = p.code
+    ? codeParts(p.code, p.locale, nowMs, p.seatResults, threadsOnTheWay(p.code, p.ship, p.branchThreads))
+    : null;
   const rawCouncils = code?.councils ?? [];
   const shares = code?.shares ?? [];
   const flow = attribute(shares, p.models, nowMs);
@@ -1361,7 +1355,11 @@ export function softwareView(id: string, p: SoftwareParts): Resolved {
     ? { active: true, ...(p.whombatWork ? { what: p.whombatWork.slice(0, 120) } : {}) }
     : undefined;
   const agentCard = p.code ? agentCardOf(p.code, new Set(threads.map((t) => t.id))) : undefined;
-  const ship = p.ship ? nameShip(withShipEtas(p.ship, p.now), p.branchThreads ?? new Map(), agentCard) : null;
+  const named = p.ship
+    ? nameShip(withShipEtas(p.ship, p.now), p.branchThreads ?? new Map(), agentCard)
+    : null;
+  const fix = nightFix(named?.night, p.code);
+  const ship = named?.night && fix ? { ...named, night: { ...named.night, fix } } : named;
   const missing = [
     ...(p.modelsMissing ? (['models'] as const) : []),
     ...(p.codeMissing ? (['code'] as const) : []),
@@ -1376,7 +1374,9 @@ export function softwareView(id: string, p: SoftwareParts): Resolved {
   const coding = codeAtWork(p.code);
   const machines = (p.machines?.machines ?? []).map(({ machine, t3 }): DeskFlowMachine => {
     const work = machineWork(machine, ship, t3 ? coding : null);
-    return work.length ? { ...machine, work } : machine;
+    // What else keeps it busy says something only where the page's own work doesn't.
+    const { busyWith, ...rest } = machine;
+    return work.length ? { ...rest, work } : busyWith?.length ? machine : rest;
   });
   const view: DeskWidgetView = {
     kind: 'flows',
@@ -1439,6 +1439,7 @@ export function lockedFlows(
               ...(v.ship.release.candidate ? { candidate: job(v.ship.release.candidate) } : {}),
             },
             apps: v.ship.apps.map((a) => ({ ...a, job: job(a.job) })),
+            ...(v.ship.night ? { night: (({ what: _w, ...n }) => n)(v.ship.night) } : {}),
             ...(v.ship.changes
               ? { changes: v.ship.changes.map(({ title: _t, branch: _b, project: _p, ...c }) => c) }
               : {}),
@@ -1448,7 +1449,7 @@ export function lockedFlows(
     // The machines keep their names and figures; what runs on them, and what the news is about, don't show.
     ...(v.machines
       ? {
-          machines: v.machines.map((m) =>
+          machines: v.machines.map(({ busyWith: _b, ...m }) =>
             m.work ? { ...m, work: m.work.map(({ what: _w, step: _s, ...w }) => w) } : m,
           ),
         }

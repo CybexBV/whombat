@@ -13,6 +13,7 @@ import {
   FIXTURE_FLOWS_VIEW_DOWN,
   FIXTURE_FLOWS_VIEW_EMPTY,
   FIXTURE_FLOWS_VIEW_LOCKED,
+  FIXTURE_FLOWS_VIEW_NIGHT,
   FIXTURE_FLOWS_VIEW_OLDER,
   FIXTURE_FLOWS_VIEW_PIPELINE,
   FIXTURE_FLOWS_VIEW_STILL,
@@ -897,6 +898,38 @@ describe('the Software page', () => {
     });
     expect(stopped).toContain(words.need.stopped);
     expect(stopped).toContain('data-release="bad"');
+  });
+
+  it('says what a command is about, that a thread waits for one, and what else keeps a machine busy', () => {
+    const html = page(FIXTURE_FLOWS_VIEW_NIGHT);
+    const own = lane(html, 'row:th_finance');
+    expect(own).toContain('Compare the receipts');
+    expect(own).not.toContain(words.doing.command);
+    expect(lane(html, 'row:th_house6')).toContain(`Waiting: Follow the rest`);
+    expect(lane(html, 'row:th_house6')).toContain('41 min');
+    expect(html).toContain('Busy with gradle and ci-worker');
+    expect(html).toContain('3 threads at work, 1 helper<');
+    // One of two subscriptions nearly used up, which their sum hides.
+    expect(html).toContain('Max 2 has 12 % left this week');
+  });
+
+  it('names what joined today while nothing is on its way there, and nothing of it while locked', () => {
+    const list = (html: string) =>
+      html.split(`aria-label="${words.zone.joined}"`)[1]?.split('</ul>')[0] ?? '';
+    const html = list(page(FIXTURE_FLOWS_VIEW_NIGHT));
+    expect(html).toContain('Garden app: watering');
+    expect(html).not.toContain('Yesterday’s work');
+    expect(list(page({ ...FIXTURE_FLOWS_VIEW_NIGHT, locked: true }))).toBe('');
+    expect(list(page(FIXTURE_FLOWS_VIEW))).toBe('');
+  });
+
+  it('offers to let the assistant fix it only where it can be asked', () => {
+    const grid = { ...FIXTURE_SOFTWARE_GRID, views: [FIXTURE_FLOWS_VIEW_NIGHT] };
+    const size = { width: 1280, height: 800 };
+    const fix = 'Let Dusty fix it';
+    expect(draw(grid, { ...size, onAskAssistant: () => {} })).toContain(fix);
+    expect(draw(grid, size)).not.toContain(fix);
+    expect(draw(grid, { ...size, editing: true, onAskAssistant: () => {} })).not.toContain(fix);
   });
 
   it('draws what a locked screen leaves: the flows and the states, not what the work is about', () => {

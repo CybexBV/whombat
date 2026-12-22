@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   FIXTURE_FLOWS_VIEW,
+  FIXTURE_FLOWS_VIEW_NIGHT,
   FIXTURE_FLOWS_VIEW_OLDER,
   FIXTURE_FLOWS_VIEW_QUIET,
   FIXTURE_FLOWS_VIEW_STILL,
@@ -367,6 +368,28 @@ describe('what the Software page says', () => {
     expect(wrong[3]?.about).toContain('03:12');
     // A problem a check caught is the safety net working: nobody has to come.
     expect(needs(withWork([thread('t1')], [change({ state: 'fixing' })]))).toEqual([]);
+  });
+
+  it('names what failed last night and for how long, asks for it once a night, and turns calm once someone is on it', () => {
+    const of = (night: DeskFlowShip['night']) =>
+      needsOf({ ...FIXTURE_FLOWS_VIEW_NIGHT, ship: { ...SHIP, night } }, fw, {}).find(
+        (n) => n.key === 'night',
+      );
+    const night = FIXTURE_FLOWS_VIEW_NIGHT.ship?.night;
+    if (!night) throw new Error('no night');
+    const failed = of(night);
+    expect(failed?.tone).toBe('bad');
+    expect(failed?.title).toContain('2 nights');
+    expect(failed?.about).toContain('People card: answers first');
+    expect(failed?.ask?.text).toContain('“Fix last night’s full check”');
+    expect(failed?.ask?.text).toContain('shows a saved place only when asked');
+    expect(of({ ...night, at: '2026-10-28T02:12:00Z' })?.ask?.once).not.toBe(failed?.ask?.once);
+    expect(of({ ...night, fix: 'working' })).toMatchObject({ tone: 'calm', title: fw.need.fixing });
+    expect(of({ ...night, fix: 'working' })?.ask).toBeUndefined();
+    expect(of({ ...night, fix: 'done' })).toBeUndefined();
+    // The thread keeps its title in every language: the Whombat knows it by that.
+    const dutch = needsOf(FIXTURE_FLOWS_VIEW_NIGHT, nl, {}).find((n) => n.key === 'night');
+    expect(dutch?.ask?.text).toContain('“Fix last night’s full check”');
   });
 
   it('names the newest event, and leaves out what it was about where the screen is locked', () => {

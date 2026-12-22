@@ -284,7 +284,7 @@ export function Desk({
   const welcomeShown = useRef<string | null>(null);
   const [talkServer, setTalkServer] = useState<string | null>(null);
   // *Ask {assistant} to look into it* on a locked screen (DK-96): asked once the PIN unlocks it.
-  const pendingFix = useRef<DeskLook | null>(null);
+  const pendingAsk = useRef<{ text: string; server: string | null } | null>(null);
   // A look ignored or put off (QN-20): its card says so, then closes (CG-334).
   const [lookDone, setLookDone] = useState<{ key: string; how: LookQuietHow } | null>(
     initial?.lookDone && initial.overlay?.kind === 'look'
@@ -390,7 +390,7 @@ export function Desk({
       setPopupWanted(false);
       setQueue([]);
       setApprovePin(null);
-      pendingFix.current = null;
+      pendingAsk.current = null;
     }
   }, [scene, held]);
 
@@ -426,9 +426,9 @@ export function Desk({
         if (overlay.next === 'ask' && first !== undefined) setOverlay({ kind: 'ask', number: first });
         else if (overlay.next === 'talk') {
           setOverlay(null);
-          const look = pendingFix.current;
-          pendingFix.current = null;
-          if (look) fixLook(look);
+          const ask = pendingAsk.current;
+          pendingAsk.current = null;
+          if (ask) askAssistant(ask.text, ask.server);
           else setTalkOpen(true);
         } else setOverlay(null);
       } else if (overlay?.kind === 'look' && overlay.pin) {
@@ -720,18 +720,16 @@ export function Desk({
   };
 
   /**
-   * *Ask {assistant} to fix it* (DK-96): Talk on a new conversation, the question sent as the person's typed words, the
-   * server named; after the PIN when locked. While Talk still waits for an answer, the words wait in its box.
+   * *Ask {assistant} to fix it* (DK-96; also the Software page's): Talk on a new conversation, the question sent as the
+   * person's typed words, the server named; after the PIN when locked. While Talk still waits, the words wait in its box.
    */
-  function fixLook(look: DeskLook) {
+  function askAssistant(text: string, server: string | null = null) {
     if (held) return;
     if (!unlocked) {
-      pendingFix.current = look;
+      pendingAsk.current = { text, server };
       openPad('talk');
       return;
     }
-    const text = lookQuestion(look, t);
-    const server = look.server ?? null;
     openTalk(true, server);
     if (!canAsk(talk)) return setDraft(text);
     stopPlayback();
@@ -739,6 +737,7 @@ export function Desk({
     dispatch({ type: 'type', text });
     void send({ text }, { server });
   }
+  const fixLook = (look: DeskLook) => askAssistant(lookQuestion(look, t), look.server ?? null);
 
   /**
    * *Ignore* or *Not now* on a look (QN-20, CG-333, CG-334): locked, the PIN pad beside the card first; unlocked, sent
@@ -1358,6 +1357,7 @@ export function Desk({
                   if (look) fixLook(look);
                 }
           }
+          onAskAssistant={held ? undefined : (text) => askAssistant(text)}
           onServer={
             held
               ? undefined
@@ -1455,7 +1455,7 @@ export function Desk({
           setQueue([]);
           // Ignore, Not now or the step's PIN (CG-333, CG-376): back to the look's card.
           setOverlay(overlay.kind === 'look' ? { kind: 'look', key: overlay.key } : null);
-          pendingFix.current = null;
+          pendingAsk.current = null;
         }}
       />
     );

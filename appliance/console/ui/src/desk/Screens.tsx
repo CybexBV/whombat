@@ -164,6 +164,8 @@ export interface ScreenActions {
   onStep?: (key: string) => void;
   /** *Ask {assistant} to fix it* (the PIN first while locked). */
   onFix?: (key: string) => void;
+  /** The assistant asked in the person's words (the PIN first while locked). */
+  onAskAssistant?: (text: string) => void;
   /** A server's own screen. */
   onServer?: (id: string) => void;
   /** Every server. */
@@ -263,6 +265,7 @@ export function GridGlance(props: GridGlanceProps) {
         renderFace={renderFace}
         away={props.notNow}
         onAway={props.onNotNow}
+        onAskAssistant={props.onAskAssistant}
         onServer={props.onServer}
         onServers={props.onServers}
         onDoneToday={props.done.length > 0 ? () => setSheet('done') : undefined}

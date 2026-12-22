@@ -1,4 +1,9 @@
-import { type DeskFlowMachine, DeskWidgetView, type GatewayAccountUsage } from '@whombat/core';
+import {
+  type DeskBuildFeedShip,
+  type DeskFlowMachine,
+  DeskWidgetView,
+  type GatewayAccountUsage,
+} from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import type { FuseboxOtherSubscription } from '../../gateway/fusebox';
 import { ReadProblem } from '../../things/kinds/read';
@@ -704,6 +709,84 @@ describe('the threads at work and the council', () => {
     ]);
     expect(view.ship?.changes?.some((c) => 't3Thread' in c)).toBe(false);
     expect(DeskWidgetView.safeParse(view).success).toBe(true);
+  });
+});
+
+describe('what the page keeps in view', () => {
+  const ship = (over: Partial<DeskBuildFeedShip> = {}): DeskBuildFeedShip => ({
+    tests: [],
+    land: { queue: [] },
+    ci: [],
+    release: {},
+    apps: [],
+    ...over,
+  });
+  const read = (over: Partial<SoftwareParts>) =>
+    softwareView('w_soft', {
+      title: 'Software',
+      models: null,
+      modelsMissing: true,
+      modelsDown: false,
+      code: null,
+      codeMissing: false,
+      codeDown: false,
+      ship: null,
+      buildsMissing: false,
+      buildsDown: false,
+      now: NOW,
+      timeZone: 'UTC',
+      ...over,
+    }).view;
+
+  it('always has a place for a thread whose change is on its way, however quiet it is', () => {
+    const busy = Array.from({ length: 7 }, (_, i) => ({
+      threadId: `busy${i}`,
+      title: `Busy ${i}`,
+      status: 'running',
+      updatedAt: at(i),
+    }));
+    const quiet = { threadId: 'quiet', title: 'Web-only transition', status: 'waiting', updatedAt: at(2400) };
+    const change = {
+      id: 'c_web000000000',
+      branch: 't3/web-only',
+      stop: 'check' as const,
+      state: 'fixing' as const,
+    };
+    const view = read({
+      code: code([...busy, quiet]),
+      ship: ship({ changes: [{ ...change, t3Thread: 'quiet' }] }),
+    });
+    if (view.kind !== 'flows') throw new Error('not flows');
+    const key = flowKey('con_t3', 'quiet');
+    expect(view.threads.map((t) => t.id)).toContain(key);
+    expect(view.ship?.changes?.[0]?.thread).toBe(key);
+    expect(view.more).toBe(2);
+  });
+
+  it('says once someone is on last night’s failed check, and hides which tests it was while locked', () => {
+    const night = {
+      state: 'failed' as const,
+      at: at(3600),
+      nights: 2,
+      failed: 1,
+      what: ['People card: answers'],
+    };
+    const fixOf = (...threads: Record<string, unknown>[]) => {
+      const view = read({ code: code(threads), ship: ship({ night }) });
+      return view.kind === 'flows' ? view.ship?.night?.fix : undefined;
+    };
+    const on = { threadId: 'n', title: 'Fix last night’s full check' };
+    expect(fixOf({ threadId: 'x', title: 'Something else', status: 'running' })).toBeUndefined();
+    expect(fixOf({ ...on, status: 'running' })).toBe('working');
+    expect(fixOf({ ...on, status: 'completed', createdAt: at(1800) })).toBe('done');
+    // One finished before that check ran didn't fix it.
+    expect(fixOf({ ...on, status: 'completed', createdAt: at(90_000) })).toBeUndefined();
+    const view = read({ ship: ship({ night }) });
+    if (view.kind !== 'flows') throw new Error('not flows');
+    expect(DeskWidgetView.safeParse(view).success).toBe(true);
+    const locked = lockedFlows(view, 'Unlock to see it');
+    expect(locked.ship?.night).toMatchObject({ state: 'failed', nights: 2 });
+    expect(locked.ship?.night?.what).toBeUndefined();
   });
 });
 

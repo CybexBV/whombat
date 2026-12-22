@@ -6,10 +6,12 @@ import {
   DOING_FIRST_ITEMS,
   DOING_NEXT_ITEMS,
   doingNow,
+  doingStep,
   forgetThreadDoings,
   itemKind,
   type Live,
   type Step,
+  saidOf,
   stepOf,
   threadDoings,
   toolKind,
@@ -159,6 +161,27 @@ describe('what a thread does now', () => {
       doing: 'testing',
       what: 'screens',
     });
+  });
+
+  it('says a command in the words its agent gave it, and that it waits for one it left running', () => {
+    const run = { position: 4, runId: RUN, type: 'command_execution', status: 'running', updatedAt: iso(20) };
+    const said = stepOf({ ...run, text: '$ node x.mjs', commandDescription: 'Compare the two readings' });
+    const now = doingNow(said ? [said] : [], live(), NOW);
+    expect(now).toMatchObject({ doing: 'command', say: 'Compare the two readings' });
+    expect(doingStep('en', now)).toBe('Compare the two readings');
+    const held = live({
+      status: 'waiting',
+      activeRun: null,
+      commands: ['Follow the rest of the first check'],
+    });
+    expect(doingNow([step('reading', 900)], held, NOW)).toMatchObject({
+      held: true,
+      say: 'Follow the rest of the first check',
+      since: ago(900),
+    });
+    // A command isn't a description of itself.
+    for (const raw of ['D=/x; for i in 1 2; do echo $i; done', 'tail -f /var/log/x', 'node ./run.mjs', 'ls'])
+      expect(saidOf(raw), raw).toBeUndefined();
   });
 
   it('thinks when nothing moved for a while but its turn goes on', () => {

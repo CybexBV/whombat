@@ -29,7 +29,8 @@ screen. Each screen has its own pages of widgets and its own say in what pops up
   right: the AI models stream their tokens into the work, a line for each T3 Code thread; a ring moves along it from
   Writing to Checking and Joining, and at the right is what is out (Beta, the phone apps, Production). An amber line
   back to a thread means a check found a problem and it is being fixed. The top says how things are, with the one thing
-  that needs the person; Show me tells more (a thread’s question is answered in T3 Code, not on the screen). A council
+  that needs the person; on the box’s own screen Let you fix it asks you in Talk (last night’s full check, a stopped
+  release, an app that didn’t go out: start a coding thread for it, with the title it asks for), and Show me tells more (a thread’s question is answered in T3 Code, not on the screen). A council
   shows as faces on its own thread, only while it sits. Under the ground are up to two machines. Tap a thread to see
   its last half hour, a model for its hour and what is left this week, or a council to see its members; it closes by
   itself after a minute. Changes come from “Builds from”, an API connection with a build feed.
