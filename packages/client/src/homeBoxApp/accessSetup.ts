@@ -315,7 +315,8 @@ export function accessSenseChoices(
     if (row.partOf && row.partOf !== own) return [];
     return valuesOf(row).flatMap((v) => {
       const kind = v.reading?.kind ?? v.range?.kind;
-      const switched = v.writable === true && kind === 'on';
+      // Something in the way is told only by what nothing here can set.
+      const switched = v.writable === true && (kind === 'on' || at === 'beam');
       if (switched || (kind !== 'open' && kind !== 'on' && !(kind === 'presence' && at === 'beam')))
         return [];
       const word = (on: boolean) =>
@@ -376,9 +377,44 @@ export function accessIssueAt(
   issues: readonly AccessSetupIssue[],
   at: AccessSetupField,
   o: HomeViewOptions,
+  by: AccessDriveKind | null = null,
 ): string | null {
   const issue = issues.find((i) => i.at === at);
-  return issue ? homeAccessWords(o.locale).setup.issue[issue.code] : null;
+  if (!issue) return null;
+  const w = homeAccessWords(o.locale).setup;
+  if (at === 'beam' && issue.code === 'wrong_reading') return w.beamSwitched;
+  if (at === 'drive' && issue.code === 'not_writable' && by === 'motor') return w.motorNoStop;
+  return w.issue[issue.code];
+}
+
+/** Under a contact or sensor left out: what Home can't do without it. */
+export function accessSenseNote(d: AccessDraft, at: AccessSenseAt, w: HomeAccessWords): string | null {
+  if (at === 'beam') return d.beam ? w.setup.beamLine : w.setup.noBeam;
+  if (d[at]) return null;
+  if (at === 'opened') return d.by === 'toggle' ? w.setup.noDirection : null;
+  // A motor that measures and a lock that reports tell it themselves.
+  return at === 'closed' && d.by !== 'motor' && d.by !== 'lock' ? w.setup.noClosed : null;
+}
+
+/** Beside “Automations may close it”, once it is on: what they still wait for. */
+export function accessAutomationsNeed(
+  d: Pick<AccessDraft, 'kind' | 'automationsMayClose' | 'beam'>,
+  w: HomeAccessWords,
+): string | null {
+  return d.automationsMayClose && d.kind !== 'lock' && !d.beam ? w.setup.automationsNeedBeam : null;
+}
+
+/** Under an automation's step: what opening takes, or why Home won't close this one. `setup` only for the owner. */
+export function accessStepNote(
+  action: 'open' | 'close' | 'lock' | null,
+  setup: AccessSetup | undefined,
+  w: HomeAccessWords,
+): string | null {
+  if (action === 'open') return `${w.automation.openLine} ${w.automation.trigger}`;
+  if (!setup || !action) return null;
+  if (!setup.automationsMayClose) return w.automation.mayNotClose;
+  const need = accessAutomationsNeed(setup, w);
+  return need ?? (setup.drive.by === 'toggle' && !setup.opened ? w.setup.noDirection : null);
 }
 
 export interface AccessSetupListRow {

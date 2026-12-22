@@ -18,6 +18,7 @@ import {
   type HomeIfForm,
   type HomeIfOneForm,
   type HomeIncidentForm,
+  type HomeNoDoor,
   type HomePlaceMode,
   type HomePresenceWho,
   type HomeRuleKinds,
@@ -41,6 +42,7 @@ import {
   homeRuleKinds,
   homeStateLabel,
   homeStatesOf,
+  homeStepKinds,
   homeTestChoices,
   homeTestKey,
   homeTestOfKey,
@@ -58,7 +60,7 @@ import { ArrowDown, ArrowUp, Plus, TriangleAlert, X } from '../../ui/icons';
 import { PickerRow } from '../../ui/pickerRow';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
-import { AccessStepRows } from './access/AccessStep';
+import { AccessStepRows, NoDoorStep } from './access/AccessStep';
 import { AlarmIfRows, AlarmStepRows, AlarmWhenRows } from './HomeRuleEditorAlarm';
 import { ButtonRows, RoomOffRows } from './HomeRuleEditorButtons';
 import { RuleEventNote } from './HomeRuleEditorChoices';
@@ -1099,6 +1101,7 @@ export function Steps({
   at,
   problems,
   choices,
+  noDoor = null,
   w,
   locale,
   firstHasLine = false,
@@ -1108,6 +1111,8 @@ export function Steps({
   at: string;
   problems: readonly HomeFormProblem[];
   choices: HomeEditorChoices;
+  /** Why no step here may move a gate, garage door or lock; null or left out where one may. */
+  noDoor?: HomeNoDoor | null;
   w: EW;
   locale: string | null;
   firstHasLine?: boolean;
@@ -1120,7 +1125,7 @@ export function Steps({
           // biome-ignore lint/suspicious/noArrayIndexKey: a step has no id of its own; its place is what it is.
           key={i}
           first={i === 0 && !firstHasLine}
-          kinds={kinds.do}
+          kinds={homeStepKinds(kinds.do, noDoor, step.do)}
           kind={step.do}
           kindWords={w.do}
           onKind={(k) => onChange(replace(steps, i, homeBlankDo(k)))}
@@ -1139,6 +1144,7 @@ export function Steps({
           />
         </Part>
       ))}
+      {noDoor && !steps.some((x) => x.do === 'access') ? <NoDoorStep why={noDoor} /> : null}
     </>
   );
 }

@@ -1200,10 +1200,13 @@ gates** and the same sheets on the door's page: the form (`accessSetup.ts`), the
 at a time, cancelled when its sheet closes) and who may open it (`accessRights.ts`), with hooks in `accessSetupReact.ts`.
 While `drives` says that this version of Home doesn't move a kind, the page, the form and the test say so and the test
 offers no press. An automation's `access` step and the window an opening needs are `homeBox/accessRules.ts`; the owner
-allows it on the automation's page (`AccessAllowCards`), for the digest of the review they can read there. A device that
+allows it on the automation's page (`AccessAllowCards`), for the digest of the review they can read there. The editors
+don't offer the step where a Home box refuses it, and say why under the steps (`homeNoDoor`): when who is home or an
+answer to an alert starts the automation, when a condition asks who is home, and in Undo later. The form says under each
+contact left out what Home can't do without it (`accessSenseNote`). A device that
 is only a part of one (`partOf`) leaves the room's cards and its page leads to the door. The made-up ones are
 `homeBox/fakeAccess.ts` (the `access` option; in fixture mode `whombat:fixture-home-access` = `closed`, `openLong hold`,
-`noRight away`, `rehearsal`). A Whombat's own screens don't show them: its `homebox:` widgets are stand-ins since HOM-155.
+`noRight away`, `bare`, `rehearsal`). A Whombat's own screens don't show them: its `homebox:` widgets are stand-ins since HOM-155.
 
 From 2.35 Home has **Players and screens** under Around the house, an automation's page a **Players and screens**
 review for owners and admins, and the editors a **Use a player or screen** step (`media`, `media.act`, `media.review`,

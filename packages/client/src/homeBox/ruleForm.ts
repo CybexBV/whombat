@@ -83,7 +83,7 @@ import {
   setOptionProblems,
   type ValueTest,
 } from '@whombat/home-api/v2';
-import { type HomeAccessStepForm, homeAccessStepSpoken } from './accessRules';
+import { type HomeAccessStepForm, type HomeNoDoor, homeAccessStepSpoken, homeNoDoor } from './accessRules';
 import { type HomePressForm, homeButtonsSpoken, homeSamePress } from './buttons';
 import {
   type HomeLightOptions,
@@ -657,6 +657,7 @@ export type HomeFormWhy =
   | 'arms_from_presence'
   /* From 2.55: a step on a gate, garage door or lock. */
   | 'pick_door'
+  | HomeNoDoor
   /* From 2.35: a step on a media player or display. */
   | HomeMediaWhy;
 
@@ -680,6 +681,8 @@ interface FormContext {
   choices?: HomeEditorChoices;
   minor?: number | null;
   lights?: HomeLightOptions;
+  /** Why no step there may move a gate, garage door or lock (2.55). */
+  noDoor?: (at: string) => HomeNoDoor | null;
 }
 
 /** A media step as the Home box takes it, or null with what keeps it (2.35). */
@@ -1147,12 +1150,15 @@ function doInput(d: HomeDoForm, at: string, problems: HomeFormProblem[], ctx: Fo
       else if (partition && d.arm) return { do: 'alarm', partition, arm: d.arm };
       return null;
     }
-    case 'access':
+    case 'access': {
+      const no = ctx.noDoor?.(at) ?? null;
       if (ctx.minor !== undefined && ctx.minor !== null && !homeAccessStepSpoken(ctx.minor))
         problems.push({ at, why: 'newer_home' });
+      else if (no) problems.push({ at, why: no });
       else if (!d.device || !d.action) problems.push({ at, why: 'pick_door' });
       else return { do: 'access', device: d.device, action: d.action };
       return null;
+    }
   }
 }
 
@@ -1243,7 +1249,12 @@ export function homeRuleInput(
   } = {},
 ): HomeFormResult<RuleDraftInput> {
   const problems: HomeFormProblem[] = [];
-  const ctx: FormContext = { choices: options.choices, minor: options.minor, lights: options.lights };
+  const ctx: FormContext = {
+    choices: options.choices,
+    minor: options.minor,
+    lights: options.lights,
+    noDoor: (at) => homeNoDoor(form, at.startsWith('until')),
+  };
   const name = form.name.trim();
   if (!name || name.length > 80) problems.push({ at: 'name', why: 'name' });
   if (!form.when.length) problems.push({ at: 'when', why: 'need_when' });

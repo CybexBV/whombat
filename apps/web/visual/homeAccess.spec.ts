@@ -8,6 +8,7 @@
  */
 import { resolve } from 'node:path';
 import type { Page } from '@playwright/test';
+import { homeRuleEditorWords } from '@whombat/client/home-box';
 import { homeAccessWords, homeBoxPath } from '@whombat/client/home-box-app';
 import { FAKE_GARAGE, FAKE_GATE, FAKE_HOME_BOX, FAKE_LOCK } from '@whombat/client/home-box-app/fake';
 import { expect, OUT, openApp, settle, THEMES, type Theme, test } from './support/harness';
@@ -63,6 +64,7 @@ const ROOMS = [
       'moving',
       'stopped',
       'noContact',
+      'bare',
       'beamBlocked',
       'didNotClose',
       'rehearsal',
@@ -81,7 +83,7 @@ for (const theme of THEMES)
 
     for (const [room, device, all] of ROOMS) {
       // Every story on the desktop in light; the other sizes show the ones that differ most.
-      const stories = theme === 'light' && width === 1440 ? all : all.slice(0, 4);
+      const stories = theme === 'light' && width === 1440 ? all : all.slice(0, 5);
       for (let i = 0; i < stories.length; i += 3)
         test(`room cards ${room} ${i / 3 + 1} ${tag}`, async ({ page }) => {
           for (const story of stories.slice(i, i + 3)) {
@@ -177,6 +179,62 @@ for (const theme of THEMES)
       await settle(page);
       expect(await inspect(page, '[role="dialog"]')).toEqual([]);
       await page.screenshot({ path: resolve(SHOTS, `rights-${tag}.png`), animations: 'disabled' });
+    });
+
+    test(`what the owner left out ${tag}`, async ({ page }) => {
+      const sheet = page.locator('[role="dialog"]');
+      await open(page, '/settings?section=security', 'bare', theme, width, lang);
+      const row = page.locator(`[data-access-setup-row="${FAKE_GATE}"]`);
+      await expect(row).toBeVisible({ timeout: 20_000 });
+      await row.getByRole('button', { name: w.setup.edit }).click();
+      await expect(sheet.locator('[data-access-sense="opened"]')).toContainText(w.setup.noDirection);
+      await expect(sheet.locator('[data-access-sense="beam"]')).toContainText(w.setup.noBeam);
+      await sheet.locator('[data-access-more]').click();
+      const need = sheet.locator('[data-access-automations-need]');
+      await expect(need).toHaveText(w.setup.automationsNeedBeam);
+      await settle(page);
+      expect(await inspect(page, '[role="dialog"]')).toEqual([]);
+      await sheet.locator('[data-access-sense="opened"]').evaluate((el) => el.scrollIntoView());
+      await page.screenshot({ path: resolve(SHOTS, `bare-senses-${tag}.png`), animations: 'disabled' });
+      await need.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      await page.screenshot({ path: resolve(SHOTS, `bare-more-${tag}.png`), animations: 'disabled' });
+      // From outside, nobody closes a garage door without a sensor.
+      await open(page, '/rooms/garage', 'bare away', theme, width, lang);
+      const garage = page.locator('[data-room-card="access"]');
+      await expect(garage).toContainText(w.why.beam_silent, { timeout: 20_000 });
+      await settle(page);
+      await garage.screenshot({ path: resolve(SHOTS, `bare-away-${tag}.png`) });
+    });
+
+    test(`no door on who is home or an answer ${tag}`, async ({ page }) => {
+      const ew = homeRuleEditorWords(lang).problem;
+      await open(page, '/automations/new', 'closed', theme, width, lang);
+      const card = (part: string) => page.locator(`[data-home-rule-editor-card="${part}"]`);
+      const start = card('when').locator('select').first();
+      const kind = card('do').locator('select').first();
+      await expect(kind).toBeVisible({ timeout: 20_000 });
+      await expect(kind.locator('option[value="access"]')).toHaveCount(1);
+      // Not offered, and said why.
+      await start.selectOption('presence');
+      await expect(card('do').locator('[data-access-no-step]')).toHaveText(ew.door_presence);
+      await expect(kind.locator('option[value="access"]')).toHaveCount(0);
+      await card('until').getByRole('button').first().click();
+      await expect(card('until').locator('[data-access-no-step]')).toHaveText(ew.door_later);
+      await settle(page);
+      // The editor's own controls are smaller with a mouse; only its width is checked here.
+      const found = await inspect(page, '[data-home-rule-editor-card="do"]');
+      expect(found.filter((x) => !x.startsWith('small'))).toEqual([]);
+      await card('do').screenshot({ path: resolve(SHOTS, `rule-no-door-${tag}.png`) });
+      await card('until').screenshot({ path: resolve(SHOTS, `rule-no-door-later-${tag}.png`) });
+      // Chosen first and the start changed after: the step stays, and says it at itself.
+      await start.selectOption('time');
+      await kind.selectOption('access');
+      await card('do').locator('[data-access-step-door]').selectOption(FAKE_GATE);
+      await start.selectOption('alert_answer');
+      await expect(card('do')).toContainText(ew.door_answer);
+      await expect(card('do').locator('[data-access-no-step]')).toHaveCount(0);
+      await settle(page);
+      await card('do').screenshot({ path: resolve(SHOTS, `rule-door-refused-${tag}.png`) });
     });
 
     test(`home, a dashboard and people ${tag}`, async ({ page }) => {

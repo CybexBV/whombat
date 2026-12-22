@@ -66,7 +66,7 @@ import {
 import { ringRule } from '../homeBoxApp/fakeCameraEvents';
 import { WINDOW_ALERT, windowRule } from '../homeBoxApp/fakeIncidents';
 import type { FakeSceneMedia } from '../homeBoxApp/fakeMedia';
-import { homeRuleOpens } from './accessRules';
+import { homeAccessRefused, homeRuleOpens, type RuleAccessDo } from './accessRules';
 import { type FakeButtons, fakeStartsOn } from './fakeButtons';
 import { createDemoFlows } from './fakeFlows';
 import type { FakeHomeState } from './fakeHome';
@@ -146,6 +146,7 @@ export interface FakeHomeRulesOptions {
   buttons?: () => FakeButtons;
   /** Whether the owner let this automation open this gate (2.55). */
   mayOpen?: (device: string, rule: string) => boolean;
+  doorProblem?: (step: RuleAccessDo) => 'device' | 'action' | null;
   emit?: (message: HomeLiveMessage) => void;
   /** The owner's name, who made the automations. */
   owner?: string;
@@ -605,6 +606,8 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
     const body = input.body;
     // The made-up programs keep their settings; only the Home box's own words change them.
     if (body.kind !== 'steps') return refuse({ code: 'invalid_input', paths: ['body.kind'] });
+    const shut = homeAccessRefused(body, options.doorProblem);
+    if (shut) return refuse({ code: 'invalid_input', paths: [shut] });
     // The workshop examples have their own small equipment catalogue. All other
     // references must still pass the normal device-page checks, even on a mixed rule.
     const pages = await readPages(

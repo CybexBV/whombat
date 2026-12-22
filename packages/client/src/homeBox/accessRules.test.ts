@@ -5,11 +5,14 @@ import {
   accessWindowFits,
   accessWindowOf,
   accessWindowWeekdays,
+  homeAccessRefused,
   homeAccessRuleText,
   homeAccessStepActions,
+  homeNoDoor,
   homeRuleOpens,
+  homeStepKinds,
 } from './accessRules';
-import { homeRuleFormOf, homeRuleInput, homeRuleKinds } from './ruleForm';
+import { homeBlankWhen, homeRuleFormOf, homeRuleInput, homeRuleKinds } from './ruleForm';
 
 const school: Extract<RuleBody, { kind: 'steps' }> = {
   kind: 'steps',
@@ -67,5 +70,58 @@ describe('an automation on a door', () => {
     const read = homeRuleInput(form, { minor: 55 });
     expect(read.ok && read.input.body).toMatchObject({ do: school.do });
     expect(homeRuleInput(form, { minor: 54 }).ok).toBe(false);
+  });
+});
+
+describe('where no step may move a door', () => {
+  const close: typeof school = {
+    ...school,
+    do: [{ do: 'access', device: 'driveway-gate', action: 'close' }],
+  };
+  const left = { on: 'presence', who: 'everyone', change: 'leaves' } as const;
+  const home = { if: 'presence', who: 'anyone', is: 'home' } as const;
+  const dark = { if: 'time', after: '20:00', before: '06:00' } as const;
+  const answered = { on: 'alert_answer', incident: 'open', action: 'close' } as const;
+  const later: typeof school = {
+    ...school,
+    do: [{ do: 'wait', minutes: 1 }] as never,
+    until: { when: { on: 'time', at: '22:00' }, do: close.do } as never,
+  };
+
+  it('is on who is home, as a start or a condition, on an answer, and in what it undoes later', () => {
+    expect(homeNoDoor(close)).toBeNull();
+    expect(homeNoDoor({ ...close, when: [...close.when, left] })).toBe('door_presence');
+    expect(homeNoDoor({ ...close, onlyIf: [home] })).toBe('door_presence');
+    expect(homeNoDoor({ ...close, onlyIf: [{ if: 'any', of: [dark, home] }] })).toBe('door_presence');
+    expect(homeNoDoor({ ...close, onlyIf: [dark] })).toBeNull();
+    expect(homeNoDoor({ ...close, when: [answered] })).toBe('door_answer');
+    expect(homeNoDoor(close, true)).toBe('door_later');
+  });
+
+  it('is refused at the step itself, and so is one that doesn’t fit the door', () => {
+    expect(homeAccessRefused(close)).toBeNull();
+    expect(homeAccessRefused({ ...close, when: [left] })).toBe('body.do.0.do');
+    expect(homeAccessRefused(later)).toBe('body.until.do.0.do');
+    expect(homeAccessRefused(close, () => 'action')).toBe('body.do.0.action');
+  });
+
+  it('isn’t offered there, but a step that is one already keeps its name', () => {
+    const kinds = homeRuleKinds(55).do;
+    expect(homeStepKinds(kinds, null, 'set')).toContain('access');
+    expect(homeStepKinds(kinds, 'door_presence', 'set')).not.toContain('access');
+    expect(homeStepKinds(kinds, 'door_presence', 'access')).toContain('access');
+  });
+
+  it('says so at the step, before anything is asked of Home', () => {
+    const form = homeRuleFormOf({ name: 'Close up', body: close, takesOver: [] });
+    if (!form) throw new Error('no form');
+    expect(homeRuleInput(form, { minor: 55 }).ok).toBe(true);
+    expect(homeRuleInput({ ...form, when: [homeBlankWhen('presence')] }, { minor: 55 })).toEqual({
+      ok: false,
+      problems: [{ at: 'do.0', why: 'door_presence' }],
+    });
+    const undo = { when: homeBlankWhen('time'), do: form.do };
+    const read = homeRuleInput({ ...form, do: form.do, until: undo }, { minor: 55 });
+    expect(read.ok ? [] : read.problems).toContainEqual({ at: 'until.do.0', why: 'door_later' });
   });
 });

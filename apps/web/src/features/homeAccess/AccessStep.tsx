@@ -11,13 +11,14 @@ import {
   accessWindowWeekdays,
   type HomeAccessStepForm,
   type HomeDoForm,
+  type HomeNoDoor,
   homeAccessStepActions,
   homeRuleEditorWords,
   homeRuleOpens,
   homeWeekdays,
   type RuleBody,
 } from '@whombat/client/home-box';
-import { fillWords, homeAccessWords } from '@whombat/client/home-box-app';
+import { accessStepNote, fillWords, homeAccessWords } from '@whombat/client/home-box-app';
 import {
   type HomeAccessPlace,
   useAccessAllow,
@@ -42,13 +43,15 @@ export function AccessStepFields({
   onChange: (step: HomeDoForm) => void;
 }) {
   const place = useAccessPlace();
-  const w = homeAccessWords(place.o.locale).automation;
+  const words = homeAccessWords(place.o.locale);
+  const w = words.automation;
   const points = useHomeAccess(place).data?.points ?? [];
   // Only the owner is told what automations may do with it; Home refuses the rest at the save.
   const setup = useAccessSetup(place).answer?.points.find((p) => p.device === step.device)?.setup;
   const door = points.find((p) => p.device === step.device);
   const actions = door ? homeAccessStepActions(door.kind) : [];
-  const words = { close: w.stepClose, lock: w.stepLock, open: w.stepOpen };
+  const acts = { close: w.stepClose, lock: w.stepLock, open: w.stepOpen };
+  const note = accessStepNote(step.action, setup, words);
   return (
     <>
       <EditorSelect
@@ -86,17 +89,29 @@ export function AccessStepFields({
         >
           {actions.map((a) => (
             <option key={a} value={a}>
-              {words[a]}
+              {acts[a]}
             </option>
           ))}
         </EditorSelect>
       ) : null}
-      {step.action === 'open' ? (
-        <span className={cx(e.hint, e.line)}>{`${w.openLine} ${w.trigger}`}</span>
-      ) : setup && !setup.automationsMayClose ? (
-        <span className={cx(e.hint, e.line)}>{w.mayNotClose}</span>
+      {note ? (
+        <span className={cx(e.hint, e.line)} data-access-step-note="">
+          {note}
+        </span>
       ) : null}
     </>
+  );
+}
+
+/** Under the steps of an automation that may move no door: why that kind isn't in the list. Only in a home with doors. */
+export function NoDoorStep({ why }: { why: HomeNoDoor }) {
+  const place = useAccessPlace();
+  const doors = useHomeAccess(place).data?.points.length ?? 0;
+  if (!place.spoken || doors === 0) return null;
+  return (
+    <p className={e.none} data-access-no-step={why}>
+      {homeRuleEditorWords(place.o.locale).problem[why]}
+    </p>
   );
 }
 

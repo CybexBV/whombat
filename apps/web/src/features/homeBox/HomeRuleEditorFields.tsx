@@ -16,6 +16,7 @@ import {
   type HomeFormProblem,
   type HomeIfOneForm,
   type HomeIncidentForm,
+  type HomeNoDoor,
   type HomeSetForm,
   type HomeWhenForm,
   homeBlankDo,
@@ -38,6 +39,7 @@ import {
   homeNewAlertAnswerId,
   homeNewIncidentKey,
   homeRuleAlerts,
+  homeStepKinds,
   homeValueHolds,
   homeWholeDay,
 } from '@whombat/client/home-box';
@@ -47,7 +49,7 @@ import { ArrowDown, ArrowUp, Plus, TriangleAlert, X } from 'lucide-react';
 import { type ReactNode, useContext, useId, useMemo } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
-import { AccessStepFields } from '../homeAccess/AccessStep';
+import { AccessStepFields, NoDoorStep } from '../homeAccess/AccessStep';
 import c from './HomeControls.module.css';
 import e from './HomeRuleEditor.module.css';
 import { AlarmIfFields, AlarmStepFields, AlarmWhenFields } from './HomeRuleEditorAlarm';
@@ -1258,6 +1260,7 @@ export function StepList({
   at,
   problems,
   choices,
+  noDoor = null,
   w,
   locale,
 }: {
@@ -1266,6 +1269,8 @@ export function StepList({
   at: string;
   problems: readonly HomeFormProblem[];
   choices: HomeEditorChoices;
+  /** Why no step here may move a gate, garage door or lock; null or left out where one may. */
+  noDoor?: HomeNoDoor | null;
   w: EW;
   locale: string | null;
 }) {
@@ -1276,7 +1281,7 @@ export function StepList({
         <PartRow
           // biome-ignore lint/suspicious/noArrayIndexKey: a step has no id of its own; its place is what it is.
           key={i}
-          kinds={kinds.do}
+          kinds={homeStepKinds(kinds.do, noDoor, step.do)}
           kind={step.do}
           kindWords={w.do}
           onKind={(k) => onChange(replace(steps, i, homeBlankDo(k)))}
@@ -1295,6 +1300,7 @@ export function StepList({
           />
         </PartRow>
       ))}
+      {noDoor && !steps.some((x) => x.do === 'access') ? <NoDoorStep why={noDoor} /> : null}
     </>
   );
 }

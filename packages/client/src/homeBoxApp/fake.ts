@@ -745,6 +745,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     home: home.homeState,
     buttons: () => buttons,
     mayOpen: (device, rule) => access.mayOpen(device, rule),
+    doorProblem: (step) => access.stepProblem(step),
     owner: PEOPLE.mara.name,
     emit,
     minor: reportedApi.minor,

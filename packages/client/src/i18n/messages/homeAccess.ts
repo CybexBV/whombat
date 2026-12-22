@@ -88,10 +88,10 @@ export const HOME_ACCESS_WORDS = treeCatalogs(
       moving: 'It’s moving. Wait, or stop it.',
       waiting: 'An earlier press may still act. Wait until {time}.',
       waitingNow: 'An earlier press may still act. Wait a moment.',
-      changed: 'It changed in the meantime. Look again and press again.',
+      changed: 'Something changed. Look again and press once more.',
       unknown_state: 'Home can’t tell whether it’s open.',
       obstructed: 'Something is in the way.',
-      beam_silent: 'The safety sensor isn’t reporting, so Home doesn’t close it.',
+      beam_silent: 'Home can’t see that the way is clear, so you can only close it at home.',
       door_open: 'The door is open. Close it first.',
       unlock_first: 'Unlock the screen first.',
       not_here: 'This screen may not do that.',
@@ -108,7 +108,7 @@ export const HOME_ACCESS_WORDS = treeCatalogs(
       away: 'You’re not at home. Are you sure nobody is near it?',
       unknown_state: 'Home can’t tell whether it’s open or closed.',
       either_way: 'It has one button: this press can open, stop or close it.',
-      no_beam: 'Home has no safety sensor here. Check that nothing is in the way.',
+      no_beam: 'Home can’t see whether something is in the way. Look for yourself first.',
       door_open: 'The door is open, so the bolt will stick out.',
     },
     history: {
@@ -278,7 +278,14 @@ export const HOME_ACCESS_WORDS = treeCatalogs(
         pin_needed: 'This lock wants a code from Home. Turn that off in the lock’s own app.',
         not_on_box: 'Someone you chose no longer lives here.',
       },
-      noBeam: 'Home can’t see whether something is in the way.',
+      noBeam:
+        'No safety sensor. Only someone at home can close it. Automations and people who are away can’t.',
+      noDirection:
+        'One button and no contact at the open end. Home can’t tell which way a press goes, so each press counts as opening and nothing closes it by itself.',
+      automationsNeedBeam: 'Automations won’t close it until you add a safety sensor.',
+      beamSwitched:
+        'This can be switched, so it can’t tell whether something is in the way. Choose a sensor.',
+      motorNoStop: 'Home can’t stop this motor, so it won’t move it.',
     },
     testing: {
       title: 'Test {name}',
@@ -473,10 +480,10 @@ export const HOME_ACCESS_WORDS = treeCatalogs(
       moving: 'Hij beweegt. Wacht even, of stop hem.',
       waiting: 'Een eerdere druk kan nog iets doen. Wacht tot {time}.',
       waitingNow: 'Een eerdere druk kan nog iets doen. Wacht even.',
-      changed: 'Er is intussen iets veranderd. Kijk nog eens en druk opnieuw.',
+      changed: 'Er is iets veranderd. Kijk nog eens en druk opnieuw.',
       unknown_state: 'Home weet niet of hij open is.',
       obstructed: 'Er staat iets in de weg.',
-      beam_silent: 'De veiligheidssensor meldt niets, dus Home sluit hem niet.',
+      beam_silent: 'Home ziet niet dat de doorgang vrij is. Je kunt hem dus alleen thuis sluiten.',
       door_open: 'De deur staat open. Doe hem eerst dicht.',
       unlock_first: 'Ontgrendel eerst het scherm.',
       not_here: 'Dit scherm mag dat niet.',
@@ -493,7 +500,7 @@ export const HOME_ACCESS_WORDS = treeCatalogs(
       away: 'Je bent niet thuis. Weet je zeker dat er niemand bij staat?',
       unknown_state: 'Home weet niet of hij open of dicht is.',
       either_way: 'Hij heeft één knop: deze druk kan openen, stoppen of sluiten.',
-      no_beam: 'Home heeft hier geen veiligheidssensor. Kijk of er niets in de weg staat.',
+      no_beam: 'Home ziet niet of er iets in de weg staat. Kijk eerst zelf.',
       door_open: 'De deur staat open, dus de schoot steekt dan uit.',
     },
     history: {
@@ -664,7 +671,13 @@ export const HOME_ACCESS_WORDS = treeCatalogs(
         pin_needed: 'Dit slot wil een code van Home. Zet dat uit in de app van het slot.',
         not_on_box: 'Iemand die je koos woont hier niet meer.',
       },
-      noBeam: 'Home ziet niet of er iets in de weg staat.',
+      noBeam:
+        'Geen veiligheidssensor. Alleen iemand thuis kan hem sluiten. Automatiseringen en wie weg is kunnen dat niet.',
+      noDirection:
+        'Eén knop en geen contact aan de open kant. Home weet niet welke kant een druk op gaat. Elke druk telt dus als openen, en niets sluit hem vanzelf.',
+      automationsNeedBeam: 'Automatiseringen sluiten hem pas als je een veiligheidssensor toevoegt.',
+      beamSwitched: 'Dit kun je schakelen, dus het zegt niet of er iets in de weg staat. Kies een sensor.',
+      motorNoStop: 'Home kan deze motor niet stoppen en beweegt hem daarom niet.',
     },
     testing: {
       title: '{name} testen',

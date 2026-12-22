@@ -168,6 +168,14 @@ describe('a row', () => {
   });
 });
 
+it('has no close for one button that nothing proves open', async () => {
+  const { until, button } = await draw('bare', rows);
+  await until('Driveway gate');
+  expect(button(`${w.act.press} Driveway gate`)).toBeTruthy();
+  expect(button(`${w.act.close} Driveway gate`)).toBeUndefined();
+  expect(button(`${w.act.close} Garage door`)).toBeTruthy();
+});
+
 it('shows its state, what happened and the owner’s own buttons on its page', async () => {
   const d = await draw('closed', () => <AccessDevice device={FAKE_GATE} onGone={() => {}} />);
   await d.until('Opened by Teo');
@@ -190,6 +198,15 @@ describe('Settings', () => {
     expect(d.text()).toContain(w.setup.choose.name);
   });
 
+  it('says what a gate can’t do without a sensor and a contact at its open end', async () => {
+    const { until, press, text } = await draw('bare', (here) => <HomeAccessSetupPart here={here} />);
+    await until('Driveway gate');
+    await press(w.setup.edit);
+    await until(w.setup.noBeam);
+    expect(text()).toContain(w.setup.noDirection);
+    await press(w.setup.more);
+    expect(text()).toContain(w.setup.automationsNeedBeam);
+  });
   it('starts the guided test and leads through it', async () => {
     const d = await draw('untested', (here) => <HomeAccessSetupPart here={here} />);
     await d.until(w.setup.needs.test);

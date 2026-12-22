@@ -110,6 +110,19 @@ describe('what a door says', () => {
     ]);
   });
 
+  it('shows only what works while it moves, and has no close for one button nothing proves open', () => {
+    expect(card({ story: 'moving' }, FAKE_GATE).buttons.map((b) => b.action)).toEqual(['press']);
+    expect(card({ story: 'bare' }, FAKE_GATE).buttons).toMatchObject([
+      { action: 'press', opens: true, confirm: true, why: null },
+    ]);
+  });
+
+  it('says to someone who is away why it only closes at home', () => {
+    const garage = card({ story: 'bare', away: true }, FAKE_GARAGE);
+    expect(garage.buttons).toMatchObject([{ action: 'close', primary: false }]);
+    expect(garage.whys).toEqual([w.why.beam_silent]);
+  });
+
   it('says plainly that this version of Home doesn’t move it yet', () => {
     const gate = card({ story: 'rehearsal' }, FAKE_GATE);
     expect(gate.standing).toBe(w.line.rehearsal);

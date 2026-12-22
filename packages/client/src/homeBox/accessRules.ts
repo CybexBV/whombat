@@ -39,6 +39,51 @@ export function homeAccessStepActions(kind: string): readonly RuleAccessDo['acti
   return kind === 'lock' ? ['lock'] : kind === 'gate' ? ['close', 'open'] : ['close'];
 }
 
+/** `later`: in what an automation undoes later. `presence`: on who is home. `answer`: on an answer to an alert. */
+export type HomeNoDoor = 'door_later' | 'door_presence' | 'door_answer';
+
+type Asks = { readonly if: string; readonly of?: readonly { readonly if: string }[] };
+/**
+ * Why no step may move a gate, garage door or lock here; null where one may. A form and a saved automation alike. Who
+ * is home counts as a condition too: a phone that is missing says nothing about who stands in the way.
+ */
+export function homeNoDoor(
+  rule: { readonly when: readonly { readonly on: string }[]; readonly onlyIf: readonly Asks[] },
+  later = false,
+): HomeNoDoor | null {
+  if (later) return 'door_later';
+  if (rule.when.some((w) => w.on === 'alert_answer')) return 'door_answer';
+  const asks = (c: Asks): boolean => c.if === 'presence' || !!c.of?.some(asks);
+  return rule.when.some((w) => w.on === 'presence') || rule.onlyIf.some(asks) ? 'door_presence' : null;
+}
+
+/** The kinds of step to offer there. One that is a door's already keeps its own name in the list. */
+export function homeStepKinds<K extends string>(
+  kinds: readonly K[],
+  no: HomeNoDoor | null,
+  own: K,
+): readonly K[] {
+  return no && own !== 'access' ? kinds.filter((k) => k !== 'access') : kinds;
+}
+
+/** The first part of an automation a Home box refuses for what it does with a door, or null. */
+export function homeAccessRefused(
+  body: Extract<RuleBody, { kind: 'steps' }>,
+  problem?: (step: RuleAccessDo) => 'device' | 'action' | null,
+): string | null {
+  for (const [at, steps, later] of [
+    ['body.do', body.do, false],
+    ['body.until.do', body.until?.do ?? [], true],
+  ] as const)
+    for (const [n, step] of steps.entries()) {
+      if (step.do !== 'access') continue;
+      if (homeNoDoor(body, later)) return `${at}.${n}.do`;
+      const field = problem?.(step);
+      if (field) return `${at}.${n}.${field}`;
+    }
+  return null;
+}
+
 /** The gates an automation's own steps open; what it does afterwards (`until`) never opens one. */
 export function homeRuleOpens(body: RuleBody): string[] {
   if (body.kind !== 'steps') return [];

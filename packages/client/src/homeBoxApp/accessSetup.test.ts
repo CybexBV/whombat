@@ -9,6 +9,7 @@ import {
   type AccessSetupAnswer,
   type AccessTesting,
   accessAutoCloseNeeds,
+  accessAutomationsNeed,
   accessDraftFrom,
   accessDraftOf,
   accessDraftWith,
@@ -18,10 +19,12 @@ import {
   accessNotDriven,
   accessOutputChoices,
   accessSenseChoices,
+  accessSenseNote,
   accessSensePicked,
   accessSenseSays,
   accessSetupList,
   accessSetupOf,
+  accessStepNote,
   accessTestView,
 } from './accessSetup';
 import { homeAccessWords } from './accessView';
@@ -256,4 +259,45 @@ describe('who may open it', () => {
 it('keeps the draft’s own type whole', () => {
   const d: AccessDraft = accessDraftWith(ACCESS_NEW_DRAFT, { kind: 'gate', name: 'Side gate' });
   expect(accessMissing(accessDraftWith(d, { by: 'toggle' }))).toEqual(['output']);
+});
+
+describe('what isn’t there', () => {
+  it('says beside each field what Home can’t do without it', async () => {
+    const { setup } = await home({ story: 'bare' });
+    const gate = accessDraftOf(setupOf(setup, FAKE_GATE));
+    expect(accessSenseNote(gate, 'beam', w)).toBe(w.setup.noBeam);
+    expect(accessSenseNote(gate, 'opened', w)).toBe(w.setup.noDirection);
+    expect(accessSenseNote(gate, 'closed', w)).toBeNull();
+    expect(accessSenseNote({ ...gate, by: 'buttons' }, 'opened', w)).toBeNull();
+    expect(accessAutomationsNeed(gate, w)).toBe(w.setup.automationsNeedBeam);
+    expect(accessAutomationsNeed({ ...gate, automationsMayClose: false }, w)).toBeNull();
+    expect(accessAutomationsNeed({ ...gate, kind: 'lock' }, w)).toBeNull();
+  });
+
+  it('says at an automation’s step why Home won’t close it', async () => {
+    const { setup } = await home({ story: 'bare' });
+    const gate = setupOf(setup, FAKE_GATE);
+    const beam = { value: 'gate-beam.on', when: true };
+    expect(accessStepNote('close', gate, w)).toBe(w.setup.automationsNeedBeam);
+    expect(accessStepNote('close', { ...gate, beam }, w)).toBe(w.setup.noDirection);
+    expect(
+      accessStepNote('close', { ...gate, beam, opened: { value: 'gate-end.open', when: false } }, w),
+    ).toBeNull();
+    expect(accessStepNote('close', { ...gate, automationsMayClose: false }, w)).toBe(
+      w.automation.mayNotClose,
+    );
+    expect(accessStepNote('close', undefined, w)).toBeNull();
+  });
+
+  it('names a sensor that can be switched and a motor that can’t be stopped', () => {
+    const issues = [
+      { at: 'beam', code: 'wrong_reading' },
+      { at: 'closed', code: 'wrong_reading' },
+      { at: 'drive', code: 'not_writable' },
+    ] as const;
+    expect(accessIssueAt(issues, 'beam', o)).toBe(w.setup.beamSwitched);
+    expect(accessIssueAt(issues, 'closed', o)).toBe(w.setup.issue.wrong_reading);
+    expect(accessIssueAt(issues, 'drive', o, 'motor')).toBe(w.setup.motorNoStop);
+    expect(accessIssueAt(issues, 'drive', o, 'toggle')).toBe(w.setup.issue.not_writable);
+  });
 });

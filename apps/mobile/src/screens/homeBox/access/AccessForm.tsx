@@ -21,6 +21,7 @@ import {
   type AccessSuggestion,
   type AccessUser,
   accessAutoCloseNeeds,
+  accessAutomationsNeed,
   accessDraftFrom,
   accessDraftOf,
   accessDraftWith,
@@ -30,6 +31,7 @@ import {
   accessMissing,
   accessOutputChoices,
   accessSenseChoices,
+  accessSenseNote,
   accessSensePicked,
   accessSensesFor,
   accessSetupOf,
@@ -114,7 +116,7 @@ export function AccessForm({
   const lacking = (m: AccessMissing) => (tried && missing.includes(m) ? ws.choose[m] : null);
   const own = accessSetupOf(draft, homeV2Lang(o.locale));
   const issues = found?.issues ?? (tried ? (own?.issues ?? []) : []);
-  const issueAt: IssueAt = (at) => accessIssueAt(issues, at, o);
+  const issueAt: IssueAt = (at) => accessIssueAt(issues, at, o, draft.by);
   const driven = state.answer ? accessKindDriven(state.answer.drives, draft.kind) : true;
 
   const save = async () => {
@@ -322,6 +324,7 @@ function MoreFields({
   const w = homeAccessWords(o.locale);
   const ws = w.setup;
   const needs = accessAutoCloseNeeds(draft, w);
+  const waits = accessAutomationsNeed(draft, w);
   const { tell } = draft;
   const chosen = tell && 'people' in tell.to ? tell.to.people : null;
   const seconds = (ms: number) => `${new Intl.NumberFormat(o.locale ?? 'en').format(ms / 1000)} s`;
@@ -358,6 +361,7 @@ function MoreFields({
         checked={draft.automationsMayClose}
         onChange={(on) => set({ automationsMayClose: on })}
       />
+      {waits ? <AccessQuiet>{waits}</AccessQuiet> : null}
       {draft.kind !== 'lock' ? (
         <View style={{ gap: 6 }}>
           <AccessSelect<number | null>
@@ -473,14 +477,14 @@ function SenseField({
   onChange: (sense: AccessDraft['closed']) => void;
 }) {
   const { o } = place;
-  const ws = homeAccessWords(o.locale).setup;
+  const w = homeAccessWords(o.locale);
+  const ws = w.setup;
   const choices = rows ? accessSenseChoices(rows, at, device, o) : [];
   const sense = draft[at];
   const picked = choices.find((c) => c.value === sense?.value) ?? null;
   const label =
     at === 'closed' && draft.kind === 'lock' ? ws.closedLock : at === 'door' ? ws.doorContact : ws[at];
-  // A motor that measures and a lock that reports tell it themselves.
-  const unsure = at === 'closed' && !sense && draft.by !== 'motor' && draft.by !== 'lock';
+  const note = accessSenseNote(draft, at, w);
   return (
     <View style={{ gap: 6 }}>
       <ValueSelect
@@ -503,8 +507,7 @@ function SenseField({
           onChange={(when) => onChange({ ...sense, when })}
         />
       ) : null}
-      {at === 'beam' ? <AccessQuiet>{sense ? ws.beamLine : ws.noBeam}</AccessQuiet> : null}
-      {unsure ? <AccessQuiet>{ws.noClosed}</AccessQuiet> : null}
+      {note ? <AccessQuiet>{note}</AccessQuiet> : null}
       <AccessProblem text={issue} />
     </View>
   );

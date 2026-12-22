@@ -195,7 +195,10 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   Open, Close, Stop, Lock or Unlock. Opening asks first, or is held where the owner chose that for at home. Home says
   Closed or Locked only when a contact, the motor or the lock tells it; without one it says Unknown. When Home lost contact
   during a press, look at the door before pressing again. An automation may close or lock one, and open only a gate, at a
-  fixed time the owner allowed on that automation's page. The assistant never opens, closes or locks one. While the page
+  fixed time the owner allowed on that automation's page. Without a safety sensor only someone at home can close a gate or
+  garage door; automations and people who are away can't. With one button and no contact at the open end, each press
+  counts as opening, so nothing closes it by itself: add that contact. An automation that starts on or asks who is home,
+  or starts on an answer to an alert, never moves one, and neither does Undo later. The assistant never opens, closes or locks one. While the page
   says that this version of Home doesn't move them yet, everything is a rehearsal and nothing is sent.
 - From Home API 2.52 a dashboard's car charger is one card: a drawing of the car, what it is doing, three facts and
   the choices Off, Sun, Cheapest and Now. Only the choices this home can carry out show; Sun needs solar readings and

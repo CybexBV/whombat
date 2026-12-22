@@ -233,7 +233,9 @@ function buttonsOf(
     // After a press nobody heard back from, opening waits until Home has said how the door stands.
     .filter((a) => !(c.unsure && accessOpens(a.action)));
   const first = list.find((a) => a.blocked === null);
-  return [...(first ? [first] : []), ...list.filter((a) => a !== first)].map((a) => {
+  // What only waits for the movement to end is noise beside a button that works now.
+  const rest = list.filter((a) => a !== first && !(first && a.blocked === 'moving'));
+  return [...(first ? [first] : []), ...rest].map((a) => {
     const opens = accessOpens(a.action);
     const hold = opens && !a.confirm && a.blocked === null;
     return {

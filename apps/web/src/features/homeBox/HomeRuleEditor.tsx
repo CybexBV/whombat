@@ -35,6 +35,7 @@ import {
   homeIncidentAlertsSpoken,
   homeMediaWords,
   homeNewRuleForm,
+  homeNoDoor,
   homeRuleEditable,
   homeRuleEditorWords,
   homeRuleFormOf,
@@ -428,6 +429,7 @@ function RuleEditor({
             steps={form.do}
             onChange={(steps) => set({ do: steps })}
             at="do"
+            noDoor={homeNoDoor(form)}
             problems={shownProblems}
             choices={choices}
             w={w}
@@ -473,6 +475,7 @@ function RuleEditor({
                 steps={form.until.do}
                 onChange={(steps) => set({ until: form.until && { ...form.until, do: steps } })}
                 at="until.do"
+                noDoor={homeNoDoor(form, true)}
                 problems={shownProblems}
                 choices={choices}
                 w={w}

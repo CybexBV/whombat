@@ -42,6 +42,7 @@ import {
   type HomeRole,
   type HomeRoute,
 } from '@whombat/home-api/v2';
+import type { RuleAccessDo } from './accessRules';
 import type { FakeDeviceSpec, FakeHomeState } from './fakeHome';
 
 export const FAKE_GATE = 'driveway-gate';
@@ -56,6 +57,8 @@ export const FAKE_ACCESS_STORIES = [
   'moving',
   'stopped',
   'noContact',
+  /** What the owner left out: the gate has one contact and no sensor, the garage door no sensor. Both stand open. */
+  'bare',
   'beamBlocked',
   'paused',
   'noRight',
@@ -266,7 +269,8 @@ interface Ticket {
   person: string;
   device: DeviceId;
   action: AccessAction;
-  state: AccessState;
+  /** The door, its setup, the way in and what was asked, as the person saw them (`sawNow`). */
+  saw: string;
   next: string;
   expires: number;
 }
@@ -480,6 +484,15 @@ export function createFakeAccess(options: {
         gate.setup.tell = null;
         gate.state = 'unknown';
         break;
+      case 'bare':
+        for (const d of [gate, garage]) {
+          d.setup.opened = null;
+          d.setup.beam = null;
+          d.setup.autoCloseSeconds = null;
+          d.beam = null;
+          openedAgo(d, 120_000);
+        }
+        break;
       case 'beamBlocked':
         openedAgo(gate, 120_000);
         gate.beam = 'blocked';
@@ -603,9 +616,8 @@ export function createFakeAccess(options: {
         const part = (ms - m.from) / (m.until - m.from);
         d.percent = Math.round((m.to === 'open' ? part : 1 - part) * 100);
       }
-      const auto = d.setup.autoCloseSeconds;
-      if (d.state === 'open' && auto !== null && d.live && d.beam === 'clear' && !d.problem) {
-        const closes = d.since + auto * 1000;
+      if (closesAlone(d)) {
+        const closes = d.since + (d.setup.autoCloseSeconds ?? 0) * 1000;
         if (ms >= closes)
           d.moving = {
             action: 'close',
@@ -635,6 +647,47 @@ export function createFakeAccess(options: {
     return awayFor(who) && held.right.from === 'home' ? 'away' : null;
   }
 
+  /** What its drive can be asked at all, whatever its state. */
+  function driveActions({ setup: { kind, drive } }: Door): readonly AccessAction[] {
+    if (kind === 'lock') return drive.by === 'release' ? ['unlock'] : ['lock', 'unlock'];
+    if (drive.by === 'toggle') return ['open', 'close', 'press'];
+    if (drive.by === 'motor') return ['open', 'close', 'stop'];
+    if (drive.by !== 'buttons') return ['open', 'close'];
+    return ['open', ...(drive.close ? ['close' as const] : []), ...(drive.stop ? ['stop' as const] : [])];
+  }
+
+  /** It stands at its open end because something says so, not because it left the closed one. */
+  const wholeOpen = (d: Door) => d.state === 'open' && (d.percent !== null || d.setup.opened !== null);
+  /** One press that may open, stop or close it. One button goes a way only from an end something proves. */
+  const blind = (d: Door, action: AccessAction) =>
+    oneButton(d) &&
+    action !== 'stop' &&
+    (action === 'press' || (action === 'close' ? !wholeOpen(d) : d.state !== 'closed'));
+
+  /** What its state alone says of an action: why not, or what to ask first. */
+  function judge(d: Door, action: AccessAction): AccessWhy | AccessWarning[] {
+    const unknown = d.state === 'unknown';
+    switch (action) {
+      case 'stop':
+        return isMoving(d) || unknown ? [] : 'already';
+      case 'press':
+        if (d.state === 'closed' || wholeOpen(d)) return 'changed';
+        return ['either_way', ...(unknown ? ['unknown_state' as const] : []), 'opens'];
+      case 'open':
+      case 'unlock':
+        if (d.state === 'open' || d.state === 'unlocked') return 'already';
+        if (isMoving(d)) return 'moving';
+        if (d.setup.drive.by === 'release') return ['opens'];
+        if (blind(d, action)) return 'unknown_state';
+        return unknown ? ['unknown_state', 'opens'] : ['opens'];
+      default:
+        if (d.state === 'closed' || d.state === 'locked') return 'already';
+        if (d.state === 'closing' || d.state === 'locking' || (isMoving(d) && oneButton(d))) return 'moving';
+        if (blind(d, action)) return 'unknown_state';
+        return unknown ? ['unknown_state'] : [];
+    }
+  }
+
   function decide(
     d: Door,
     action: AccessAction,
@@ -647,55 +700,52 @@ export function createFakeAccess(options: {
     });
     const away = awayFor(who);
     const opens = accessOpens(action);
-    if ((story === 'paused' || options.paused?.()) && action !== 'stop') return no('paused');
+    if (story === 'paused' || options.paused?.()) return no('paused');
     if (d.live && !d.ready) return no('not_ready');
-    if (opens) {
+    // Closing from away asks for the right to open from there: whoever asks can't see it.
+    if (opens || (action !== 'stop' && d.setup.closing === 'who_may_open') || (away && action === 'close')) {
       const why = rightWhy(d, who);
       if (why) return no(why);
-    } else if (action !== 'stop') {
-      const own = rightWhy(d, who);
-      if (d.setup.closing === 'who_may_open' && own) return no(own);
-      if (away && action === 'close' && own) return no(own === 'away' ? 'away' : own);
     }
     if (action !== 'stop' && d.waitingUntil > at()) return no('waiting', d.waitingUntil);
-    const done = { open: 'open', close: 'closed', lock: 'locked', unlock: 'unlocked' } as const;
-    if (action in done && d.state === done[action as keyof typeof done]) return no('already');
-    if (action === 'stop' && !isMoving(d) && d.state !== 'unknown') return no('already');
-    if (isMoving(d) && (action === 'open' || action === 'lock' || action === 'unlock')) return no('moving');
-    if (isMoving(d) && action === 'close' && oneButton(d)) return no('moving');
-    const warnings: AccessWarning[] = [];
-    if (opens && (away || d.setup.confirm === 'always' || action === 'press')) warnings.push('opens');
-    if (away && action !== 'stop' && action !== 'lock') warnings.push('away');
-    if (d.state === 'unknown' && action !== 'stop') {
-      warnings.push('unknown_state');
-      if (opens && !warnings.includes('opens')) warnings.push('opens');
-    }
-    if (action === 'press' || (action === 'close' && oneButton(d) && !d.setup.opened))
-      warnings.push('either_way');
-    if (action === 'close') {
+    const now = judge(d, action);
+    if (typeof now === 'string') return no(now);
+    const warnings = [...now];
+    if (away && (opens || action === 'close')) warnings.push('away');
+    if (d.setup.kind !== 'lock' && (action === 'close' || blind(d, action))) {
       if (d.beam === 'blocked') return no('obstructed');
-      if (d.beam === 'silent' && away) return no('beam_silent');
-      if (d.beam === 'silent' || (away && !d.setup.beam)) warnings.push('no_beam');
+      // Nobody closes it unseen unless the sensor itself says that the way is clear.
+      if (away && d.beam !== 'clear') return no('beam_silent');
+      if (d.beam === 'silent') warnings.push('no_beam');
     }
     if (action === 'lock' && d.door === 'open') warnings.push('door_open');
-    return { why: null, warnings, until: null };
+    // Held at home instead, where the owner chose that. Any other doubt is still asked.
+    const held = d.setup.confirm === 'away' && !away && warnings.length === 1 && warnings[0] === 'opens';
+    return { why: null, warnings: held ? [] : warnings, until: null };
   }
 
+  /** What an app may draw, the one that matters most first. What its state rules out isn't there at all. */
   function offered(d: Door): AccessAction[] {
-    if (d.setup.kind === 'lock')
-      return d.setup.drive.by === 'release'
-        ? ['unlock']
-        : d.state === 'locked'
-          ? ['unlock']
-          : ['lock', 'unlock'];
-    if (oneButton(d)) {
-      if (d.state === 'closed') return ['open'];
-      if (d.state === 'open') return ['close'];
-      return isMoving(d) ? ['press', 'close'] : ['press'];
-    }
-    if (isMoving(d)) return ['stop', d.state === 'opening' ? 'close' : 'open'];
-    return d.state === 'closed' ? ['open'] : d.state === 'open' ? ['close'] : ['close', 'open'];
+    const all = driveActions(d);
+    const first: readonly AccessAction[] = isMoving(d)
+      ? ['stop', 'press', 'close', 'open', 'lock', 'unlock']
+      : d.state === 'closed' || d.state === 'locked'
+        ? ['open', 'unlock', 'close', 'lock', 'press', 'stop']
+        : ['close', 'lock', 'press', 'open', 'unlock', 'stop'];
+    return first.filter((a) => {
+      const now = judge(d, a);
+      return all.includes(a) && (typeof now !== 'string' || now === 'moving');
+    });
   }
+
+  /** Closes by itself: never without a sensor that says clear, nor with a button that has no way to go. */
+  const closesAlone = (d: Door) =>
+    d.setup.autoCloseSeconds !== null &&
+    d.live &&
+    d.state === 'open' &&
+    d.beam === 'clear' &&
+    !d.problem &&
+    !blind(d, 'close');
 
   const byFor = (by: AccessBy, person: string | null, who: FakeAccessAsker): AccessBy =>
     person === who.person
@@ -711,15 +761,10 @@ export function createFakeAccess(options: {
   function pointFor(d: Door, who: FakeAccessAsker): AccessPoint {
     const actions: AccessOffer[] = offered(d).flatMap((action) => {
       const { why, warnings } = decide(d, action, who);
-      return why === 'already'
-        ? []
-        : [{ action, confirm: why === null && warnings.length > 0, blocked: why }];
+      return [{ action, confirm: why === null && warnings.length > 0, blocked: why }];
     });
     const s = d.setup;
-    const auto =
-      d.state === 'open' && s.autoCloseSeconds !== null && d.live && d.beam === 'clear' && !d.problem
-        ? iso(d.since + s.autoCloseSeconds * 1000)
-        : null;
+    const auto = closesAlone(d) ? iso(d.since + (s.autoCloseSeconds ?? 0) * 1000) : null;
     const last = d.history.find((e) => e.what !== 'refused');
     return {
       device: d.device,
@@ -810,17 +855,19 @@ export function createFakeAccess(options: {
       return refuse(why, until);
     }
     if (accessOpens(action) && input.seen !== d.state) return refuse('changed');
+    // A yes counts for exactly this: more, less or something else to say now is another question.
+    const sawNow = JSON.stringify([d.state, d.since, revision, who.route, warnings]);
     if (input.review) {
       const t = tickets.get(input.review);
       tickets.delete(input.review);
       if (!t || t.expires <= at() || t.person !== who.person || t.device !== d.device || t.action !== action)
         return refuse('review_ended');
-      if (t.next !== request || t.state !== d.state) return refuse('changed');
+      if (t.next !== request || t.saw !== sawNow) return refuse('changed');
     } else if (warnings.length > 0) {
       const review = uuid();
       const next = `home-${String(++ids).padStart(8, '0')}`;
       const expires = at() + ACCESS_REVIEW_SECONDS * 1000;
-      tickets.set(review, { person: who.person, device: d.device, action, state: d.state, next, expires });
+      tickets.set(review, { person: who.person, device: d.device, action, saw: sawNow, next, expires });
       return keep({
         status: 'confirm',
         request,
@@ -861,6 +908,8 @@ export function createFakeAccess(options: {
   };
   const routeOk = (who: FakeAccessAsker) => who.route !== 'whombat';
 
+  const SENSES = ['closed', 'opened', 'door', 'beam'] as const;
+
   function found(s: AccessSetup, device: string | null): { issues: AccessSetupIssue[]; usedBy: unknown[] } {
     const issues: AccessSetupIssue[] = [];
     const usedBy: unknown[] = [];
@@ -877,6 +926,13 @@ export function createFakeAccess(options: {
         usedBy.push({ kind: 'rule', rule: FAKE_ACCESS_RULE, name: 'Close up at night', on: true });
       }
     }
+    // A switch says what somebody last made of it. A motor's own value is its report as well.
+    const own = s.drive.by === 'motor' || s.drive.by === 'lock' ? s.drive.output : null;
+    for (const field of SENSES) {
+      const value = s[field]?.value;
+      if (value && WRITABLE.has(value) && (field === 'beam' || value !== own))
+        issues.push({ at: field, code: 'wrong_reading' });
+    }
     return { issues, usedBy };
   }
 
@@ -892,6 +948,7 @@ export function createFakeAccess(options: {
     const notes = [
       ...(!s.closed && s.drive.by !== 'motor' && s.drive.by !== 'lock' ? ['state_unknown'] : []),
       ...(s.kind !== 'lock' && !s.beam ? ['no_beam'] : []),
+      ...(s.drive.by === 'toggle' && !s.opened ? ['no_direction'] : []),
     ];
     if (input.check || issues.length > 0) return { status: 'checked', revision, issues, notes, usedBy };
     const sameWires =
@@ -906,6 +963,7 @@ export function createFakeAccess(options: {
     if (old) {
       old.setup = s;
       if (!sameWires) {
+        old.beam = s.beam ? 'clear' : null;
         old.ready = false;
         old.needs = 'test_after_change';
       }
@@ -962,8 +1020,6 @@ export function createFakeAccess(options: {
     bump();
     return { status: 'saved', revision, device, ready: false };
   }
-
-  const SENSES = ['closed', 'opened', 'door', 'beam'] as const;
 
   function testNow(t: Test, d: Door): AccessTestOutput {
     const senses = SENSES.flatMap((s) => {
@@ -1227,6 +1283,16 @@ export function createFakeAccess(options: {
     },
     mayOpen: (device: string, rule: string) =>
       doors.some((d) => d.device === device && d.automations.some((a) => a.rule === rule && a.holds)),
+    /** The field of an automation's step that doesn't fit the door as it is set up, or null. */
+    stepProblem(step: RuleAccessDo): 'device' | 'action' | null {
+      const d = doors.find((x) => x.device === step.device);
+      if (!d) return 'device';
+      const { kind, drive, closed, opened, beam, automationsMayClose } = d.setup;
+      if (!driveActions(d).includes(step.action)) return 'action';
+      if (step.action === 'open') return kind === 'gate' && closed ? null : 'action';
+      const unseen = kind === 'lock' || (beam !== null && (drive.by !== 'toggle' || opened !== null));
+      return automationsMayClose && unseen ? null : 'action';
+    },
     /** Which device a value's device belongs to, for the made-up `control`. */
     ownerOf: (value: string) =>
       doors.find((d) => (accessParts(d.setup) as readonly string[]).includes(deviceOfValue(value)))?.device ??

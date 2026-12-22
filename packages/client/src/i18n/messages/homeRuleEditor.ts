@@ -383,6 +383,12 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       pick_room: 'Choose a room.',
       pick_partition: 'Choose a part of the alarm.',
       pick_door: 'Choose a door or gate, and what to do with it.',
+      door_presence:
+        'Who is home never moves a gate, garage door or lock: a phone that is missing doesn’t mean nobody is there. Use a fixed time instead, or send a reminder.',
+      door_answer:
+        'An answer to an alert never moves a gate, garage door or lock. Someone does that in the app.',
+      door_later:
+        '“Undo later” never moves a gate, garage door or lock. Make a separate automation for that.',
       pick_phase: 'Choose at least one.',
       arms_from_presence:
         'Who is home can’t turn the alarm on: a phone that is missing doesn’t mean an empty house. Send a reminder instead.',
@@ -880,6 +886,12 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       pick_room: 'Kies een kamer.',
       pick_partition: 'Kies een deel van het alarm.',
       pick_door: 'Kies een deur of poort, en wat ermee moet gebeuren.',
+      door_presence:
+        'Wie er thuis is beweegt nooit een poort, garagedeur of slot: een telefoon die weg is betekent niet dat er niemand is. Gebruik liever een vaste tijd, of stuur een herinnering.',
+      door_answer:
+        'Een antwoord op een melding beweegt nooit een poort, garagedeur of slot. Dat doet iemand in de app.',
+      door_later:
+        '“Later terugzetten” beweegt nooit een poort, garagedeur of slot. Maak daar een aparte automatisering voor.',
       pick_phase: 'Kies er minstens één.',
       arms_from_presence:
         'Wie er thuis is kan het alarm niet aanzetten: een telefoon die weg is betekent geen leeg huis. Stuur liever een herinnering.',
