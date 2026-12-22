@@ -23,9 +23,11 @@ import type {
   HomeDashboardWords,
 } from '@whombat/client/home-box-app';
 import {
+  type DashKeptLights,
   dashBlocks,
   dashboardSectionWidth,
   dashboardUsesGrid,
+  dashKeepLights,
   dashLayoutWords,
   dashLightsOffNote,
   dashLightToggle,
@@ -61,7 +63,7 @@ import {
   Thermometer,
   TriangleAlert,
 } from 'lucide-react';
-import { type CSSProperties, Fragment, type ReactNode, useId, useMemo, useRef } from 'react';
+import { type CSSProperties, Fragment, type ReactNode, useId, useMemo, useRef, useState } from 'react';
 import { useRowMenu } from '../../app/shell/ContextMenu';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -702,7 +704,10 @@ function AllLightsRow({
   );
 }
 
-/** Every light on now in the whole home, with All lights off at once in the card's head. */
+/**
+ * Every light on now in the whole home, with All lights off at once in the card's head. One that goes off stays as Off
+ * until the page closes, so a tap can be undone.
+ */
 function EveryLightOn({
   section,
   ctx,
@@ -715,7 +720,10 @@ function EveryLightOn({
   const press = ctx.press?.key === key ? ctx.press : null;
   const failed =
     press?.state === 'done' && press.lightsOff ? dashLightsOffNote(press.lightsOff, ctx.o) : null;
-  const lit = section.lights.length > 0;
+  const [before, setBefore] = useState<DashKeptLights | null>(null);
+  const kept = dashKeepLights(before, section, ctx.w.values.off);
+  if (kept !== before) setBefore(kept);
+  const lit = kept.lights.some((l) => l.on);
   return (
     <section className={s.card}>
       <CardHead
@@ -743,8 +751,8 @@ function EveryLightOn({
           <span>{failed}</span>
         </p>
       ) : null}
-      {lit ? (
-        section.lights.map((l) => <LightRow key={l.key} light={l} ctx={ctx} withRoom />)
+      {kept.lights.length > 0 ? (
+        kept.lights.map((l) => <LightRow key={l.key} light={l} ctx={ctx} withRoom />)
       ) : (
         <p className={cx(s.quiet, s.pad)}>{w.noneOn}</p>
       )}

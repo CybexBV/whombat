@@ -47,6 +47,7 @@ import { clientTree } from '../i18n/catalog';
 import { HOME_BOX_WORDS } from '../i18n/messages/homeBox';
 import { HOME_DASHBOARDS_WORDS } from '../i18n/messages/homeDashboards';
 import type { DashWidgetSection } from './dashboardWidgets';
+import type { DashLightsNow } from './dashKeptLights';
 import { type DashRoomPreviewSection, roomPreviewSections } from './dashRoomPreview';
 
 /** Whether a Home box keeps dashboards: Home API 2.14 on. */
@@ -619,7 +620,8 @@ export type DashSectionView =
       count: string;
       lit: boolean;
     })
-  | (SectionBase & { kind: 'all_lights'; lights: DashLightView[]; sub: string | null })
+  /** Every light of the answer, on or off: the page draws those that were on while it is open (`dashKeepLights`). */
+  | (SectionBase & { kind: 'all_lights'; sub: string | null } & DashLightsNow)
   | (SectionBase & { kind: 'scenes'; scenes: { scene: string; name: string }[] })
   | (SectionBase & { kind: 'blinds'; blinds: DashBlindView[]; sub: string })
   | (SectionBase & { kind: 'climate'; climate: DashClimateView })
@@ -1061,7 +1063,6 @@ export function dashSections(input: DashPageInput): DashSectionView[] {
       }
       case 'all_lights': {
         const lights = view.lights
-          .filter((l) => l.on)
           .map((l) => dashLight(view, l.value, o, true))
           .filter((l): l is DashLightView => l !== null);
         const home = input.homeLights;
@@ -1069,6 +1070,8 @@ export function dashSections(input: DashPageInput): DashSectionView[] {
           ...base,
           kind: 'all_lights',
           lights,
+          place: `${view.dashboard.id}/${page.key}`,
+          whole: home !== null && view.lights.length >= home.of,
           sub: home ? fill(w.allLights.sub, { on: home.on, all: home.of }) : null,
         });
         return;
@@ -1453,3 +1456,4 @@ export function dashManageRows(
 }
 
 export { type DashSpark, dashSpark } from './dashboardSpark';
+export { type DashKeptLights, type DashLightsNow, dashKeepLights } from './dashKeptLights';
