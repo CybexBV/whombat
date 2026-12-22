@@ -63,6 +63,7 @@ const VIEWS: readonly ['en' | 'nl', Theme, number][] = [
 ];
 
 test.use({ actionTimeout: 10_000 });
+test.describe.configure({ timeout: 90_000 });
 
 for (const [lang, theme, width] of VIEWS) {
   test(`set up a KNX blind and a wall button (${lang}, ${theme}, ${width})`, async ({ page }, info) => {
@@ -79,6 +80,8 @@ for (const [lang, theme, width] of VIEWS) {
       height: width === 390 ? 844 : 900,
     });
     const root = page.locator('[data-home-connectors]');
+    // A cold development server compiles the page on its first visit.
+    await expect(root.getByRole('searchbox')).toBeVisible({ timeout: 40_000 });
     await root.getByRole('searchbox').fill('KNX');
     await root.locator('[data-home-connector-found] [data-home-connector-action="knx"]').first().click();
     const setup = page.locator('[data-home-knx="devices"]');

@@ -2,6 +2,7 @@
  * identifies one authenticated connection without retaining an app, a key or a channel. */
 import type {
   BuilderStatus,
+  ConnectorConnection,
   ConnectorsDirectoryInput,
   ConnectorsGuideInput,
   ConnectorsList,
@@ -59,6 +60,9 @@ interface Options {
   link(): boolean;
   references(): FakeConnectorReferences;
   endpoints(person: { person: string; name: string }): PushEndpointRow[];
+  /** What the owner connected in the app (2.60). */
+  connections?(): ConnectorConnection[];
+  onvif?: boolean | undefined;
   empty?: boolean;
   connectors?: FakeConnectorOptions;
 }
@@ -84,7 +88,15 @@ export function createFakeConnectorBox(home: FakeHomeBox, options: Options) {
   const setup =
     config.setup === false
       ? undefined
-      : (config.setup ?? ({ directory: true, hue: true, knx: true } as const));
+      : (config.setup ??
+        ({
+          directory: true,
+          hue: true,
+          knx: true,
+          connections: true,
+          weather: true,
+          events: true,
+        } as const));
   const legacy = createFakeDeviceSetup({
     home: state,
     now: state.now,
@@ -266,7 +278,16 @@ export function createFakeConnectorBox(home: FakeHomeBox, options: Options) {
     return result;
   }
 
-  const directory = createFakeConnectorDirectory({ state, setup, sources, endpoints, hue, signed });
+  const directory = createFakeConnectorDirectory({
+    state,
+    setup,
+    sources,
+    endpoints,
+    connections: options.connections ?? (() => []),
+    onvif: options.onvif === true,
+    hue,
+    signed,
+  });
   let learning = false;
   const status = (): BuilderStatus => ({
     learning,
