@@ -28,7 +28,13 @@ export function roomLabel(room: KnxSetup['rooms'][number]) {
 }
 
 /** Keep the picker inside the hook's session check. A cancel or a close also settles the pending read. */
-export function ProjectButton({ k, w }: KnxFields) {
+export function ProjectButton({
+  k,
+  label,
+}: {
+  k: { busy: unknown; pickProject(pick: () => Promise<HomeMoveFileSource | null>): Promise<void> };
+  label: string;
+}) {
   const input = useRef<HTMLInputElement>(null);
   const pending = useRef<((source: HomeMoveFileSource | null) => void) | null>(null);
 
@@ -58,14 +64,14 @@ export function ProjectButton({ k, w }: KnxFields) {
   return (
     <>
       <Button icon={FolderOpen} disabled={!!k.busy} onClick={() => void k.pickProject(pick)}>
-        {w.ets.pick}
+        {label}
       </Button>
       <input
         ref={input}
         type="file"
         hidden
         accept=".knxproj"
-        aria-label={w.ets.pick}
+        aria-label={label}
         onChange={(event) => {
           const file = event.currentTarget.files?.[0];
           event.currentTarget.value = '';

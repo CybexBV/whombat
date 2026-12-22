@@ -6,6 +6,7 @@
  * it names. A Home widget names no person, so it shows the same on a locked screen as on an unlocked one.
  */
 import { z } from 'zod';
+import { WidgetAccess } from './access-words.js';
 import {
   CompareState,
   Count,
@@ -234,6 +235,8 @@ export const HomeWidgetView = z.discriminatedUnion('view', [
     since: Timestamp.nullable(),
     compare: CompareState,
     controls: z.object({ open: ValueWord.nullable() }).optional(),
+    /** From Home API 2.55: for a gate, garage door or lock, what it is and what this screen may ask (`control` below). */
+    access: WidgetAccess.optional(),
   }),
 ]);
 export type HomeWidgetView = z.infer<typeof HomeWidgetView>;
@@ -249,7 +252,7 @@ export const SCREEN_CONTROLS: Record<HomeWidgetViewName, readonly DeviceKind[]> 
   energy: ['energy'],
   charger: ['charger'],
   ventilation: ['ventilation'],
-  door: ['contact'],
+  door: ['contact', 'gate', 'garage', 'lock'],
 };
 
 /** A device as the screen rule sees it: its kind, and the room and floor it is in (none for what hangs in no room). */

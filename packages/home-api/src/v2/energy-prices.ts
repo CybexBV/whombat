@@ -9,6 +9,15 @@ import { type HomeCallSpec, read } from './call-spec.js';
 import { fitsHomePage } from './targets.js';
 
 export const HOME_ENERGY_PRICES_MINOR = 48;
+/**
+ * The Home box's own device for the contract's price now, and its two values as a rule's condition reads them: `below`,
+ * `equal` or `above` the limit the owner set for that rule (`events.setup`, 2.60). A condition only, never a start.
+ */
+export const ENERGY_PRICE_DEVICE = 'energy-input--nl-contract';
+export const ENERGY_PRICE_RULE_VALUES = {
+  import: `${ENERGY_PRICE_DEVICE}.import`,
+  export: `${ENERGY_PRICE_DEVICE}.export`,
+} as const;
 export const ENERGY_PRICE_ZONE = 'NL';
 export const ENERGY_PRICE_TIME_ZONE = 'Europe/Amsterdam';
 export const ENERGY_PRICE_SOURCE = {

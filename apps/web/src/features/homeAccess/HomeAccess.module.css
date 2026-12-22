@@ -1,0 +1,733 @@
+/*
+ * Gates, garage doors and locks (docs/decisions/home.md): their rows, the device page's card, the setup, the test and
+ * the rights. Tokens only. Closed is calm, open is amber, a problem red and unknown an outline without a colour, so
+ * nobody takes it for closed.
+ */
+
+.rows {
+  container-type: inline-size;
+  display: grid;
+  align-content: start;
+  min-width: 0;
+}
+
+.row {
+  display: grid;
+  align-content: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 64px;
+  padding: 10px 0;
+}
+
+.row + .row {
+  border-top: 1px solid var(--line);
+}
+
+.main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  min-width: 0;
+}
+
+.mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1.5px solid transparent;
+  border-radius: 12px;
+  background: var(--sf2);
+  color: var(--ink2);
+}
+
+.markLarge {
+  width: 52px;
+  height: 52px;
+  border-radius: 15px;
+}
+
+.mark[data-tone="calm"] {
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+  color: var(--ok-text);
+}
+
+.mark[data-tone="open"] {
+  background: color-mix(in srgb, var(--warn) 18%, transparent);
+  color: var(--warn-text);
+}
+
+.mark[data-tone="bad"] {
+  background: color-mix(in srgb, var(--bad) 14%, transparent);
+  color: var(--bad);
+}
+
+.mark[data-tone="unknown"] {
+  border-style: dashed;
+  border-color: var(--line2);
+  background: transparent;
+  color: var(--mut);
+}
+
+.text {
+  flex: 1 1 9rem;
+  min-width: 0;
+}
+
+.text b {
+  font-size: 0.96875rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.text small {
+  display: block;
+  color: var(--mut);
+  font-size: 0.8125rem;
+}
+
+.name {
+  border-radius: var(--radius-small);
+  color: inherit;
+  text-decoration: none;
+}
+
+.name:hover b {
+  text-decoration: underline;
+  text-decoration-color: var(--line2);
+  text-underline-offset: 3px;
+}
+
+.name:focus-visible,
+.link:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.state {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px 8px;
+  align-items: baseline;
+  margin: 1px 0 0;
+  color: var(--mut);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.word {
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+[data-tone="open"] .word {
+  color: var(--warn-text);
+}
+
+[data-tone="bad"] .word {
+  color: var(--bad);
+}
+
+[data-tone="unknown"] .word {
+  color: var(--ink2);
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 76px;
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--ink);
+  font: 600 0.90625rem / 1.25 var(--font-sans);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.button:enabled:hover {
+  background: var(--sel);
+}
+
+.button:disabled {
+  border-color: var(--line);
+  color: var(--mut);
+  cursor: default;
+}
+
+.button:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.primary:enabled {
+  border-color: var(--btn);
+  background: var(--btn);
+  color: var(--btnfg);
+}
+
+.primary:enabled:hover {
+  background: var(--ink2);
+  color: var(--bg);
+}
+
+.wide {
+  margin-left: 0;
+}
+
+.wide .button {
+  flex: 1 1 8rem;
+  min-height: 50px;
+}
+
+.hold {
+  overflow: hidden;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+/* The ring around the button fills while it is held. */
+@property --held {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+
+.ring {
+  --held: 0%;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 4px;
+  background: conic-gradient(var(--brand) var(--held), transparent 0);
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+
+.holding .ring {
+  --held: 100%;
+  transition: --held var(--hold) linear;
+}
+
+.note {
+  display: flex;
+  gap: 7px;
+  align-items: flex-start;
+  margin: 0;
+  color: var(--mut);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.note svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.result:empty {
+  display: none;
+}
+
+.warn {
+  color: var(--warn-text);
+}
+
+.bad {
+  color: var(--bad);
+}
+
+.empty {
+  margin: 0;
+  padding: 12px 0;
+  color: var(--mut);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.link {
+  min-height: 44px;
+  margin-left: -4px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: none;
+  color: var(--brand);
+  font: 600 0.875rem var(--font-sans);
+  cursor: pointer;
+  text-decoration: none;
+}
+
+/* A wide card on a dashboard shows two beside each other. */
+@container (min-width: 620px) {
+  .columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 32px;
+  }
+
+  .columns > .row:nth-child(2) {
+    border-top: 0;
+  }
+}
+
+.warnings {
+  display: grid;
+  gap: 12px;
+  margin: 20px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.warnings li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.warnings svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--warn-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .holding .ring {
+    --held: 100%;
+    transition: none;
+  }
+}
+
+/* The owner's setup, test and rights ------------------------------------------------------------------------------- */
+
+.para {
+  margin: 0 0 10px;
+  color: var(--ink2);
+  font-size: 0.903rem;
+  line-height: 1.5;
+}
+
+.sub {
+  margin: 18px 0 6px;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.problem {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 10px 0 0;
+  color: var(--warn-text);
+  font-size: 0.903rem;
+  line-height: 1.45;
+}
+
+.problem svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.rowActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.small {
+  min-height: 44px;
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button);
+  background: var(--sf2);
+  color: var(--ink);
+  font: 600 0.875rem / 1.25 var(--font-sans);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.small:hover {
+  background: var(--sel);
+}
+
+.smallPrimary {
+  border-color: var(--btn);
+  background: var(--btn);
+  color: var(--btnfg);
+}
+
+.smallPrimary:hover {
+  background: var(--ink2);
+  color: var(--bg);
+}
+
+.small:focus-visible,
+.fold:focus-visible,
+.pair button:focus-visible,
+.select select:focus-visible,
+.picks select:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.choiceLine {
+  display: block;
+  margin-top: 1px;
+  color: var(--mut);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
+.select select,
+.picks select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--sf);
+  color: var(--ink);
+  font: 400 0.9375rem var(--font-sans);
+  text-overflow: ellipsis;
+}
+
+.select select:disabled,
+.picks select:disabled {
+  color: var(--mut);
+}
+
+.picks {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.picks select {
+  width: auto;
+  max-width: 100%;
+}
+
+.now {
+  margin-top: -8px;
+}
+
+.sense {
+  margin-bottom: 14px;
+}
+
+.two {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 14px;
+  margin-bottom: 10px;
+  font-size: 0.903rem;
+}
+
+.pair {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.pair button {
+  min-width: 64px;
+  min-height: 44px;
+  padding: 6px 14px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--sf);
+  color: var(--ink);
+  font: 600 0.875rem var(--font-sans);
+  cursor: pointer;
+}
+
+.pair button[aria-checked="true"] {
+  border-color: var(--btn);
+  background: var(--btn);
+  color: var(--btnfg);
+}
+
+.fold {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 48px;
+  margin: 6px 0;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  color: var(--ink);
+  font: 700 1rem var(--font-sans);
+  cursor: pointer;
+}
+
+.foldIcon {
+  color: var(--mut);
+  transition: transform 150ms ease;
+}
+
+.foldOpen {
+  transform: rotate(180deg);
+}
+
+.usedBy ul {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.usedBy .link {
+  display: inline-flex;
+  align-items: center;
+}
+
+.step {
+  margin: 14px 0 10px;
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.waiting {
+  margin: 0;
+  color: var(--mut);
+  font-size: 0.903rem;
+}
+
+.seen {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--mut);
+  font-size: 0.875rem;
+}
+
+.seen li {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.seen svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--ok-text);
+}
+
+.seen small {
+  flex: none;
+  margin-left: auto;
+  color: var(--ok-text);
+}
+
+.ended {
+  color: var(--mut);
+  text-decoration: none;
+}
+
+.ask {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-card);
+  background: var(--sf2);
+}
+
+.ask p {
+  margin: 0;
+  font-size: 0.903rem;
+  line-height: 1.5;
+}
+
+/* The door's own page ---------------------------------------------------------------------------------------------- */
+
+.pad {
+  padding: 18px 20px;
+}
+
+.big {
+  display: grid;
+  gap: 14px;
+}
+
+.scene {
+  width: min(260px, 100%);
+  margin: 0 auto;
+}
+
+.scene [data-part="frame"] {
+  fill: var(--line2);
+}
+
+.scene [data-part="beyond"] {
+  fill: var(--sf2);
+}
+
+.scene [data-part="door"] {
+  fill: var(--ink2);
+}
+
+.scene [data-unknown] {
+  fill: none;
+  stroke: var(--mut);
+  stroke-dasharray: 5 4;
+  stroke-width: 1.5;
+}
+
+.scene text {
+  fill: var(--mut);
+  font: 600 24px var(--font-sans);
+}
+
+.bigWord {
+  margin: 0;
+  font-size: 1.625rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+[data-tone="open"] .bigWord {
+  color: var(--warn-text);
+}
+
+[data-tone="bad"] .bigWord {
+  color: var(--bad);
+}
+
+[data-tone="unknown"] .bigWord {
+  color: var(--ink2);
+}
+
+.bigLine {
+  margin: 2px 0 0;
+  color: var(--mut);
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  color: var(--mut);
+  font-size: 0.875rem;
+}
+
+.cardTitle {
+  margin: 0 0 4px;
+  font-size: 1.03125rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.history {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 16px;
+  padding: 10px 0;
+  font-size: 0.9375rem;
+}
+
+.history li + li {
+  border-top: 1px solid var(--line);
+}
+
+.history small {
+  display: block;
+  font-size: 0.8125rem;
+}
+
+.history time {
+  color: var(--mut);
+  font-size: 0.8125rem;
+}
+
+/* The owner's yes to an automation that opens a gate. */
+.window {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 16px;
+  margin-bottom: 12px;
+}
+
+.time {
+  display: grid;
+  gap: 4px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.time input {
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--sf);
+  color: var(--ink);
+  font: 400 0.9375rem var(--font-sans);
+}
+
+.time input:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 2px;
+}
+
+/* On the People page. */
+.ofPerson {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  margin: 0;
+  padding: 0 20px 6px;
+  color: var(--mut);
+  font-size: 0.84375rem;
+}
+
+.window button {
+  min-width: 44px;
+  min-height: 44px;
+}

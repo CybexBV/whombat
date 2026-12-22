@@ -27,6 +27,8 @@ import {
 } from '@whombat/home-api';
 import { CALL_EXAMPLES } from '@whombat/home-api/examples';
 import { HomeBoxCallOutput } from '@whombat/protocol/session';
+import { addFakeAccessDevices, type FakeAccessSetup } from './fakeAccess';
+import { addFakeButtonDevices } from './fakeButtons';
 import { createFakeControlState, fakeControl, fakeOverride, upgradeFakeHomeToControl } from './fakeControl';
 import {
   addFakeExtraLights,
@@ -89,6 +91,10 @@ export interface FakeHomeBoxOptions {
   controlTiming?: { reportMs: number; stepMs: number };
   /** Made-up lights added to the home's own seven, for a whole house's lights page; none by default. */
   extraLights?: number;
+  /** Buttons to push and two plugs in the study (Home API 2.54, `./fakeButtons`); none by default. */
+  buttons?: boolean;
+  /** A gate, a garage door and a lock with what they are made of (`./fakeAccess`); none by default. */
+  access?: FakeAccessSetup;
   /**
    * A home nobody has set up yet: its floors and rooms, without any device or a day compared with Home Assistant, so
    * whatever it holds later is what the person added (`createFakeDeviceSetup`).
@@ -147,6 +153,8 @@ export function createFakeHomeBox(options: FakeHomeBoxOptions = {}): FakeHomeBox
 
   const homeState = createFakeHomeState(now);
   if (options.extraLights) addFakeExtraLights(homeState, options.extraLights);
+  if (options.buttons) addFakeButtonDevices(homeState);
+  if (options.access) addFakeAccessDevices(homeState, options.access);
   if (switching) upgradeFakeHomeToControl(homeState, ownerName);
   if (options.empty) {
     homeState.devices.splice(0);

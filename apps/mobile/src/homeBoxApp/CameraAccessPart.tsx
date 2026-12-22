@@ -49,11 +49,18 @@ import { MoveChip } from './moveParts';
 type O = { locale: string };
 
 /** Camera access in the open Home box's Settings, for its owner, from 2.31. */
-export function HomeCameraAccessPart({ here }: { here: HomeBoxHere }) {
+export function HomeCameraAccessPart({
+  here,
+  camera = null,
+}: {
+  here: HomeBoxHere;
+  /** A camera just connected, whose form opens filled in. */
+  camera?: string | null;
+}) {
   const place = useHomeCamerasPlace(here);
   const { rawLocale } = useI18n();
   const o = useMemo(() => ({ locale: rawLocale }), [rawLocale]);
-  return place ? <CameraAccess place={place} o={o} /> : null;
+  return place ? <CameraAccess place={place} o={o} camera={camera} /> : null;
 }
 
 /** What the change says, once: given, revoked, refused, lost or failed. */
@@ -76,7 +83,7 @@ function changeText(s: HomeCameraAccessChange, o: O, names: ReadonlyMap<string, 
   }
 }
 
-function CameraAccess({ place, o }: { place: HomeCamerasPlace; o: O }) {
+function CameraAccess({ place, o, camera }: { place: HomeCamerasPlace; o: O; camera: string | null }) {
   const theme = useTheme();
   const w = useMemo(() => homeCamerasWords(o.locale), [o.locale]);
   const access = homeCamerasAccess(place.version, place);
@@ -91,7 +98,9 @@ function CameraAccess({ place, o }: { place: HomeCamerasPlace; o: O }) {
     enabled: shown,
   });
   const change = useHomeCameraAccessChange(place.app, place.box);
-  const [form, setForm] = useState(false);
+  const [form, setForm] = useState(camera !== null);
+  /** Filled in once: closing the form and opening it again starts empty, as always. */
+  const [first, setFirst] = useState(camera);
   const names = useMemo(
     () => new Map((cams.rows ?? []).map((r) => [homeCameraKey(r), r.name] as const)),
     [cams.rows],
@@ -213,7 +222,11 @@ function CameraAccess({ place, o }: { place: HomeCamerasPlace; o: O }) {
           revision={list.revision}
           cameras={cams.rows ?? []}
           change={change}
-          onClose={() => setForm(false)}
+          camera={first}
+          onClose={() => {
+            setForm(false);
+            setFirst(null);
+          }}
         />
       ) : null}
     </Card>
@@ -227,6 +240,7 @@ function GrantForm({
   revision,
   cameras,
   change,
+  camera,
   onClose,
 }: {
   place: HomeCamerasPlace;
@@ -235,12 +249,13 @@ function GrantForm({
   revision: number | null;
   cameras: readonly { source: string; camera: string; name: string }[];
   change: ReturnType<typeof useHomeCameraAccessChange>;
+  camera: string | null;
   onClose: () => void;
 }) {
   const theme = useTheme();
   const people = useHomePeople(place.app, true);
   const options = useMemo(() => homeCameraGrantPeople(people.data, o), [people.data, o]);
-  const [draft, setDraft] = useState<HomeCameraGrantDraft>(HOME_CAMERA_GRANT_EMPTY);
+  const [draft, setDraft] = useState<HomeCameraGrantDraft>({ ...HOME_CAMERA_GRANT_EMPTY, camera });
   const [tried, setTried] = useState(false);
   const choice = homeCameraGrantChoice(draft, cameras, people.data?.people ?? []);
   const outcome = changeText(change.state, o, new Map());

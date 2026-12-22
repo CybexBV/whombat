@@ -24,6 +24,8 @@ import {
   homeEnergyPeriodView,
   homeEnergyPricesWords,
   homeEnergyRoleSetting,
+  homeEnergySetupSpoken,
+  homeEnergySetupWords,
   homeEnergySourceRows,
   homeEnergySpoken,
   homeEnergyStep,
@@ -321,6 +323,7 @@ export function EnergySettings({
       className={contract && priceStyles.settings}
     >
       <ModalTitle>{ew.title}</ModalTitle>
+      <EnergySetupLink o={o} onClose={onClose} />
       {contract ? (
         <SegmentedControl
           className={priceStyles.tabs}
@@ -358,6 +361,23 @@ export function EnergySettings({
         ) : null}
       </div>
     </Modal>
+  );
+}
+
+/** From 2.56: what Home may do with all this has a page of its own. */
+function EnergySetupLink({ o, onClose }: { o: HomeViewOptions; onClose: () => void }) {
+  const here = useHomeBoxHere();
+  if (!here || !homeEnergySetupSpoken(here.version)) return null;
+  return (
+    <Link
+      to={`${here.base}/energy/setup` as never}
+      className={cx(styles.btn, en.setupLink)}
+      onClick={onClose}
+      data-home-energy-settings-setup=""
+    >
+      {homeEnergySetupWords(o.locale).settingsLink}
+      <Icon icon={ChevronRight} size={16} />
+    </Link>
   );
 }
 

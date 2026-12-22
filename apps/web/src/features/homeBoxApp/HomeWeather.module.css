@@ -1,0 +1,108 @@
+/* The Weather page's own drawings: the square, a roof's tilt and its direction. The fields are HomeConnections'. */
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 14px 20px;
+}
+
+.map {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+
+.square {
+  width: 100%;
+  max-width: 320px;
+}
+
+.cell {
+  fill: var(--sf2);
+  stroke: var(--line);
+}
+
+.own {
+  fill: color-mix(in srgb, var(--brand) 18%, var(--sf));
+  stroke: var(--brand);
+  stroke-width: 2;
+}
+
+.degrees {
+  fill: var(--ink2);
+  font: 500 12px var(--font-mono);
+}
+
+.panel {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 14px 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.panel legend {
+  float: left;
+  width: 100%;
+}
+
+.panel legend + * {
+  clear: both;
+}
+
+.dial {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.dial > div {
+  flex: 1;
+}
+
+.drawing {
+  flex: none;
+  width: 48px;
+  height: 48px;
+}
+
+.ground,
+.ring {
+  fill: none;
+  stroke: var(--line2);
+  stroke-width: 2;
+}
+
+.pane {
+  stroke: var(--brand);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+
+.needle {
+  fill: var(--brand);
+}
+
+.expect {
+  display: grid;
+  gap: 4px;
+}
+
+.save {
+  position: sticky;
+  z-index: 1;
+  bottom: 12px;
+  display: grid;
+  gap: 10px;
+  padding: 14px 18px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+  box-shadow: var(--shadow-card, none);
+}
+
+.save p {
+  margin: 0;
+}

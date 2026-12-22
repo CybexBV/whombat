@@ -52,6 +52,7 @@ import {
   ChevronRight,
   ChevronsUpDown,
   ChevronUp,
+  DoorClosed,
   Fan,
   Flame,
   Lightbulb,
@@ -67,6 +68,7 @@ import {
 } from '../../ui/icons';
 import { Sheet, SheetScrollView } from '../../ui/sheet';
 import { Touchable } from '../../ui/Touchable';
+import { AccessRows } from './access/AccessRow';
 import { type HomeControls, HomeDeviceRow, HomeRowNote, HomeSlider, ValueBlock, WaitMark } from './controls';
 import { DashSparkLine } from './dashboards/parts';
 import { buttonLines, HomeDot } from './parts';
@@ -555,6 +557,7 @@ export function useRoomCardOrder(store: KeyValueStore | null = orderStore()) {
 /* The cards ----------------------------------------------------------------------------------------------------- */
 
 const CARD_ICONS: Record<HomeRoomCardKind, LucideIcon> = {
+  access: DoorClosed,
   thermostat: Thermometer,
   blinds: Blinds,
   lights: Lightbulb,
@@ -857,6 +860,8 @@ function CardBody({
       onOpen={() => onOpen(r.id)}
     />
   );
+  if (card.kind === 'access')
+    return <AccessRows devices={card.rows.map((r) => r.id)} names={card.rows} onOpen={onOpen} />;
   if (card.kind === 'thermostat') {
     return (
       <View>

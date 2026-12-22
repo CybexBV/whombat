@@ -5,6 +5,7 @@
  * chosen for them. Every change names the revision the owner saw; a refusal or a lost answer reads the list again and
  * nothing is sent again by itself. Changes need the home network or the box's own Link; elsewhere the list says so.
  */
+import { useLocation } from '@tanstack/react-router';
 import type { HomeViewOptions } from '@whombat/client/home-box';
 import {
   CAMERA_MEDIA_OPS,
@@ -52,10 +53,12 @@ import {
 } from './householdParts';
 
 /** Camera access in the open Home box's Settings, for its owner, from 2.31. */
+/** `location.state.homeCameraAccess`: a camera just connected, whose form opens filled in. */
 export function HouseholdCameraAccessHere() {
+  const camera = useLocation({ select: (l) => l.state.homeCameraAccess ?? null });
   const place = useHomeCamerasPlace();
   const o = useHouseholdOptions();
-  return place ? <HouseholdCameraAccess place={place} o={o} /> : null;
+  return place ? <HouseholdCameraAccess key={camera ?? ''} place={place} o={o} camera={camera} /> : null;
 }
 
 /** What the change says, once, as the list's notice. */
@@ -78,7 +81,15 @@ function changeText(s: HomeCameraAccessChange, o: HomeViewOptions, names: Readon
   }
 }
 
-export function HouseholdCameraAccess({ place, o }: { place: HomeCamerasPlace; o: HomeViewOptions }) {
+export function HouseholdCameraAccess({
+  place,
+  o,
+  camera = null,
+}: {
+  place: HomeCamerasPlace;
+  o: HomeViewOptions;
+  camera?: string | null;
+}) {
   const w = useMemo(() => homeCamerasWords(o.locale), [o.locale]);
   const access = homeCamerasAccess(place.version, place);
   const shown = access.view === 'shown' && access.owner;
@@ -92,7 +103,9 @@ export function HouseholdCameraAccess({ place, o }: { place: HomeCamerasPlace; o
     enabled: shown,
   });
   const change = useHomeCameraAccessChange(place.app, place.box);
-  const [form, setForm] = useState(false);
+  const [form, setForm] = useState(camera !== null);
+  /** Filled in once: closing the form and opening it again starts empty, as always. */
+  const [first, setFirst] = useState(camera);
   const giveRef = useRef<HTMLButtonElement>(null);
   const { said, say } = useAnnouncer();
   const names = useMemo(
@@ -202,7 +215,7 @@ export function HouseholdCameraAccess({ place, o }: { place: HomeCamerasPlace; o
           </MoreButton>
         ) : null}
       </Card>
-      {form ? (
+      {form && may ? (
         <GrantSheet
           place={place}
           o={o}
@@ -210,7 +223,11 @@ export function HouseholdCameraAccess({ place, o }: { place: HomeCamerasPlace; o
           cameras={cams.rows ?? []}
           change={change}
           returnTo={giveRef}
-          onClose={() => setForm(false)}
+          camera={first}
+          onClose={() => {
+            setForm(false);
+            setFirst(null);
+          }}
         />
       ) : null}
       <Announcer said={said} />
@@ -225,6 +242,7 @@ function GrantSheet({
   cameras,
   change,
   returnTo,
+  camera,
   onClose,
 }: {
   place: HomeCamerasPlace;
@@ -233,6 +251,7 @@ function GrantSheet({
   cameras: readonly { source: string; camera: string; name: string }[];
   change: ReturnType<typeof useHomeCameraAccessChange>;
   returnTo: RefObject<HTMLButtonElement | null>;
+  camera: string | null;
   onClose: () => void;
 }) {
   const w = useMemo(() => homeCamerasWords(o.locale), [o.locale]);
@@ -240,7 +259,7 @@ function GrantSheet({
   const streamLine = homeCameraGrantStreamText(homeCamerasAccess(place.version, place), o);
   const people = useHomePeople(place.app, true);
   const options = useMemo(() => homeCameraGrantPeople(people.data, o), [people.data, o]);
-  const [draft, setDraft] = useState<HomeCameraGrantDraft>(HOME_CAMERA_GRANT_EMPTY);
+  const [draft, setDraft] = useState<HomeCameraGrantDraft>({ ...HOME_CAMERA_GRANT_EMPTY, camera });
   const [tried, setTried] = useState(false);
   const id = useId();
   const choice = homeCameraGrantChoice(draft, cameras, people.data?.people ?? []);

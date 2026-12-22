@@ -30,6 +30,7 @@ import {
   youView,
 } from '@whombat/client/home-box-app';
 import {
+  useEventsSetup,
   useHomeInviteChanges,
   useHomeInvites,
   useHomeJoins,
@@ -40,11 +41,12 @@ import {
   useHomePortrait,
 } from '@whombat/client/home-box-app/react';
 import { Image } from 'expo-image';
-import { useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Share, Switch, View } from 'react-native';
 import { useI18n, useMobileT } from '../i18n';
 import { ErrorLine, Field } from '../managed/ui';
 import { useAppNavigation } from '../navigation/appNavigation';
+import { AccessOfPerson } from '../screens/homeBox/access/AccessOfPerson';
 import { PortraitPicker, usePortraitDraft } from '../screens/homeBox/dashboards/PeopleSharing';
 import { SettingsPage } from '../settings/SettingsPageFrame';
 import { Text } from '../theme/Text';
@@ -56,6 +58,7 @@ import { Sheet, SheetScrollView } from '../ui/sheet';
 import { switchColors } from '../ui/switchColors';
 import { useHomeAlarmPlace } from './alarmHere';
 import { HomeConnectionLine } from './ConnectionLine';
+import { HomePresenceSetup } from './HomeEventsSetup';
 import { type HomeBoxHere, useHomeBoxScope } from './here';
 import {
   Choices,
@@ -110,6 +113,8 @@ function People({ here }: { here: HomeBoxHere }) {
   const people = useHomePeople(here.app);
   const joins = useHomeJoins(here.app, decide);
   const invites = useHomeInvites(here.app, decide);
+  // Which device may say someone is home (2.60). Only the owner's own reads, and nothing on an older box.
+  const events = useEventsSetup(decide ? here : null);
   const mine = useHomeMeChanges(here.app);
   const theirs = useHomePeopleChanges(here.app);
   const inviting = useHomeInviteChanges(here.app);
@@ -231,6 +236,11 @@ function People({ here }: { here: HomeBoxHere }) {
                 key={p.person}
                 person={p}
                 first={i === 0}
+                presence={
+                  events.ready ? (
+                    <HomePresenceSetup here={here} setup={events} person={p.person} name={p.name} o={o} />
+                  ) : null
+                }
                 decide={decide}
                 jobs={theirs.jobs}
                 onJob={setJobs}
@@ -621,6 +631,7 @@ function WayRow({
 function PersonRow({
   person,
   first,
+  presence,
   decide,
   jobs,
   onJob,
@@ -630,6 +641,8 @@ function PersonRow({
 }: {
   person: PersonView;
   first: boolean;
+  /** Which device says they are home (2.60); the owner's own. */
+  presence: ReactNode;
   decide: boolean;
   jobs: Jobs;
   onJob: (way: string, jobs: WayRowView['jobs'], job: string, on: boolean) => void;
@@ -698,6 +711,8 @@ function PersonRow({
           ))}
         </View>
       ) : null}
+      {presence ? <View style={{ paddingHorizontal: 16, paddingBottom: 14 }}>{presence}</View> : null}
+      <AccessOfPerson person={person.person} />
     </View>
   );
 }

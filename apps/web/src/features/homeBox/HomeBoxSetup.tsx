@@ -65,6 +65,7 @@ import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useHomeApi, useHomeBase, useHomeBoxHere } from '../homeBoxApp/context';
 import styles from './HomeBox.module.css';
 import { HomeBrandMark } from './HomeBrandMark';
+import { useWaterPause } from './HomeWaterPause';
 
 const fill = (text: string, vars: Record<string, string>) =>
   text.replace(/\{(\w+)\}/g, (all, key: string) => vars[key] ?? all);
@@ -77,7 +78,8 @@ function useOptions(): HomeViewOptions {
 
 /**
  * The owner's Control switch: on while control works, off pauses all control at once. It acts at once, both ways,
- * without asking: it is the stop for when something goes wrong. `rules`: the Home box runs automations, which a pause
+ * without asking: it is the stop for when something goes wrong. Only while real water runs it asks to stop that first,
+ * since a pause holds back that stop too. `rules`: the Home box runs automations, which a pause
  * stops too.
  */
 export function ControlRow({
@@ -93,6 +95,8 @@ export function ControlRow({
   const set = useHomePauseSet(api);
   const toast = useToast();
   const w = useLocaleWords(homeBoxWords);
+  const change = (paused: boolean) => set.mutate(paused, { onError: () => toast.show(w.control.failed) });
+  const water = useWaterPause(() => change(true));
   const labelId = useId();
   const view = homeControlSettingView(pause.data, me, { locale: currentLocale(), rules });
   // Paused for Shadow says so: turning control on there is the first step of Take over.
@@ -124,9 +128,10 @@ export function ControlRow({
         checked={view.on}
         disabled={!pause.data || set.isPending}
         aria-labelledby={labelId}
-        onCheckedChange={(on) => set.mutate(!on, { onError: () => toast.show(w.control.failed) })}
+        onCheckedChange={(on) => (on ? change(false) : void water.ask())}
         data-home-box-control=""
       />
+      {water.question}
     </div>
   );
 }

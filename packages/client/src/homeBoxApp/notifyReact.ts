@@ -5,9 +5,11 @@
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { HomeCallInput, HomeCallOutput, NotifySettings } from '@whombat/home-api/v2';
+import { useSyncExternalStore } from 'react';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { QUERY_ROOT } from '../query/keys';
 import type { HomeAppApi } from './api';
+import { homeNotifyTestOf, homeNotifyTests, sendHomeNotifyTest } from './notifyTest';
 import { homeAppQueryKey } from './reactBase';
 
 const unreachable = () => new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() });
@@ -75,6 +77,15 @@ export function useHomeNotifyRemove(api: HomeAppApi | null) {
     onSettled: () =>
       void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox', { call: 'notify.devices' }] }),
   });
+}
+
+/** Testing this phone or browser: what became of the last test, and one more. */
+export function useHomeNotifyTest(api: HomeAppApi | null, box: string) {
+  useSyncExternalStore(homeNotifyTests.subscribe, homeNotifyTests.version, homeNotifyTests.version);
+  return {
+    test: homeNotifyTestOf(box),
+    send: () => (api ? sendHomeNotifyTest(api, box) : Promise.resolve()),
+  };
 }
 
 /** One registration, never an optimistic change to the whole person's settings. */

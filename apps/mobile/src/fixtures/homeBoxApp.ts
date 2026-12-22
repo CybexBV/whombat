@@ -63,6 +63,8 @@ export function demoHomeApp(whombatName = 'Home Whombat'): FakeHomeApp {
     via: { device: DEMO_WHOMBAT, name: whombatName },
     migration: 'not_started',
     household: 'ready',
+    // A gate, a garage door and a lock to open, close and set up; the demo is at home.
+    access: {},
   });
   return app;
 }

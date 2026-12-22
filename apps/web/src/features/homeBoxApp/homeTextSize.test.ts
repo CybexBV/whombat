@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const FEATURES = resolve(import.meta.dirname, '..');
-const HOME = ['homeBox', 'homeBoxApp', 'homeCharger', 'homeDashboards'];
+const HOME = ['homeAccess', 'homeBox', 'homeBoxApp', 'homeCharger', 'homeDashboards', 'homeEnergy'];
 
 /** Every size a stylesheet writes in px or rem that is under 12px; 0 hides a word beside its icon. */
 function tooSmall(css: string): string[] {

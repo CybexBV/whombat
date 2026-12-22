@@ -592,6 +592,47 @@ describe('your phones and browsers on the web', () => {
     ]);
   });
 
+  it('sends this browser a test, asks whether it rang, and says it arrived only once its own message came', async () => {
+    const ref = 'dGVzdC1vZi10aGlzLWJyb3';
+    const worker = new EventTarget();
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: worker });
+    try {
+      const box = homeBox({
+        'notify.devices': () => ({ devices: [browser], link: true }),
+        'notify.settings': () => settings,
+        'notify.test': () => ({ status: 'sent', ref }),
+      });
+      const here = hereOf(box.app, { version: { major: 2, minor: 59 } as typeof V30 });
+      show(<HomeNotifySection scope="web" here={here} home="Alder Court" />);
+      const row = await found('[data-home-notify-row="test"]');
+      expect(box.of('notify.test')).toEqual([]);
+      fireEvent.click(within(row).getByRole('button', { name: NW.test.go }));
+      await waitFor(() => expect(row.textContent).toContain(NW.test.sent));
+      const shown = (of: string) =>
+        act(
+          () => void worker.dispatchEvent(new MessageEvent('message', { data: { type: 'shown', ref: of } })),
+        );
+      shown('YW5vdGhlci1tZXNzYWdlLWF');
+      expect(row.textContent).not.toContain(NW.test.arrived.browser);
+      shown(ref);
+      await waitFor(() => expect(row.textContent).toContain(NW.test.arrived.browser));
+      expect(box.of('notify.test')).toHaveLength(1);
+    } finally {
+      Reflect.deleteProperty(navigator, 'serviceWorker');
+    }
+  });
+
+  it('has no test on an older Home box', async () => {
+    const box = homeBox({
+      'notify.devices': () => ({ devices: [browser], link: true }),
+      'notify.settings': () => settings,
+    });
+    const here = hereOf(box.app, { version: { major: 2, minor: 58 } as typeof V30 });
+    show(<HomeNotifySection scope="web" here={here} home="Alder Court" />);
+    await found('[data-home-notify-here]');
+    expect(document.querySelector('[data-home-notify-row="test"]')).toBeNull();
+  });
+
   it('names the app of each, marks this browser, and says why messages may come twice', async () => {
     section({ devices: [browser, phone] });
     const row = await found('[data-home-notify-device="way_phone"]');

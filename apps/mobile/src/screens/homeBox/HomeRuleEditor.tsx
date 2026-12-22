@@ -10,7 +10,8 @@
  * light's step may fade and keep a lowest level, where the Home box and that light take them (`rules.lighting`'s
  * options); a rule that has them keeps them exactly. From 2.40 a scene may also hold up to eight player and screen steps,
  * kept exactly as the scene has them; once saved, the page says whether they wait for approval and offers owners and
- * admins their review and grant (`HomeSceneMediaEditor.tsx`).
+ * admins their review and grant (`HomeSceneMediaEditor.tsx`). From 2.54 an automation may start on any button and switch a
+ * room off (`HomeRuleEditorButtons.tsx`).
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
@@ -28,9 +29,11 @@ import {
   homeDraftSetNames,
   homeEditorRooms,
   homeFormProblemsAt,
+  homeFormWithButton,
   homeIncidentAlertsSpoken,
   homeMediaSceneWords,
   homeNewRuleForm,
+  homeNoDoor,
   homeRuleEditable,
   homeRuleEditorWords,
   homeRuleFormOf,
@@ -45,8 +48,10 @@ import {
   homeGroupStepsForm,
   homeGroupStepsNote,
   homeOperationLookAgain,
+  type KnxButtonStart,
 } from '@whombat/client/home-box-app';
 import {
+  useHomeButtonStartTaken,
   useHomeDraft,
   useHomeGroupStepsTaken,
   useHomeLightOptions,
@@ -57,6 +62,8 @@ import {
   useHomeSceneSave,
   useHomeScenes,
   useRoutineRequest,
+  useRulePrice,
+  useRulePriceChoices,
 } from '@whombat/client/home-box-app/react';
 import { type ReactNode, useMemo, useState } from 'react';
 import { Alert, View } from 'react-native';
@@ -69,6 +76,7 @@ import { useTheme } from '../../theme/theme';
 import { FormField } from '../../ui/formField';
 import { Plus, X } from '../../ui/icons';
 import { Touchable } from '../../ui/Touchable';
+import { OpenConnectors, RuleSelf } from './HomeRuleEditorButtons';
 import { RuleEventNote, useRuleEditorChoices, useRuleEventNotes } from './HomeRuleEditorChoices';
 import {
   EditorPage,
@@ -91,6 +99,7 @@ import {
   ValueChoice,
   WhenRows,
 } from './HomeRuleEditorParts';
+import { PriceNotSaved, RulePriceHere } from './HomeRuleEditorPrice';
 import { SceneMediaCard, SceneMediaSaved } from './HomeSceneMediaEditor';
 import {
   HomeDraftOperationsCard,
@@ -114,14 +123,28 @@ export function HomeRuleEditScreen({ navigation, route }: RuleProps) {
   const rules = useHomeRulesHere();
   const rule = route.params?.rule ?? null;
   const detail = useHomeRule(rules?.app ?? null, rule, !!rules && rule !== null);
-  const { choices, values } = useRuleEditorChoices(rules, useHomeEditorChoices(rules), rawLocale);
+  const { choices: own, values } = useRuleEditorChoices(rules, useHomeEditorChoices(rules), rawLocale);
+  // The electricity price as a condition, with the owner's limit (2.60).
+  const { choices, setup: prices } = useRulePriceChoices(rules?.scope ?? null, own, rawLocale);
   const notes = useRuleEventNotes(values, rule, rawLocale);
   const goBack = () => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Tabs'));
   // Steps a group handed over for a new automation, taken once for this Home box and this owner.
   const scope = rules?.scope ?? null;
   const you = scope?.state.phase === 'open' ? (scope.state.you as { person?: string } | null) : null;
   const fromGroup = useHomeGroupStepsTaken({ box: scope?.box, person: you?.person }, rule === null);
+  // The button a button's page starts a new automation with.
+  const fromButton = useHomeButtonStartTaken(scope?.box, rule === null);
   const d = rule ? (detail.data ?? null) : null;
+  const box = scope?.box;
+  const openConnectors = box
+    ? (addKnxButton: KnxButtonStart) =>
+        navigation.push('HomeBoxSettings', {
+          box,
+          section: 'connectors',
+          back: w.rule.newTitle,
+          addKnxButton,
+        })
+    : null;
   const back = route.params?.back ?? (d ? d.name : w.rule.back);
   const title = d ? homeFill(w.rule.editTitle, { name: d.name }) : w.rule.newTitle;
   const page = (children: ReactNode) => (
@@ -135,29 +158,40 @@ export function HomeRuleEditScreen({ navigation, route }: RuleProps) {
   if (d && !homeRuleEditable(d)) return page(<Notice text={w.refused.notEditable} />);
   if (!rules || !choices || (rule && !d))
     return page(<HomeReading failed={false} onRetry={() => void detail.refetch()} />);
-  const form = d ? homeRuleFormOf(d) : fromGroup ? homeGroupStepsForm(fromGroup) : homeNewRuleForm();
+  const form = d
+    ? homeRuleFormOf(d)
+    : fromGroup
+      ? homeGroupStepsForm(fromGroup)
+      : fromButton
+        ? homeFormWithButton(homeNewRuleForm(), fromButton)
+        : homeNewRuleForm();
   if (!form) return page(<Notice text={w.rule.program} />);
   return page(
     <RuleEventNote.Provider value={notes}>
       {!d && fromGroup ? <Notice text={homeGroupStepsNote(fromGroup, { locale: rawLocale })} /> : null}
-      <RuleForm
-        key={d?.changed.at ?? 'new'}
-        initial={form}
-        rule={rule}
-        choices={choices}
-        locale={rawLocale}
-        w={w}
-        onCancel={goBack}
-        onSaved={(saved) =>
-          rule
-            ? goBack()
-            : navigation.replace('HomeRule', {
-                rule: saved,
-                ...(route.params?.back !== undefined && { back: route.params.back }),
-                ...(route.params?.homeBox !== undefined && { homeBox: route.params.homeBox }),
-              })
-        }
-      />
+      <RuleSelf.Provider value={rule}>
+        <OpenConnectors.Provider value={openConnectors}>
+          <RuleForm
+            key={d?.changed.at ?? 'new'}
+            initial={form}
+            rule={rule}
+            choices={choices}
+            prices={prices}
+            locale={rawLocale}
+            w={w}
+            onCancel={goBack}
+            onSaved={(saved) =>
+              rule
+                ? goBack()
+                : navigation.replace('HomeRule', {
+                    rule: saved,
+                    ...(route.params?.back !== undefined && { back: route.params.back }),
+                    ...(route.params?.homeBox !== undefined && { homeBox: route.params.homeBox }),
+                  })
+            }
+          />
+        </OpenConnectors.Provider>
+      </RuleSelf.Provider>
     </RuleEventNote.Provider>,
   );
 }
@@ -166,6 +200,7 @@ function RuleForm({
   initial,
   rule,
   choices,
+  prices,
   locale,
   w,
   onCancel,
@@ -174,6 +209,7 @@ function RuleForm({
   initial: HomeRuleForm;
   rule: string | null;
   choices: HomeEditorChoices;
+  prices: ReturnType<typeof useRulePriceChoices>['setup'];
   locale: string | null;
   w: EW;
   onCancel: () => void;
@@ -191,6 +227,7 @@ function RuleForm({
   const result = homeRuleInput(form, { rule, choices, minor, lights });
   const draft = useHomeDraft(r?.app ?? null, 'rules.draft', result.ok ? result.input : null);
   const save = useHomeRuleSave(r?.app ?? null);
+  const price = useRulePrice(r?.scope ?? null, prices, rule, form, locale);
   const ask = useRoutineRequest(
     !rule && r?.may ? r.app : null,
     r?.minor ?? 0,
@@ -213,214 +250,224 @@ function RuleForm({
   const names = useOperationNames(r);
   const until = form.until;
   return (
-    <RuleAlerts.Provider value={alerts}>
-      <RuleLighting.Provider value={lighting}>
-        {ask.visible && (
-          <HomeCard>
-            <View style={{ padding: 16, gap: 10 }}>
-              {!ask.editing && (
-                <>
-                  <FormField
-                    multiline
-                    label={w.request.label}
-                    placeholder={w.request.example}
-                    maxLength={300}
-                    value={ask.text}
-                    onChangeText={ask.change}
-                    testID="home-routine-request"
-                  />
-                  <Hint text={w.request.hint} />
-                </>
-              )}
-              {ask.error && <Notice text={ask.error} />}
-              {ask.lines.map((line) => (
-                <Hint text={line} key={line} />
-              ))}
-              {ask.busy && <Hint text={w.request.checking} />}
-              {ask.run && <HomeEditorButton primary label={ask.action} onPress={ask.run} />}
-              {ask.reset && !save.isPending && (
-                <HomeEditorButton label={w.request.reset} onPress={ask.reset} />
-              )}
-            </View>
-          </HomeCard>
-        )}
-        <FormField
-          label={w.rule.name}
-          value={form.name}
-          onChangeText={(name) => {
-            setNamed(true);
-            set({ name });
-          }}
-          placeholder={w.rule.namePlaceholder}
-          maxLength={80}
-          error={named && homeFormProblemsAt(shown, 'name')[0] ? w.problem.name : null}
-          testID="home-rule-name"
-        />
-        <PartCard
-          title={w.rule.when}
-          sub={w.rule.whenSub}
-          add={
-            form.when.length < HOME_RULE_LIMITS.when
-              ? () => set({ when: [...form.when, homeBlankWhen('time')] })
-              : null
-          }
-          addLabel={w.rule.addWhen}
-        >
-          {form.when.map((when, i) => (
-            <Part
-              // biome-ignore lint/suspicious/noArrayIndexKey: a start has no id of its own.
-              key={i}
-              first={i === 0}
-              kinds={kinds.when}
-              kind={when.on}
-              kindWords={w.when}
-              onKind={(k) => set({ when: replace(form.when, i, homeBlankWhen(k, form)) })}
-              problems={homeFormProblemsAt(shown, `when.${i}`)}
-              onRemove={
-                form.when.length > 1 ? () => set({ when: form.when.filter((_, n) => n !== i) }) : undefined
-              }
-              w={w}
-            >
-              <WhenRows
-                when={when}
-                onChange={(next) => set({ when: replace(form.when, i, next) })}
-                choices={choices}
-                w={w}
-                locale={locale}
-              />
-            </Part>
-          ))}
-        </PartCard>
-        <PartCard
-          title={w.rule.onlyIf}
-          sub={w.rule.onlyIfSub}
-          add={
-            form.onlyIf.length < HOME_RULE_LIMITS.onlyIf
-              ? () => set({ onlyIf: [...form.onlyIf, homeBlankIf('value')] })
-              : null
-          }
-          addLabel={w.rule.addIf}
-        >
-          {form.onlyIf.length === 0 ? <Hint text={w.rule.onlyIfNone} /> : null}
-          {form.onlyIf.map((cond, i) => (
-            <IfPart
-              // biome-ignore lint/suspicious/noArrayIndexKey: a condition has no id of its own.
-              key={i}
-              first={i === 0}
-              cond={cond}
-              onChange={(next) => set({ onlyIf: replace(form.onlyIf, i, next) })}
-              onRemove={() => set({ onlyIf: form.onlyIf.filter((_, n) => n !== i) })}
-              problems={homeFormProblemsAt(shown, `onlyIf.${i}`)}
-              choices={choices}
-              w={w}
-              locale={locale}
-            />
-          ))}
-        </PartCard>
-        <PartCard
-          title={w.rule.do}
-          sub={w.rule.doSub}
-          add={
-            form.do.length < HOME_RULE_LIMITS.do ? () => set({ do: [...form.do, homeBlankDo('set')] }) : null
-          }
-          addLabel={w.rule.addDo}
-        >
-          <Steps
-            steps={form.do}
-            onChange={(steps) => set({ do: steps })}
-            at="do"
-            problems={shown}
-            choices={choices}
-            w={w}
-            locale={locale}
+    <RulePriceHere.Provider value={price}>
+      <RuleAlerts.Provider value={alerts}>
+        <RuleLighting.Provider value={lighting}>
+          {ask.visible && (
+            <HomeCard>
+              <View style={{ padding: 16, gap: 10 }}>
+                {!ask.editing && (
+                  <>
+                    <FormField
+                      multiline
+                      label={w.request.label}
+                      placeholder={w.request.example}
+                      maxLength={300}
+                      value={ask.text}
+                      onChangeText={ask.change}
+                      testID="home-routine-request"
+                    />
+                    <Hint text={w.request.hint} />
+                  </>
+                )}
+                {ask.error && <Notice text={ask.error} />}
+                {ask.lines.map((line) => (
+                  <Hint text={line} key={line} />
+                ))}
+                {ask.busy && <Hint text={w.request.checking} />}
+                {ask.run && <HomeEditorButton primary label={ask.action} onPress={ask.run} />}
+                {ask.reset && !save.isPending && (
+                  <HomeEditorButton label={w.request.reset} onPress={ask.reset} />
+                )}
+              </View>
+            </HomeCard>
+          )}
+          <FormField
+            label={w.rule.name}
+            value={form.name}
+            onChangeText={(name) => {
+              setNamed(true);
+              set({ name });
+            }}
+            placeholder={w.rule.namePlaceholder}
+            maxLength={80}
+            error={named && homeFormProblemsAt(shown, 'name')[0] ? w.problem.name : null}
+            testID="home-rule-name"
           />
-        </PartCard>
-        <PartCard
-          title={w.rule.until}
-          sub={w.rule.untilSub}
-          add={
-            until
-              ? until.do.length < HOME_RULE_LIMITS.do
-                ? () => set({ until: { ...until, do: [...until.do, homeBlankDo('set')] } })
+          <PartCard
+            title={w.rule.when}
+            sub={w.rule.whenSub}
+            add={
+              form.when.length < HOME_RULE_LIMITS.when
+                ? () => set({ when: [...form.when, homeBlankWhen('time')] })
                 : null
-              : () => set({ until: { when: homeBlankWhen('value'), do: [homeBlankDo('set')] } })
-          }
-          addLabel={until ? w.rule.addDo : w.rule.addUntil}
-        >
-          {until ? (
-            <>
+            }
+            addLabel={w.rule.addWhen}
+          >
+            {form.when.map((when, i) => (
               <Part
-                first
+                // biome-ignore lint/suspicious/noArrayIndexKey: a start has no id of its own.
+                key={i}
+                first={i === 0}
                 kinds={kinds.when}
-                kind={until.when.on}
+                kind={when.on}
                 kindWords={w.when}
-                onKind={(k) => set({ until: { ...until, when: homeBlankWhen(k, form) } })}
-                problems={homeFormProblemsAt(shown, 'until.when')}
-                onRemove={() => set({ until: null })}
+                onKind={(k) => set({ when: replace(form.when, i, homeBlankWhen(k, form)) })}
+                problems={homeFormProblemsAt(shown, `when.${i}`)}
+                onRemove={
+                  form.when.length > 1 ? () => set({ when: form.when.filter((_, n) => n !== i) }) : undefined
+                }
                 w={w}
               >
                 <WhenRows
-                  when={until.when}
-                  onChange={(next) => set({ until: { ...until, when: next } })}
+                  when={when}
+                  onChange={(next) => set({ when: replace(form.when, i, next) })}
                   choices={choices}
                   w={w}
                   locale={locale}
                 />
               </Part>
-              <Steps
-                steps={until.do}
-                onChange={(steps) => set({ until: { ...until, do: steps } })}
-                at="until.do"
-                problems={shown}
+            ))}
+          </PartCard>
+          <PartCard
+            title={w.rule.onlyIf}
+            sub={w.rule.onlyIfSub}
+            add={
+              form.onlyIf.length < HOME_RULE_LIMITS.onlyIf
+                ? () => set({ onlyIf: [...form.onlyIf, homeBlankIf('value')] })
+                : null
+            }
+            addLabel={w.rule.addIf}
+          >
+            {form.onlyIf.length === 0 ? <Hint text={w.rule.onlyIfNone} /> : null}
+            {form.onlyIf.map((cond, i) => (
+              <IfPart
+                // biome-ignore lint/suspicious/noArrayIndexKey: a condition has no id of its own.
+                key={i}
+                first={i === 0}
+                cond={cond}
+                onChange={(next) => set({ onlyIf: replace(form.onlyIf, i, next) })}
+                onRemove={() => set({ onlyIf: form.onlyIf.filter((_, n) => n !== i) })}
+                problems={homeFormProblemsAt(shown, `onlyIf.${i}`)}
                 choices={choices}
                 w={w}
                 locale={locale}
-                firstHasLine
               />
-            </>
-          ) : (
-            <Hint text={w.rule.untilNone} />
-          )}
-        </PartCard>
-        <Preview
-          draft={draft}
-          waiting={!result.ok}
-          sets={(dr) => homeDraftSetNames(dr.sets, choices)}
-          extra={(dr) => dr.takesOver.map((t) => t.name)}
-          note={rule ? w.preview.changeNote : w.preview.newNote}
-          choices={choices}
-          w={w}
-        />
-        {ops.spoken && r ? (
-          <HomeDraftOperationsCard rules={r} state={ops.review} again={ops.again} locale={locale} />
-        ) : null}
-        <SaveBar
-          ready={!!ready && !ask.blocked && !ops.blocked}
-          saving={save.isPending}
-          failed={failed}
-          onCancel={onCancel}
-          onSave={() => {
-            if (!ready || ops.blocked) return;
-            setFailed(null);
-            void ask.save(() =>
-              save.mutate(ops.spoken ? { draft: ready.draft, reviewed: ops.reviewed } : ready.draft, {
-                onSuccess: (saved) => onSaved(saved.rule),
-                onError: (err) => {
-                  ask.failed();
-                  const e = homeAppError(err);
-                  if (homeOperationLookAgain(e)) ops.again();
-                  setFailed(
-                    saveRefusalText(names, locale, err) ??
-                      (e ? homeDraftRefusal(e, choices, w) : w.save.failed),
-                  );
-                },
-              }),
-            );
-          }}
-          w={w}
-        />
-      </RuleLighting.Provider>
-    </RuleAlerts.Provider>
+            ))}
+          </PartCard>
+          <PartCard
+            title={w.rule.do}
+            sub={w.rule.doSub}
+            add={
+              form.do.length < HOME_RULE_LIMITS.do
+                ? () => set({ do: [...form.do, homeBlankDo('set')] })
+                : null
+            }
+            addLabel={w.rule.addDo}
+          >
+            <Steps
+              steps={form.do}
+              onChange={(steps) => set({ do: steps })}
+              at="do"
+              noDoor={homeNoDoor(form)}
+              problems={shown}
+              choices={choices}
+              w={w}
+              locale={locale}
+            />
+          </PartCard>
+          <PartCard
+            title={w.rule.until}
+            sub={w.rule.untilSub}
+            add={
+              until
+                ? until.do.length < HOME_RULE_LIMITS.do
+                  ? () => set({ until: { ...until, do: [...until.do, homeBlankDo('set')] } })
+                  : null
+                : () => set({ until: { when: homeBlankWhen('value'), do: [homeBlankDo('set')] } })
+            }
+            addLabel={until ? w.rule.addDo : w.rule.addUntil}
+          >
+            {until ? (
+              <>
+                <Part
+                  first
+                  kinds={kinds.when}
+                  kind={until.when.on}
+                  kindWords={w.when}
+                  onKind={(k) => set({ until: { ...until, when: homeBlankWhen(k, form) } })}
+                  problems={homeFormProblemsAt(shown, 'until.when')}
+                  onRemove={() => set({ until: null })}
+                  w={w}
+                >
+                  <WhenRows
+                    when={until.when}
+                    onChange={(next) => set({ until: { ...until, when: next } })}
+                    choices={choices}
+                    w={w}
+                    locale={locale}
+                  />
+                </Part>
+                <Steps
+                  steps={until.do}
+                  onChange={(steps) => set({ until: { ...until, do: steps } })}
+                  at="until.do"
+                  noDoor={homeNoDoor(form, true)}
+                  problems={shown}
+                  choices={choices}
+                  w={w}
+                  locale={locale}
+                  firstHasLine
+                />
+              </>
+            ) : (
+              <Hint text={w.rule.untilNone} />
+            )}
+          </PartCard>
+          <Preview
+            draft={draft}
+            waiting={!result.ok}
+            sets={(dr) => homeDraftSetNames(dr.sets, choices)}
+            extra={(dr) => dr.takesOver.map((t) => t.name)}
+            note={rule ? w.preview.changeNote : w.preview.newNote}
+            choices={choices}
+            w={w}
+          />
+          {ops.spoken && r ? (
+            <HomeDraftOperationsCard rules={r} state={ops.review} again={ops.again} locale={locale} />
+          ) : null}
+          <PriceNotSaved price={price} open={onSaved} />
+          <SaveBar
+            ready={!!ready && !ask.blocked && !ops.blocked && !price.blocked && !price.waiting}
+            saving={save.isPending || price.busy}
+            failed={failed}
+            onCancel={onCancel}
+            onSave={() => {
+              if (!ready || ops.blocked) return;
+              setFailed(null);
+              void ask.save(() =>
+                save.mutate(ops.spoken ? { draft: ready.draft, reviewed: ops.reviewed } : ready.draft, {
+                  onSuccess: async (saved) => {
+                    // Its price limit goes right after it. Without that the page stays, to try only the limit again.
+                    if (await price.save(saved.rule)) onSaved(saved.rule);
+                  },
+                  onError: (err) => {
+                    ask.failed();
+                    const e = homeAppError(err);
+                    if (homeOperationLookAgain(e)) ops.again();
+                    setFailed(
+                      saveRefusalText(names, locale, err) ??
+                        (e ? homeDraftRefusal(e, choices, w) : w.save.failed),
+                    );
+                  },
+                }),
+              );
+            }}
+            w={w}
+          />
+        </RuleLighting.Provider>
+      </RuleAlerts.Provider>
+    </RulePriceHere.Provider>
   );
 }
 

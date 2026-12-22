@@ -244,6 +244,7 @@ export function dashboardLibrary(
   query: string,
   widgets = true,
   layout = true,
+  access = true,
 ): { kind: DashboardSection['kind']; section: ReturnType<typeof previewSection>; newer?: true }[] {
   const { view, page } = input;
   return DASH_KINDS.flatMap((kind) => {
@@ -270,7 +271,11 @@ export function dashboardLibrary(
                 0)
     )
       return [];
-    if ((!widgets && dashIsWidgetKind(kind)) || (!layout && dashIsLayoutKind(kind)))
+    if (
+      (!widgets && dashIsWidgetKind(kind)) ||
+      (!layout && dashIsLayoutKind(kind)) ||
+      (!access && kind === 'access')
+    )
       return [{ kind, section: undefined, newer: true as const }];
     if (kind === 'climate')
       matches.sort(

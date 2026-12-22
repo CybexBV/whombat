@@ -214,6 +214,7 @@ const RUN_ICON: Record<DashRunGlyph, LucideIcon> = {
   mode: House,
   people: Users,
   alert: BellRing,
+  button: CircleDot,
   program: Zap,
 };
 

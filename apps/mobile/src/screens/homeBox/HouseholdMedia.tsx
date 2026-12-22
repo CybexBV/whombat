@@ -28,6 +28,7 @@ import { useHomeMedia, useHomeMediaAct, useHomeMediaVolumes } from '@whombat/cli
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Platform, View } from 'react-native';
 import { type HomeCamerasPlace, useHomeCamerasPlace } from '../../homeBoxApp/camerasHere';
+import { HomeAddMediaRow } from '../../homeBoxApp/HomeConnectRows';
 import { useHomeBoxScope } from '../../homeBoxApp/here';
 import { Text } from '../../theme/Text';
 import { TextInput } from '../../theme/TextInput';
@@ -132,8 +133,8 @@ export function HouseholdMedia({
         </View>
       </HouseholdCard>
     );
-  // Nothing to show until Home lists a player: no card for a home without any.
-  if (!views.length) return null;
+  // Nothing to show until Home lists a player: no card for a home without any, only the owner's way to add one.
+  if (!views.length) return rows && place.connected ? <HomeAddMediaRow what="players" /> : null;
   const shown = open ? (views.find((v) => v.key === open) ?? null) : null;
   return (
     <>

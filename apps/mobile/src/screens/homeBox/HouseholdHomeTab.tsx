@@ -22,9 +22,11 @@ import { View } from 'react-native';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { CircleAlert, CircleCheck } from '../../ui/icons';
+import { AccessLookHere } from './access/DoorsHere';
 import { LightsHero, type RoomActions, RoomGroups, useWholeHomeOff } from './dashboards/luminous';
 import { useRoomLamps } from './dashboards/useRoomLamps';
 import { HomeAlarmHere } from './HomeAlarm';
+import { HomeSafetyHere } from './HomeSafety';
 import { HomeWorkflowsCardHere } from './HomeWorkflows';
 import { HouseholdCamerasHere } from './HouseholdCameras';
 import { HouseholdMediaHere } from './HouseholdMedia';
@@ -51,11 +53,14 @@ export function HouseholdHomeTab({
   base,
   overview,
   canSwitch,
+  show,
 }: {
   base: HouseholdBase;
   /** The page's overview; without it Home lists the rooms as Around the house. */
   overview?: HouseholdOverview | undefined;
   canSwitch: boolean;
+  /** What a tapped message is about: its card comes before everything else. */
+  show?: 'alarm' | 'safety' | undefined;
 }) {
   const w = homeHouseholdWords(base.o.locale);
   const { state, input } = useHousehold(base);
@@ -81,8 +86,12 @@ export function HouseholdHomeTab({
   const shown = view && !empty ? view : null;
   // With the rooms drawn as tiles, Around the house keeps what the tiles don't say: the comfort of each room.
   const around = shown ? (live ? shown.around.filter((r) => r.to?.kind !== 'room') : shown.around) : [];
+  const toSettings = () => base.go({ kind: 'place', place: 'settings' });
+  const safety = <HomeSafetyHere key="safety" o={o} onSetup={toSettings} />;
+  const alarm = <HomeAlarmHere key="alarm" o={o} onSetup={toSettings} />;
   return (
     <View style={{ gap: 14 }}>
+      {show === 'alarm' ? alarm : show === 'safety' ? safety : null}
       <HouseholdTop base={base} state={state} w={w} stamp={view?.stamp ?? null} empty={empty} />
       {shown && (shown.attention.length > 0 || !live) ? <Hero view={shown} base={base} /> : null}
       {shown
@@ -90,6 +99,7 @@ export function HouseholdHomeTab({
             .slice(1)
             .map((notice) => <HouseholdNoticeRow key={notice.id} notice={notice} onOpen={go} />)
         : null}
+      {shown ? <AccessLookHere back={w.nav.home} /> : null}
       {live && summary ? (
         <LightsHero
           summary={summary}
@@ -114,7 +124,8 @@ export function HouseholdHomeTab({
             </HouseholdCard>
           ) : null}
           <HouseholdCamerasHere o={base.o} />
-          <HomeAlarmHere o={base.o} onSetup={() => base.go({ kind: 'place', place: 'settings' })} />
+          {show === 'safety' ? null : safety}
+          {show === 'alarm' ? null : alarm}
           <HouseholdMediaHere o={base.o} rooms={input?.rooms} />
           <HomeWorkflowsCardHere o={base.o} />
           <HouseholdCard title={w.home.upNext}>
@@ -136,7 +147,8 @@ export function HouseholdHomeTab({
       ) : (
         // Keep the independent cards available even before rooms or plans exist.
         <>
-          <HomeAlarmHere o={base.o} onSetup={() => base.go({ kind: 'place', place: 'settings' })} />
+          {show === 'safety' ? null : safety}
+          {show === 'alarm' ? null : alarm}
           <HouseholdCamerasHere o={base.o} />
           <HouseholdMediaHere o={base.o} rooms={input?.rooms} />
           <HomeWorkflowsCardHere o={base.o} />

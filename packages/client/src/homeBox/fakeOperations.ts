@@ -43,6 +43,8 @@ type Demo = {
   now(): string;
   subject(of: OperationReviewOf): Subject | undefined;
   scene(id: string): SceneRow | undefined;
+  /** What a room-off step switches off now (2.54); without it the step is said by its kind. */
+  roomOff?(room: string, what: 'lights' | 'lights_and_devices'): { device: string; control: string }[];
   issue(step: SetStep): OperationIssue['problem'] | null;
 };
 
@@ -217,6 +219,11 @@ export function createDemoOperations(demo: Demo) {
         else if (step.do === 'scene') expand(step.scene, demo.scene(step.scene)?.sets, path, when);
         else if (step.do === 'wait')
           effects.push({ ...base, kind: 'wait', for: 'time', seconds: step.seconds });
+        // A room off is each light and device it switches off now, named one by one.
+        else if (step.do === 'room_off' && demo.roomOff)
+          demo.roomOff(step.room, step.what).forEach((off, n) => {
+            write({ ...off, value: false }, `${path}.actions[${n}]`, when, null);
+          });
         else effects.push({ ...base, kind: 'other', action: step.do === 'media' ? 'media_action' : step.do });
       });
     }

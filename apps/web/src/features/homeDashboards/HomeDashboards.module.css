@@ -1407,3 +1407,8 @@ button.customise {
     grid-column: 1 / -1;
   }
 }
+
+/* Gates, garage doors and locks: their rows bring their own height. */
+.doors {
+  padding: 0 20px 8px;
+}

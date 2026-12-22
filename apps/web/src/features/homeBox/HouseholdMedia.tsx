@@ -38,6 +38,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { type RefObject, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { HomeAddMediaRow } from '../homeBoxApp/HomeConnectRows';
 import { type HomeCamerasPlace, useHomeCamerasPlace } from './HouseholdCameras';
 import c from './HouseholdMedia.module.css';
 import { Button, Card, MoreButton, Notice, Row, Sheet } from './householdParts';
@@ -116,8 +117,8 @@ export function HouseholdMedia({
         </Notice>
       </Card>
     );
-  // Nothing to show until Home lists a player: no card for a home without any.
-  if (!views.length) return null;
+  // Nothing to show until Home lists a player: no card for a home without any, only the owner's way to add one.
+  if (!views.length) return rows && place.connected ? <HomeAddMediaRow what="players" /> : null;
 
   const show = (key: string) => {
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;

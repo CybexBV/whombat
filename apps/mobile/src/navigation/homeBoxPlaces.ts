@@ -32,6 +32,7 @@ const SHARED_SETTINGS = [
   'details',
   'rooms',
   'connectors',
+  'weather',
   'security',
   'control',
   'connections',
@@ -45,6 +46,8 @@ const SETTINGS = [...SHARED_SETTINGS, 'web', 'android', 'ios'] as const;
 export const HOME_SETTINGS_SECTIONS = [...SHARED_SETTINGS, 'phone', 'devices', 'account', 'about'] as const;
 export type HomeSettingsSection = (typeof HOME_SETTINGS_SECTIONS)[number];
 
+/** A unit of the energy setup, as the Home box names it. */
+const ENERGY_UNIT = /^eu_[a-z0-9]{12}$/;
 const FAMILIES = ['climate', 'water', 'charging'] as const;
 const MOVE_STEPS = ['connect', 'bring_in', 'brought_in'] as const;
 
@@ -63,6 +66,7 @@ export type HomeBoxPlace =
   /** The person's assistant for the home; `setup` only right after claiming it, never from an address. */
   | { at: 'assistant'; setup?: true }
   | { at: 'workflows'; kind?: (typeof FAMILIES)[number] }
+  | { at: 'energySetup'; unit?: string }
   | { at: 'help'; start: 'help' | 'routine' | 'manual' }
   | { at: 'migrate'; step?: (typeof MOVE_STEPS)[number]; status?: true; manual?: true }
   | { at: 'channels'; push?: true }
@@ -153,6 +157,10 @@ function placeOf(parts: readonly string[], query: URLSearchParams): HomeBoxPlace
     case 2:
       if (first === 'settings' && second === 'handover') return { at: 'handover' };
       if (first === 'routines' && second === 'help') return { at: 'help', start: 'help' };
+      if (first === 'energy' && second === 'setup') {
+        const unit = searchValue(query, 'unit');
+        return { at: 'energySetup', ...(typeof unit === 'string' && ENERGY_UNIT.test(unit) && { unit }) };
+      }
       if (first === 'compare' && second === 'setup') return { at: 'compareSetup' };
       if (first === 'alerts' && second) return { at: 'alert', ref: second };
       if (first === 'rooms' && second) return { at: 'room', room: second };
@@ -245,6 +253,8 @@ export function homeBoxPlacePath(place: HomeBoxPlace | null): string {
       return '/assistant';
     case 'workflows':
       return `/workflows${query([['kind', place.kind]])}`;
+    case 'energySetup':
+      return `/energy/setup${query([['unit', place.unit]])}`;
     case 'help':
       return place.start === 'help'
         ? '/routines/help'

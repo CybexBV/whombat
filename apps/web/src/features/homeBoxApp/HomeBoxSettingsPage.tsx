@@ -26,6 +26,7 @@ import {
   homeRemoteHelpApi,
   homeRemoteHelpSpoken,
   homeRoleView,
+  homeSafetySpoken,
   householdSpoken,
   type OwnLinkView,
 } from '@whombat/client/home-box-app';
@@ -44,10 +45,12 @@ import { Toggle } from '../../components/Toggle';
 import { useLocaleWords } from '../../i18n/localeWords';
 import { useWebI18n } from '../../i18n/provider';
 import { PASSKEYS, webAuthnExists } from '../../managed/passkeyEnv';
+import { AccessSetupHere } from '../homeAccess/AccessSetup';
 import { HomeAlarmSetupHere } from '../homeBox/HomeAlarmSetup';
 import hb from '../homeBox/HomeBox.module.css';
 import { BackupsRow, ControlRow } from '../homeBox/HomeBoxSetup';
 import { PlaceSettingsRow } from '../homeBox/HomeManage';
+import { HomeSafetySetupHere } from '../homeBox/HomeSafetySetup';
 import { HouseholdCameraAccessHere } from '../homeBox/HouseholdCameraAccess';
 import { HouseholdSettings } from '../homeBox/HouseholdSettings';
 import { LivePeople } from '../homeDashboards/DashboardPeople';
@@ -66,6 +69,7 @@ import { HomePresenceInputsCard, homePresenceInputsShown } from './HomePresenceI
 import { canRenameHome, HomeRenameButton } from './HomeRename';
 import { HomeSettingsDirectory } from './HomeSettingsDirectory';
 import { HomeVoiceCard, homeVoiceShown } from './HomeVoice';
+import { HomeWeatherPage, homeWeatherShown, useWeatherHere } from './HomeWeatherPage';
 import { HomeWhatsNewRow } from './HomeWhatsNewRow';
 import { PendingCode, useOwnLinkSwitch } from './OwnLinkParts';
 import { pageHomePasskeyRpId } from './passkey';
@@ -228,14 +232,24 @@ function Settings({ here }: { here: HomeBoxHere }) {
           .join(' · ')
       : rows?.updatesState;
   const account = useHomeFrameAccount();
+  const weather = useWeatherHere(here);
   const panels = {
     details,
+    weather: homeWeatherShown(here, weather) ? <HomeWeatherPage here={here} /> : null,
     rooms: household ? rooms : null,
     security:
-      powers.decide && homeCamerasSpoken(here.version) ? (
+      (powers.decide && homeCamerasSpoken(here.version)) ||
+      (powers.setUp && homeSafetySpoken(here.version)) ? (
         <>
-          <HouseholdCameraAccessHere />
-          <HomeAlarmSetupHere />
+          {/* The detectors first: they work for every home, before any alarm does. */}
+          {powers.setUp && homeSafetySpoken(here.version) ? <HomeSafetySetupHere /> : null}
+          {powers.decide && homeCamerasSpoken(here.version) ? (
+            <>
+              <HouseholdCameraAccessHere />
+              <AccessSetupHere />
+              <HomeAlarmSetupHere />
+            </>
+          ) : null}
         </>
       ) : null,
     control:

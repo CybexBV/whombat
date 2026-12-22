@@ -184,6 +184,10 @@ export const PEOPLE_2_8_CALL_EXAMPLES = {
     input: { way: WAYS.maraBrowser },
     output: { removed: true },
   },
+  'notify.test': {
+    input: {},
+    output: { status: 'sent', ref: 'tEstMessage0000000000A' },
+  },
   'notify.settings': {
     input: {},
     output: {

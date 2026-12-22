@@ -1,0 +1,931 @@
+/*
+ * What Home does with the home's energy (Home API 2.56): the card on the Energy tab and the page that sets it up, in
+ * the Home section's own cards and rows (HomeSection.module.css). Green is kept for what Home really steers. What it
+ * only gives advice about is quiet, with a dashed edge, so the two can't be taken for each other. Tokens only.
+ */
+
+.card {
+  container: energy / inline-size;
+  margin-bottom: 16px;
+}
+
+.chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: var(--sf2);
+  color: var(--ink2);
+  font-size: 0.78125rem;
+  font-weight: 600;
+}
+
+.chip.ok {
+  background: color-mix(in srgb, var(--ok) 8%, transparent);
+  color: var(--ok-text);
+}
+
+.chip.warn {
+  background: color-mix(in srgb, var(--warn) 9%, transparent);
+  color: var(--warn-text);
+}
+
+.chip.advice {
+  border: 1px dashed var(--line2);
+  background: none;
+  color: var(--ink2);
+}
+
+.ok {
+  color: var(--ok-text);
+}
+
+.warn {
+  color: var(--warn-text);
+}
+
+.advice,
+.plain {
+  color: var(--mut);
+}
+
+.text {
+  margin: 0;
+  padding: 0 20px 14px;
+  color: var(--ink2);
+  font-size: 0.90625rem;
+  line-height: 1.5;
+}
+
+.problem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 20px 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-button);
+  background: color-mix(in srgb, var(--warn) 9%, transparent);
+  color: var(--ink);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.problem > span {
+  flex: 1;
+  min-width: 200px;
+}
+
+.problem > .stop {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.problem svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--warn-text);
+}
+
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 20px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+}
+
+a.row:hover,
+button.row:hover {
+  background: var(--sel);
+  cursor: pointer;
+}
+
+.row > svg {
+  flex: none;
+  color: var(--mut);
+}
+
+.tx {
+  flex: 1;
+  min-width: 0;
+}
+
+.tx b {
+  display: block;
+  font-size: 0.90625rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.tx small {
+  display: block;
+  margin-top: 1px;
+  color: var(--mut);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.tx small.warn {
+  color: var(--warn-text);
+}
+
+.tx small.ok {
+  color: var(--ok-text);
+}
+
+.end {
+  flex: none;
+  max-width: 45%;
+  color: var(--ink2);
+  font-size: 0.8125rem;
+  text-align: right;
+}
+
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--mut);
+  border-radius: 50%;
+}
+
+.dot.isOk {
+  border-color: var(--ok);
+  background: var(--ok);
+}
+
+.dot.isWarn {
+  border-color: var(--warn);
+  background: var(--warn);
+}
+
+/* Advice sits in an inset of its own, with its sentence above it. */
+.advised {
+  margin: 4px 20px 16px;
+  border: 1px dashed var(--line2);
+  border-radius: var(--radius-button-large);
+}
+
+.advised > p {
+  margin: 0;
+  padding: 11px 14px;
+  color: var(--ink2);
+  font-size: 0.84375rem;
+  line-height: 1.45;
+}
+
+.advised .row {
+  min-height: 52px;
+  padding: 9px 14px;
+}
+
+.advised .tx b {
+  color: var(--ink2);
+  font-weight: 500;
+}
+
+.fuse {
+  display: grid;
+  gap: 8px;
+  padding: 12px 20px 14px;
+  border-top: 1px solid var(--line);
+  font-size: 0.84375rem;
+}
+
+.fuse p {
+  margin: 0;
+  color: var(--ink2);
+}
+
+.fuse b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.phase {
+  display: grid;
+  gap: 4px;
+}
+
+.phase span {
+  color: var(--ink2);
+}
+
+.bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--sf2);
+}
+
+.bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--ink2);
+}
+
+.bar i.isWarn {
+  background: var(--warn);
+}
+
+.earlier {
+  padding: 12px 20px 6px;
+  border-top: 1px solid var(--line);
+}
+
+.earlier h4 {
+  margin: 0 0 4px;
+  color: var(--mut);
+  font-size: 0.78125rem;
+  font-weight: 600;
+}
+
+.earlier ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.earlier li {
+  display: flex;
+  gap: 12px;
+  padding: 5px 0;
+  color: var(--ink2);
+  font-size: 0.84375rem;
+  line-height: 1.45;
+}
+
+.earlier time {
+  flex: none;
+  min-width: 3.2em;
+  color: var(--mut);
+  font: 400 0.8125rem var(--font-mono);
+  line-height: 1.5;
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 20px 14px;
+  border-top: 1px solid var(--line);
+}
+
+.foot > .tx {
+  flex-basis: 220px;
+}
+
+/* Buttons and links. */
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: 600 0.84375rem var(--font-sans);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
+.link svg {
+  flex: none;
+}
+
+.inRow {
+  padding: 4px 20px;
+}
+
+/* The page. */
+.page {
+  max-width: 820px;
+}
+
+.page h2 {
+  margin: 0;
+  font-size: 1.1875rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.page h2:focus {
+  outline: none;
+}
+
+.lead {
+  max-width: 640px;
+  margin: 6px 0 0;
+  color: var(--ink2);
+  font-size: 0.9375rem;
+  line-height: 1.55;
+}
+
+.later {
+  max-width: 640px;
+  margin: 12px 0 0;
+  padding: 10px 14px;
+  border: 1px dashed var(--line2);
+  border-radius: var(--radius-button-large);
+  color: var(--ink2);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.preview {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.onPage {
+  margin-top: 20px;
+}
+
+.onPage > .problem {
+  margin-right: 0;
+  margin-left: 0;
+}
+
+.parts {
+  display: grid;
+  gap: 32px;
+  margin-top: 20px;
+}
+
+.part {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  scroll-margin-top: 16px;
+}
+
+.part > header p {
+  margin: 3px 0 0;
+  color: var(--mut);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.turn {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 20px;
+}
+
+/* At a glance: what Home does, what it only advises, and the one next thing. */
+.glance {
+  overflow: hidden;
+  margin: 0;
+  border-radius: 0 0 var(--radius-card) var(--radius-card);
+  border-top: 1px solid var(--line);
+}
+
+.glance > div {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 4px 20px;
+  padding: 13px 20px;
+}
+
+.glance .link {
+  min-height: 0;
+  line-height: 1.5;
+}
+
+.glance > div + div {
+  border-top: 1px solid var(--line);
+}
+
+.glance dt {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  color: var(--ink2);
+  font-size: 0.84375rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.glance dt i {
+  margin-top: 0.42em;
+}
+
+.glance dd {
+  min-width: 0;
+  margin: 0;
+  font-size: 0.90625rem;
+  line-height: 1.5;
+}
+
+.glance dd small {
+  display: block;
+  color: var(--mut);
+  font-size: 0.8125rem;
+}
+
+.glance .none {
+  color: var(--mut);
+}
+
+.glance .nextThing {
+  background: var(--sel);
+}
+
+/* On, but nothing is steered: never the green of a switch that does something. */
+.adviceSwitch[data-state="checked"] {
+  background: var(--ink2);
+}
+
+/* A unit of equipment. */
+.role {
+  display: grid;
+  gap: 8px;
+}
+
+.role h3 {
+  margin: 4px 2px 0;
+  color: var(--ink2);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.unitHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  min-height: 60px;
+  padding: 10px 20px;
+}
+
+.unitHead > .tx {
+  flex-basis: 200px;
+}
+
+.unitActs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.fold svg {
+  transition: transform 150ms;
+}
+
+.fold[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.inside {
+  display: grid;
+  gap: 18px;
+  padding: 14px 20px 18px;
+  border-top: 1px solid var(--line);
+}
+
+.inside h4 {
+  margin: 0 0 8px;
+  color: var(--mut);
+  font-size: 0.78125rem;
+  font-weight: 600;
+}
+
+.values {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+
+.values > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 14px;
+  font-size: 0.875rem;
+}
+
+.values dt {
+  color: var(--ink2);
+}
+
+.values dd {
+  margin: 0;
+  font-weight: 500;
+  text-align: right;
+}
+
+.values dd small {
+  margin-left: 6px;
+  color: var(--mut);
+  font-size: 0.78125rem;
+  font-weight: 400;
+}
+
+.gone,
+.values dd.gone {
+  color: var(--mut);
+  font-weight: 400;
+}
+
+/* Forms. */
+.form {
+  display: grid;
+  gap: 18px;
+}
+
+.field {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.field > label,
+.fieldName {
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.field small {
+  max-width: 560px;
+  color: var(--mut);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.entry input,
+.pick select {
+  box-sizing: border-box;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 0.9375rem var(--font-sans);
+}
+
+.entry input {
+  width: 7.5em;
+}
+
+.entry input[type="time"] {
+  width: 9.5em;
+}
+
+/* A choice with long words goes on below instead of past its card. */
+.field fieldset {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.pick select {
+  width: min(100%, 420px);
+}
+
+.entry input[aria-invalid="true"] {
+  border-color: var(--bad);
+}
+
+.entry span {
+  color: var(--mut);
+  font-size: 0.875rem;
+}
+
+.entry input:focus-visible,
+.pick select:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.taps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.taps button,
+.guess {
+  min-height: 34px;
+  padding: 0 11px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--ink2);
+  font: 500 0.8125rem var(--font-sans);
+  cursor: pointer;
+}
+
+.taps button:hover,
+.guess:hover {
+  background: var(--sel);
+}
+
+.taps button[aria-pressed="true"] {
+  border-color: var(--btn);
+  background: var(--btn);
+  color: var(--btnfg);
+}
+
+.guess {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--brand);
+}
+
+.field .wrong,
+.wrong {
+  margin: 0;
+  color: var(--bad);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.saveRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.saveRow span {
+  color: var(--mut);
+  font-size: 0.84375rem;
+}
+
+.pad {
+  padding: 18px 20px;
+}
+
+/* Checking. */
+.checks {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.checks li {
+  display: grid;
+  gap: 6px;
+}
+
+.said {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 14px;
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.said span {
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.checks small,
+.quiet {
+  margin: 0;
+  color: var(--mut);
+  font-size: 0.84375rem;
+  line-height: 1.5;
+}
+
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.try {
+  display: grid;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.result {
+  margin: 0;
+  font-size: 0.90625rem;
+  font-weight: 600;
+}
+
+.spin {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 8px;
+  border: 2px solid var(--line2);
+  border-top-color: var(--ink2);
+  border-radius: 50%;
+  vertical-align: -2px;
+  animation: turn 900ms linear infinite;
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+
+  .fold svg {
+    transition: none;
+  }
+}
+
+/* Functions. */
+.function {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 16px;
+  padding: 13px 20px;
+}
+
+.function + .function {
+  border-top: 1px solid var(--line);
+}
+
+.todo {
+  grid-column: 1 / -1;
+  display: grid;
+  justify-items: start;
+  gap: 0;
+  margin-top: 4px;
+}
+
+.todo > span {
+  color: var(--mut);
+  font-size: 0.8125rem;
+}
+
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.confirm {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.confirm + .acts {
+  justify-content: flex-end;
+}
+
+.offerLink {
+  min-height: 44px;
+}
+
+/* In the charger's modal, under why Home doesn't steer it. */
+.offer {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+.offer p {
+  margin: 0;
+  color: var(--mut);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+@media (max-width: 719px) {
+  .glance > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .glance dd {
+    padding-left: 17px;
+  }
+
+  .text,
+  .row,
+  .fuse,
+  .earlier,
+  .foot,
+  .turn,
+  .unitHead,
+  .inside,
+  .function,
+  .pad,
+  .inRow,
+  .glance > div {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+
+  /* The words take the whole width; the state and the switch stand under them. */
+  .turn {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+
+  .turn > .tx {
+    flex-basis: 100%;
+  }
+
+  .problem,
+  .advised {
+    margin-right: 16px;
+    margin-left: 16px;
+  }
+
+  .advised .row {
+    padding-right: 12px;
+    padding-left: 12px;
+  }
+
+  .link,
+  .taps button,
+  .guess,
+  .entry input,
+  .pick select {
+    min-height: 44px;
+  }
+
+  .page .button,
+  .card .button,
+  .confirm + .acts button {
+    min-height: 44px;
+  }
+
+  .glance .link {
+    min-height: 44px;
+    margin-block: -8px;
+  }
+
+  .unitActs {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .unitActs > .fold {
+    min-width: 44px;
+    margin-left: auto;
+  }
+}

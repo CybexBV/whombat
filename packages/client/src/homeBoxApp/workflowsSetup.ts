@@ -8,6 +8,8 @@
  *
  * A form is drawn for the minor agreed with the Home box: what a water zone's feedback measures (a flow switch) only
  * from 2.43. Below it, a zone that says so is never put in a form, so it can't be saved back as a position switch.
+ * Climate from 2.57 and water from 2.58 have the forms of `workflowsSetupReady.ts`, where everything is chosen by name;
+ * below them the forms are as they were, and an item that uses a younger word is never put in one.
  *
  * Pure and shared; `workflowsReact.ts` puts the built item into the draft the Home box holds.
  */
@@ -20,6 +22,9 @@ import {
   type ClimateSetupItem,
   ClimateSetupItem as ClimateSetupItemSchema,
   type ClimateSetupRemove,
+  climateItemIsNew,
+  HOME_CLIMATE_READY_MINOR,
+  HOME_WATER_READY_MINOR,
   UNITS,
   WATER_SETUP_LIMITS,
   WATER_ZONE_MEASURES,
@@ -29,8 +34,34 @@ import {
   WORKFLOW_SECTIONS,
   type WorkflowKind,
   waterFlowSpoken,
+  waterItemIsNew,
   waterItemUsesFlow,
+  workflowReadySpoken,
 } from '@whombat/home-api/v2';
+import {
+  bool,
+  choice,
+  group,
+  type HomeWorkflowField,
+  type HomeWorkflowFormLeaf,
+  type HomeWorkflowFormValue,
+  type HomeWorkflowTextFormat,
+  int,
+  list,
+  num,
+  text,
+} from './workflowsSetupFields';
+import { CLIMATE_READY_FIELDS, homeWorkflowIdFrom, WATER_READY_FIELDS } from './workflowsSetupReady';
+
+export type {
+  HomeWorkflowChoiceSet,
+  HomeWorkflowField,
+  HomeWorkflowFormLeaf,
+  HomeWorkflowFormValue,
+  HomeWorkflowPick,
+  HomeWorkflowTextFormat,
+  HomeWorkflowUse,
+} from './workflowsSetupFields';
 
 /* The sections ---------------------------------------------------------------------------------------------------- */
 
@@ -40,19 +71,32 @@ export type HomeWorkflowSetupRemove = ClimateSetupRemove | WaterSetupRemove | Ch
 
 /** Sections that hold a list of items with ids; the rest hold one item each. */
 const LIST_SECTIONS: Readonly<Record<WorkflowKind, readonly string[]>> = {
-  climate: ['equipment', 'circuit', 'zone', 'interlock'],
+  climate: ['equipment', 'circuit', 'zone', 'interlock', 'group', 'schedule'],
   water: ['supply', 'zone', 'program', 'interlock'],
   charging: ['charger', 'supply', 'interlock'],
 };
-/** The single sections a draft may take out again: climate's ventilation, exercise and alerts; water's none. */
+/** The single sections a draft may take out again: climate's ventilation, exercise and alerts; water's season. */
 const REMOVABLE_SINGLES: Readonly<Record<WorkflowKind, readonly string[]>> = {
   climate: ['ventilation', 'exercise', 'alerts'],
-  water: [],
+  water: ['season'],
   charging: [],
 };
 
-export function homeWorkflowSections(kind: WorkflowKind): readonly HomeWorkflowSection[] {
-  return WORKFLOW_SECTIONS[kind];
+/** Sections younger than the setup itself: a Home box below their minor is never asked about one. */
+const SECTION_SINCE: Readonly<Partial<Record<WorkflowKind, Readonly<Record<string, number>>>>> = {
+  climate: { group: HOME_CLIMATE_READY_MINOR, schedule: HOME_CLIMATE_READY_MINOR },
+  water: { season: HOME_WATER_READY_MINOR },
+};
+
+/** A family's sections, at the minor agreed with the Home box (left out: the newest this app speaks). */
+export function homeWorkflowSections(
+  kind: WorkflowKind,
+  o: { readonly minor?: number } = {},
+): readonly HomeWorkflowSection[] {
+  const minor = o.minor ?? Number.POSITIVE_INFINITY;
+  return (WORKFLOW_SECTIONS[kind] as readonly HomeWorkflowSection[]).filter(
+    (s) => minor >= (SECTION_SINCE[kind]?.[s] ?? 0),
+  );
 }
 
 export function homeWorkflowSectionIsList(kind: WorkflowKind, section: string): boolean {
@@ -74,163 +118,6 @@ export function homeWorkflowRemoveOf(
     return id ? ({ section, id } as HomeWorkflowSetupRemove) : null;
   return REMOVABLE_SINGLES[kind].includes(section) ? ({ section } as HomeWorkflowSetupRemove) : null;
 }
-
-/* Fields ---------------------------------------------------------------------------------------------------------- */
-
-/** What a text field holds: an item's id, a device's or value's id, a name, a time, a time zone, a currency, a word. */
-export type HomeWorkflowTextFormat =
-  | 'id'
-  | 'device'
-  | 'value'
-  | 'name'
-  | 'time'
-  | 'zone'
-  | 'currency'
-  | 'word';
-
-/** The words a choice draws its options with (`homeWorkflowsWords().choice[set][option]`). */
-export type HomeWorkflowChoiceSet =
-  | 'role'
-  | 'mode'
-  | 'whenClimate'
-  | 'whenWater'
-  | 'whenCharging'
-  | 'effectClimate'
-  | 'effectWater'
-  | 'unit'
-  | 'audience'
-  | 'alertRole'
-  | 'operation'
-  | 'zoneReading'
-  | 'zoneMeasures'
-  | 'rainReading'
-  | 'whenUnknown'
-  | 'rehearsal'
-  | 'quiet';
-
-interface FieldBase {
-  /** The item's key the field writes. */
-  readonly key: string;
-  /** The words' key of its label (`field.<label>`), the key itself unless said. */
-  readonly label?: string;
-}
-
-export type HomeWorkflowField =
-  | (FieldBase & {
-      readonly kind: 'text';
-      readonly format: HomeWorkflowTextFormat;
-      /** Empty means none (`null`). */
-      readonly optional?: boolean;
-    })
-  | (FieldBase & {
-      readonly kind: 'number';
-      readonly min: number;
-      readonly max: number;
-      readonly whole: boolean;
-      readonly optional?: boolean;
-    })
-  | (FieldBase & { readonly kind: 'bool' })
-  | (FieldBase & {
-      readonly kind: 'choice';
-      readonly options: readonly string[];
-      readonly set: HomeWorkflowChoiceSet;
-      /** The option the item says by leaving the key out (the Home box's default), never sent as a word. */
-      readonly absent?: string;
-      /** Each option has words that say what it does (`choiceHint[set][option]`), shown with the choice. */
-      readonly explain?: boolean;
-    })
-  | (FieldBase & {
-      readonly kind: 'list';
-      readonly format: 'id' | 'value' | 'word';
-      readonly min: number;
-      readonly max: number;
-    })
-  | (FieldBase & { readonly kind: 'days' })
-  | (FieldBase & { readonly kind: 'roles' })
-  /** A fixed value the owner sees but never changes (a charger's simulated effects). */
-  | (FieldBase & { readonly kind: 'fixed'; readonly value: string | boolean })
-  | (FieldBase & {
-      readonly kind: 'group';
-      readonly fields: readonly HomeWorkflowField[];
-      /** The owner may leave it out (`null`). */
-      readonly optional?: boolean;
-      /** The words' key (`hint.<hint>`) that says how its values fit together. */
-      readonly hint?: string;
-    })
-  | (FieldBase & {
-      readonly kind: 'variant';
-      /** The key the choice writes (`role`, `kind`), or `$` for a union told apart by its fields alone. */
-      readonly tag: string;
-      readonly set: HomeWorkflowChoiceSet;
-      readonly options: Readonly<Record<string, readonly HomeWorkflowField[]>>;
-      /** Its fields sit in the item itself (a piece of equipment's role), not under `key`. */
-      readonly inline?: boolean;
-    })
-  | (FieldBase & {
-      readonly kind: 'rows';
-      readonly fields: readonly HomeWorkflowField[];
-      readonly min: number;
-      readonly max: number;
-      readonly hint?: string;
-    });
-
-/** A form's value as the owner typed it: numbers and lists as text, choices by their option. */
-export type HomeWorkflowFormValue = { [key: string]: HomeWorkflowFormLeaf };
-export type HomeWorkflowFormLeaf =
-  | string
-  | boolean
-  | null
-  | readonly string[]
-  | HomeWorkflowFormValue
-  | readonly HomeWorkflowFormValue[];
-
-const text = (
-  key: string,
-  format: HomeWorkflowTextFormat,
-  more: { optional?: boolean; label?: string } = {},
-) => ({ key, kind: 'text', format, ...more }) as const satisfies HomeWorkflowField;
-const num = (
-  key: string,
-  r: { readonly min: number; readonly max: number },
-  more: { whole?: boolean; optional?: boolean; label?: string } = {},
-) =>
-  ({ key, kind: 'number', min: r.min, max: r.max, whole: more.whole ?? false, ...more }) as HomeWorkflowField;
-const int = (
-  key: string,
-  r: { readonly min: number; readonly max: number },
-  more: { optional?: boolean; label?: string } = {},
-) => num(key, r, { ...more, whole: true });
-const bool = (key: string, label?: string): HomeWorkflowField => ({
-  key,
-  kind: 'bool',
-  ...(label ? { label } : {}),
-});
-const choice = (
-  key: string,
-  options: readonly string[],
-  set: HomeWorkflowChoiceSet,
-  label?: string,
-  more: { absent?: string; explain?: boolean } = {},
-): HomeWorkflowField => ({
-  key,
-  kind: 'choice',
-  options,
-  set,
-  ...(label ? { label } : {}),
-  ...more,
-});
-const list = (key: string, format: 'id' | 'value' | 'word', min: number, max: number): HomeWorkflowField => ({
-  key,
-  kind: 'list',
-  format,
-  min,
-  max,
-});
-const group = (
-  key: string,
-  fields: readonly HomeWorkflowField[],
-  more: { optional?: boolean; hint?: string; label?: string } = {},
-): HomeWorkflowField => ({ key, kind: 'group', fields, ...more });
 
 /* Climate ----------------------------------------------------------------------------------------------------- */
 
@@ -628,6 +515,8 @@ const FIELDS: Readonly<Record<WorkflowKind, Readonly<Record<string, readonly Hom
 export interface HomeWorkflowFormOptions {
   readonly minor?: number;
   readonly timeZone?: string;
+  /** The ids the draft's items have already, so a new item's own is another one. */
+  readonly taken?: ReadonlySet<string>;
 }
 
 /** The minor a setup form is drawn for: the Home box's, as `homeWorkflowsAccess` reads it; 0 when it isn't major 2. */
@@ -639,19 +528,30 @@ export function homeWorkflowFormMinor(
 
 const flowAt = (o: HomeWorkflowFormOptions) => o.minor === undefined || waterFlowSpoken(o.minor);
 
+/**
+ * Whether a family has everything of 2.57 (climate) or 2.58 (water) at the minor agreed with the Home box (left out: the
+ * newest this app speaks): its page by room, its checks, and setup by choosing.
+ */
+export function homeWorkflowReady(kind: WorkflowKind, o: { readonly minor?: number } = {}): boolean {
+  return kind !== 'charging' && (o.minor === undefined || workflowReadySpoken(kind, o.minor));
+}
+
 /** The fields of one section's item, in the order a form shows them, at the minor agreed with the Home box. */
 export function homeWorkflowFields(
   kind: WorkflowKind,
   section: string,
   o: HomeWorkflowFormOptions = {},
 ): readonly HomeWorkflowField[] {
+  if (homeWorkflowReady(kind, o))
+    return (kind === 'climate' ? CLIMATE_READY_FIELDS : WATER_READY_FIELDS)[section] ?? [];
   if (kind === 'water' && section === 'zone' && !flowAt(o)) return WATER_ZONE_BEFORE_FLOW;
   return FIELDS[kind][section] ?? [];
 }
 
 /**
  * Whether an item may be edited in a form drawn at the minor agreed with the Home box: not a water zone that says what
- * its feedback measures below 2.43, whose form would drop the word and save it back as a position switch.
+ * its feedback measures below 2.43, whose form would drop the word and save it back as a position switch, and not an
+ * item with a word of 2.57 or 2.58 below that minor.
  */
 export function homeWorkflowItemEditable(
   kind: WorkflowKind,
@@ -659,7 +559,10 @@ export function homeWorkflowItemEditable(
   item: unknown,
   o: HomeWorkflowFormOptions = {},
 ): boolean {
-  return kind !== 'water' || flowAt(o) || !waterItemUsesFlow({ section, item });
+  if (homeWorkflowReady(kind, o)) return true;
+  if (kind === 'climate') return !climateItemIsNew({ section, item });
+  if (kind !== 'water') return true;
+  return !waterItemIsNew({ section, item }) && (flowAt(o) || !waterItemUsesFlow({ section, item }));
 }
 
 /* Starting values --------------------------------------------------------------------------------------------- */
@@ -738,6 +641,33 @@ const START_IN: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   pump: { maxRunS: '1800' },
   limits: {},
 };
+/** Where the forms of 2.57 and 2.58 start besides: middles for their own fields, in the item's own unit. */
+const READY_START: Readonly<Record<string, string>> = {
+  travelS: '240',
+  heatFromC: '14',
+  coolFromC: '21',
+  averageHours: '24',
+  settleS: '900',
+  minHoursBetween: '24',
+  coolingAboveC: '3',
+  heatC: '20',
+  coolC: '24',
+  slackS: '60',
+  skipFromMm: '5',
+  backHours: '24',
+  aheadHours: '12',
+  from: '04-01',
+  to: '10-15',
+};
+const READY_START_IN: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  cooling: { comfortC: '24', hysteresisC: '0.6' },
+  // Words a heat pump often says; the owner checks them against what it reads.
+  says: { heating: 'heating', cooling: 'cooling' },
+  deviceLimit: { seconds: '3600' },
+  energyOffset: { coolC: '1', heatC: '0.5' },
+  blocks: { at: '07:00' },
+  ventilation: { maxAgeS: '900' },
+};
 const STAGES: readonly HomeWorkflowFormValue[] = [
   { levelPercent: '20', upPct: '20', downPct: '20' },
   { levelPercent: '50', upPct: '65', downPct: '55' },
@@ -749,13 +679,19 @@ function startOf(
   within: string | null,
   o: HomeWorkflowFormOptions,
 ): HomeWorkflowFormLeaf {
+  const first =
+    (within ? (READY_START_IN[within]?.[field.key] ?? START_IN[within]?.[field.key]) : undefined) ??
+    START[field.key] ??
+    READY_START[field.key];
   switch (field.kind) {
     case 'text':
       if (field.format === 'zone') return o.timeZone ?? '';
-      return field.optional ? '' : (START[field.key] ?? '');
-    case 'number':
+      return field.optional || field.pick ? '' : (first ?? '');
+    case 'number': {
       if (field.optional) return '';
-      return (within ? START_IN[within]?.[field.key] : undefined) ?? START[field.key] ?? String(field.min);
+      const start = first ?? String(field.min);
+      return field.per ? inForm(Number(start), field.per) : start;
+    }
     case 'bool':
       return field.key === 'enabled' || field.key === 'skipWhenRain';
     case 'choice': {
@@ -763,8 +699,9 @@ function startOf(
       return start && field.options.includes(start) ? start : (field.options[0] ?? '');
     }
     case 'list':
-      return '';
+      return within && !field.pick ? (READY_START_IN[within]?.[field.key] ?? '') : '';
     case 'days':
+    case 'marks':
       return [];
     case 'roles':
       return ['owner'];
@@ -773,7 +710,7 @@ function startOf(
     case 'group':
       return field.optional ? null : startGroup(field.fields, field.key, o);
     case 'variant': {
-      const tag = Object.keys(field.options)[0] ?? '';
+      const tag = field.absent ?? Object.keys(field.options)[0] ?? '';
       return { [field.tag]: tag, ...startGroup(field.options[tag] ?? [], field.key, o) };
     }
     case 'rows':
@@ -827,12 +764,29 @@ export function homeWorkflowVariantStart(
 
 /* An item as a form, and back --------------------------------------------------------------------------------- */
 
+/** Seconds as minutes in the form: two decimals always lead back to the same whole seconds. */
+function inForm(seconds: number, per: number): string {
+  return String(Math.round((seconds / per) * 100) / 100);
+}
+
+/** A number field's bounds as the form shows them: in minutes, inside the item's own, where it is typed in minutes. */
+export function homeWorkflowFieldRange(field: Extract<HomeWorkflowField, { kind: 'number' }>): {
+  min: number;
+  max: number;
+} {
+  if (!field.per) return { min: field.min, max: field.max };
+  return {
+    min: Math.ceil((field.min / field.per) * 10) / 10,
+    max: Math.floor((field.max / field.per) * 10) / 10,
+  };
+}
+
 function leafOf(field: HomeWorkflowField, v: unknown): HomeWorkflowFormLeaf {
   switch (field.kind) {
     case 'text':
       return typeof v === 'string' ? v : '';
     case 'number':
-      return typeof v === 'number' ? String(v) : '';
+      return typeof v === 'number' ? (field.per ? inForm(v, field.per) : String(v)) : '';
     case 'bool':
       return v === true;
     case 'choice':
@@ -841,6 +795,7 @@ function leafOf(field: HomeWorkflowField, v: unknown): HomeWorkflowFormLeaf {
       return Array.isArray(v) ? v.join(', ') : '';
     case 'days':
     case 'roles':
+    case 'marks':
       return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
     case 'fixed':
       return field.value;
@@ -862,7 +817,8 @@ function variantTagOf(
   field: Extract<HomeWorkflowField, { kind: 'variant' }>,
   obj: Record<string, unknown>,
 ): string {
-  if (field.tag !== '$') return typeof obj[field.tag] === 'string' ? (obj[field.tag] as string) : '';
+  if (field.tag !== '$')
+    return typeof obj[field.tag] === 'string' ? (obj[field.tag] as string) : (field.absent ?? '');
   // A union told apart by its fields: the option whose every field the value has.
   return (
     Object.entries(field.options).find(([, fs]) => fs.every((f) => Object.hasOwn(obj, f.key)))?.[0] ??
@@ -916,6 +872,8 @@ const PATTERNS: Readonly<Record<HomeWorkflowTextFormat | 'listId' | 'listValue' 
   zone: /^[A-Za-z][A-Za-z0-9_+/-]{0,63}$/,
   currency: /^[A-Z]{3}$/,
   word: /^[a-z][a-z0-9_-]{0,39}$/,
+  // The contract's own schema says which months have which days.
+  monthDay: /^\d{2}-\d{2}$/,
   listId: /^[a-z][a-z0-9_-]{0,23}$/,
   listValue: /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?\.[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/,
   listWord: /^[a-z][a-z0-9_-]{0,39}$/,
@@ -966,10 +924,11 @@ function buildLeaf(
         problems.push({ path, code: 'number' });
         return null;
       }
-      if (field.whole && !Number.isInteger(n)) problems.push({ path, code: 'whole' });
-      else if (n < field.min || n > field.max)
-        problems.push({ path, code: 'range', min: field.min, max: field.max });
-      return n;
+      const held = field.per ? Math.round(n * field.per) : n;
+      if (field.whole && !Number.isInteger(held)) problems.push({ path, code: 'whole' });
+      else if (held < field.min || held > field.max)
+        problems.push({ path, code: 'range', ...homeWorkflowFieldRange(field) });
+      return held;
     }
     case 'bool':
       return v === true;
@@ -1002,6 +961,8 @@ function buildLeaf(
       if (!all.length) problems.push({ path, code: 'required' });
       return all;
     }
+    case 'marks':
+      return field.options.filter((x) => Array.isArray(v) && (v as readonly string[]).includes(x));
     case 'fixed':
       return field.value;
     case 'group': {
@@ -1034,11 +995,43 @@ function buildLeaf(
 
 const join = (path: string, key: string) => (path ? `${path}.${key}` : key);
 
+/** The device a value belongs to: what comes before its dot. */
+function deviceOf(value: HomeWorkflowFormLeaf | undefined): string {
+  return typeof value === 'string' ? (value.trim().split('.')[0] ?? '') : '';
+}
+
+function chosenTag(
+  field: Extract<HomeWorkflowField, { kind: 'variant' }>,
+  v: HomeWorkflowFormLeaf | undefined,
+): string {
+  const tag =
+    v && typeof v === 'object' && !Array.isArray(v) ? (v as HomeWorkflowFormValue)[field.tag] : null;
+  return typeof tag === 'string' ? tag : (field.absent ?? '');
+}
+
+/** An item's own id: the one it has, else one made from its name, and only then missing a name. */
+function ownId(
+  field: Extract<HomeWorkflowField, { kind: 'text' }>,
+  form: HomeWorkflowFormValue,
+  path: string,
+  problems: HomeWorkflowFormProblem[],
+  taken: ReadonlySet<string>,
+): string {
+  const typed = typeof form[field.key] === 'string' ? (form[field.key] as string).trim() : '';
+  if (typed && PATTERNS.id.test(typed)) return typed;
+  const name = field.named ? typed : typeof form.name === 'string' ? form.name.trim() : '';
+  if (name) return homeWorkflowIdFrom(name, taken);
+  const at = join(path, field.named ? field.key : 'name');
+  if (!problems.some((p) => p.path === at)) problems.push({ path: at, code: 'required' });
+  return '';
+}
+
 function buildGroup(
   fields: readonly HomeWorkflowField[],
   form: HomeWorkflowFormValue,
   path: string,
   problems: HomeWorkflowFormProblem[],
+  taken: ReadonlySet<string> = new Set(),
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const f of fields) {
@@ -1047,9 +1040,17 @@ function buildGroup(
       const options = f.options[tag];
       if (!options) problems.push({ path: join(path, f.tag), code: 'required' });
       out[f.tag] = tag;
-      Object.assign(out, buildGroup(options ?? [], form, path, problems));
+      Object.assign(out, buildGroup(options ?? [], form, path, problems, taken));
+    } else if (f.kind === 'text' && (f.own || f.named)) {
+      out[f.key] = ownId(f, form, path, problems, taken);
     } else {
-      const v = buildLeaf(f, form[f.key], join(path, f.key), problems);
+      // A value names its device, so the device is never asked for.
+      const typed =
+        f.kind === 'text' && f.filled && f.format === 'device' ? deviceOf(form.valueId) : form[f.key];
+      // An option said by leaving the whole key out asks for nothing.
+      if (f.kind === 'variant' && f.absent !== undefined && chosenTag(f, typed) === f.absent) continue;
+      const v = buildLeaf(f, typed, join(path, f.key), problems);
+      if (f.drop && (v === null || (Array.isArray(v) && !v.length))) continue;
       // The Home box's default is said by leaving the key out, so an item that never named it reads as before.
       if (f.kind !== 'choice' || f.absent === undefined || v !== f.absent) out[f.key] = v;
     }
@@ -1124,7 +1125,7 @@ export function homeWorkflowFormBuild(
   const fields = homeWorkflowFields(kind, section, o);
   if (!fields.length) return { ok: false, problems: [{ path: '', code: 'fit' }] };
   const problems: HomeWorkflowFormProblem[] = [];
-  const item = buildGroup(fields, form, '', problems);
+  const item = buildGroup(fields, form, '', problems, o.taken);
   if (problems.length) return { ok: false, problems };
   const read = SCHEMA[kind].safeParse({ section, item });
   if (read.success) return { ok: true, put: read.data as HomeWorkflowSetupItem };
@@ -1231,6 +1232,8 @@ export function homeWorkflowPathPlace(
     supplies: 'supply',
     programs: 'program',
     chargers: 'charger',
+    groups: 'group',
+    schedules: 'schedule',
   };
   const section = plural[head] ?? (sections.includes(head) ? head : null);
   if (!section || !sections.includes(section)) return null;

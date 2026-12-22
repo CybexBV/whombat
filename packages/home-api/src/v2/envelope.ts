@@ -7,10 +7,16 @@
  */
 
 import { z } from 'zod';
+import { HOME_ACCESS_MINOR } from '../access-words.js';
 import { Lang } from '../common.js';
 import { HomeCallNameText } from '../envelope.js';
 import { HomeApiVersion } from '../version.js';
+import { accessPartAt } from './access-for-minor.js';
+import { alarmPartAt } from './alarm-for-minor.js';
+import { HOME_ALARM_LIVE_MINOR } from './alarm-model.js';
 import { HOME_BUILD_REFERENCE_MINOR } from './build-reference.js';
+import { HOME_BUTTONS_MINOR } from './button-steps.js';
+import { buttonPartAt } from './buttons-for-minor.js';
 import {
   HOME_CALLS,
   type HomeCallName,
@@ -205,7 +211,16 @@ export function readCall(
     const at = lightingInputAt(call, parsed.data);
     if (at !== null) return { ok: false, error: { code: 'invalid_input', paths: [at.slice(0, 120)] } };
   }
+  // Below 2.54 nobody saw a button start or a room-off step, so none may come in.
+  if (agreedMinor < HOME_BUTTONS_MINOR) {
+    const at = buttonPartAt(parsed.data);
+    if (at !== null) return { ok: false, error: { code: 'invalid_input', paths: [at.slice(0, 120)] } };
+  }
   // Below 2.35 nobody saw a rule's media step, so none may come in.
+  if (agreedMinor < HOME_ALARM_LIVE_MINOR) {
+    const at = alarmPartAt(call, parsed.data);
+    if (at !== null) return { ok: false, error: { code: 'invalid_input', paths: [at] } };
+  }
   if (agreedMinor < HOME_MEDIA_MINOR) {
     const at = mediaPartAt(parsed.data);
     if (at !== null) return { ok: false, error: { code: 'invalid_input', paths: [at.slice(0, 120)] } };
@@ -218,6 +233,11 @@ export function readCall(
   if (agreedMinor < HOME_WATER_FLOW_MINOR) {
     const at = waterFlowInputAt(call, parsed.data);
     if (at !== null) return { ok: false, error: { code: 'invalid_input', paths: [at] } };
+  }
+  // Below 2.55 nobody saw a gate's, garage door's or lock's step, section or kind, so none may come in.
+  if (agreedMinor < HOME_ACCESS_MINOR) {
+    const at = accessPartAt(parsed.data);
+    if (at !== null) return { ok: false, error: { code: 'invalid_input', paths: [at.slice(0, 120)] } };
   }
   return { ok: true, call, input: parsed.data };
 }

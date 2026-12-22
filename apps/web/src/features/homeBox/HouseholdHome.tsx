@@ -28,12 +28,14 @@ import {
 import { type ReactNode, useMemo, useRef } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { AccessLookHere } from '../homeAccess/AccessRow';
 import { useHomeBase } from '../homeBoxApp/context';
 import { HomeOverviewRooms } from '../homeDashboards/DashboardLights';
 import { useDashboardsHere } from '../homeDashboards/HomeDashboard';
 import d from '../homeDashboards/HomeDashboards.module.css';
 import { EverydaySetupCard } from './EverydaySetup';
 import { HomeAlarmHere } from './HomeAlarm';
+import { HomeSafetyHere } from './HomeSafety';
 import { HomeWorkflowsCardHere } from './HomeWorkflows';
 import s from './Household.module.css';
 import { HouseholdCamerasHere } from './HouseholdCameras';
@@ -159,6 +161,7 @@ export function HouseholdHome({
             <StateNotice read={read} w={w} empty={empty ? w.empty.home : null} onRetry={retry} />
           ) : null}
           {dashboard}
+          <HomeSafetyHere o={o} />
           <HomeAlarmHere o={o} />
           <HouseholdCamerasHere o={o} />
           <HouseholdMediaHere o={o} rooms={read.input?.rooms} />
@@ -224,6 +227,7 @@ export function HouseholdHome({
               <span className={s.small}>{n.detail}</span>
             </Notice>
           ))}
+          <AccessLookHere />
           {dashboard}
           <div className={s.columns}>
             <div className={s.column}>
@@ -247,6 +251,7 @@ export function HouseholdHome({
               <HomeWorkflowsCardHere o={o} />
             </div>
             <div className={s.column}>
+              <HomeSafetyHere o={o} />
               <HomeAlarmHere o={o} />
               <Card
                 title={w.home.upNext}

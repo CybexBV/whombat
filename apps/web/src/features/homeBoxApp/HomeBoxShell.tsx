@@ -56,6 +56,7 @@ import { Icon } from '../../components/Icon';
 import { StatusDot } from '../../components/StatusDot';
 import { useWebI18n } from '../../i18n/provider';
 import { PASSKEYS, webAuthnExists } from '../../managed/passkeyEnv';
+import { HomeSafetyWarningsHere } from '../homeBox/HomeSafety';
 import { browserStart, startKey } from './browserStart';
 import {
   HomeBoxProvider,
@@ -611,6 +612,8 @@ function HomeBoxPage({ entry, hub, w }: { entry: HomeBoxEntry; hub: HomeBoxHub; 
           ) : null}
         </div>
       )}
+      {/* A detector that goes off shows on every page of the home, whatever the person was looking at. */}
+      <HomeSafetyWarningsHere />
       <Outlet />
     </>
   );

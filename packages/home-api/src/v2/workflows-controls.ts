@@ -53,6 +53,39 @@ export const WorkflowsControlInput = z.discriminatedUnion('action', [
     equipment: ClimateItemId,
     minutes: Minutes(CLIMATE_SETUP_LIMITS.overrideMaxS / 60).nullable(),
   }),
+  /**
+   * From 2.57. Choose what a circuit that changes over does, for `hours` or until somebody changes it (null); `want`
+   * null hands it back. The changeover's own order, waits and protections stay.
+   */
+  z.strictObject({
+    action: z.literal('climate.changeover'),
+    ...changed,
+    circuit: ClimateItemId,
+    want: z.enum(['heating', 'cooling']).nullable(),
+    hours: z.int().min(1).max(4_320).nullable(),
+  }),
+  /**
+   * From 2.57. Set a zone warmer or cooler for a while; both null ends it. No revision: as on a thermostat, the last
+   * person wins. A zone whose thermostat sets it is set there (`set_elsewhere`).
+   */
+  z
+    .strictObject({
+      action: z.literal('climate.target'),
+      request: RequestId,
+      zone: ClimateItemId,
+      heatC: z
+        .number()
+        .min(CLIMATE_SETUP_LIMITS.comfortC.min)
+        .max(CLIMATE_SETUP_LIMITS.comfortC.max)
+        .nullable(),
+      coolC: z
+        .number()
+        .min(CLIMATE_SETUP_LIMITS.comfortC.min)
+        .max(CLIMATE_SETUP_LIMITS.comfortC.max)
+        .nullable(),
+      minutes: z.int().min(15).max(1_440).nullable(),
+    })
+    .refine((t) => (t.heatC === null && t.coolC === null) === (t.minutes === null), 'a time for a setting'),
   /** Switch climate off: nothing more is sent, and equipment stays where it is, under its own protection. */
   z.strictObject({ action: z.literal('climate.switch_off'), ...changed }),
   /** Queue one run of a zone, within its run and daily limits. Rain doesn't stop it; frost, interlocks and limits do. */
@@ -98,6 +131,8 @@ export type WorkflowControlAction = WorkflowsControlInput['action'];
 export const WORKFLOW_CONTROL_ACTIONS = [
   'climate.override',
   'climate.switch_off',
+  'climate.changeover',
+  'climate.target',
   'water.run',
   'water.hold',
   'water.release',
@@ -108,6 +143,12 @@ export const WORKFLOW_CONTROL_ACTIONS = [
   'charging.resume',
   'charging.switch_off',
 ] as const satisfies readonly WorkflowControlAction[];
+
+/** The minor that brought a control, for those younger than the calls: an app offers a box nothing it doesn't know. */
+export const WORKFLOW_CONTROL_SINCE: Readonly<Partial<Record<WorkflowControlAction, number>>> = {
+  'climate.changeover': 57,
+  'climate.target': 57,
+};
 
 /** The operations an owner may grant a member, per family: each for one item. */
 export const WORKFLOW_GRANT_OPS = {
@@ -160,6 +201,8 @@ export function workflowGrantNeeded(input: WorkflowsControlInput): WorkflowGrant
 export const WORKFLOW_CONTROL_NEED: Readonly<Record<WorkflowControlAction, HomeRole>> = {
   'climate.override': 'admin',
   'climate.switch_off': 'admin',
+  'climate.changeover': 'admin',
+  'climate.target': 'member',
   'water.run': 'admin',
   'water.hold': 'admin',
   'water.release': 'admin',
@@ -183,7 +226,7 @@ export function workflowsControlNeed(input: unknown): HomeRole {
 
 /** Whether a control may come by `route`: stopping all watering by any route of the person's session, the rest local. */
 export function workflowControlRouteAllowed(action: WorkflowControlAction, route: HomeRoute): boolean {
-  return action === 'water.stop_all' || workflowLocalRoute(route);
+  return action === 'water.stop_all' || action === 'climate.target' || workflowLocalRoute(route);
 }
 
 /**
@@ -209,6 +252,9 @@ export const WORKFLOW_CONTROL_REFUSALS = [
   'queue_full',
   'fault',
   'not_yielded',
+  // From 2.57: the source or a wall switch decides this circuit's mode; the room's own thermostat sets this zone.
+  'decided_elsewhere',
+  'set_elsewhere',
 ] as const;
 export const WorkflowControlRefusal = z.enum(WORKFLOW_CONTROL_REFUSALS);
 export type WorkflowControlRefusal = z.infer<typeof WorkflowControlRefusal>;
@@ -250,6 +296,9 @@ const CONTROL_WHY: Readonly<Record<string, WorkflowControlRefusal>> = {
   invalid_time: 'invalid_time',
   invalid: 'invalid_time',
   not_yielded: 'not_yielded',
+  decided_elsewhere: 'decided_elsewhere',
+  set_elsewhere: 'set_elsewhere',
+  unknown_circuit: 'unknown_item',
 };
 
 /**

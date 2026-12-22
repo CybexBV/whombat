@@ -81,6 +81,20 @@ const selected = (list: HTMLElement, name: string) => {
 };
 
 describe('Settings and Add device', () => {
+  it('opens KNX setup on a wall button heard elsewhere, and leaves it closed after Back', async () => {
+    const { services, called } = home();
+    const view = renderApp(`${path}/settings`, services);
+    await get('[data-setting="connectors"]');
+    act(() => view.history.push(path + connector, { addKnxButton: { address: '6/1/9', scene: 4 } }));
+    const form = within(await get('[data-home-knx="devices"] [data-knx-row]'));
+    expect(form.getByDisplayValue('6/1/9')).toBeTruthy();
+    expect(form.getByDisplayValue('Scene 4')).toBeTruthy();
+    await back();
+    await search('KNX');
+    expect(document.querySelector('[data-knx-row]')).toBeNull();
+    expect(called()).toContain('knx.devices');
+  });
+
   it.each(['owner', 'admin'] as const)(
     'opens the same picker for an %s and filters by task, model and category without a scan',
     async (role) => {

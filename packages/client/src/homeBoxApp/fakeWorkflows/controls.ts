@@ -23,6 +23,7 @@ import {
 } from '@whombat/home-api/v2';
 import { type Family, type Item, iso, page, same, scopeRef } from './fixtures';
 import { inspect } from './inspect';
+import { climateControl, readyState } from './ready';
 import { digestOf, hex, random } from './setup';
 
 export type Person = { name: string; role: HomeRole };
@@ -170,6 +171,7 @@ export function createControls(find: (id: string) => Person | undefined) {
         ),
     );
     state.records = [];
+    state.ready = readyState();
     state.items = items;
     state.digest = digestOf(state.kind, items);
     state.enabled = false;
@@ -233,6 +235,7 @@ export function createControls(find: (id: string) => Person | undefined) {
     if (
       role === 'member' &&
       action !== 'water.stop_all' &&
+      action !== 'climate.target' &&
       (!want || ![...grants.values()].some((g) => g.person === person && workflowGrantOpens(g, want, now)))
     )
       return refuse('no_grant');
@@ -257,6 +260,13 @@ export function createControls(find: (id: string) => Person | undefined) {
         }
       };
       switch (input.action) {
+        case 'climate.target':
+        case 'climate.changeover': {
+          const did = climateControl(state, input, person, now);
+          if ('refused' in did) return refuse(did.refused);
+          until = did.until;
+          break;
+        }
         case 'climate.override':
           hold({ item: 'equipment', id: input.equipment }, 'override', input.minutes);
           break;
@@ -346,7 +356,7 @@ export function createControls(find: (id: string) => Person | undefined) {
     return state.items.flatMap((s) => {
       if (s.section !== GRANTED_SECTION[state.kind] || !('id' in s.item)) return [];
       const id = s.item.id;
-      const name = state.kind === 'water' && 'name' in s.item ? s.item.name : null;
+      const name = state.kind === 'water' && 'name' in s.item ? (s.item.name ?? null) : null;
       const want = {
         kind: state.kind,
         item: id,

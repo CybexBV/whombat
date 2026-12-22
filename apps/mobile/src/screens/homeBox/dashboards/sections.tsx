@@ -1,3 +1,4 @@
+import { DoorsHere } from '../access/DoorsHere';
 import { ChargerSection, EnergySection } from './EnergySections';
 /**
  * A Home dashboard's sections in the phone app, in Whombat Home's own look (docs/design-handoff/home-dashboards/,
@@ -56,6 +57,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  DoorClosed,
   DoorOpen,
   FileText,
   Lightbulb,
@@ -557,6 +559,13 @@ function Section({ section, ctx }: { section: DashSectionView; ctx: DashCtx }) {
       return <EnergySection title={section.title} ctx={ctx} />;
     case 'charger':
       return <ChargerSection title={section.title} ctx={ctx} />;
+    case 'access':
+      return (
+        <HomeCard>
+          <HomeCardHead icon={DoorClosed} title={section.title ?? w.kinds.access.name} />
+          <DoorsHere devices={section.devices} back={ctx.view.dashboard.name} />
+        </HomeCard>
+      );
     case 'note':
       return (
         <HomeCard>

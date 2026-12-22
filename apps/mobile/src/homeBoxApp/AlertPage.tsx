@@ -11,11 +11,13 @@
  * answer comes back (the pressed button goes or was disabled), and the line is heard there. The page belongs to one
  * Home box and one alert (`HomeAlertScreen` keys it): another box's page starts afresh and never answers this one.
  */
+import { StackActions } from '@react-navigation/native';
 import {
   fillWords,
   type HomeAlertView,
   type HomeOpenedAlert,
   homeAlertOutcome,
+  homeAlertPlace,
   homeAlertsWords,
   homeAlertView,
   homeIncidentAlertsSpoken,
@@ -26,6 +28,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, findNodeHandle, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { Card, ErrorLine } from '../managed/ui';
+import { useAppNavigation } from '../navigation/appNavigation';
 import { SettingsPage } from '../settings/SettingsPageFrame';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
@@ -54,6 +57,7 @@ function useClosingClock(closesInMs: number | null): number {
 export function HomeAlertPage({ alertRef }: { alertRef: string }) {
   const here = useHomeBoxScope();
   const theme = useTheme();
+  const navigation = useAppNavigation();
   const { rawLocale } = useI18n();
   const w = useMemo(() => homeAlertsWords(rawLocale).alert, [rawLocale]);
   const version = here ? (here.state.phase === 'open' ? here.state.api : (here.version ?? null)) : null;
@@ -96,6 +100,8 @@ export function HomeAlertPage({ alertRef }: { alertRef: string }) {
   const home = here.name;
   const st = reply.state;
   const outcome = homeAlertOutcome(view, st, offered, { locale: rawLocale });
+  // The alarm's and the detectors' alerts live on their own cards; this page is only where a lost answer ends up.
+  const place = opened ? homeAlertPlace(opened.alert) : null;
   const settled = (done: { status: string }) => {
     if (done.status !== 'idle') setSettledAt((n) => n + 1);
   };
@@ -150,6 +156,19 @@ export function HomeAlertPage({ alertRef }: { alertRef: string }) {
               </View>
             ) : null}
           </View>
+          {place ? (
+            <View style={{ paddingHorizontal: 16, paddingBottom: 16, flexDirection: 'row' }}>
+              <Button
+                label={w.open[place.to]}
+                variant="secondary"
+                onPress={() =>
+                  navigation.dispatch(
+                    StackActions.replace('HomeBox', { box: here.box, tab: 'home', show: place.to }),
+                  )
+                }
+              />
+            </View>
+          ) : null}
           {view.answers.length > 0 ? (
             <View style={{ borderTopWidth: 1, borderTopColor: theme.colors.line, padding: 16, gap: 10 }}>
               <Text size={13} weight={600} color={theme.colors.mut} accessibilityRole="header">

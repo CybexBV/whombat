@@ -73,6 +73,11 @@ function iconOf(kind: DeviceKind): FavouriteIcon {
     case 'blind':
     case 'valve':
       return 'blind';
+    // Their state only: a favourite never opens one.
+    case 'gate':
+    case 'garage':
+    case 'lock':
+      return 'sensor';
     case 'climate':
     case 'ventilation':
       return 'climate';

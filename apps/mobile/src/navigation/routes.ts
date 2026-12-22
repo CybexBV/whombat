@@ -289,7 +289,7 @@ export type RootStackParamList = DashParams & {
    * the page they were opened from. They have no screen id: each opens as a page of its own, since bringing one
    * already open below back to the top froze the iPhone's screen stack.
    */
-  Home: { tab?: string; back?: string } | undefined;
+  Home: { tab?: string; back?: string; show?: 'alarm' | 'safety' } | undefined;
   /** `homeBox`: the Home box whose page this is, when it was opened from that Home box's own pages. */
   HomeRoom: { room: string; back?: string; homeBox?: string };
   HomeDevice: { device: string; back?: string; homeBox?: string };
@@ -314,12 +314,26 @@ export type RootStackParamList = DashParams & {
    * A Whombat Home box as a box of its own (docs/decisions/home.md), by its key: today's Home pages in the person's own
    * sealed session (`tab` and `back` as Home's), its settings, and People.
    */
-  HomeBox: { box: string; tab?: string; back?: string; page?: string; resume?: boolean };
+  /** `show`: a tapped message of the alarm or a detector, whose card then comes first on Home. */
+  HomeBox: {
+    box: string;
+    tab?: string;
+    back?: string;
+    page?: string;
+    resume?: boolean;
+    show?: 'alarm' | 'safety';
+  };
   HomeNotification: HomePhoneTap;
   HomeBoxSettings: {
     box: string;
     back?: string;
     addHomeDevice?: boolean;
+    /** Home’s empty Cameras and Players go straight to what brings them. */
+    addHomeMedia?: boolean;
+    /** A wall button Home heard but doesn't know: KNX setup opens on its form. */
+    addKnxButton?: import('@whombat/client/home-box-app').KnxButtonStart;
+    /** Camera access opens its form with this camera filled in. */
+    cameraAccess?: string;
     section?: import('./homeBoxPlaces').HomeSettingsSection;
   };
   HomeAlert: { box: string; ref: string }; // an incident alert, opened by its push's ref

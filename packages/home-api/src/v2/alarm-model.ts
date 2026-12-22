@@ -28,12 +28,14 @@
  * `false`. A later minor may open them; a setup never holds a permission nobody can see.
  */
 import { z } from 'zod';
-import { DeviceId, deviceOfValue, ValueId } from '../common.js';
+import { DeviceId, deviceOfValue, StateWord, ValueId } from '../common.js';
 import { HOME_MESSAGE_MAX_BYTES, homeJsonBytes } from '../sizes.js';
-import { HomeRole, PersonId } from './people.js';
+import { HomeRole, PersonId, WayInId } from './people.js';
 
 /** The minor of major 2 that brings the local alarm. */
 export const HOME_ALARM_MINOR = 34;
+/** The minor that lets it run for real, with its steps, personal codes, panic and sensor quality (HOM-330). */
+export const HOME_ALARM_LIVE_MINOR = 59;
 
 /* Words ---------------------------------------------------------------------------------------------------------- */
 
@@ -58,8 +60,11 @@ export const ALARM_ZONE_TYPES = ['entry_exit', 'follower', 'instant', 'day24'] a
 export const AlarmZoneType = z.enum(ALARM_ZONE_TYPES);
 export type AlarmZoneType = z.infer<typeof AlarmZoneType>;
 
-/** Which reading makes a zone active: a contact `open`, a motion `presence`, or a binary input `on`. */
-export const ALARM_ZONE_SENSES = ['open', 'presence', 'on'] as const;
+/**
+ * Which reading makes a zone active: a contact `open`, a motion `presence`, a binary input `on`, or from 2.59 one of the
+ * words of a `state` (`activeWhen`), as many radio sensors report tamper, vibration or an alarm.
+ */
+export const ALARM_ZONE_SENSES = ['open', 'presence', 'on', 'state'] as const;
 export const AlarmZoneSense = z.enum(ALARM_ZONE_SENSES);
 export type AlarmZoneSense = z.infer<typeof AlarmZoneSense>;
 
@@ -84,10 +89,14 @@ export type AlarmLatchKind = z.infer<typeof AlarmLatchKind>;
 export const ALARM_OPERATIONS = ['off', 'shadow'] as const;
 export const AlarmOperation = z.enum(ALARM_OPERATIONS);
 export type AlarmOperation = z.infer<typeof AlarmOperation>;
+/** From 2.59 a status may also say `live`. Only `alarm.live` makes it so; `alarm.operation` still takes the two above. */
+export const ALARM_RUNS = [...ALARM_OPERATIONS, 'live'] as const;
+export const AlarmRuns = z.enum(ALARM_RUNS);
+export type AlarmRuns = z.infer<typeof AlarmRuns>;
 
 /** One thing of the alarm, by kind and id. */
 export const AlarmItemRef = z.strictObject({
-  kind: z.enum(['partition', 'zone', 'siren', 'access']),
+  kind: z.enum(['partition', 'zone', 'siren', 'access', 'sounder']),
   id: AlarmItemId,
 });
 export type AlarmItemRef = z.infer<typeof AlarmItemRef>;
@@ -112,6 +121,11 @@ export const ALARM_ZONES_MAX = 64;
 export const ALARM_SIRENS_MAX = 8;
 export const ALARM_ACCESS_MAX = 16;
 export const ALARM_GRANTS_MAX = 32;
+/** From 2.59. */
+export const ALARM_SOUNDERS_MAX = 8;
+export const ALARM_DOORS_MAX = 16;
+export const ALARM_SHARED_MAX = 8;
+export const ALARM_DURESS_TO_MAX = 8;
 /** Exit and entry delays, in seconds. */
 export const ALARM_DELAY_MAX_SECONDS = 300;
 /** A siren time is 0 (silent: an incident only) or within these, in seconds. */
@@ -132,6 +146,31 @@ const ids = (max: number) => z.array(AlarmItemId).max(max).refine(unique, 'each 
 const modes = (min: number) =>
   z.array(AlarmMode).min(min).max(ALARM_MODES.length).refine(unique, 'each mode once');
 
+/**
+ * From 2.59: how far a sensor can be trusted as a zone, as the Home box judges it. `strong`: supervised, and nobody can
+ * imitate it from the network or the air. `basic`: supervised, but without encryption or a tamper switch. `extra`: it
+ * may set the alarm off, but never counts as watching a door or window, never starts an entry delay and never keeps
+ * the alarm from arming.
+ */
+export const ALARM_FITS = ['strong', 'basic', 'extra'] as const;
+export const AlarmFit = z.enum(ALARM_FITS);
+export type AlarmFit = z.infer<typeof AlarmFit>;
+/**
+ * Why it isn't better. `silent`: it may be quiet for longer than Home can wait. `open_network`, `open_bus`: someone on the
+ * home network or the cable can imitate it. `no_tamper`: it doesn't say when it is opened. `third_party`: it comes
+ * through a connector. `unmeasured`: Home hasn't followed it for three days yet.
+ */
+export const ALARM_FIT_WHYS = [
+  'silent',
+  'open_network',
+  'open_bus',
+  'no_tamper',
+  'third_party',
+  'unmeasured',
+] as const;
+export const AlarmFitWhy = z.enum(ALARM_FIT_WHYS);
+export type AlarmFitWhy = z.infer<typeof AlarmFitWhy>;
+
 /* The setup ------------------------------------------------------------------------------------------------------ */
 
 /** A value of a device on the Home box. */
@@ -140,10 +179,25 @@ export const AlarmBinding = z
   .refine((b) => deviceOfValue(b.valueId) === b.deviceId, 'a value of this device');
 export type AlarmBinding = z.infer<typeof AlarmBinding>;
 
+/** From 2.59: the words of a `state` reading that mean active (`tampered`, `alarm`). */
+export const AlarmActiveWhen = z.array(StateWord).min(1).max(4).refine(unique, 'each word once');
+
 export const AlarmSensedBinding = z
-  .strictObject({ deviceId: DeviceId, valueId: ValueId, sense: AlarmZoneSense })
-  .refine((b) => deviceOfValue(b.valueId) === b.deviceId, 'a value of this device');
+  .strictObject({
+    deviceId: DeviceId,
+    valueId: ValueId,
+    sense: AlarmZoneSense,
+    activeWhen: AlarmActiveWhen.optional(),
+  })
+  .refine((b) => deviceOfValue(b.valueId) === b.deviceId, 'a value of this device')
+  .refine((b) => (b.sense === 'state') === (b.activeWhen !== undefined), 'words for a state only');
 export type AlarmSensedBinding = z.infer<typeof AlarmSensedBinding>;
+
+/** A sensor's own tamper input: `on` means tampered, or from 2.59 one of the words of a `state`. */
+export const AlarmTamperBinding = z
+  .strictObject({ deviceId: DeviceId, valueId: ValueId, activeWhen: AlarmActiveWhen.optional() })
+  .refine((b) => deviceOfValue(b.valueId) === b.deviceId, 'a value of this device');
+export type AlarmTamperBinding = z.infer<typeof AlarmTamperBinding>;
 
 export const AlarmDelays = z.strictObject({
   exitS: z.int().min(0).max(ALARM_DELAY_MAX_SECONDS),
@@ -164,20 +218,37 @@ export const AlarmPartitionSetup = z
       armed_night: AlarmDelays.optional(),
       armed_vacation: AlarmDelays.optional(),
     }),
+    /**
+     * `rearm`: after the siren time it guards on in the same mode. The Home box takes `disarm`, from older setups, as
+     * `rearm`: only a person ever switches the alarm off. Offer nothing here.
+     */
     afterTrigger: z.enum(['rearm', 'disarm']),
     maxBypass: z.int().min(0).max(ALARM_ZONES_MAX),
+    /**
+     * How often one zone may set the alarm off in one armed period before Home leaves it out for the rest of it. Only a
+     * zone a person may leave out too, within `maxBypass`: never a 24-hour zone, tamper or a call for help.
+     */
     swingerLimit: z.int().min(1).max(ALARM_SWINGER_MAX),
     /** Who hears of incidents, bound by their own consent on the Home box; nobody below `minRole`. */
     notify: z.strictObject({
       roles: z.array(HomeRole).min(1).max(3).refine(unique, 'each role once'),
       minRole: HomeRole,
     }),
-    /** No rule arms in 2.34. */
-    automationMayArm: z.array(AlarmMode).max(0),
-    /** No shared screen arms in 2.34. */
+    /** The modes a routine may arm. None before 2.59. A routine never disarms, and never arms from who is home. */
+    automationMayArm: modes(0),
+    /** No linked Whombat's screen arms: it would tell that Whombat when nobody is home. */
     screenMayArm: z.literal(false),
     remoteDisarm: z.boolean(),
+    /**
+     * From 2.59: when disarming also takes a passkey touch: never (`session`, the default), away from the home network
+     * (`away`), or every time (`always`). On the home network a shared device (`shared`) takes the person's own code
+     * instead. From elsewhere it takes the touch where this asks one, as anyone's own phone, and else the code.
+     */
+    disarmProof: z.enum(['session', 'away', 'always']).optional(),
+    /** From 2.59: panic from the app: not offered (the default), without a sound, or with the sirens. */
+    panic: z.enum(['off', 'silent', 'audible']).optional(),
   })
+  .refine((p) => p.automationMayArm.every((m) => p.modes.includes(m)), 'modes it has')
   .refine(
     (p) => ALARM_MODES.every((m) => (p.delays[m] !== undefined) === p.modes.includes(m)),
     'delays for exactly its modes',
@@ -194,7 +265,7 @@ export const AlarmZoneSetup = z
     modes: modes(0),
     input: AlarmSensedBinding,
     /** The sensor's own tamper input (`on` means tampered), when it has one. */
-    tamper: AlarmBinding.nullable(),
+    tamper: AlarmTamperBinding.nullable(),
     bypassable: z.boolean(),
     /** The longest silence before it counts as stale; null: only the device's health decides. */
     supervisionS: z.int().min(ALARM_SUPERVISION_MIN_SECONDS).max(ALARM_SUPERVISION_MAX_SECONDS).nullable(),
@@ -273,6 +344,29 @@ export const AlarmAccessSetup = z
   .refine((a) => !a.armRequiresSecured || a.partition !== null, 'the partition it secures');
 export type AlarmAccessSetup = z.infer<typeof AlarmAccessSetup>;
 
+/**
+ * From 2.59: a lock or gate of the home (Home API 2.55), by its device. The alarm never drives it. It waits for it to
+ * be locked or closed before arming where asked, and while its partition is armed the home refuses to unlock or open it
+ * for anyone: disarm first.
+ */
+export const AlarmDoorSetup = z.strictObject({
+  device: DeviceId,
+  partition: AlarmItemId,
+  armRequiresSecured: z.boolean(),
+});
+export type AlarmDoorSetup = z.infer<typeof AlarmDoorSetup>;
+
+/** From 2.59: what sounds while people leave or come in, on for the whole delay. Never a siren. */
+export const ALARM_SOUNDS = ['exit', 'entry', 'not_armed'] as const;
+export const AlarmSounderSetup = z.strictObject({
+  id: AlarmItemId,
+  name: AlarmName,
+  output: AlarmBinding,
+  partitions: ids(ALARM_PARTITIONS_MAX).min(1),
+  sounds: z.array(z.enum(ALARM_SOUNDS)).min(1).max(ALARM_SOUNDS.length).refine(unique, 'each once'),
+});
+export type AlarmSounderSetup = z.infer<typeof AlarmSounderSetup>;
+
 /** One person's explicit grants, each its own list. */
 export const AlarmPersonGrant = z.strictObject({
   person: PersonId,
@@ -304,6 +398,9 @@ function claims(
     if (a.obstruction)
       out.push({ value: a.obstruction.valueId, path: `access[${i}].obstruction`, output: false });
   });
+  s.sounders?.forEach((r, i) => {
+    out.push({ value: r.output.valueId, path: `sounders[${i}].output`, output: true });
+  });
   return out;
 }
 
@@ -313,6 +410,13 @@ const AlarmSetupShape = z.strictObject({
   sirens: z.array(AlarmSirenSetup).max(ALARM_SIRENS_MAX),
   access: z.array(AlarmAccessSetup).max(ALARM_ACCESS_MAX),
   grants: z.array(AlarmPersonGrant).max(ALARM_GRANTS_MAX),
+  /* From 2.59, each left out when unused, so a setup saved before keeps its digest. */
+  doors: z.array(AlarmDoorSetup).min(1).max(ALARM_DOORS_MAX).optional(),
+  sounders: z.array(AlarmSounderSetup).min(1).max(ALARM_SOUNDERS_MAX).optional(),
+  /** Devices more than one person uses (a tablet on the wall): disarming there takes a person's own code. */
+  shared: z.array(WayInId).min(1).max(ALARM_SHARED_MAX).refine(unique, 'each once').optional(),
+  /** Who hears of a duress code, without a sound on the phone of the person who used it. */
+  duressTo: z.array(PersonId).min(1).max(ALARM_DURESS_TO_MAX).refine(unique, 'each once').optional(),
 });
 type AlarmSetupShape = z.infer<typeof AlarmSetupShape>;
 
@@ -333,8 +437,8 @@ export function alarmSetupProblems(s: AlarmSetupShape): string[] {
     if (seen.has(id)) add(path);
     seen.add(id);
   };
-  for (const key of ['partitions', 'zones', 'sirens', 'access'] as const)
-    for (const [i, part] of s[key].entries()) once(`${key}.${i}.id`, part.id);
+  for (const key of ['partitions', 'zones', 'sirens', 'access', 'sounders'] as const)
+    for (const [i, part] of (s[key] ?? []).entries()) once(`${key}.${i}.id`, part.id);
 
   const parts = new Map(s.partitions.map((p) => [p.id, p]));
   const access = new Set(s.access.map((a) => a.id));
@@ -350,6 +454,17 @@ export function alarmSetupProblems(s: AlarmSetupShape): string[] {
   });
   s.access.forEach((a, i) => {
     if (a.partition !== null && !parts.has(a.partition)) add(`access.${i}.partition`);
+  });
+  s.sounders?.forEach((r, i) => {
+    r.partitions.forEach((p, j) => {
+      if (!parts.has(p)) add(`sounders.${i}.partitions.${j}`);
+    });
+  });
+  const doors = new Set<string>();
+  s.doors?.forEach((d, i) => {
+    if (!parts.has(d.partition)) add(`doors.${i}.partition`);
+    if (doors.has(d.device)) add(`doors.${i}.device`);
+    doors.add(d.device);
   });
   const people = new Set<string>();
   s.grants.forEach((g, i) => {
@@ -399,9 +514,25 @@ export type AlarmSetup = z.infer<typeof AlarmSetup>;
 /** The outputs a setup gives the alarm: its sirens and locks and gates, each with one writer. */
 export function alarmOwnedOutputs(
   s: AlarmSetup,
-): { readonly kind: 'siren' | 'access'; readonly id: string; readonly valueId: string }[] {
+): { readonly kind: 'siren' | 'access' | 'sounder'; readonly id: string; readonly valueId: string }[] {
   return [
     ...s.sirens.map((r) => ({ kind: 'siren' as const, id: r.id, valueId: r.output.valueId })),
     ...s.access.map((a) => ({ kind: 'access' as const, id: a.id, valueId: a.output.valueId })),
+    ...(s.sounders ?? []).map((r) => ({ kind: 'sounder' as const, id: r.id, valueId: r.output.valueId })),
   ];
+}
+
+/** Whether a setup says something an app below 2.59 can't read, so it may neither show nor save over it. */
+export function alarmSetupNeeds259(s: AlarmSetup): boolean {
+  return (
+    s.doors !== undefined ||
+    s.sounders !== undefined ||
+    s.shared !== undefined ||
+    s.duressTo !== undefined ||
+    s.partitions.some(
+      (p) => p.automationMayArm.length > 0 || p.disarmProof !== undefined || p.panic !== undefined,
+    ) ||
+    s.zones.some((zone) => zone.input.activeWhen !== undefined || zone.tamper?.activeWhen !== undefined) ||
+    s.access.some((a) => a.obstruction?.activeWhen !== undefined)
+  );
 }

@@ -348,10 +348,53 @@ confirms pairing before pressing the bridge button. The bridge and devices are t
 placing the lights is a separate step. A suggestion in private Chat can open setup, but only the
 person's Home session can apply changes. Device credentials and project files stay out of Chat.
 
-For KNX the app can read supported light groups locally from an unprotected ETS project. It cannot
-verify the project's signature. The person reviews the addresses before Home adds a light. Home
-starts with feedback only. Enabling control requires a change on the feedback address and a separate
-confirmation of the command address.
+For KNX, on Home API 2.53 and later, owners and admins add, change and remove lights, plugs, blinds,
+thermostats, floor valves, sensors and wall buttons on web and phone (`homeBoxApp/knxDevices*.ts`). The
+person first says what it is and then sees only the parts that kind can have. An address can be typed, picked
+by name from an ETS project, or found with **Use it now**: Home listens for two minutes and the app shows
+what it hears. The app reads an unprotected ETS project on the person's own device and offers only addresses
+of a fitting data type. It cannot verify the project's signature, and it never pairs addresses or guesses
+which one sets and which one reports. The form and the box share one check (`knxDeviceIssues`), so a problem
+shows at its field, and the review names every other device on an address. A new device only listens. When
+Home has seen it change, the person reviews its exact addresses once more and turns on control per part, and
+can turn it off again. Home sets an address through one device only: a second device on it says which one sets it
+and only listens. A changed address starts listening again. The automation editor's button search opens the same
+form with the address and scene it heard (`addKnxButton`). The box keeps each review itself, for five
+minutes and one use, and the app never sends one twice. A box below 2.53 keeps the screen that maps lights
+only (`homeBoxApp/knxSetup*.ts`, `knx.mapping`).
+
+On Home API 2.60 the owner connects cameras, players and screens, MQTT brokers and ESPHome nodes there
+(`connections.setup`, when `connectors` says `setup.connections`). `homeBoxApp/connectionsGuide.ts` is one state machine
+for both apps: where it is, who answers, the login, what to use, the check, the save and undo. Nobody signs in before the
+owner saw who answered, unless that is the identity already trusted. A login lives in the field it is typed in
+(`useLoginFields`) and goes into one `signIn` call. The field empties as it is sent, when the page goes out of sight and
+when the form closes. The query cache holds reads only, which never carry one, and the error of a failed call is dropped
+because it could repeat its input. A draft belongs to one app session. When that ends, the address and choices are kept
+in memory for the next guide, and the login is asked again. The directory reads `summary` too, so a family shows only
+where the box offers it (`limits`). A connection's own page tests, changes, switches off and removes it. After a restore
+`held` connections wait at the top for one press.
+
+From Home API 2.61 the owner or an admin adds a device of a ready-made connector by its address (`connectors.address`,
+when `connectors` says `setup.address`), for equipment that never announces itself. A family's page offers it by
+`byAddress.state`. `homeBoxApp/connectorAddress.ts` is one state machine for both apps: what to do first, the address,
+is this yours, and the save. A look only reads and can take a minute and a half, so it goes one at a time and the page
+says nothing is saved yet. A device that can't say its own name (`fits`) never looks recognised: its readings are there
+to compare, or the page says there are none. When the connector asks more, such as a key, `useConnectorManage().resume`
+goes on in the steps every ready-made connector uses. A save without an answer isn't sent again. **Change address** in a
+connected device's technical details walks the same steps for a saved device whose connection carries `port`, and a
+device Home already knows at another address leads there. A box below 2.61 shows what it did.
+
+**Settings → Weather** (`weather.setup`, `homeBoxApp/weatherSetup*.ts`) previews each edit after a moment and confirms
+exactly that preview. Its map is a drawing of the square the box names: the app asks no map service. **What can start a
+routine** (`events.setup`, `homeBoxApp/eventsSetup*.ts`) sits in the automation workshop above who may hear a source. An
+`.ics` file is read on the person's device (`icsTimes.ts`) and only times go to the box. A calendar server's login goes out
+only after the owner saw who answers: the first preview comes back as `answers`, and the same change with that `identity`
+sends the login. The login waits in its own field meanwhile, and `createSetupChange` never keeps it. A webhook's key stays in the
+open card's memory and goes when the owner says they saved it. A price limit in the automation editor
+(`homeBox/rulePrice.ts`, `homeBoxApp/rulePriceReact.ts`) is saved through the same call, right after the automation. When
+only the limit doesn't arrive, the editor keeps Save shut and tries the limit alone again. All three share preview, confirm once and undo
+(`connectionsSetupChange.ts`). They ask nothing unless the owner is on the home network or the box's own Link. A box
+below 2.60 shows what it did.
 
 Home API 2.9 adds connectors. The negotiated minor controls device visibility, including individual reads and deletes.
 From Home API 2.11, **Found on your network** offers **Teach Home** for learnable devices. The web and phone
@@ -645,6 +688,25 @@ advice. A charging car is read again about every ten seconds while the page show
 opened. A box below 2.52 keeps the section with the charger's switch and current. The made-up charger is
 `homeBox/fakeCharger.ts`; web fixture mode picks its story with `whombat:fixture-home-charger` (`waiting`,
 `charging home=prices`).
+From Home API 2.56 Energy opens with “What Home does now” (`energy.now`): what Home does by itself and why, the main
+fuse, and for owners and admins the one thing that is missing. Lines about equipment Home doesn't steer yet stand
+apart in a dashed inset, in “would” words and never in green, here and on the setup page. The page is
+`/homebox/<key>/energy/setup` on the web and `HomeEnergySetup` on the phone (`?unit=` opens one unit); its ways in are
+the card, the energy settings and the charger's page. It has a summary on top (does, advises, next) and four parts:
+equipment, limits, check, and what Home may do. A home where the box steers nothing (no unit with `steers: live`) reads
+the page in words of its own (`homeEnergySetupWords(locale, true)`, the catalog's `advice` and `adviceSub`): it says once
+that steering comes in a later version, promises nothing, and shows the advice of `energy.now` on top as soon as it is
+on. A device that is `changed` is used again only after its owner said so (`use: true`). At a problem `does_not_stop` the
+owner can say that they switched the device off (`stopped` in a save, after a confirmation), also while the state is `off`; `busy` on
+turning off names that device. With `revision` 0 the owner gets the parts one at a time. No field is
+filled in beforehand; `suggested` is a tap beside it. A save carries the `revision` that was read, `expired` reads
+again and keeps what was typed. `energy.setup.check` is asked every three seconds for the open unit only, while the
+page is in sight; `energy.setup.test` starts only on a press, by the owner on the home network. Sentences, the next
+thing and what counts as advice are `homeBoxApp/energySetup.ts`, the fields `energySetupForm.ts`, the hooks
+`energySetupReact.ts`, the words `i18n/messages/homeEnergySetup.ts`; web `features/homeEnergy/`, phone
+`screens/homeBox/EnergyNowCard.tsx`, `EnergySetupScreen.tsx` and `energySetupSections.tsx`. The made-up setup is
+`homeBox/fakeEnergySetup.ts`; web fixture mode picks its story with `whombat:fixture-home-energy-setup` (`fresh`,
+`newowner`, `rehearsal`, `notstopping stillOn`, `on refuse=expired`). It steers only a charger from before 2.56.
 Every word and figure on the device controls comes from `homeBox/views.ts`, the reads are the Home request's hooks
 (`homeBox/react.ts`), kept only in the query cache and patched by live messages while Home is open (`query/homeBox.ts`,
 web `features/homeBox/HomeSection.tsx`, phone `screens/homeBox/HomeScreen.tsx`). In fixture mode and the phone's demo
@@ -998,7 +1060,7 @@ page keeps what it read and offers nothing to change. Lists are read a page at a
 when the revision moves under them. Channel review shows each value's protocol identity, writer and freshness, the ties
 between devices that claim the same output (choose one writer, or revoke the choice), and the automations held until
 the owner acts, each with its next step on a page that already exists. Local push setup shows each family's budget,
-what was found with the fields Home can't use, what was added and how to repair it, and the operator's broker
+what was found with the fields Home can't use, what was added and how to repair it, and the broker
 connections, nodes and keys by name only, never a key, address or topic. Every change is a preview first
 (`writer.preview`, `preview`) that says what it touches and the capacity it leaves; only a preview that fits carries a
 confirmation token. `useHomeSetupChange` keeps the token in memory, never on the page or in a link, and sends it once
@@ -1060,6 +1122,22 @@ has its own owner page and never initiates a payment. From 2.43 a water zone's f
 or valve position. The editor sends `measures: 'flow'` only for a flow switch. Older apps cannot edit a
 setup containing one. They can still show status and stop all watering.
 
+From Home API 2.57 (climate) and 2.58 (water) the page starts with what a household looks for
+([HOM-328 and HOM-329](../decisions/home.md)): the rooms with how warm they are and each floor's changeover, or Stop all
+watering, each program's next start and the garden (`HomeWorkflowsReady.tsx` on web and phone). Then come the checks on
+the equipment and what stands before real use (`HomeWorkflowChecks.tsx`); everything technical sits under Details. The
+words and decisions are in `homeBoxApp/workflowsReady.ts` and `workflowsChecks.ts`, the reads and changes in
+`workflowsReadyReact.ts`, the words themselves in `i18n/messages/homeWorkflowsReady*.ts`. While effects are simulated a
+state is said with “would”; only what the equipment itself reports is said plainly. A walkthrough asks Home every two
+seconds what it sees, a step only Home can see has no button, and no check sends a control. While a release is
+outstanding the page says that nobody in a home can change that, and draws no switch, whatever else the box answers.
+Stop all watering has a sending of its own, so a control that hangs never holds it up, and it shows also when nothing
+else could be read. Setup can start from what Home found; `workflowsSetupReady.ts` describes forms where every device,
+reading and item is chosen by name (`HomeWorkflowPicker.tsx`, `workflows.candidates`), ids come from names and times are
+in minutes. Below those minors the forms and the page are the ones above. Pausing Home first asks about the water only
+while a real run is under way (`HomeWaterPause.tsx`), and pauses at once when that can't be read. The made-up home of
+these minors is `fakeWorkflows/ready.ts`, `checks.ts` and `live.ts`; it never says that anything is live.
+
 From 2.34 Home has the **Alarm**, a rehearsal that is never connected to anything, and the owner's Settings **Alarm
 setup** (`alarm` and its requests, `alarm.setup` and its preview, save and operation; web `HomeAlarm.tsx` and
 `HomeAlarmSetup.tsx`, phone `screens/homeBox/HomeAlarm.tsx` and `homeBoxApp/HomeAlarmSetupPart.tsx`, words in
@@ -1077,6 +1155,86 @@ and a review go when the person, role, session or Home box changes.
 The web and phone editors share `homeBoxApp/alarmSetupParts.ts` for lock and gate outputs, feedback, safety
 beams, tamper inputs, zone supervision, siren assignments and notification settings. Adding an output gives
 nobody permission to release it.
+
+From Home API 2.59 ([HOM-330](../decisions/home.md)) two things stand beside that alarm. **Safety sensors** (smoke, heat,
+carbon monoxide, gas, water) are messages only and need no alarm: views and the setup's draft in `homeBoxApp/safety.ts`,
+reads and calls in `safetyReact.ts`, words in `i18n/messages/homeSafety.ts`. A detector that goes off stands at the top of
+every page of the home (web `HomeSafety.tsx` in `HomeBoxShell.tsx`; phone `HomeSafetyFrame` in `scope.tsx`, drawn by each
+`Screen` as its strip), room first, then what to do. It stays while the session or the detector is lost. The card on Home
+counts only detectors Home hears from. One Home never heard about what it detects (`lost`, `heard` null) reads “Not heard
+from yet” and asks for one test, not “lost”. Home watches every detector it recognises before anyone saved the setup
+(revision 0) and warns the owners and admins, so nothing asks to set it up unless there is no detector: the page shows
+Home's own choice, and one button saves it unchanged. A draft takes along what Home began to watch since
+(`homeSafetyDraftNow`), so saving never drops a new detector. The setup (`HomeSafetySetup.tsx`,
+`HomeSafetySetupPart.tsx`) is an owner's or admin's; it marks a detector others on the network could fake, which can still be chosen, and names an automation that
+already warns for one, with a link and nothing more. No view says a message arrived: it says how many people one was sent
+to.
+
+**The alarm** gets the parts a live one needs, in `homeBoxApp/alarmLive.ts` and `alarmLiveReact.ts` (words
+`homeAlarmLive.ts`), while the release keeps it rehearsing. `HomeAlarmAccess.more` gates all of it on 2.59, so an older Home
+box looks as before. The card (`HomeAlarmLive.tsx` in both apps) counts down from Home's own clock, keeps a live disarm in
+reach on an old answer, asks for a passkey's touch or, on a shared device, a person and their code
+(`useHomeAlarmActing`), and has own codes and the log. Panic (held for two seconds) is there only on a live alarm: in a
+rehearsal it would warn nobody, which the setup explains. A code goes from its field into one
+call and is never in a request, a cache or an error. A shared device's log leaves a duress code out. The tag is green only
+with a fresh answer, a phone that can be reached and no pause. Leaving a zone out asks what turning the alarm off asks: the
+touch for that on someone's own phone, the code on a shared device; an incident there takes the code too, and so does
+opening a lock or gate, never locking or closing one. What turning off takes is the partition's `proof`, not `mine.shared`:
+away from home a shared device asks the touch as well, and says why (`homeAlarmAwayNote`). While it
+rehearses, every phase, button and line in the log says so (`rehearse` in the words), never “on”. The steps (`HomeAlarmSteps.tsx`,
+`HomeAlarmStepsPart.tsx`) open in place of the setup and are the only way to `alarm.live`; the review and the release have no
+button. While the release is shut (`gaps` on the card, `release` on the page) neither asks to turn the alarm on: they say
+that it can't be yet and show the steps. A live alarm whose steps opened again says that it guards, but not as it was
+checked. A passkey's touch (`homeAlarmTouch`) is asked only when the challenge is the one
+the app makes itself (`alarmProofText` with `HomeAppApi.proofSession`: the box's and the app's own keys, this session's
+nonce and the person), for this partition or setup at the revision the call then names. The zone picker reads
+`alarm.sensors`, which says how far Home trusts each sensor and why some can't be chosen; an older Home box keeps the list
+of devices. After the siren a part guards on: the setup sends
+`rearm` whatever was saved (`homeAlarmGuardsOn`), and only an older Home box still offers the other. The setup's new
+parts are in `alarmSetupMore.ts` (`HomeAlarmSetupMore.tsx`, `HomeAlarmSetupPartMore.tsx`).
+Automations may start on the alarm, look at it and turn it on (`homeBox/alarmRules.ts`, `HomeRuleEditorAlarm.tsx`), never
+off and never from who is home. One that starts from the alarm, or looks at it, waits while the alarm only rehearses
+(`homeAlarmRuleWaits`): its page and the editor say so, and its history says that it would have run. The made-up alarm (`fakeAlarm.ts`, `fakeAlarmLive.ts`) can't become live; its `forScreens`
+only draws a live one for the visual checks and tests. Like a real one it locks codes on the one shared device that got
+five wrong ones, and nobody else. On Android only the alarm's and
+the detectors' own push (`security` and urgent, as `homeGuardPush` says) sounds on the channel `home.alarm`, with the
+alarm's sound, each time it is repeated; a routine's urgent message goes to `home.alerts`. An iPhone has no sound of its
+own for it. A tap asks `notify.alert.open` whose alert it is: the alarm's and a detector's open their card on Home
+(`homeAlertPlace`), any other `security` message Settings. **Test this phone** (`homeBoxApp/notifyTest.ts`, in
+`HomeNotifyParts.tsx` and `NotifyPart.tsx`) sends one message to the phone or browser that asks; it says “Sent” and asks
+whether it rang, and that it arrived only once a push with that `ref` came in or was tapped.
+
+From Home API 2.54 an automation may start on any button Home knows and switch a room off
+([HOM-325](../decisions/home.md)), for owners and admins. The form's `button` start and `room_off` step are in
+`homeBox/ruleForm.ts`; everything else about buttons is pure in `homeBox/buttons.ts` (the picker by room, a press in
+words, a push that counts twice, what was heard, what goes off) and its reads in `homeBoxApp/buttonsReact.ts`
+(`buttons` whole, `buttons.find` while a dialog is open, `buttons.name`, `rooms.off`). The fields, **Push the button
+now** and **What goes off with this room** are `HomeRuleEditorButtons.tsx` on the web and the phone; a room's page opens
+the last one too, and `HomeButtonCard.tsx` is a button's own page. A button, press or room the Home box doesn't list
+stays in the form as it was: a missing button or room must be chosen again before saving, and `replies` goes back
+unchanged. The made-up homes have buttons with their `buttons` option (`homeBox/fakeButtons.ts`; in fixture mode
+`whombat:fixture-home-buttons` = `on`).
+
+From Home API 2.55 gates, garage doors and locks are devices of their own ([HOM-326](../decisions/home.md)): a room's
+first card, a dashboard section (`access`), a page with its drawing and what happened, and on Home a card only while one
+was left open or is in trouble. All of them read `access` once (`homeBoxApp/accessReact.ts`, `useHomeDoors`), every 20
+seconds and every 2 while something moves, and again on `changed` with `access` or a live value of a door.
+`accessCache.ts` keeps how old each answer is: after 30 seconds it offers no opening, after 90 the door is Unknown.
+A press goes through `access.act` once. `confirm` opens a sheet that belongs to that press, door, state and session and
+closes unsent when any of them changes or its time is up; a lost answer is said and never sent again. What a card says
+and which buttons it has is `accessView.ts`, the drawing `accessScene.ts`. Web `features/homeAccess/`, phone
+`screens/homeBox/access/`, words `i18n/messages/homeAccess.ts`. The owner's part is Settings → Security → **Doors and
+gates** and the same sheets on the door's page: the form (`accessSetup.ts`), the guided test (`access.setup.test`, one step
+at a time, cancelled when its sheet closes) and who may open it (`accessRights.ts`), with hooks in `accessSetupReact.ts`.
+While `drives` says that this version of Home doesn't move a kind, the page, the form and the test say so and the test
+offers no press. An automation's `access` step and the window an opening needs are `homeBox/accessRules.ts`; the owner
+allows it on the automation's page (`AccessAllowCards`), for the digest of the review they can read there. The editors
+don't offer the step where a Home box refuses it, and say why under the steps (`homeNoDoor`): when who is home or an
+answer to an alert starts the automation, when a condition asks who is home, and in Undo later. The form says under each
+contact left out what Home can't do without it (`accessSenseNote`). A device that
+is only a part of one (`partOf`) leaves the room's cards and its page leads to the door. The made-up ones are
+`homeBox/fakeAccess.ts` (the `access` option; in fixture mode `whombat:fixture-home-access` = `closed`, `openLong hold`,
+`noRight away`, `bare`, `rehearsal`). A Whombat's own screens don't show them: its `homebox:` widgets are stand-ins since HOM-155.
 
 From 2.35 Home has **Players and screens** under Around the house, an automation's page a **Players and screens**
 review for owners and admins, and the editors a **Use a player or screen** step (`media`, `media.act`, `media.review`,

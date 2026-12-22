@@ -288,5 +288,46 @@ export {
  * 2.52 adds a car charger as one picture (`charger`), the cheapest hours for a goal (`charger.plan`), what past
  * charges took (`charger.history`) and the household's choice of how Home charges the car (`charger.set`). Below 2.52
  * the four calls are unknown and `energy` still tells the charger's state, power and last charge.
+ *
+ * 2.53 lets owners and admins add, change and remove any ordinary KNX device in the app (`knx.devices`). `knx.mapping`
+ * stays for older apps.
+ *
+ * 2.54 starts an automation with any button Home knows and switches a room off in one step (`buttons`, `buttons.find`,
+ * `buttons.name`, `rooms.off`). Earlier apps can't edit an automation that has either.
+ *
+ * 2.55 adds gates, garage doors and locks as devices of their own (`access.ts`, `access-setup.ts`): their state, a
+ * personal right to open each, closing and locking, history, the owner's setup and test, and an automation step that
+ * closes or locks, or opens a gate at a time the owner allowed. Earlier apps read one as a contact and can't move it.
+ *
+ * 2.56 lets the energy manager work for any home. `energy.setup` says which equipment does what, the home's limits and
+ * what Home may do, `energy.setup.save` keeps the owner's answers, `energy.setup.check` and `energy.setup.test` show
+ * that a reading and a device are right, and `energy.now` says what Home does now and why. Below 2.56 the five calls are
+ * unknown; the car charger's card and the energy manager's rule keep working as before.
+ *
+ * 2.57 readies climate for any home that heats and cools with water (`workflows-climate-ready.ts`): one floor for both with
+ * a changeover, room thermostats and times, found equipment to choose from (`workflows.candidates`), checks a person makes
+ * on their own equipment while Home only watches (`workflows.checks`), and the owner's own step to real use
+ * (`workflows.live`), which a release must allow first.
+ *
+ * 2.58 does the same for watering (`workflows-water-ready.ts`): a limit kept by the valve itself, a main valve, a season
+ * and rain by amount.
+ *
+ * 2.59 lets the local alarm run for real once its steps are done (`alarm-live.ts`: `alarm.checks`, `alarm.evidence`,
+ * `alarm.live`), adds personal codes, passkey proof, panic and its log (`alarm.codes`, `alarm.proof`, `alarm.panic`,
+ * `alarm.log`), sensor quality, also before a sensor is chosen (`alarm.sensors`), sounds and the home's own locks and
+ * gates in its setup, an alarm trigger, condition and arming step for routines, safety sensors that warn at any time
+ * (`safety.ts`), what an opened alert is about, and a test of one's own phone (`notify.test`). Below 2.59 a rehearsing alarm reads
+ * as before; a live one, or a setup that uses any of this, is `unsupported_version` in every alarm call.
+ *
+ * 2.60 lets the owner set up in the app what an operator used to place on the box: cameras, players and screens, an MQTT
+ * broker and ESPHome nodes (`connections.setup`), weather from the home's own sensors or an area forecast, with a solar
+ * forecast worked out on the box (`weather.setup`), and calendars, webhooks, MQTT messages and presence inputs for
+ * routines (`events.setup`). Secrets are only ever inputs, except a webhook's key, shown once when it is made. Older apps
+ * see what was set up, and can't change it.
+ *
+ * 2.61 lets an owner or admin add a device of a ready-made connector by its address (`connectors.address`): Home looks
+ * who answers there, shows it, and adds it on a yes. It also moves a saved one to another address, port or unit id. The
+ * directory says which families can be added this way (`byAddress`), before they are on the box. Older apps don't see
+ * those until one is added.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 52 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 61 };

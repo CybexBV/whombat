@@ -98,6 +98,7 @@ export const HOME_CONNECTOR_DIRECTORY_WORDS = treeCatalogs(
       covers: 'Blinds & curtains',
       sensors: 'Sensors',
       switches: 'Switches & plugs',
+      media: 'Cameras & media',
       other: 'Other',
     },
     origin: {
@@ -172,6 +173,12 @@ export const HOME_CONNECTOR_DIRECTORY_WORDS = treeCatalogs(
       owner: 'The owner sets this up.',
       own_link: 'Whombat Link on this Home box for the download',
       matching_device: 'A matching device found by Home',
+      local_api_key: 'An API key you make on the device',
+      local_account: 'A login on the device itself',
+      home_address: 'Its address on your home network',
+      network_gateway: 'A gateway between the device and your network',
+      mqtt_broker_here: 'An MQTT broker on your home network',
+      esphome_key_here: 'The device’s encryption key',
     },
     limit: {
       bridge_v2: 'Needs a Hue Bridge that supports API v2.',
@@ -187,6 +194,9 @@ export const HOME_CONNECTOR_DIRECTORY_WORDS = treeCatalogs(
       action_permissions: 'You choose which actions Home may take.',
       model_dependent: 'Features vary by model.',
       details_after_install: 'The full list of features appears after installation.',
+      no_live_video: 'No live view. For that, add the camera to Frigate.',
+      readable_on_network: 'It has no encryption, so others at home can read along.',
+      one_app_at_a_time: 'It may allow one app at a time.',
     },
     capability: {
       on: 'On or off',
@@ -378,6 +388,7 @@ export const HOME_CONNECTOR_DIRECTORY_WORDS = treeCatalogs(
       covers: 'Zonwering en gordijnen',
       sensors: 'Sensoren',
       switches: 'Schakelaars en stekkers',
+      media: 'Camera’s & media',
       other: 'Overig',
     },
     origin: {
@@ -452,6 +463,12 @@ export const HOME_CONNECTOR_DIRECTORY_WORDS = treeCatalogs(
       owner: 'De eigenaar stelt dit in.',
       own_link: 'Whombat Link op deze Home-box voor de download',
       matching_device: 'Een passend apparaat dat Home heeft gevonden',
+      local_api_key: 'Een API-sleutel die je op het apparaat maakt',
+      local_account: 'Een login op het apparaat zelf',
+      home_address: 'Het adres op je thuisnetwerk',
+      network_gateway: 'Een kastje tussen het apparaat en je netwerk',
+      mqtt_broker_here: 'Een MQTT-broker op je thuisnetwerk',
+      esphome_key_here: 'De versleutelingssleutel van het apparaat',
     },
     limit: {
       bridge_v2: 'Vereist een Hue Bridge die API v2 ondersteunt.',
@@ -469,6 +486,9 @@ export const HOME_CONNECTOR_DIRECTORY_WORDS = treeCatalogs(
       action_permissions: 'Je kiest welke acties Home mag uitvoeren.',
       model_dependent: 'De functies verschillen per model.',
       details_after_install: 'Na installatie zie je alle functies.',
+      no_live_video: 'Niet live meekijken. Voeg de camera daarvoor toe aan Frigate.',
+      readable_on_network: 'Zonder versleuteling, dus anderen thuis kunnen meelezen.',
+      one_app_at_a_time: 'Soms kan er maar één app tegelijk bij.',
     },
     capability: {
       on: 'Aan of uit',

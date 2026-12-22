@@ -2,7 +2,8 @@
  * The owner's setup of one family on the phone (Home API 2.33): a draft on the Home box, edited one typed item at a
  * time in a form drawn from the item's own fields, checked by a dry run that changes and sends nothing, saved switched
  * off for exactly what was checked, started only by the digest the owner checked, and undone while it is still off. A
- * lost save or start keeps its request for Ask again; nothing is sent again by itself.
+ * lost save or start keeps its request for Ask again; nothing is sent again by itself. From 2.57 (climate) and 2.58
+ * (water) it can start from what Home found, and everything in a form is chosen by name (`HomeWorkflowPicker.tsx`).
  */
 import type { HomeViewOptions } from '@whombat/client/home-box';
 import {
@@ -18,6 +19,7 @@ import {
   type HomeWorkflowsWords,
   homeAppErrorText,
   homeRoleView,
+  homeWorkflowFieldRange,
   homeWorkflowFields,
   homeWorkflowFormBuild,
   homeWorkflowFormGet,
@@ -30,9 +32,16 @@ import {
   homeWorkflowItemEditable,
   homeWorkflowItemId,
   homeWorkflowItemName,
+  homeWorkflowPickFound,
+  homeWorkflowPickNear,
+  homeWorkflowPlainSections,
   homeWorkflowPreviewView,
+  homeWorkflowReady,
+  homeWorkflowReadyWords,
   homeWorkflowRemoveOf,
   homeWorkflowSectionIsList,
+  homeWorkflowSectionLine,
+  homeWorkflowSectionRemovable,
   homeWorkflowSections,
   homeWorkflowVariantStart,
   homeWorkflowWeekdays,
@@ -40,13 +49,15 @@ import {
   type WorkflowsSummary,
 } from '@whombat/client/home-box-app';
 import type { HomeWorkflowSetupNote, useHomeWorkflowSetup } from '@whombat/client/home-box-app/react';
-import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useContext, useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import type { HomeWorkflowsPlace } from '../../homeBoxApp/workflowsHere';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { FormField } from '../../ui/formField';
 import { CircleAlert, CircleCheck, Pencil, Plus, RefreshCw, ShieldCheck, Trash } from '../../ui/icons';
+import { Fold } from './HomeWorkflowChecks';
+import { MonthDayView, PickContext, PickView } from './HomeWorkflowPicker';
 import { ChoiceRow, Group, NoteLine, PartHeading } from './HomeWorkflowsParts';
 import {
   announce,
@@ -66,9 +77,10 @@ const ROLES = ['owner', 'admin', 'member'] as const;
 
 /* Words ---------------------------------------------------------------------------------------------------------- */
 
-function fieldLabel(w: HomeWorkflowsWords, field: { key: string; label?: string }): string {
+function fieldLabel(w: HomeWorkflowsWords, field: { key: string; label?: string; per?: number }): string {
   const words = w.field as Readonly<Record<string, string>>;
-  return words[field.label ?? field.key] ?? homeWorkflowIdLabel(field.key);
+  const text = words[field.label ?? field.key] ?? homeWorkflowIdLabel(field.key);
+  return field.per ? text.replace(/\(s\)$/, '(min)') : text;
 }
 
 function choiceLabel(w: HomeWorkflowsWords, set: string, option: string): string {
@@ -155,6 +167,19 @@ export function setupNoteText(
   }
 }
 
+/** The names of a setup's parts: plainer from 2.57 and 2.58. */
+function sectionWords(
+  w: HomeWorkflowsWords,
+  kind: WorkflowKind,
+  minor: number,
+  o: HomeViewOptions,
+): Readonly<Record<string, string>> {
+  return {
+    ...w.setup.sections,
+    ...(homeWorkflowReady(kind, { minor }) && homeWorkflowPlainSections(kind, o)),
+  };
+}
+
 function itemTitle(w: HomeWorkflowsWords, section: string, item: unknown, n: number): string {
   const name = homeWorkflowItemName(item);
   const id = homeWorkflowItemId(item);
@@ -233,11 +258,23 @@ export function HomeWorkflowsSetup({
   }, [noteText, setup.note.status]);
 
   const preview = useMemo(
-    () => (setup.preview ? homeWorkflowPreviewView(setup.preview, setup.items, names, now, o) : null),
-    [setup.preview, setup.items, names, now, o],
+    () =>
+      setup.preview
+        ? homeWorkflowPreviewView(
+            setup.preview,
+            setup.items,
+            names,
+            now,
+            o,
+            homeWorkflowReady(kind, { minor }) ? homeWorkflowPlainSections(kind, o) : null,
+          )
+        : null,
+    [setup.preview, setup.items, names, now, o, kind, minor],
   );
+  const ready = homeWorkflowReady(kind, { minor });
+  const r = useMemo(() => homeWorkflowReadyWords(o.locale), [o.locale]);
   const busy = setup.busy || !place.connected;
-  const sections = homeWorkflowSections(kind);
+  const sections = homeWorkflowSections(kind, { minor });
   const savedDigest = setup.saved?.digest ?? summary?.digest ?? null;
   const canStart =
     setup.reviewed !== null &&
@@ -307,6 +344,19 @@ export function HomeWorkflowsSetup({
                   }
                 />
               ) : null}
+              {!setup.draft && ready ? (
+                <View style={{ gap: 6 }}>
+                  <NoteLine text={r.setup.foundLine} />
+                  <HouseholdActions top={0}>
+                    <HouseholdButton
+                      label={r.setup.found}
+                      kind={!summary || summary.setup === 'none' ? 'primary' : 'plain'}
+                      disabled={busy}
+                      onPress={() => void setup.open('found')}
+                    />
+                  </HouseholdActions>
+                </View>
+              ) : null}
               {!setup.draft ? (
                 <HouseholdActions top={4}>
                   {summary && summary.setup !== 'none' ? (
@@ -337,7 +387,15 @@ export function HomeWorkflowsSetup({
                     strong
                   />
                   {setup.draft.base ? (
-                    <NoteLine text={setup.draft.base.digest ? w.setup.from.saved : w.setup.from.empty} />
+                    <NoteLine
+                      text={
+                        setup.draft.found
+                          ? r.setup.fromFound
+                          : setup.draft.base.digest
+                            ? w.setup.from.saved
+                            : w.setup.from.empty
+                      }
+                    />
                   ) : null}
                   {setup.draft.replaced ? <NoteLine text={w.setup.replaced} warn /> : null}
                   {sections.map((section) => (
@@ -350,6 +408,7 @@ export function HomeWorkflowsSetup({
                       count={setup.draft?.counts[section] ?? null}
                       minor={minor}
                       busy={busy}
+                      o={o}
                       onEdit={(index) => setEditing({ section, index })}
                       onRemove={(item) => {
                         const remove = homeWorkflowRemoveOf(kind, section, homeWorkflowItemId(item) ?? '');
@@ -427,6 +486,7 @@ export function HomeWorkflowsSetup({
         }
         setup={setup}
         minor={minor}
+        app={place.app}
         o={o}
         onClose={() => setEditing(null)}
       />
@@ -442,6 +502,7 @@ function SectionBlock({
   count,
   minor,
   busy,
+  o,
   onEdit,
   onRemove,
 }: {
@@ -452,12 +513,14 @@ function SectionBlock({
   count: number | null;
   minor: number;
   busy: boolean;
+  o: HomeViewOptions;
   onEdit: (index: number | null) => void;
   onRemove: (item: unknown) => void;
 }) {
   const theme = useTheme();
-  const sections = w.setup.sections as Readonly<Record<string, string>>;
-  const name = sections[section] ?? section;
+  const name = sectionWords(w, kind, minor, o)[section] ?? section;
+  const ready = homeWorkflowReady(kind, { minor });
+  const line = ready ? homeWorkflowSectionLine(kind, section, o) : null;
   const list = homeWorkflowSectionIsList(kind, section);
   const have = items?.length ?? count ?? 0;
   const state = list ? w.setup.count(have, { count: String(have) }) : have ? w.setup.set : w.setup.notSet;
@@ -474,6 +537,7 @@ function SectionBlock({
           <Text size={14} lh={1.4} color={theme.colors.mut}>
             {state}
           </Text>
+          {line ? <NoteLine text={line} /> : null}
         </View>
         {list ? (
           <HouseholdButton
@@ -492,6 +556,15 @@ function SectionBlock({
             onPress={() => onEdit(have ? 0 : null)}
           />
         )}
+        {!list && ready && have && homeWorkflowSectionRemovable(kind, section) ? (
+          <HouseholdButton
+            label={w.setup.remove}
+            spoken={fillWords(w.setup.removeOf, { item: name })}
+            icon={Trash}
+            disabled={busy}
+            onPress={() => onRemove(null)}
+          />
+        ) : null}
       </View>
       {list && items
         ? items.map((it, n) => {
@@ -640,6 +713,7 @@ function ItemSheet({
   item,
   setup,
   minor,
+  app,
   o,
   onClose,
 }: {
@@ -649,6 +723,7 @@ function ItemSheet({
   item: unknown;
   setup: Setup;
   minor: number;
+  app: HomeWorkflowsPlace['app'];
   o: HomeViewOptions;
   onClose: () => void;
 }) {
@@ -670,15 +745,34 @@ function ItemSheet({
   }, [editing]);
   const section = shown?.section ?? null;
   const fields = section && whole ? homeWorkflowFields(kind, section, { minor }) : [];
-  const sections = w.setup.sections as Readonly<Record<string, string>>;
-  const name = section ? (sections[section] ?? section) : '';
+  const name = section ? (sectionWords(w, kind, minor, o)[section] ?? section) : '';
+  const r = useMemo(() => homeWorkflowReadyWords(o.locale), [o.locale]);
+  const near = homeWorkflowPickNear(form, setup.items);
+  const pick = useMemo(
+    () =>
+      homeWorkflowReady(kind, { minor })
+        ? {
+            app,
+            kind,
+            items: setup.items,
+            near,
+            r,
+            onFound: (path: Path, candidate: Parameters<typeof homeWorkflowPickFound>[2]) =>
+              setForm((prev) => homeWorkflowPickFound(prev, path, candidate)),
+          }
+        : null,
+    [app, kind, minor, setup.items, near, r],
+  );
   const title =
     !shown || shown.index === null
       ? fillWords(w.setup.addTo, { section: name })
       : fillWords(w.setup.editOf, { item: itemTitle(w, name, item, shown.index) });
   const put = async () => {
     if (!section || !whole) return;
-    const built = homeWorkflowFormBuild(kind, section, form, { minor });
+    const taken = new Set(
+      Object.values(setup.items).flatMap((all) => all.flatMap((it) => homeWorkflowItemId(it.item) ?? [])),
+    );
+    const built = homeWorkflowFormBuild(kind, section, form, { minor, taken });
     if (!built.ok) {
       setProblems(built.problems);
       announce(w.setup.form.problems);
@@ -720,16 +814,18 @@ function ItemSheet({
           ))}
           {refused ? <NoteLine text={w.setup.refused[refused.why]} warn /> : null}
           {whole ? null : <NoteLine text={w.setup.newerBox} />}
-          <Fields
-            w={w}
-            fields={fields}
-            form={form}
-            path={[]}
-            problems={problems}
-            o={o}
-            onSet={(path, value) => setForm((prev) => homeWorkflowFormSet(prev, path, value))}
-            onMerge={(next) => setForm((prev) => ({ ...prev, ...next }))}
-          />
+          <PickContext.Provider value={pick}>
+            <Fields
+              w={w}
+              fields={fields}
+              form={form}
+              path={[]}
+              problems={problems}
+              o={o}
+              onSet={(path, value) => setForm((prev) => homeWorkflowFormSet(prev, path, value))}
+              onMerge={(next) => setForm((prev) => ({ ...prev, ...next }))}
+            />
+          </PickContext.Provider>
         </View>
       ) : null}
     </HouseholdSheet>
@@ -750,15 +846,38 @@ interface FieldProps {
 }
 
 function Fields({ fields, ...rest }: FieldProps & { fields: readonly HomeWorkflowField[] }) {
+  const pick = useContext(PickContext);
+  const [fineOpen, setFineOpen] = useState(false);
+  const wrong = (field: HomeWorkflowField) => {
+    const at = [...rest.path, field.key].join('.');
+    return rest.problems.some((p) => p.path === at || p.path.startsWith(`${at}.`));
+  };
+  // An id made from the name and a device named by its value are never asked for, unless one can't be found.
+  const shown = fields.filter((x) => x.kind !== 'text' || (!x.own && (!x.filled || wrong(x))));
+  const draw = (all: readonly HomeWorkflowField[]) =>
+    all.map((field) => (
+      <FieldView
+        key={field.kind === 'variant' && field.inline ? `${field.tag}:inline` : field.key}
+        field={field}
+        {...rest}
+      />
+    ));
+  const fine = shown.filter((x) => x.more);
+  const open = fineOpen || fine.some(wrong);
   return (
     <>
-      {fields.map((field) => (
-        <FieldView
-          key={field.kind === 'variant' && field.inline ? `${field.tag}:inline` : field.key}
-          field={field}
-          {...rest}
-        />
-      ))}
+      {draw(shown.filter((x) => !x.more))}
+      {fine.length && pick ? (
+        <View style={{ gap: 12 }}>
+          <Fold title={pick.r.setup.more} open={open} onToggle={() => setFineOpen(!open)} />
+          {open ? (
+            <>
+              <NoteLine text={pick.r.setup.moreLine} />
+              {draw(fine)}
+            </>
+          ) : null}
+        </View>
+      ) : null}
     </>
   );
 }
@@ -773,6 +892,7 @@ function FieldView({
   onSet,
   onMerge,
 }: FieldProps & { field: HomeWorkflowField }) {
+  const pick = useContext(PickContext);
   const here = [...path, field.key];
   const at = here.join('.');
   const problem = problems.find((p) => p.path === at) ?? null;
@@ -787,15 +907,41 @@ function FieldView({
     case 'text':
     case 'number':
     case 'list': {
+      const typed = typeof value === 'string' ? value : '';
+      if (field.kind !== 'number' && field.pick)
+        return (
+          <PickView
+            field={field}
+            pick={field.pick}
+            label={label}
+            value={typed}
+            path={here}
+            problem={problemLine}
+            onSet={(v) => onSet(here, v)}
+            o={o}
+          />
+        );
+      if (field.kind === 'text' && field.format === 'monthDay' && pick)
+        return (
+          <MonthDayView
+            label={label}
+            value={typed}
+            problem={problemLine}
+            onSet={(v) => onSet(here, v)}
+            r={pick.r}
+            o={o}
+          />
+        );
+      const number = (n: number) => new Intl.NumberFormat(o.locale ?? undefined).format(n);
       const hint =
         field.kind === 'number'
           ? fillWords(w.setup.form.range, {
-              min: new Intl.NumberFormat(o.locale ?? undefined).format(field.min),
-              max: new Intl.NumberFormat(o.locale ?? undefined).format(field.max),
+              min: number(homeWorkflowFieldRange(field).min),
+              max: number(homeWorkflowFieldRange(field).max),
             })
           : field.kind === 'list'
             ? `${w.setup.form.listHint} ${formats[field.format] ?? ''}`.trim()
-            : (formats[field.format] ?? null);
+            : ((field.named ? formats.name : formats[field.format]) ?? null);
       return (
         <FormField
           label={label}
@@ -847,12 +993,15 @@ function FieldView({
       );
     }
     case 'days':
+    case 'marks':
     case 'roles': {
       const chosen = Array.isArray(value) ? (value as readonly string[]) : [];
       const options =
         field.kind === 'days'
           ? homeWorkflowWeekdays(o).map((d) => ({ value: d.day, label: d.long }))
-          : ROLES.map((r) => ({ value: r, label: homeRoleView(r, o.locale).label }));
+          : field.kind === 'marks'
+            ? field.options.map((x) => ({ value: x, label: choiceLabel(w, field.set, x) }))
+            : ROLES.map((r) => ({ value: r as string, label: homeRoleView(r, o.locale).label }));
       return (
         <Group label={label}>
           {options.map((opt, i) => {
@@ -943,6 +1092,7 @@ function FieldView({
                 key={opt}
                 kind="radio"
                 label={choiceLabel(w, field.set, opt)}
+                detail={field.explain ? choiceHint(w, field.set, opt) : null}
                 checked={tag === opt}
                 first={i === 0}
                 onPress={() => choose(opt)}

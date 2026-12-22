@@ -74,6 +74,9 @@ or expired. `late` says the opened revision is no longer current or is past its 
 the revision was accepted for is its delivery there. A later opening changes nothing. A late opening is kept as
 evidence and acted on never.
 
+From 2.59 the alarm and the safety sensors use the same two calls. `about` says whose alert it is (`rule`, `alarm` or
+`safety`), so a tap opens the right page. Older apps hear it without `about`.
+
 `notify.alert.reply {ref, action}` answers `answered` with the revision, or `refused` with one of these:
 
 - `unknown`: nothing for this person on this device.

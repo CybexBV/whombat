@@ -118,6 +118,8 @@ export const HOME_CALL_TIMEOUT_MS: Partial<Record<HomeCallName, number>> = {
   'matter.commission': 100_000,
   // Home allows two minutes to download and check Claude before the first sign-in.
   'builder.signin.start': 125_000,
+  // Home may fetch the connector first, then tries the family's ports and unit ids at the one address.
+  'connectors.address': 90_000,
   'lights.off': 60_000,
   // A scene can spend up to a minute waiting for its players.
   'scenes.apply': 75_000,

@@ -19,6 +19,16 @@ regexes = ['''^Zm9vYmFyYmF6cXV4cXV1eDEyMzQ$''', '''^foobarbazquxquux1234$''']
 paths = ['''^packages/protocol/src/open-route\.test\.ts$''']
 
 [[allowlists]]
+description = "Made-up app key of a Motion Blinds gateway in the connector tests"
+condition = "AND"
+regexes = ['''^12ab-34cd-56ef78$''']
+paths = [
+  '''^apps/mobile/src/homeBoxApp/HomeConnectorDirectory\.render\.test\.tsx$''',
+  '''^apps/web/src/features/homeBoxApp/homeConnectorAddress\.test\.tsx$''',
+  '''^packages/client/src/homeBoxApp/connectorAddress\.test\.ts$''',
+]
+
+[[allowlists]]
 description = "Conformance vectors and their generator: development keys derived from public seeds, dummy secrets"
 paths = [
   '''^contracts/vectors/''',

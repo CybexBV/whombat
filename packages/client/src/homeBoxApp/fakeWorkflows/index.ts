@@ -1,4 +1,7 @@
 import {
+  climateAnswerBefore257,
+  climateItemsAreNew,
+  climateReadySetupRefusal,
   HOME_API,
   type HomeApiVersion,
   type HomeCallInput,
@@ -10,34 +13,61 @@ import {
   paymentCloseCheck,
   WORKFLOW_CALL_SPECS,
   WORKFLOW_PAYMENTS_PAGE_MAX,
+  WORKFLOW_READY_CALL_SPECS,
   WORKFLOW_STATUS_PAGE_MAX,
   WORKFLOW_SUMMARY_GAPS_MAX,
   type WorkflowCallName,
   type WorkflowKind,
+  type WorkflowReadyCallName,
   type WorkflowsInput,
   type WorkflowsPaymentsInput,
   type WorkflowsPaymentsOutput,
   WorkflowsSetupInput,
   type WorkflowsSummary,
+  waterAnswerBefore258,
   waterFlowSetupRefusal,
+  waterItemsAreNew,
   waterItemsUseFlow,
+  waterReadySetupRefusal,
   workflowControlKind,
   workflowGap,
+  workflowReadySpoken,
   workflowRouteAllowed,
 } from '@whombat/home-api/v2';
 import { PAYMENT_REQUESTS, WORKFLOW_REFS } from '@whombat/home-api/v2/examples';
+import { createChecks } from './checks';
 import { createControls, type Person } from './controls';
 import { type Family, fixtures, iso, live, page, scopeRef } from './fixtures';
-import { inspect } from './inspect';
+import { inspect, readingOf } from './inspect';
+import { candidatesAnswer, liveAnswer } from './live';
+import {
+  advanceClimate,
+  circuitRows,
+  comfortRows,
+  compareRows,
+  gardenRows,
+  ownerRows,
+  planRows,
+  readyClimate,
+  readyFound,
+  readyState,
+  readyWater,
+} from './ready';
 import { createSetup, digestOf } from './setup';
 
-export function isWorkflowCall(call: HomeCallName): call is WorkflowCallName {
-  return Object.hasOwn(WORKFLOW_CALL_SPECS, call);
+type AnyWorkflowCall = WorkflowCallName | WorkflowReadyCallName;
+export function isWorkflowCall(call: HomeCallName): call is AnyWorkflowCall {
+  return Object.hasOwn(WORKFLOW_CALL_SPECS, call) || Object.hasOwn(WORKFLOW_READY_CALL_SPECS, call);
 }
-type Request = { [C in WorkflowCallName]: { call: C; input: HomeCallInput<C> } }[WorkflowCallName];
+type Request = { [C in AnyWorkflowCall]: { call: C; input: HomeCallInput<C> } }[AnyWorkflowCall];
 
-function seed(now: number, nl: boolean, flow: boolean) {
-  const initial = fixtures(nl, { flow });
+function seed(now: number, nl: boolean, flow: boolean, minor: number) {
+  const plain = fixtures(nl, { flow });
+  const initial = {
+    ...plain,
+    ...(workflowReadySpoken('climate', minor) && { climate: readyClimate(nl) }),
+    ...(workflowReadySpoken('water', minor) && { water: readyWater(plain.water) }),
+  };
   function family(kind: WorkflowKind): Family {
     const items = initial[kind];
     return {
@@ -53,6 +83,7 @@ function seed(now: number, nl: boolean, flow: boolean) {
       history: [],
       records: [],
       holds: [],
+      ready: readyState(),
     };
   }
   const climate = family('climate'),
@@ -167,6 +198,15 @@ function status(
     history,
     chargers,
     supplies,
+    circuits:
+      kind === 'climate'
+        ? circuitRows(state, new Set(zones.filter((z) => z.heat || z.cool).map((z) => z.zone)), now)
+        : [],
+    comfort: kind === 'climate' ? comfortRows(state, zones, readingOf, now) : [],
+    owners: kind === 'climate' ? ownerRows(state) : [],
+    compare: kind === 'climate' ? compareRows(state, now) : [],
+    garden: kind === 'water' ? gardenRows(state, now) : [],
+    plan: kind === 'water' ? planRows(state, now) : [],
   }[key];
   const result = page(rows, after, WORKFLOW_STATUS_PAGE_MAX);
   return { part, kind, revision, checked, [key]: result.rows, next: result.next };
@@ -207,25 +247,32 @@ function createLedger(start: number) {
 /**
  * The dispatcher checks the negotiated minor, schema, current role and personal session before entering here, and asks
  * `refusal` before `answer`. `flowZones`: the garden's flow switches are held as such (`measures: 'flow'`), as a Home
- * box at 2.43 or later holds them; left out, as the valve's position.
+ * box at 2.43 or later holds them; left out, as the valve's position. `minor`: the Home box's own; from 2.57 and 2.58 its
+ * climate and garden are the ones of `ready.ts`, left out the ones of 2.33.
  */
 export function createDemoWorkflows(
   clock: () => number,
   find: (id: string) => Person | undefined,
-  o: { flowZones?: boolean } = {},
+  o: { flowZones?: boolean; minor?: number } = {},
 ) {
   const controls = createControls(find);
-  const setup = createSetup(controls.replace);
+  let dutch = false;
+  const setup = createSetup(controls.replace, (kind) =>
+    kind !== 'charging' && workflowReadySpoken(kind, o.minor ?? 0) ? readyFound(kind, dutch) : [],
+  );
   const payments = createLedger(clock());
   let families: ReturnType<typeof seed> | undefined;
   const state = (now: number, lang: 'en' | 'nl') => {
-    families ??= seed(now, lang === 'nl', o.flowZones === true);
+    dutch = lang === 'nl';
+    families ??= seed(now, dutch, o.flowZones === true, o.minor ?? 0);
     return families;
   };
+  const checks = createChecks((kind) => state(clock(), dutch ? 'nl' : 'en')[kind]);
   function refresh() {
     const now = clock();
     controls.refresh(now);
     if (!families) return;
+    advanceClimate(families.climate, now);
     for (const state of Object.values(families)) {
       const active = state.holds.filter((h) => !h.until || now < Date.parse(h.until));
       if (active.length !== state.holds.length) {
@@ -235,15 +282,29 @@ export function createDemoWorkflows(
     }
   }
   function answer(
-    call: WorkflowCallName,
+    call: AnyWorkflowCall,
     input: unknown,
     person: string,
     role: HomeRole,
     route: HomeRoute,
     lang: 'en' | 'nl' = 'en',
+    minor: number = HOME_API.minor,
+  ) {
+    const out = given(call, input, person, role, route, lang);
+    return waterAnswerBefore258(call, climateAnswerBefore257(call, out, minor), minor);
+  }
+  function given(
+    call: AnyWorkflowCall,
+    input: unknown,
+    person: string,
+    role: HomeRole,
+    route: HomeRoute,
+    lang: 'en' | 'nl',
   ) {
     const now = clock();
-    const allowed = workflowRouteAllowed(call, route, input);
+    const allowed = Object.hasOwn(WORKFLOW_CALL_SPECS, call)
+      ? workflowRouteAllowed(call as WorkflowCallName, route, input)
+      : true;
     const request = { call, input } as Request;
     families = state(now, lang);
     refresh();
@@ -268,14 +329,22 @@ export function createDemoWorkflows(
         return controls.grant(request.input, allowed, now, families);
       case 'workflows.payments':
         return payments(request.input, person, allowed, now);
+      case 'workflows.checks':
+        return checks.answer(request.input, person, route, now);
+      case 'workflows.live': {
+        const state = families[request.input.kind];
+        return liveAnswer(state, checks.missing(state), request.input, route, now);
+      }
+      case 'workflows.candidates':
+        return candidatesAnswer(request.input, route, now, lang === 'nl');
     }
   }
   /**
-   * What an asker below 2.43 hears instead of an answer: `unsupported_version` for a water setup it can't edit without
-   * losing what a zone measures, as the Home box answers it. Null when the call goes on to `answer`.
+   * What an older asker hears instead of an answer: `unsupported_version` for a setup it can't edit without losing a word
+   * of 2.43 (what a zone measures), 2.57 or 2.58, as the Home box answers it. Null when the call goes on to `answer`.
    */
   function refusal(
-    call: WorkflowCallName,
+    call: AnyWorkflowCall,
     input: unknown,
     person: string,
     minor: number,
@@ -284,8 +353,23 @@ export function createDemoWorkflows(
   ): HomeError | null {
     if (call !== 'workflows.setup') return null;
     const read = WorkflowsSetupInput.safeParse(input);
-    if (!read.success || read.data.kind !== 'water') return null;
+    if (!read.success || read.data.kind === 'charging') return null;
     const now = clock();
+    if (read.data.kind === 'climate') {
+      const held = state(now, lang).climate;
+      return climateReadySetupRefusal(
+        read.data,
+        minor,
+        {
+          saved:
+            climateItemsAreNew(held.items) ||
+            (read.data.action === 'undo' &&
+              climateItemsAreNew(setup.undoItems(held, read.data, person, now))),
+          draft: climateItemsAreNew(setup.draftOf(person, 'climate', now) ?? []),
+        },
+        homeBox,
+      );
+    }
     const water = state(now, lang).water;
     const box = {
       saved:
@@ -293,7 +377,28 @@ export function createDemoWorkflows(
         (read.data.action === 'undo' && waterItemsUseFlow(setup.undoItems(water, read.data, person, now))),
       draft: waterItemsUseFlow(setup.draftOf(person, 'water', now) ?? []),
     };
-    return waterFlowSetupRefusal(read.data, minor, box, homeBox);
+    const ready = {
+      saved:
+        waterItemsAreNew(water.items) ||
+        (read.data.action === 'undo' && waterItemsAreNew(setup.undoItems(water, read.data, person, now))),
+      draft: waterItemsAreNew(setup.draftOf(person, 'water', now) ?? []),
+    };
+    return (
+      waterFlowSetupRefusal(read.data, minor, box, homeBox) ??
+      waterReadySetupRefusal(read.data, minor, ready, homeBox)
+    );
   }
-  return { answer, refresh, refusal };
+  /** A call from a session of the made-up world: what an older app is refused first, then the answer. */
+  function reply(
+    call: AnyWorkflowCall,
+    input: unknown,
+    person: { readonly person: string; readonly role: HomeRole },
+    who: { readonly route: HomeRoute; readonly lang: 'en' | 'nl' },
+    minor: number,
+  ): { ok: true; output: unknown } | { ok: false; error: HomeError } {
+    const error = refusal(call, input, person.person, minor, who.lang);
+    if (error) return { ok: false, error };
+    return { ok: true, output: answer(call, input, person.person, person.role, who.route, who.lang, minor) };
+  }
+  return { answer, refresh, refusal, reply };
 }

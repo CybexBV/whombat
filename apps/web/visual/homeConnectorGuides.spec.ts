@@ -48,11 +48,13 @@ function guides(lang: 'en' | 'nl', theme: Theme, width: number) {
   const directory = connectorDirectoryWords(lang);
   const phone = width === 390;
   test.describe(`Home Connectors (${lang}, ${theme}, ${width})`, () => {
-    test.beforeEach(async ({ page }) => {
-      await page.addInitScript(() => {
+    test.beforeEach(async ({ page }, info) => {
+      await page.addInitScript((lightsOnly) => {
         localStorage.setItem('whombat:fixture-homeboxes', 'owner');
         localStorage.setItem('whombat:fixture-home-connectors', 'empty');
-      });
+        // A box from 2.53 sets up any KNX device (homeKnxDevices.spec.ts). An older one keeps this screen.
+        if (lightsOnly) localStorage.setItem('whombat:fixture-home-api', '2.52');
+      }, info.title.startsWith('map KNX lights'));
       await openApp(page, {
         path: `${home}/connectors?lang=${lang}`,
         theme,

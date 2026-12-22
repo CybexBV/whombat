@@ -630,6 +630,8 @@ export type DashSectionView =
   | (SectionBase & { kind: 'switches'; items: DashSwitchView[] })
   | (SectionBase & { kind: 'energy' })
   | (SectionBase & { kind: 'charger' })
+  /** From Home API 2.55: gates, garage doors and locks; `devices` null: all of them. Its card reads `access`. */
+  | (SectionBase & { kind: 'access'; devices: readonly string[] | null })
   | (SectionBase & { kind: 'note'; text: string })
   /**
    * From Home API 2.38, a widget its own card draws: the section as it is kept, there even when everything it names is
@@ -1158,6 +1160,9 @@ export function dashSections(input: DashPageInput): DashSectionView[] {
       case 'energy':
       case 'charger':
         out.push({ ...base, kind: s.kind });
+        return;
+      case 'access':
+        out.push({ ...base, kind: 'access', devices: s.devices ?? null });
         return;
       case 'note':
         out.push({ ...base, kind: 'note', text: s.text });

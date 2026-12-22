@@ -11,6 +11,7 @@ export const HOME_ALERTS_WORDS = treeCatalogs(
     alert: {
       title: 'Alert',
       back: 'Back to {home}',
+      open: { alarm: 'Open the alarm', safety: 'Open the detectors' },
       urgent: 'Urgent',
       loading: 'Opening the alert…',
       status: {
@@ -102,6 +103,7 @@ export const HOME_ALERTS_WORDS = treeCatalogs(
     alert: {
       title: 'Melding',
       back: 'Terug naar {home}',
+      open: { alarm: 'Open het alarm', safety: 'Open de melders' },
       urgent: 'Dringend',
       loading: 'Melding openen…',
       status: {

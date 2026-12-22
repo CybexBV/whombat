@@ -272,15 +272,31 @@ export function homeWorkflowItemKey(ref: { readonly item: string; readonly id: s
 }
 
 /**
- * The names of the setup's items (water's) and of the people on the box: the saved names the summary lists for
- * everyone, and the owner's draft names over them while the owner's draft is open.
+ * The names of the setup's items and of the people on the box: the saved names the summary lists for everyone (water's),
+ * from 2.57 and 2.58 the names the rows of rooms, floors, valves and places carry, and the owner's draft names over them
+ * while the owner's draft is open.
  */
 export function homeWorkflowNamesOf(input: {
   setup?: readonly HomeWorkflowSetupItem[] | null;
   people?: { readonly people: readonly { readonly person: string; readonly name: string }[] } | null;
   held?: HomeWorkflowHeld | null;
+  pages?: readonly WorkflowsOutput[] | null;
 }): HomeWorkflowNames {
   const items = new Map<string, string>();
+  const name = (ref: { item: string; id: string | null } | null, text: string | null | undefined) => {
+    if (ref && text) items.set(homeWorkflowItemKey(ref), text);
+  };
+  for (const p of input.pages ?? []) {
+    if (p.part === 'owners') for (const r of (p as Page<'owners'>).owners) name(r.item, r.device);
+    if (p.part === 'comfort')
+      for (const r of (p as Page<'comfort'>).comfort) name({ item: 'zone', id: r.zone }, r.name ?? r.room);
+    if (p.part === 'circuits')
+      for (const r of (p as Page<'circuits'>).circuits) name({ item: 'circuit', id: r.circuit }, r.name);
+    if (p.part === 'garden')
+      for (const r of (p as Page<'garden'>).garden) name({ item: 'zone', id: r.zone }, r.name);
+    if (p.part === 'plan')
+      for (const r of (p as Page<'plan'>).plan) name({ item: 'program', id: r.program }, r.name);
+  }
   for (const i of input.held?.items ?? []) if (i.name) items.set(homeWorkflowItemKey(i.ref), i.name);
   for (const s of input.setup ?? []) {
     const name = homeWorkflowItemName(s.item);
@@ -430,9 +446,11 @@ export function homeWorkflowMoney(minor: number, currency: string, o: HomeViewOp
 
 /* Rehearsal only ------------------------------------------------------------------------------------------------ */
 
-/** Why real equipment isn't used: what is outstanding, in words. */
+/** Whether real equipment is used and, when it isn't, what is outstanding, in words. */
 export function homeWorkflowLiveText(live: WorkflowLive, o: HomeViewOptions): string {
   const w = homeWorkflowsWords(o.locale).rehearsal;
+  if (live.effects === 'real') return w.real;
+  if (!live.outstanding.length) return w.ready;
   const parts = live.outstanding.map((x) => w.outstanding[x]);
   const list =
     parts.length === 2 ? fillWords(w.both, { a: parts[0] ?? '', b: parts[1] ?? '' }) : (parts[0] ?? '');
@@ -594,6 +612,17 @@ export interface HomeWorkflowSummaryView {
   digest: string | null;
 }
 
+/** How a family stands, in a word: never “rehearsing” where it works with real equipment. */
+export function homeWorkflowStateText(
+  summary: Pick<WorkflowsSummary, 'setup' | 'live'>,
+  o: HomeViewOptions,
+): string {
+  const w = homeWorkflowsWords(o.locale);
+  return summary.setup === 'on' && summary.live.effects === 'real'
+    ? w.rehearsal.inUse
+    : w.state[summary.setup];
+}
+
 /** A family's summary as its page and the Home card draw it. */
 export function homeWorkflowSummaryView(
   summary: WorkflowsSummary,
@@ -623,8 +652,11 @@ export function homeWorkflowSummaryView(
   return {
     kind: summary.kind,
     state: summary.setup,
-    stateLabel: w.state[summary.setup],
-    stateLine: w.stateLine[summary.setup],
+    stateLabel: homeWorkflowStateText(summary, o),
+    stateLine:
+      summary.setup === 'on' && summary.live.effects === 'real'
+        ? w.rehearsal.real
+        : w.stateLine[summary.setup],
     tone:
       summary.setup === 'on'
         ? needs > 0
@@ -782,6 +814,8 @@ export function homeWorkflowCommandText(command: WorkflowCommand, o: HomeViewOpt
       return fillWords(w.current, {
         amps: `${num(command.amps, Number.isInteger(command.amps) ? 0 : 1, o)} A`,
       });
+    case 'mode':
+      return w.mode[command.mode];
   }
 }
 
@@ -789,6 +823,11 @@ export function homeWorkflowCommandText(command: WorkflowCommand, o: HomeViewOpt
 export function homeWorkflowReasonText(reason: string, o: HomeViewOptions): string {
   const w = homeWorkflowsWords(o.locale).reasons as Readonly<Record<string, string>>;
   return Object.hasOwn(w, reason) ? (w[reason] as string) : homeWorkflowWord(reason);
+}
+
+/** “Simulated”, on every record that is: nothing real ever wears it, and nothing simulated goes without. */
+function simulatedTag(simulated: boolean, o: HomeViewOptions): { text: string; tone: HomeWorkflowTone }[] {
+  return simulated ? [{ text: homeWorkflowsWords(o.locale).rehearsal.simulated, tone: 'calm' }] : [];
 }
 
 function recordRow(
@@ -806,10 +845,12 @@ function recordRow(
     homeWorkflowWhen(r.at, now, o),
   ];
   if (refused && r.refusal) bits.push(fillWords(w.record.refused, { why: homeWorkflowWord(r.refusal) }));
-  const tags: { text: string; tone: HomeWorkflowTone }[] = [{ text: w.rehearsal.simulated, tone: 'calm' }];
+  const tags: { text: string; tone: HomeWorkflowTone }[] = simulatedTag(r.simulated, o);
   if (r.protective) tags.push({ text: w.record.protective, tone: 'good' });
   tags.push(
-    refused ? { text: w.record.refusedTag, tone: 'warn' } : { text: w.record.recorded, tone: 'calm' },
+    refused
+      ? { text: w.record.refusedTag, tone: 'warn' }
+      : { text: r.outcome === 'sent' ? w.record.sent : w.record.recorded, tone: 'calm' },
   );
   return {
     key: `record:${r.at}:${homeWorkflowItemKey(r.item)}:${r.valueId}`,
@@ -842,13 +883,26 @@ function zoneRow(r: ClimateZoneRow, names: HomeWorkflowNames, o: HomeViewOptions
   } satisfies HomeWorkflowRowView;
 }
 
+/** A circuit's mode as a word in a sentence. */
+function modeWord(mode: 'heating' | 'cooling', o: HomeViewOptions): string {
+  const w = homeWorkflowsWords(o.locale).zone;
+  return (mode === 'heating' ? w.heat : w.cool).toLocaleLowerCase(formatLocaleOf(o.locale));
+}
+
 function equipmentRow(r: ClimateEquipmentRow, names: HomeWorkflowNames, now: number, o: HomeViewOptions) {
   const w = homeWorkflowsWords(o.locale).equipment;
   const bits = [w.roles[r.role], w.status[r.status]];
   if (r.target !== null)
     bits.push(
       fillWords(w.target, {
-        target: typeof r.target === 'number' ? `${num(r.target, 0, o)} %` : r.target ? w.on : w.off,
+        target:
+          typeof r.target === 'number'
+            ? `${num(r.target, 0, o)} %`
+            : r.role === 'selector'
+              ? modeWord(r.target ? 'cooling' : 'heating', o)
+              : r.target
+                ? w.on
+                : w.off,
       }),
     );
   if (r.override)
@@ -909,7 +963,7 @@ function runRow(r: WaterRunRow, names: HomeWorkflowNames, o: HomeViewOptions) {
     detail: r.stopReason
       ? fillWords(w.run.stopping, { reason: homeWorkflowStopText(r.stopReason, o) })
       : w.run.phase[r.phase],
-    tags: [{ text: w.rehearsal.simulated, tone: 'calm' }],
+    tags: simulatedTag(r.simulated, o),
     item: ref,
   } satisfies HomeWorkflowRowView;
 }
@@ -953,7 +1007,7 @@ function historyRow(r: WaterHistoryRow, names: HomeWorkflowNames, now: number, o
     tone: bad ? 'warn' : 'calm',
     title: `${w.history.outcome[r.outcome]} · ${ref ? homeWorkflowItemLabel(ref, 'water', names, o) : w.item.system.water}`,
     detail: bits.join(' · '),
-    tags: [{ text: w.rehearsal.simulated, tone: 'calm' }],
+    tags: simulatedTag(r.simulated, o),
     item: ref,
   } satisfies HomeWorkflowRowView;
 }
@@ -1065,6 +1119,14 @@ export function homeWorkflowPartRows(
       return (page as Page<'chargers'>).chargers.map((r) => chargerRow(r, names, now, o));
     case 'supplies':
       return (page as Page<'supplies'>).supplies.map((r) => supplyRow(r, names, o));
+    // From 2.57 and 2.58: these have cards of their own (`workflowsReady.ts`), not rows.
+    case 'circuits':
+    case 'comfort':
+    case 'owners':
+    case 'compare':
+    case 'garden':
+    case 'plan':
+      return [];
   }
 }
 
@@ -1124,6 +1186,27 @@ export function homeWorkflowItemsOf(pages: readonly WorkflowsOutput[]): Map<stri
           for (const id of r.chargers) add({ item: 'charger', id });
         }
         break;
+      case 'circuits':
+        for (const r of (page as Page<'circuits'>).circuits) add({ item: 'circuit', id: r.circuit });
+        break;
+      case 'comfort':
+        for (const r of (page as Page<'comfort'>).comfort) add({ item: 'zone', id: r.zone });
+        break;
+      case 'owners':
+        for (const r of (page as Page<'owners'>).owners) add(r.item);
+        break;
+      case 'compare':
+        for (const r of (page as Page<'compare'>).compare) add({ item: 'equipment', id: r.equipment });
+        break;
+      case 'garden':
+        for (const r of (page as Page<'garden'>).garden) {
+          add({ item: 'zone', id: r.zone });
+          add({ item: 'supply', id: r.supply });
+        }
+        break;
+      case 'plan':
+        for (const r of (page as Page<'plan'>).plan) add({ item: 'program', id: r.program });
+        break;
     }
   return out;
 }
@@ -1138,11 +1221,13 @@ export function homeWorkflowIssueWhere(
   items: Readonly<Record<string, readonly HomeWorkflowSetupItem[]>> | null,
   names: HomeWorkflowNames,
   o: HomeViewOptions,
+  /** The plainer names of a setup's parts from 2.57 and 2.58. */
+  plain: Readonly<Record<string, string>> | null = null,
 ): string {
   const w = homeWorkflowsWords(o.locale);
   const place = homeWorkflowPathPlace(kind, path);
   if (!place) return '';
-  const sections = w.setup.sections as Readonly<Record<string, string>>;
+  const sections: Readonly<Record<string, string>> = { ...w.setup.sections, ...plain };
   const sectionText = sections[place.section] ?? place.section;
   let where = sectionText;
   if (place.index !== null) {
@@ -1158,5 +1243,7 @@ export function homeWorkflowIssueWhere(
   const label = key
     ? (fields[key] ?? fields[`word${key.charAt(0).toUpperCase()}${key.slice(1)}`] ?? null)
     : null;
-  return label ? fillWords(w.setup.check.at, { where, field: label }) : where;
+  if (!label) return where;
+  // Those forms are typed in minutes: the unit belongs to the field, not to where it is.
+  return fillWords(w.setup.check.at, { where, field: plain ? label.replace(/ \(\w+\)$/, '') : label });
 }

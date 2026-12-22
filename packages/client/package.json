@@ -57,6 +57,7 @@
     "./home-box-app": "./src/homeBoxApp/index.ts",
     "./home-box-app/react": "./src/homeBoxApp/react.ts",
     "./home-box-app/fake": "./src/homeBoxApp/fake.ts",
+    "./home-box-app/fake-guard": "./src/homeBoxApp/fakeGuard.ts",
     "./home-box-app/fake-world": "./src/homeBoxApp/fakeWorld.ts",
     "./home-box-app/fake-world-box": "./src/homeBoxApp/fakeWorldBox.ts",
     "./home-box-app/fake-world-whombat": "./src/homeBoxApp/fakeWorldWhombat.ts",

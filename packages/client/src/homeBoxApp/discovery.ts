@@ -40,6 +40,11 @@ const BRAND_LABELS: Readonly<Record<string, string>> = {
   matter: 'Matter',
   homewizard: 'HomeWizard',
   p1: 'P1',
+  'unifi-protect': 'UniFi Protect',
+  heos: 'HEOS',
+  onvif: 'ONVIF',
+  pjlink: 'PJLink',
+  mqtt: 'MQTT',
 };
 
 /** Human-readable vendor name for a brand slug (with legacy maker fallback). */

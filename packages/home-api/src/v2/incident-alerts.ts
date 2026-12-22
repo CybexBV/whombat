@@ -13,8 +13,8 @@
  *   that it arrived, never acted on.
  *
  * Both calls are answered only for the device (way in) a revision was accepted for, in that person's own session, and
- * only while the person is still bound to it: their role still reaches the alert's, their own `rules` setting is on
- * and the device is still theirs. Anything else is `unknown`, the same answer as for a ref that never existed, so a
+ * only while the person is still bound to it: their role still reaches the alert's, their own setting for it is on
+ * (`rules`, or from 2.59 `alarm` or `safety`) and the device is still theirs. Anything else is `unknown`, the same answer as for a ref that never existed, so a
  * call never tells anyone whether an alert exists or what it said. Nobody reads another person's alert, a linked
  * Whombat's screen or assistant never asks either call, and nothing here carries a push handle, a token, a device's
  * name, a rule id or the incident's key: `incident` is an opaque id the Home box keys itself.
@@ -52,6 +52,11 @@ export type AlertIncident = z.infer<typeof AlertIncident>;
 
 export const AlertRevision = z.int().min(1).max(1_000_000_000);
 
+/** From 2.59: whose alert it is. A tap on the alarm's opens the alarm, on a detector's the safety page. */
+export const ALERT_ABOUT = ['rule', 'alarm', 'safety'] as const;
+export const AlertAbout = z.enum(ALERT_ABOUT);
+export type AlertAbout = z.infer<typeof AlertAbout>;
+
 /** One answer the app may offer: `acknowledge` first, then the rule's own the person's role may give. */
 export const AlertAnswerOffered = z.strictObject({ id: IncidentAnswer, label: IncidentActionLabel });
 
@@ -80,6 +85,8 @@ export const OpenedAlert = z
     answered: z.boolean(),
     expires: Timestamp,
     late: z.boolean(),
+    /** From 2.59. Absent from an older Home box, which only has rules' alerts. */
+    about: AlertAbout.optional(),
   })
   .refine(
     (a) => a.actions.length === 0 || (!a.late && !a.answered && a.state === 'open'),

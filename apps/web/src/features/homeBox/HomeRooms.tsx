@@ -53,6 +53,7 @@ import { HealthMark, HomeHealthCard, healthRooms, RoomHealthMark, useHomeHealthH
 import { RoomsManageBar } from './HomeManage';
 import { FavouritesCard, PlaceLightsOff, useHomeQuickHere } from './HomeQuick';
 import { RoomPilotPage, useRoomPilotHere } from './HomeRoomPilot';
+import { RoomOffHere } from './HomeRuleEditorButtons';
 import {
   HomeScenesCard,
   RoomRules,
@@ -332,6 +333,7 @@ export function RoomPageView({
                 o={o}
               />
               <RoomRules room={room} />
+              <RoomOffHere room={room} roomName={view.name} />
               {note ? <ShadowLine text={note} icon={ctx.switching ? Info : undefined} /> : null}
             </>
           ) : null
@@ -380,6 +382,7 @@ export function RoomPageView({
         <>
           <RoomCards cards={view.cards} room={room} roomName={view.name} o={o} />
           <RoomRules room={room} />
+          <RoomOffHere room={room} roomName={view.name} />
           {note ? <ShadowLine text={note} icon={ctx.switching ? Info : undefined} /> : null}
         </>
       ) : null}

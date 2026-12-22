@@ -18,6 +18,7 @@ import {
   type HomeIfForm,
   type HomeIfOneForm,
   type HomeIncidentForm,
+  type HomeNoDoor,
   type HomePlaceMode,
   type HomePresenceWho,
   type HomeRuleKinds,
@@ -41,6 +42,7 @@ import {
   homeRuleKinds,
   homeStateLabel,
   homeStatesOf,
+  homeStepKinds,
   homeTestChoices,
   homeTestKey,
   homeTestOfKey,
@@ -58,6 +60,9 @@ import { ArrowDown, ArrowUp, Plus, TriangleAlert, X } from '../../ui/icons';
 import { PickerRow } from '../../ui/pickerRow';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
+import { AccessStepRows, NoDoorStep } from './access/AccessStep';
+import { AlarmIfRows, AlarmStepRows, AlarmWhenRows } from './HomeRuleEditorAlarm';
+import { ButtonRows, RoomOffRows } from './HomeRuleEditorButtons';
 import { RuleEventNote } from './HomeRuleEditorChoices';
 import {
   Choice,
@@ -76,6 +81,7 @@ import {
   ValueChoice,
 } from './HomeRuleEditorInputs';
 import { MediaStepRows } from './HomeRuleEditorMedia';
+import { PriceRows } from './HomeRuleEditorPrice';
 import { HOME_SIDE, HomeCard, HomeCardHead, HomeSmallButton } from './parts';
 import { HomeEditorButton } from './rules';
 import { useHomeRulesHere } from './rulesHere';
@@ -365,6 +371,10 @@ export function WhenRows({
       );
     case 'alert_answer':
       return <AnswerRows when={when} onChange={onChange} w={w} />;
+    case 'button':
+      return <ButtonRows when={when} onChange={onChange} choices={choices} w={w} locale={locale} />;
+    case 'alarm':
+      return <AlarmWhenRows when={when} onChange={onChange} choices={choices} locale={locale} />;
   }
 }
 
@@ -492,12 +502,17 @@ export function IfOneRows({
             onPick={(nv) => onChange({ ...cond, value: nv.id, test: homeBlankTest(nv) })}
             w={w}
           />
-          <TestRows
-            value={v}
-            test={cond.test}
-            onChange={(test) => onChange({ ...cond, test })}
-            w={w}
-            locale={locale}
+          <PriceRows
+            cond={cond}
+            test={
+              <TestRows
+                value={v}
+                test={cond.test}
+                onChange={(test) => onChange({ ...cond, test })}
+                w={w}
+                locale={locale}
+              />
+            }
           />
           {note ? <Hint text={note} /> : null}
         </>
@@ -561,6 +576,8 @@ export function IfOneRows({
           />
         </>
       );
+    case 'alarm':
+      return <AlarmIfRows cond={cond} onChange={onChange} choices={choices} locale={locale} />;
   }
 }
 
@@ -966,6 +983,12 @@ export function DoRows({
       return <NotifyRows step={step} onChange={onChange} choices={choices} w={w} />;
     case 'media':
       return <MediaStepRows step={step} onChange={onChange} choices={choices} locale={locale} />;
+    case 'room_off':
+      return <RoomOffRows step={step} onChange={onChange} choices={choices} w={w} locale={locale} />;
+    case 'access':
+      return <AccessStepRows step={step} onChange={onChange} />;
+    case 'alarm':
+      return <AlarmStepRows step={step} onChange={onChange} choices={choices} locale={locale} />;
   }
 }
 
@@ -1078,6 +1101,7 @@ export function Steps({
   at,
   problems,
   choices,
+  noDoor = null,
   w,
   locale,
   firstHasLine = false,
@@ -1087,6 +1111,8 @@ export function Steps({
   at: string;
   problems: readonly HomeFormProblem[];
   choices: HomeEditorChoices;
+  /** Why no step here may move a gate, garage door or lock; null or left out where one may. */
+  noDoor?: HomeNoDoor | null;
   w: EW;
   locale: string | null;
   firstHasLine?: boolean;
@@ -1099,7 +1125,7 @@ export function Steps({
           // biome-ignore lint/suspicious/noArrayIndexKey: a step has no id of its own; its place is what it is.
           key={i}
           first={i === 0 && !firstHasLine}
-          kinds={kinds.do}
+          kinds={homeStepKinds(kinds.do, noDoor, step.do)}
           kind={step.do}
           kindWords={w.do}
           onKind={(k) => onChange(replace(steps, i, homeBlankDo(k)))}
@@ -1118,6 +1144,7 @@ export function Steps({
           />
         </Part>
       ))}
+      {noDoor && !steps.some((x) => x.do === 'access') ? <NoDoorStep why={noDoor} /> : null}
     </>
   );
 }

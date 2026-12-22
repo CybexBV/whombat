@@ -51,6 +51,8 @@ export interface FakeDeviceSpec {
   readonly source: Source;
   readonly comparison: DevicePage['comparison'];
   readonly chart: readonly ValueId[];
+  /** From 2.55: the gate, garage door or lock it is part of (`./fakeAccess`). */
+  partOf?: DeviceId;
 }
 
 export interface FakeRoomSpec {
@@ -941,6 +943,7 @@ export function buildDeviceRow(state: FakeHomeState, dev: FakeDeviceSpec): Devic
     main,
     more,
     compare: worstCompare(dev.values),
+    ...(dev.partOf && { partOf: dev.partOf }),
   };
 }
 

@@ -31,6 +31,7 @@ type StartScreens = Pick<
   | 'HomeBoxHandover'
   | 'HomeAlert'
   | 'HomeBoxWorkflows'
+  | 'HomeEnergySetup'
   | 'HomeBoxAssistance'
   | 'HomeBoxMigrate'
   | 'HomeBoxChannels'
@@ -116,6 +117,12 @@ export function homeOnlyRoutes(start: HomeOnlyStart): HomeOnlyRoute[] {
       return [home, { name: 'HomeBoxAssistant', params: { box, ...(page.setup && { setup: true }) } }];
     case 'workflows':
       return [home, { name: 'HomeBoxWorkflows', params: { box, ...(page.kind && { kind: page.kind }) } }];
+    case 'energySetup':
+      return [
+        home,
+        { name: 'HomeBox', params: { box, tab: 'energy' } },
+        { name: 'HomeEnergySetup', params: { box, ...(page.unit && { unit: page.unit }) } },
+      ];
     case 'help':
       return [home, { name: 'HomeBoxAssistance', params: { box, start: page.start } }];
     case 'migrate':

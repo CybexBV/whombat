@@ -7,17 +7,21 @@
  * A Home box's push carries only a kind and an opaque ref, and Home API 2.8 has no call that maps the ref back, so a
  * tap opens by its kind: an automation's message the automation that ran last, a device problem the device when it is
  * the only one that needs a look, a problem with the box its Settings. From 2.30 an automation's tap is first opened
- * as an incident alert by its ref (`incidentAlerts.ts`).
+ * as an incident alert by its ref (`incidentAlerts.ts`), and from 2.59 so is the alarm's and a detector's.
  */
 import {
+  HOME_GUARD_PUSH_KIND,
   HOME_NOTIFY_MINOR,
   type HomeApiVersion,
   type HomePushToken,
   type NotifyRegisterOutput,
+  type NotifySettings,
 } from '@whombat/home-api/v2';
 import { pushFromCode } from '../managed/push';
 import type { HomeAppApi } from './api';
 import { fillWords, type HomeNotifyWords } from './words';
+
+export * from './notifyTest';
 
 /** Whether a Home box has phone messages: Home API 2 from the minor that brought them. */
 export function homeNotifySpoken(api: Pick<HomeApiVersion, 'major' | 'minor'> | null | undefined): boolean {
@@ -76,14 +80,19 @@ export const HOME_PUSH_KINDS = {
   rule: 'run',
   /** A device stops answering, or its battery runs low. */
   device: 'generic',
+  /** The alarm and the detectors, urgent (2.59); without a hurry, someone who wants to join or a support visit. */
+  guard: HOME_GUARD_PUSH_KIND,
   /** The Home box itself: a backup, an update, storage or its safety. */
-  box: ['backup', 'update', 'security'],
+  box: ['backup', 'update', HOME_GUARD_PUSH_KIND],
 } as const;
 
 /** Where a tapped message from a Home box opens. */
 export type HomePushPlace =
   /** An incident alert for this person on this device, by its push's ref (2.30, `incidentAlerts.ts`). */
   | { to: 'alert'; ref: string }
+  /** The alarm's or the detectors' own message (2.59): their card on Home. */
+  | { to: 'alarm' }
+  | { to: 'safety' }
   | { to: 'rule'; rule: string }
   | { to: 'automations' }
   | { to: 'device'; device: string }
@@ -155,6 +164,9 @@ export function homePushRest(place: HomePushPlace): string {
       return '/devices';
     case 'settings':
       return '/settings';
+    // The card is on Home itself; the page brings it into view.
+    case 'alarm':
+    case 'safety':
     case 'home':
       return '';
   }
@@ -253,12 +265,34 @@ export function homeNotifyLinkLine(
 export function homeNotifyKinds(
   home: string,
   words: HomeNotifyWords,
-): { key: 'rules' | 'deviceProblems' | 'boxProblems' | 'urgent'; title: string; line: string }[] {
+  /** What the Home box answered: from 2.55 a switch for gates, garage doors and locks, from 2.59 alarm and detectors. */
+  settings: Pick<NotifySettings, 'doors' | 'alarm' | 'safety'> = {},
+): {
+  key: 'rules' | 'deviceProblems' | 'boxProblems' | 'doors' | 'urgent' | 'alarm' | 'safety';
+  title: string;
+  line: string;
+}[] {
   const k = words.kinds;
   return [
+    ...(settings.safety === undefined
+      ? []
+      : [{ key: 'safety' as const, title: k.safety, line: k.safetyLine }]),
+    ...(settings.alarm === undefined ? [] : [{ key: 'alarm' as const, title: k.alarm, line: k.alarmLine }]),
     { key: 'rules', title: k.rules, line: k.rulesLine },
     { key: 'deviceProblems', title: k.deviceProblems, line: k.deviceProblemsLine },
     { key: 'boxProblems', title: fillWords(k.boxProblems, { home }), line: k.boxProblemsLine },
+    ...(settings.doors === undefined ? [] : [{ key: 'doors' as const, title: k.doors, line: k.doorsLine }]),
     { key: 'urgent', title: k.urgent, line: k.urgentLine },
   ];
+}
+
+/** What turning a switch off asks first: smoke and water at night are worth a second look. Null: it just changes. */
+export function homeNotifyOffAsk(
+  key: ReturnType<typeof homeNotifyKinds>[number]['key'],
+  on: boolean,
+  words: HomeNotifyWords,
+): { title: string; line: string; go: string; cancel: string } | null {
+  if (key !== 'safety' || on) return null;
+  const { title, line, go, cancel } = words.safetyOff;
+  return { title, line, go, cancel };
 }

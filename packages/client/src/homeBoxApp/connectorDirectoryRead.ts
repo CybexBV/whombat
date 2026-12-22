@@ -1,6 +1,8 @@
 /** Only passive reads here. A new session, even as the same person, gets a new directory and review. */
 import { canonicalJson } from '@whombat/core';
 import {
+  CONNECTIONS_MAX,
+  type ConnectionsSummary,
   type ConnectorConnection,
   type ConnectorFamily,
   type ConnectorsDirectoryOutput,
@@ -15,6 +17,7 @@ import {
 } from '@whombat/home-api/v2';
 import type { HomeAppSession } from '../homeBox/v2/session';
 import { type HomeAppApi, homeAppError } from './api';
+import { sourcesSetupAccess } from './connectionsSetupChange';
 import { homeDiscoverySpoken, readHomeDiscovery } from './discovery';
 
 export type ConnectorDirectoryPending = ConnectorsDirectoryOutput['pending'][number];
@@ -25,6 +28,8 @@ export interface ConnectorDirectoryData {
   connectors: ConnectorsList | null;
   directory: Omit<ConnectorsDirectoryOutput, 'next'> | null;
   discovery: DiscoveryList | null;
+  /** What the owner connects in the app (2.60); null for anyone else, by another route and on an older box. */
+  connections?: ConnectionsSummary | null;
 }
 
 export function connectorDirectorySupported(
@@ -88,6 +93,23 @@ async function pages(home: HomeAppApi) {
   return { families: [...families.values()], connections: [...connections.values()], pending };
 }
 
+async function readConnections(home: HomeAppApi) {
+  let summary: ConnectionsSummary | null = null;
+  let after: string | undefined;
+  do {
+    const out = await home.call('connections.setup', { action: 'summary', ...(after && { after }) });
+    check(out.status === 'summary');
+    const connections: ConnectionsSummary['connections'] = [
+      ...(summary?.connections ?? []),
+      ...out.summary.connections,
+    ];
+    check(connections.length > (summary?.connections.length ?? -1) && connections.length <= CONNECTIONS_MAX);
+    summary = { ...out.summary, connections };
+    after = out.summary.next ?? undefined;
+  } while (after);
+  return summary;
+}
+
 /** A discovery failure must not make an offline catalogue unusable. A refusal must clear the view. */
 export async function readConnectorDirectory(
   session: HomeAppSession,
@@ -145,6 +167,16 @@ export async function readConnectorDirectory(
       if (code === 'not_allowed' || code === 'only_owner') throw error;
     }
   }
+  let connections: ConnectionsSummary | null = null;
+  const asker = { role, state: { phase: 'open', api, route } } as Parameters<typeof sourcesSetupAccess>[0];
+  if (connectors?.setup?.connections && sourcesSetupAccess(asker) === 'ready') {
+    try {
+      connections = await readConnections(home);
+    } catch (error) {
+      const code = homeAppError(error)?.code;
+      if (code === 'not_allowed' || code === 'only_owner') throw error;
+    }
+  }
   guard();
-  return { api, role, route, connectors, directory, discovery };
+  return { api, role, route, connectors, directory, discovery, connections };
 }

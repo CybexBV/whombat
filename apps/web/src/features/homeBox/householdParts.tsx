@@ -6,7 +6,7 @@
  * view comes from `@whombat/client/home-box-app` (`household.ts`), so the web and the phone say the same.
  */
 import * as Dialog from '@radix-ui/react-dialog';
-import { Link } from '@tanstack/react-router';
+import { Link, useLocation } from '@tanstack/react-router';
 import type { HomeViewOptions } from '@whombat/client/home-box';
 import { useHomeOverview } from '@whombat/client/home-box/react';
 import {
@@ -398,6 +398,38 @@ export function Rows({
         />
       ))}
     </>
+  );
+}
+
+/**
+ * A card a tapped message opens: with its name in the address (`#home-alarm`) the page brings it into view once it is
+ * there, and puts the focus on its title, once.
+ */
+export function TapTarget({ id, children }: { id: string; children: ReactNode }) {
+  const wanted = useLocation({ select: (l) => l.hash }) === id;
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const at = box.current;
+    if (!wanted || !at) return;
+    const show = () => {
+      const card = at.firstElementChild;
+      if (!card) return false;
+      card.scrollIntoView({ block: 'start' });
+      const title = card.querySelector<HTMLElement>('h2');
+      title?.setAttribute('tabindex', '-1');
+      title?.focus({ preventScroll: true });
+      return true;
+    };
+    if (show()) return;
+    // The card comes once Home answered.
+    const watch = new MutationObserver(() => show() && watch.disconnect());
+    watch.observe(at, { childList: true });
+    return () => watch.disconnect();
+  }, [wanted]);
+  return (
+    <div ref={box} style={{ display: 'contents' }}>
+      {children}
+    </div>
   );
 }
 

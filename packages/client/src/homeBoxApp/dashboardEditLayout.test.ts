@@ -80,7 +80,8 @@ describe('the 2.39 layout in the editor', () => {
     const before = dashDraftNew('Mine', 'Home', false, V238);
     const now = dashDraftNew('Mine', 'Home', false, V239);
     expect(dashKindsFor(before).some(dashIsLayoutKind)).toBe(false);
-    expect(dashKindsFor(now)).toEqual(DASH_KINDS);
+    expect(dashKindsFor(now)).toEqual(DASH_KINDS.filter((k) => k !== 'access'));
+    expect(dashKindsFor(dashDraftNew('x', 'Home', false, { major: 2, minor: 55 }))).toEqual(DASH_KINDS);
     expect(DASH_KINDS.filter(dashIsLayoutKind)).toEqual([...DASH_LAYOUT_KINDS]);
     expect(dashShowWhenFor(before)).not.toContain('alerts');
     expect(dashShowWhenFor(now)).toEqual(expect.arrayContaining(['alerts', 'power', 'tile_on']));

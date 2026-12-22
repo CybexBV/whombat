@@ -102,9 +102,9 @@ const families = [
   download,
 ];
 
-function home(
-  items: DiscoveredDevice[] = [],
-): Required<{ [K in keyof ConnectorDirectoryData]: NonNullable<ConnectorDirectoryData[K]> }> {
+function home(items: DiscoveredDevice[] = []): Required<{
+  [K in Exclude<keyof ConnectorDirectoryData, 'connections'>]: NonNullable<ConnectorDirectoryData[K]>;
+}> {
   return {
     api: { major: 2, minor: 47 },
     role: 'owner',

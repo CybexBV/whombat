@@ -498,11 +498,13 @@ export function homeWorkflowPreviewView(
   names: HomeWorkflowNames,
   now: number,
   o: HomeViewOptions,
+  /** The plainer names of a setup's parts (`homeWorkflowPlainSections`), from 2.57 and 2.58. */
+  plain: Readonly<Record<string, string>> | null = null,
 ): HomeWorkflowPreviewView {
   const w = homeWorkflowsWords(o.locale);
   const c = w.setup.check;
   const kind = preview.kind;
-  const sections = w.setup.sections as Readonly<Record<string, string>>;
+  const sections: Readonly<Record<string, string>> = { ...w.setup.sections, ...plain };
   const expires = preview.expires ? Date.parse(preview.expires) : Number.NaN;
   const live = preview.confirm !== null && Number.isFinite(expires) && now < expires;
   const more = (n: number, words: (n: number, v?: Record<string, string>) => string) =>
@@ -511,7 +513,7 @@ export function homeWorkflowPreviewView(
     issues: preview.issues.map((i, n) => ({
       key: `${n}|${i.path}|${i.code}`,
       text: w.setup.issue[i.code],
-      where: homeWorkflowIssueWhere(i.path, kind, items, names, o) || i.path,
+      where: homeWorkflowIssueWhere(i.path, kind, items, names, o, plain) || i.path,
       blocking: i.blocking,
     })),
     issuesMore: more(preview.issuesMore, c.more),

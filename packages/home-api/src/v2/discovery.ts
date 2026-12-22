@@ -15,6 +15,7 @@ import {
   Label,
   Maker,
   Name,
+  PlainDeviceKind,
   RoomId,
   ShellyGeneration,
   Timestamp,
@@ -124,7 +125,7 @@ export const DeviceUpdateInput = z
   .strictObject({
     device: DeviceId,
     name: Name.optional(),
-    kind: DeviceKind.optional(),
+    kind: PlainDeviceKind.optional(),
     room: RoomId.nullable().optional(),
     /** From Home API 2.8: whether this device is exposed through the on-box Matter voice bridge. */
     voice: z.boolean().optional(),
@@ -256,7 +257,7 @@ export const DiscoveryAddItemInput = z.strictObject({
   id: DiscoveryId,
   name: Name.optional(),
   room: RoomId.nullable().optional(),
-  kind: DeviceKind.optional(),
+  kind: PlainDeviceKind.optional(),
   password: LocalDevicePassword.optional(),
 });
 export type DiscoveryAddItemInput = z.infer<typeof DiscoveryAddItemInput>;
@@ -295,7 +296,7 @@ export const DiscoveryAddManualInput = z.strictObject({
   address: HomeNetworkAddress,
   name: Name.optional(),
   room: RoomId.nullable().optional(),
-  kind: DeviceKind.optional(),
+  kind: PlainDeviceKind.optional(),
   generation: ShellyGeneration.optional(),
   sleeps: z.boolean().optional(),
   vebusUnit: z.number().int().min(0).max(247).nullable().optional(),

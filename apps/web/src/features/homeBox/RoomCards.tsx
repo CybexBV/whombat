@@ -25,6 +25,7 @@ import {
   Blinds,
   ChevronDown,
   ChevronsUp,
+  DoorClosed,
   Flame,
   Heater,
   Lightbulb,
@@ -37,6 +38,7 @@ import {
 import { type ReactNode, useId, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { AccessRows } from '../homeAccess/AccessRow';
 import { useHomeApi } from '../homeBoxApp/context';
 import { Spark } from '../homeDashboards/dashParts';
 import { HealthMark } from './HomeHealth';
@@ -65,6 +67,7 @@ type RoomStop = NonNullable<NonNullable<RoomRow['controls']>['stop']>;
 type Words = ReturnType<typeof homeBoxWords>;
 
 const KIND_ICONS: Record<RoomKind, LucideIcon> = {
+  access: DoorClosed,
   thermostat: Thermometer,
   blinds: Blinds,
   lights: Lightbulb,
@@ -370,6 +373,8 @@ function RoomCardView({
 
 function CardBody({ card, w, sparks }: { card: RoomCard; w: Words; sparks: ReadonlyMap<string, DashSpark> }) {
   switch (card.kind) {
+    case 'access':
+      return <AccessRows devices={card.rows.map((row) => row.id)} names={card.rows} />;
     case 'thermostat':
       return (
         <div className={r.list}>

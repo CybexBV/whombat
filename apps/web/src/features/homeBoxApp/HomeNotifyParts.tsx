@@ -19,9 +19,13 @@ import {
   homeNotifyHereView,
   homeNotifyKinds,
   homeNotifyLinkLine,
+  homeNotifyOffAsk,
   homeNotifyStopAsk,
+  homeNotifyTestLine,
+  homeNotifyTestSpoken,
   homeNotifyTwiceLine,
   homeNotifyWords,
+  homePushArrived,
   homePushRest,
   homeQuietShown,
   type NotifySettings,
@@ -33,6 +37,7 @@ import {
   useHomeNotifyRemove,
   useHomeNotifySettings,
   useHomeNotifySettingsSet,
+  useHomeNotifyTest,
   useHomePreviewChange,
 } from '@whombat/client/home-box-app/react';
 import { Bell } from 'lucide-react';
@@ -109,6 +114,8 @@ export function HomeNotifySection({
   // never comes back by itself.
   const [asking, setAsking] = useState<string | null>(null);
   const [askFailed, setAskFailed] = useState(false);
+  /** A switch asked about before it goes off. */
+  const [turnOff, setTurnOff] = useState<ReturnType<typeof homeNotifyKinds>[number]['key'] | null>(null);
   const asked = rows.find((d) => d.way === asking && !d.thisOne) ?? null;
   useEffect(() => {
     if (asking && devices.data && !asked) setAsking(null);
@@ -164,6 +171,9 @@ export function HomeNotifySection({
               data-home-notify-here=""
             />
           </div>
+        ) : null}
+        {scope === 'web' && homeNotifyTestSpoken(here.version) ? (
+          <TestRow here={here} words={words} browser={browser} />
         ) : null}
         <div className={hb.row} data-home-notify-row="devices">
           <dt className={hb.rowLabel} id={`${ids}-devices`}>
@@ -223,16 +233,18 @@ export function HomeNotifySection({
           </dd>
         </div>
         {scope === 'alerts' && settings.data
-          ? homeNotifyKinds(home, words).map((kind) => (
+          ? homeNotifyKinds(home, words, settings.data).map((kind) => (
               <SettingRow
                 key={kind.key}
                 id={`${ids}-${kind.key}`}
                 title={kind.title}
                 line={kind.line}
-                checked={(settings.data as NotifySettings)[kind.key]}
-                onChange={(next) =>
-                  setSettings.mutate({ [kind.key]: next }, { onError: () => toast.show(words.setFailed) })
-                }
+                checked={(settings.data as NotifySettings)[kind.key] ?? false}
+                onChange={(next) => {
+                  if (homeNotifyOffAsk(kind.key, next, words)) setTurnOff(kind.key);
+                  else
+                    setSettings.mutate({ [kind.key]: next }, { onError: () => toast.show(words.setFailed) });
+                }}
                 name={kind.key}
               />
             ))
@@ -253,7 +265,81 @@ export function HomeNotifySection({
           remove.mutate({ way: asked.way }, { onSuccess: closeAsk, onError: () => setAskFailed(true) });
         }}
       />
+      <StopDialog
+        ask={turnOff ? homeNotifyOffAsk(turnOff, false, words) : null}
+        busy={setSettings.isPending}
+        error={null}
+        onClose={() => setTurnOff(null)}
+        onConfirm={() => {
+          if (!turnOff) return;
+          setSettings.mutate(
+            { [turnOff]: false },
+            { onSettled: () => setTurnOff(null), onError: () => toast.show(words.setFailed) },
+          );
+        }}
+      />
     </section>
+  );
+}
+
+/** One message to this browser alone, to hear whether it rings; it arrived only once this browser showed it. */
+function TestRow({
+  here,
+  words,
+  browser,
+}: {
+  here: HomeBoxHere;
+  words: ReturnType<typeof homeNotifyWords>;
+  browser: ReturnType<typeof useBrowserHere>;
+}) {
+  const toast = useToast();
+  const id = useId();
+  const { test, send } = useHomeNotifyTest(here.app, here.box);
+  const line = homeNotifyTestLine(test, 'browser', words);
+  useEffect(() => {
+    const worker = typeof navigator === 'undefined' ? undefined : navigator.serviceWorker;
+    const heard = (event: MessageEvent) => {
+      const data = event.data as { type?: unknown; ref?: unknown } | null;
+      if (data?.type === 'shown' && typeof data.ref === 'string') homePushArrived(data.ref);
+    };
+    worker?.addEventListener?.('message', heard);
+    return () => worker?.removeEventListener?.('message', heard);
+  }, []);
+  return (
+    <div className={hb.row} data-home-notify-row="test">
+      <dt id={id} className={hb.rowLabel}>
+        {words.test.title.browser}
+      </dt>
+      <dd className={hb.rowText}>
+        {words.test.line}
+        <p
+          role={line?.bad ? 'alert' : 'status'}
+          className={line ? n.twice : undefined}
+          data-home-notify-test={test.status}
+        >
+          {line?.text}
+        </p>
+        <div className={n.testActions}>
+          <Button
+            size="lg"
+            disabled={test.status === 'sending' || here.state.phase !== 'open'}
+            onClick={() => void send()}
+          >
+            {test.status === 'sent' ? words.test.again : words.test.go}
+          </Button>
+          {line?.turnOn ? (
+            <Button
+              variant="primary"
+              size="lg"
+              disabled={browser.busy || browser.blocked !== null}
+              onClick={() => void browser.set(true).catch(() => toast.show(words.line.failed))}
+            >
+              {words.test.turnOn}
+            </Button>
+          ) : null}
+        </div>
+      </dd>
+    </div>
   );
 }
 
@@ -485,7 +571,13 @@ export function HomeNotifyBackground({ here }: { here: HomeBoxHere }) {
           // A late answer opens nothing once the person left these pages or the session it was asked in ended.
           if (!mine.shown || connection.session() !== session || window.location.href !== address) return;
           if (place.to === 'alert') seedHomeAlert(latest.current.qc, place.ref, opened);
-          void latest.current.navigate({ to: homeBoxPath(box, homePushRest(place)), replace: true } as never);
+          // The alarm's and the detectors' cards are on Home, below the rooms: the page scrolls to the one it is about.
+          const hash = place.to === 'alarm' || place.to === 'safety' ? { hash: `home-${place.to}` } : {};
+          void latest.current.navigate({
+            to: homeBoxPath(box, homePushRest(place)),
+            ...hash,
+            replace: true,
+          } as never);
         });
     }
     return () => {

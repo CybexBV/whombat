@@ -12,7 +12,7 @@
  * stays there and the line is said instead. The page belongs to one Home box and one alert: another box's page starts
  * afresh and never answers this one.
  */
-import { useParams } from '@tanstack/react-router';
+import { Link, useParams } from '@tanstack/react-router';
 import {
   fillWords,
   type HomeAlertAnswer,
@@ -21,10 +21,12 @@ import {
   type HomeOpenedAlert,
   homeAlertAnswerLabel,
   homeAlertOutcome,
+  homeAlertPlace,
   homeAlertReplyLine,
   homeAlertsWords,
   homeAlertView,
   homeBoxName,
+  homeBoxPath,
   homeIncidentAlertsSpoken,
   type OpenedAlert,
 } from '@whombat/client/home-box-app';
@@ -103,6 +105,8 @@ export function HomeAlertScreen({ here, alertRef }: { here: HomeBoxHere; alertRe
     return !at || at === document.body || !!pageRef.current?.contains(at);
   };
 
+  // The alarm's and the detectors' alerts live on their own cards; this page is only where a lost answer ends up.
+  const place = opened ? homeAlertPlace(opened.alert) : null;
   const st = reply.state;
   const outcome = homeAlertOutcome(view, st, offered, { locale: tag });
   /** What came back for an answer is heard where the focus lands, or said when the person is elsewhere. */
@@ -172,6 +176,11 @@ export function HomeAlertScreen({ here, alertRef }: { here: HomeBoxHere; alertRe
                 detail={view.closes ?? undefined}
                 data="alert-status"
               />
+            ) : null}
+            {place ? (
+              <Link className={a.open} to={homeBoxPath(here.box) as never} hash={`home-${place.to}`}>
+                {w.open[place.to]}
+              </Link>
             ) : null}
             {view.answers.length > 0 ? (
               <fieldset className={a.answers} data-home-alert-answers="">

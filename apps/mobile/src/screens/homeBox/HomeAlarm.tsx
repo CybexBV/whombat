@@ -3,7 +3,9 @@
  * is a rehearsal and nothing is connected, what needs doing with the next step where the person can take it, each
  * partition with what keeps it from arming and its incidents, the locks and gates, and the person's own rights. The
  * buttons are exactly the ones the person's own rights, role and route allow on an answer Home gave in the last 30
- * seconds, and each request is checked once more just before it goes; nothing is sent again by itself. Everything it
+ * seconds, and each request is checked once more just before it goes; nothing is sent again by itself. From 2.59 a
+ * partition that counts down or goes off comes first, sensors that don't watch stand out, and codes, a passkey, panic,
+ * the steps to a live alarm and what happened open from here (`HomeAlarmLive.tsx`). Everything it
  * words and decides comes from `@whombat/client/home-box-app` (`alarm.ts`).
  */
 import type { HomeViewOptions } from '@whombat/client/home-box';
@@ -11,29 +13,41 @@ import {
   type AlarmStatus,
   fillWords,
   type HomeAlarmArmDraft,
+  type HomeAlarmNames,
   type HomeAlarmPartitionView,
   type HomeAlarmRequest,
   homeAlarmArmChoice,
+  homeAlarmAwayNote,
   homeAlarmClock,
   homeAlarmDoneText,
+  homeAlarmFitText,
+  homeAlarmLiveWords,
   homeAlarmRefusalText,
+  homeAlarmSensors,
+  homeAlarmStepsNote,
+  homeAlarmUnconfirmed,
   homeAlarmView,
   homeAlarmWords,
   homeAppErrorText,
 } from '@whombat/client/home-box-app';
 import {
   type HomeAlarmRequestState,
+  useHomeAccess,
   useHomeAlarm,
+  useHomeAlarmActing,
   useHomeAlarmRequest,
 } from '@whombat/client/home-box-app/react';
+import { HOSTED_APP_RP_ID } from '@whombat/protocol/session';
 import { useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { type HomeAlarmPlace, useHomeAlarmPlace } from '../../homeBoxApp/alarmHere';
+import { useHomeDevice } from '../../homeBoxApp/device';
 import { Pill, Tick } from '../../homeBoxApp/HomeChoices';
 import { useHomeBoxScope } from '../../homeBoxApp/here';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import {
+  BatteryLow,
   CircleAlert,
   Clock3,
   Fence,
@@ -44,9 +58,11 @@ import {
   Shield,
   ShieldAlert,
   ShieldCheck,
+  Siren,
   Unplug,
   WifiOff,
 } from '../../ui/icons';
+import { AlarmNow, CodePad, CodesSheet, LogSheet, PanicSheet } from './HomeAlarmLive';
 import {
   announce,
   HouseholdButton,
@@ -78,6 +94,7 @@ function outcomeText(
   s: HomeAlarmRequestState,
   status: AlarmStatus | null,
   o: HomeViewOptions,
+  names: HomeAlarmNames,
 ): { alert: boolean; text: string; items: readonly string[] } | null {
   const w = homeAlarmWords(o.locale);
   switch (s.status) {
@@ -85,7 +102,7 @@ function outcomeText(
     case 'withheld':
       return { alert: false, text: homeAlarmDoneText(s.request, status, o), items: [] };
     case 'refused': {
-      const r = homeAlarmRefusalText(s.why, s.items, status, o);
+      const r = homeAlarmRefusalText(s.why, s.items, status, o, names);
       return { alert: true, text: r.text, items: r.items };
     }
     case 'not_offered':
@@ -116,11 +133,42 @@ export function HomeAlarm({
   const [arming, setArming] = useState<string | null>(null);
   const { access, status, now } = alarm;
   const held = status?.status === 'alarm' ? status : null;
-  const view = useMemo(() => (held ? homeAlarmView(held, access, now, o) : null), [held, access, now, o]);
+  const more = access.view === 'shown' && access.more;
+  const device = useHomeDevice();
+  // The home's own locks and gates go by the names access has for them, asked only when one is in the way.
+  const doors = useHomeAccess(
+    { app: place.app, connected: place.connected, spoken: more },
+    more && !!held?.partitions.some((p) => p.blocking.some((b) => b.kind === 'door')),
+  );
+  const points = doors.data?.points;
+  const names = useMemo(
+    (): HomeAlarmNames => ({ door: (id) => points?.find((p) => p.device === id)?.name }),
+    [points],
+  );
+  const view = useMemo(
+    () => (held ? homeAlarmView(held, access, now, o, names) : null),
+    [held, access, now, o, names],
+  );
+  const acting = useHomeAlarmActing({
+    api: place.app,
+    status: held,
+    send: (request, proof, revision) => req.send(request, { status: held, access }, proof, revision),
+    platform: device?.passkeys?.platform ?? null,
+    rpId: HOSTED_APP_RP_ID,
+    locale: o.locale,
+  });
+  /** What is open over the card, besides arming. */
+  const [sheet, setSheet] = useState<{ kind: 'panic'; partition: string } | { kind: 'codes' | 'log' } | null>(
+    null,
+  );
   // Another session: a sheet of the one before closes with it.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only the session matters here
-  useEffect(() => setArming(null), [place.session]);
-  const outcome = outcomeText(req.state, held, o);
+  useEffect(() => {
+    setArming(null);
+    setSheet(null);
+    acting.close();
+  }, [place.session]);
+  const outcome = outcomeText(req.state, held, o, names);
   const st = req.state;
   // biome-ignore lint/correctness/useExhaustiveDependencies: said once per outcome
   useEffect(() => {
@@ -158,16 +206,46 @@ export function HomeAlarm({
     );
   }
 
-  const send = (request: HomeAlarmRequest) => void req.send(request, { status: held, access });
+  const send = (request: HomeAlarmRequest) => void acting.ask(request);
+  /** What a partition's own row offers: turning it off stands above, while it counts down or goes off. */
+  const below = (p: HomeAlarmPartitionView) =>
+    more && ['exit', 'entry', 'triggered'].includes(p.phase)
+      ? p.actions.filter((x) => x.kind !== 'disarm')
+      : p.actions;
+  const wl = homeAlarmLiveWords(o.locale);
+  const busy = req.sending || acting.touching;
+  const sensors = more ? homeAlarmSensors(held, o) : [];
+  const shared = held.mine?.shared === true;
+  const steps = homeAlarmStepsNote(held, access, o);
   const partition = arming ? (view.partitions.find((p) => p.id === arming) ?? null) : null;
   const small = { size: 14, lh: 1.45, color: theme.colors.ink2 } as const;
   return (
     <>
-      <HouseholdCard title={w.title} right={<HouseholdTag text={w.rehearsal.tag} tone="lilac" />}>
+      <HouseholdCard
+        title={w.title}
+        right={<HouseholdTag text={view.tag.text} tone={view.tag.tone === 'bad' ? 'amber' : view.tag.tone} />}
+      >
         <View testID="alarm" style={{ gap: 10 }}>
-          <View testID="alarm-rehearsal">
-            <HouseholdNoticeView icon={Unplug} text={view.rehearsal} />
-          </View>
+          {/* What counts down or goes off, before anything a person would have to read first. */}
+          {more
+            ? view.partitions.map((p) => (
+                <AlarmNow
+                  key={p.id}
+                  status={held}
+                  p={p}
+                  readAt={alarm.readAt}
+                  now={now}
+                  busy={busy}
+                  onDisarm={() => send({ kind: 'disarm', partition: p.id })}
+                  o={o}
+                />
+              ))
+            : null}
+          {view.rehearsal ? (
+            <View testID="alarm-rehearsal">
+              <HouseholdNoticeView icon={Unplug} text={view.rehearsal} />
+            </View>
+          ) : null}
           {!access.connected ? (
             <View testID="alarm-offline">
               <HouseholdNoticeView icon={WifiOff} text={w.offline} />
@@ -191,7 +269,12 @@ export function HomeAlarm({
               <HouseholdNoticeView icon={ShieldAlert} text={view.fault} tone="warn" />
             </View>
           ) : null}
-          {outcome && !arming ? (
+          {acting.problem && !acting.pad ? (
+            <View testID="alarm-proof" accessibilityRole="alert">
+              <HouseholdNoticeView icon={CircleAlert} text={acting.problem} tone="warn" />
+            </View>
+          ) : null}
+          {outcome && !arming && !acting.pad ? (
             <View
               testID={`alarm-outcome-${req.state.status}`}
               {...(outcome.alert && { accessibilityRole: 'alert' as const })}
@@ -263,16 +346,16 @@ export function HomeAlarm({
                             label={b.secure.label}
                             spoken={b.secure.spoken}
                             icon={LockKeyhole}
-                            disabled={req.sending}
+                            disabled={busy}
                             onPress={() => send({ kind: 'secure', access: b.id })}
                           />
                         ) : null}
                       </View>
                     ))}
                   </>
-                ) : (
+                ) : p.ready ? (
                   <Text {...small}>{w.partition.ready}</Text>
-                )
+                ) : null
               ) : null}
               {p.latches.length ? (
                 <>
@@ -286,15 +369,15 @@ export function HomeAlarm({
                   ))}
                 </>
               ) : null}
-              {p.actions.length ? (
+              {below(p).length ? (
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
-                  {p.actions.map((act) => (
+                  {below(p).map((act) => (
                     <HouseholdButton
                       key={act.kind}
                       label={act.label}
                       spoken={act.spoken}
                       kind={act.kind === 'arm' || act.kind === 'disarm' ? 'primary' : 'plain'}
-                      disabled={req.sending}
+                      disabled={busy}
                       onPress={() => {
                         if (act.kind === 'arm') {
                           req.dismiss();
@@ -313,6 +396,43 @@ export function HomeAlarm({
             </View>
           </View>
         ))}
+        {sensors.length ? (
+          <View testID="alarm-sensors">
+            <Text size={15} weight={700} accessibilityRole="header" style={{ marginTop: 6 }}>
+              {wl.sensors.title}
+            </Text>
+            {sensors.map((s, i) => {
+              const zone = held.zones.find((z) => z.id === s.id);
+              const fit = zone && s.kind !== 'battery' ? homeAlarmFitText(zone, o) : null;
+              return (
+                <HouseholdRowView
+                  key={s.id}
+                  row={{
+                    glyph: 'alert',
+                    tone: 'amber',
+                    title: s.name,
+                    detail: [s.detail, fit].filter(Boolean).join(' · '),
+                    to: null,
+                  }}
+                  icon={s.kind === 'battery' ? BatteryLow : CircleAlert}
+                  first={i === 0}
+                />
+              );
+            })}
+          </View>
+        ) : null}
+        {steps ? (
+          <View testID="alarm-steps" style={{ paddingTop: 8 }}>
+            <HouseholdNoticeView
+              icon={ShieldAlert}
+              {...(held.operation === 'live' && { tone: 'warn' as const })}
+              text={steps}
+              action={
+                access.setup && onSetup ? { label: wl.steps.see, icon: Settings, onPress: onSetup } : null
+              }
+            />
+          </View>
+        ) : null}
         {view.access.length ? (
           <View testID="alarm-access">
             <Text size={15} weight={700} accessibilityRole="header" style={{ marginTop: 6 }}>
@@ -332,7 +452,7 @@ export function HomeAlarm({
                             key={act.kind}
                             label={act.label}
                             spoken={act.spoken}
-                            disabled={req.sending}
+                            disabled={busy}
                             onPress={() => {
                               if (act.kind === 'release' || act.kind === 'secure')
                                 send({ kind: act.kind, access: d.id });
@@ -359,7 +479,36 @@ export function HomeAlarm({
             ))}
           </View>
         ) : null}
+        {more && held.operation !== 'off' ? (
+          <View
+            testID="alarm-more"
+            style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingTop: 10 }}
+          >
+            {view.partitions
+              .filter((p) => p.panic !== 'off')
+              .map((p) => (
+                <HouseholdButton
+                  key={p.id}
+                  icon={Siren}
+                  label={wl.panic.button}
+                  spoken={fillWords(wl.panic.title, { name: p.name })}
+                  onPress={() => setSheet({ kind: 'panic', partition: p.id })}
+                />
+              ))}
+            {!shared && access.connected && held.you.disarm.length ? (
+              <HouseholdButton label={wl.codes.open} onPress={() => setSheet({ kind: 'codes' })} />
+            ) : null}
+            {access.connected && access.role !== 'member' ? (
+              <HouseholdButton label={wl.log.open} onPress={() => setSheet({ kind: 'log' })} />
+            ) : null}
+          </View>
+        ) : null}
         <View testID="alarm-rights" style={{ gap: 4, paddingTop: 8 }}>
+          {held.operation === 'live' ? (
+            <Text size={13.5} lh={1.45} color={theme.colors.mut}>
+              {wl.lead.live}
+            </Text>
+          ) : null}
           {view.rights.map((t) => (
             <Text key={t} size={13.5} lh={1.45} color={theme.colors.mut}>
               {t}
@@ -373,14 +522,37 @@ export function HomeAlarm({
       <ArmSheet
         status={held}
         partition={partition}
-        sending={req.sending}
+        sending={busy}
         onSend={async (request) => {
-          const next = await req.send(request, { status: held, access });
-          if (next.status !== 'idle') setArming(null);
+          await acting.ask(request);
+          setArming(null);
         }}
         onClose={() => setArming(null)}
         o={o}
       />
+      {more ? (
+        <>
+          <CodePad place={place} acting={acting} status={held} sending={req.sending} o={o} />
+          <PanicSheet
+            place={place}
+            p={
+              sheet?.kind === 'panic'
+                ? (view.partitions.find((x) => x.id === sheet.partition && x.panic !== 'off') ?? null)
+                : null
+            }
+            onClose={() => setSheet(null)}
+            o={o}
+          />
+          <CodesSheet place={place} open={sheet?.kind === 'codes'} onClose={() => setSheet(null)} o={o} />
+          <LogSheet
+            place={place}
+            status={held}
+            open={sheet?.kind === 'log'}
+            onClose={() => setSheet(null)}
+            o={o}
+          />
+        </>
+      ) : null}
     </>
   );
 }
@@ -418,6 +590,11 @@ function ArmSheet({
   const zones = new Map(status.zones.map((z) => [z.id, z.name]));
   const missing = tried && choice && !choice.ok ? choice.missing : [];
   const max = row?.maxBypass ?? 0;
+  const wl = homeAlarmLiveWords(o.locale);
+  // From 2.59 (`mine` comes with it) a rehearsal is started, never armed.
+  const rehearse = status.operation !== 'live' && status.mine !== undefined ? wl.rehearse : null;
+  const look = shown ? homeAlarmUnconfirmed(status, shown.id, draft.mode, draft.bypass) : [];
+  const away = shown && draft.bypass.length ? homeAlarmAwayNote(status, shown.id, o) : null;
   const problem = (text: string, testID: string) => (
     <View accessibilityRole="alert" testID={testID}>
       <Text size={13.5} lh={1.45} color={theme.colors.warnText}>
@@ -429,15 +606,15 @@ function ArmSheet({
     <HouseholdSheet
       visible={partition !== null}
       icon={Shield}
-      title={shown ? fillWords(w.arm.title, { name: shown.name }) : ''}
-      sub={w.arm.rehearsal}
+      title={shown ? fillWords(rehearse?.title ?? w.arm.title, { name: shown.name }) : ''}
+      sub={status.operation === 'live' ? wl.arm.note : (rehearse?.note ?? w.arm.rehearsal)}
       close={w.arm.cancel}
       onClose={onClose}
       actions={
         <>
           <HouseholdButton label={w.arm.cancel} grow onPress={onClose} />
           <HouseholdButton
-            label={sending ? w.act.sending : w.arm.send}
+            label={sending ? w.act.sending : (rehearse?.act.arm ?? w.arm.send)}
             kind="primary"
             grow
             busy={sending}
@@ -489,8 +666,37 @@ function ArmSheet({
                 testID={`alarm-arm-bypass-${z}`}
               />
             ))}
+            {away ? (
+              <View accessibilityLiveRegion="polite" testID="alarm-arm-away">
+                <Text size={13.5} lh={1.45} color={theme.colors.ink2}>
+                  {away}
+                </Text>
+              </View>
+            ) : null}
           </>
         ) : null}
+        {look.length ? (
+          <View testID="alarm-arm-look">
+            <Text size={14} weight={600} accessibilityRole="header" style={{ marginTop: 6 }}>
+              {wl.arm.unconfirmed}
+            </Text>
+            {look.map((z) => (
+              <Tick
+                key={z.id}
+                label={fillWords(wl.arm.checked, { name: z.name })}
+                checked={draft.looked?.includes(z.id) ?? false}
+                onChange={(on) =>
+                  setDraft((d) => {
+                    const rest = (d.looked ?? []).filter((x) => x !== z.id);
+                    return { ...d, looked: on ? [...rest, z.id] : rest };
+                  })
+                }
+                testID={`alarm-arm-look-${z.id}`}
+              />
+            ))}
+          </View>
+        ) : null}
+        {missing.includes('look') ? problem(wl.arm.missing, 'alarm-arm-look-missing') : null}
         {missing.includes('too_many') || draft.bypass.length > max
           ? problem(fillWords(w.arm.tooMany, { max: String(max) }), 'alarm-arm-too-many')
           : null}

@@ -27,21 +27,29 @@
  * action and maybe the room it expects the player in, each kept exactly. Only a Home box at 2.35 is offered one, and it
  * acts only with an owner's or admin's grant, given on the automation's page.
  * From 2.40 a scene may hold player steps (`media`, `mediaScene.ts`), which its form keeps exactly, so no edit drops one.
+ * From 2.54 a rule may start on a push on any button (`button`, `buttons.ts`) and a step may switch a room off
+ * (`room_off`). A button or room the Home box doesn't list any more stays in the form as it is and is a problem.
+ * From 2.59 a rule may start on the alarm, look at it and turn it on (`alarm`, `alarmRules.ts`), never off.
  */
+
 import {
   type ControlValue,
   controlValueFits,
-  type DeviceRow,
   type Reading,
   snapToRange,
   type ValueRange,
 } from '@whombat/home-api';
 import {
+  type AlarmMode,
+  type AlarmPhase,
   alertAnswerProblems,
+  ButtonPress,
+  type ButtonRef,
   CLOCK_DAY_END,
   CLOCK_DAY_START,
   EVENT_DEVICE,
   HELPER_DEVICE,
+  HOME_ALARM_LIVE_MINOR,
   HOME_RULES_PEOPLE_MINOR,
   type HomeCallInput,
   type HomeRole,
@@ -68,12 +76,15 @@ import {
   RuleDraftInput as RuleDraftSchema,
   type RuleIf,
   type RuleWhen,
+  ruleArmsFromPresence,
   SCENE_SETS_MAX,
   SceneDraftInput as SceneDraftSchema,
   type SceneRow,
   setOptionProblems,
   type ValueTest,
 } from '@whombat/home-api/v2';
+import { type HomeAccessStepForm, type HomeNoDoor, homeAccessStepSpoken, homeNoDoor } from './accessRules';
+import { type HomePressForm, homeButtonsSpoken, homeSamePress } from './buttons';
 import {
   type HomeLightOptions,
   homeFadeBounds,
@@ -100,8 +111,18 @@ import {
 
 /** A value to set, and a scene as the Home box lists it, for the apps that don't read the contract themselves. */
 import { homeRuleAlerts } from './ruleFormAlerts';
+import {
+  type HomeEditorChoices,
+  type HomeReadable,
+  type HomeTestForm,
+  homeEventValue,
+  homeHelperValue,
+  homeTestsFor,
+  homeValueHolds,
+} from './ruleFormChoices';
 
 export * from './ruleFormAlerts';
+export * from './ruleFormChoices';
 
 export type HomeControlValue = ControlValue;
 export type HomeSceneRow = SceneRow;
@@ -111,252 +132,6 @@ export type HomeWeekday = NonNullable<Extract<RuleWhen, { on: 'time' }>['days']>
 type Weekday = HomeWeekday;
 type RuleDraftInput = HomeCallInput<'rules.draft'>;
 type SceneDraftInput = HomeCallInput<'scenes.draft'>;
-
-/* What a person can pick ----------------------------------------------------------------------------------------- */
-
-/** A value an automation can read or set, with what it can hold. */
-export interface HomeEditorValue {
-  id: string;
-  device: string;
-  /** Its own word after the device (`brightness`), as `control` names it. */
-  word: string;
-  name: string;
-  deviceName: string;
-  reading: Reading | null;
-  range: ValueRange | null;
-  /** Whether a step may set it. */
-  writable: boolean;
-  /**
-   * What a test reads it as, where that differs from what it can be set to: a helper's or an event's own shape (a
-   * timer reads `finished`, which nobody sets). Absent for a device's value, whose range or reading says it.
-   */
-  reads?: HomeValueReads;
-}
-
-/** What a value reads as for a test: a number in a unit, on or off, open or closed, or one of a few states. */
-export type HomeValueReads =
-  | { kind: 'number'; unit: string }
-  | { kind: 'on' }
-  | { kind: 'open' }
-  /** `said`: the words its own states read as, where they aren't a device's (a timer's, an event's). */
-  | { kind: 'state'; states: readonly string[]; said?: Readonly<Record<string, string>> };
-
-export interface HomeEditorDevice {
-  id: string;
-  name: string;
-  room: string | null;
-  values: HomeEditorValue[];
-}
-
-/** A room's devices, in Rooms' order; `id` null for devices in no room. */
-export interface HomeEditorRoom {
-  id: string | null;
-  name: string | null;
-  devices: HomeEditorDevice[];
-}
-
-export interface HomeEditorScene {
-  scene: string;
-  name: string;
-  room: string | null;
-}
-
-/** A person on the Home box, whom a message goes to or whose coming and going a rule watches. */
-export interface HomeEditorPerson {
-  person: string;
-  name: string;
-}
-
-export interface HomeEditorChoices {
-  places?: { id: string; name: string }[];
-  rooms: HomeEditorRoom[];
-  scenes: HomeEditorScene[];
-  people: HomeEditorPerson[];
-  person(id: string): HomeEditorPerson | null;
-  device(id: string): HomeEditorDevice | null;
-  value(id: string): HomeEditorValue | null;
-  /**
-   * The automation editor's own groups after the rooms (from 2.21: helpers and event sources), by the part that may
-   * use them: a start, a condition or a step. Absent from the choices the scene editor and the routine request read.
-   */
-  more?: Readonly<Record<HomeEditorUse, readonly HomeEditorRoom[]>>;
-  /** From 2.35, for the automation editor: the media players a step may name, as Home lists them to the person. */
-  media?: HomeMediaChoices | null;
-}
-
-/** Where a value is picked: a start reads it, a condition reads it, a step sets it. */
-export type HomeEditorUse = 'when' | 'read' | 'set';
-
-/** Whether a value is a helper's (`helper.<word>`) or an event source's (`event.<word>`): never a device's. */
-export function homeHelperValue(id: string | null | undefined): boolean {
-  return !!id && id.startsWith(`${HELPER_DEVICE}.`);
-}
-export function homeEventValue(id: string | null | undefined): boolean {
-  return !!id && id.startsWith(`${EVENT_DEVICE}.`);
-}
-
-/** Whether a start may wait for its value to last (`for`): an event lasts only a moment, so never for one. */
-export function homeValueHolds(id: string | null | undefined): boolean {
-  return !homeEventValue(id);
-}
-
-type DeviceLike = Pick<DeviceRow, 'id' | 'name' | 'room' | 'roomName' | 'main' | 'more'> & {
-  /** Every value of the device, when its page was read (the devices list names only a few). */
-  values?: DeviceRow['more'];
-};
-
-/**
- * What the editors offer: every device with its values, grouped by room in Rooms' order (`rooms`), devices without a
- * room last, and the scenes a step may apply.
- */
-export function homeEditorChoices(
-  devices: readonly DeviceLike[],
-  rooms: readonly { id: string; name: string }[] = [],
-  scenes: readonly Pick<SceneRow, 'scene' | 'name' | 'room'>[] = [],
-  people: readonly HomeEditorPerson[] = [],
-): HomeEditorChoices {
-  const byId = new Map<string, HomeEditorDevice>();
-  const values = new Map<string, HomeEditorValue>();
-  const groups = new Map<string | null, HomeEditorRoom>();
-  for (const r of rooms) groups.set(r.id, { id: r.id, name: r.name, devices: [] });
-  for (const d of devices) {
-    const list = d.values ?? [d.main, ...(d.more ?? [])];
-    const own: HomeEditorValue[] = [];
-    for (const v of list) {
-      if (!v || values.has(v.id)) continue;
-      const value: HomeEditorValue = {
-        id: v.id,
-        device: d.id,
-        word: v.id.slice(d.id.length + 1),
-        name: v.name,
-        deviceName: d.name,
-        reading: v.reading,
-        range: v.range ?? null,
-        // A colour is set from the device's own page; the editors offer on, open, a number or a state.
-        writable: v.writable === true && !!v.range && v.range.kind !== 'colour',
-      };
-      values.set(v.id, value);
-      own.push(value);
-    }
-    if (!own.length) continue;
-    const device: HomeEditorDevice = { id: d.id, name: d.name, room: d.room, values: own };
-    byId.set(d.id, device);
-    const key = d.room ?? null;
-    let group = groups.get(key);
-    if (!group) {
-      group = { id: key, name: key ? d.roomName : null, devices: [] };
-      groups.set(key, group);
-    }
-    group.devices.push(device);
-  }
-  const ordered = [...groups.values()].filter((g) => g.devices.length);
-  // Devices in no room go last, as Devices lists them.
-  ordered.sort((a, b) => (a.id === null ? 1 : 0) - (b.id === null ? 1 : 0));
-  return {
-    rooms: ordered,
-    scenes: scenes.map((s) => ({ scene: s.scene, name: s.name, room: s.room })),
-    people: people.map((p) => ({ person: p.person, name: p.name })),
-    person: (id) => {
-      const p = people.find((x) => x.person === id);
-      return p ? { person: p.person, name: p.name } : null;
-    },
-    device: (id) => byId.get(id) ?? null,
-    value: (id) => values.get(id) ?? null,
-  };
-}
-
-/**
- * The rooms with only the values a part may use: those a test can read (a start's `when`, a condition's `read`), or
- * those a step may set (`set`); then the automation editor's own groups for that part, when it has them.
- */
-export function homeEditorRooms(choices: HomeEditorChoices, use: HomeEditorUse): HomeEditorRoom[] {
-  const keep = (v: HomeEditorValue) => (use === 'set' ? v.writable : homeTestsFor(v).length > 0);
-  const rooms = choices.rooms
-    .map((r) => ({
-      ...r,
-      devices: r.devices
-        .map((d) => ({ ...d, values: d.values.filter(keep) }))
-        .filter((d) => d.values.length > 0),
-    }))
-    .filter((r) => r.devices.length > 0);
-  return [...rooms, ...(choices.more?.[use] ?? [])];
-}
-
-/* Tests on a value ----------------------------------------------------------------------------------------------- */
-
-export type HomeTestKind = ValueTest['is'];
-
-type Readable = Pick<HomeEditorValue, 'reading' | 'range' | 'reads'>;
-
-/** The tests a value can take, from what it reads or can hold: above or below a number, on, open, someone there, a state. */
-export function homeTestsFor(value: Readable): HomeTestKind[] {
-  const kind = value.reads?.kind ?? value.range?.kind ?? value.reading?.kind ?? null;
-  switch (kind) {
-    case 'number':
-      return ['above', 'below'];
-    case 'on':
-      return ['on'];
-    case 'open':
-      return ['open'];
-    case 'presence':
-      return ['present'];
-    case 'state':
-      return ['state'];
-    default:
-      return [];
-  }
-}
-
-/** The states a value may be in, for a state test: what it reads as, its range's, else the one it reads now. */
-export function homeStatesOf(value: Readable): string[] {
-  if (value.reads?.kind === 'state') return [...value.reads.states];
-  if (value.range?.kind === 'state') return [...value.range.states];
-  if (value.reading?.kind === 'state') return [value.reading.state];
-  return [];
-}
-
-/** The unit a number test is in, beside its field; empty when it has none. */
-export function homeTestUnit(value: Readable): string {
-  if (value.reads?.kind === 'number') return value.reads.unit;
-  if (value.range?.kind === 'number') return value.range.unit;
-  if (value.reading?.kind === 'number') return value.reading.unit;
-  return '';
-}
-
-/** A test's form: a number may be empty while the person types. */
-export type HomeTestForm =
-  | { is: 'above' | 'below'; than: number | null }
-  | Exclude<ValueTest, { is: 'above' | 'below' }>;
-
-/** A first test for a value: the first it can take, at what it reads now. */
-export function homeBlankTest(value: Readable): HomeTestForm | null {
-  const kind = homeTestsFor(value)[0];
-  return kind ? homeTestOfKind(kind, value) : null;
-}
-
-/** A test of a kind for a value, keeping a number it may already have. */
-export function homeTestOfKind(
-  kind: HomeTestKind,
-  value: Readable,
-  before?: HomeTestForm | null,
-): HomeTestForm {
-  switch (kind) {
-    case 'above':
-    case 'below': {
-      const kept = before && (before.is === 'above' || before.is === 'below') ? before.than : null;
-      const now = value.reading?.kind === 'number' ? value.reading.value : null;
-      return { is: kind, than: kept ?? now };
-    }
-    case 'on':
-      return { is: 'on', on: true };
-    case 'open':
-      return { is: 'open', open: true };
-    case 'present':
-      return { is: 'present', present: true };
-    case 'state':
-      return { is: 'state', states: homeStatesOf(value).slice(0, 1) };
-  }
-}
 
 /* The form ------------------------------------------------------------------------------------------------------- */
 
@@ -377,7 +152,11 @@ export type HomeWhenForm =
   | { on: 'mode'; to: HomePlaceMode }
   | { on: 'presence'; who: HomePresenceWho; change: 'arrives' | 'leaves'; place?: string; first?: true }
   /** From 2.30: an answer to one of the rule's own alerts, by the alert's key and the answer's id. */
-  | { on: 'alert_answer'; incident: string | null; action: string | null };
+  | { on: 'alert_answer'; incident: string | null; action: string | null }
+  /** From 2.54: a push on a button. `replies` is kept from a rule brought in with it; no editor sets it. */
+  | { on: 'button'; button: ButtonRef | null; press: HomePressForm | null; replies?: true }
+  /** From 2.59: the alarm came into a phase. */
+  | { on: 'alarm'; partition: string | null; to: AlarmPhase };
 
 /** From 2.30: one of an alert's own answers besides “acknowledge”, and the least role that may give it. */
 export interface HomeIncidentActionForm {
@@ -413,7 +192,9 @@ export type HomeIfOneForm =
   | { if: 'sun'; is: 'up' | 'down' }
   /** `guests` null: either way. */
   | { if: 'mode'; is: HomePlaceMode[]; guests: boolean | null }
-  | { if: 'presence'; who: HomePresenceWho; is: 'home' | 'away' };
+  | { if: 'presence'; who: HomePresenceWho; is: 'home' | 'away' }
+  /** From 2.59: the alarm is in one of these phases. */
+  | { if: 'alarm'; partition: string | null; is: AlarmPhase[] };
 
 export type HomeIfForm = HomeIfOneForm | { if: 'any'; of: HomeIfOneForm[] };
 
@@ -447,7 +228,19 @@ export type HomeDoForm =
       incident?: HomeIncidentForm | null;
     }
   /** From 2.35: one action on a local media player or display. */
-  | HomeMediaStepForm;
+  | HomeMediaStepForm
+  /** From 2.54: a room's lights off, and with `lights_and_devices` the devices let go off with it. */
+  | HomeRoomOffForm
+  /** From 2.59: the alarm on, in a mode its owner opened to automations. */
+  | { do: 'alarm'; partition: string | null; arm: AlarmMode | null }
+  /** From 2.55: a gate, garage door or lock closed or locked, or a gate opened that its owner allowed. */
+  | HomeAccessStepForm;
+
+export interface HomeRoomOffForm {
+  do: 'room_off';
+  room: string | null;
+  what: 'lights' | 'lights_and_devices';
+}
 
 export interface HomeRuleForm {
   name: string;
@@ -463,12 +256,14 @@ export interface HomeRuleForm {
 /** The kinds each part offers, in the order the editors show them. */
 export const HOME_WHEN_KINDS = [
   'value',
+  'button',
   'time',
   'sun',
   'every',
   'start',
   'mode',
   'presence',
+  'alarm',
   'alert_answer',
 ] as const satisfies readonly HomeWhenForm['on'][];
 export const HOME_IF_KINDS = [
@@ -477,6 +272,7 @@ export const HOME_IF_KINDS = [
   'sun',
   'mode',
   'presence',
+  'alarm',
   'any',
 ] as const satisfies readonly HomeIfForm['if'][];
 export const HOME_IF_ONE_KINDS = [
@@ -485,14 +281,18 @@ export const HOME_IF_ONE_KINDS = [
   'sun',
   'mode',
   'presence',
+  'alarm',
 ] as const satisfies readonly HomeIfOneForm['if'][];
 export const HOME_DO_KINDS = [
   'set',
   'scene',
+  'room_off',
   'wait',
   'notify',
   'mode',
+  'alarm',
   'media',
+  'access',
 ] as const satisfies readonly HomeDoForm['do'][];
 
 /** The kinds that came with 2.8: the home's mode, who is home, and phone messages. */
@@ -501,6 +301,12 @@ const KINDS_28: ReadonlySet<string> = new Set(['mode', 'presence', 'notify']);
 const KINDS_230: ReadonlySet<string> = new Set(['alert_answer']);
 /** The kind that came with 2.35: a step on a local media player or display. */
 const KINDS_235: ReadonlySet<string> = new Set(['media']);
+/** The kinds that came with 2.54: a start on a button, and a step that switches a room off. */
+const KINDS_254: ReadonlySet<string> = new Set(['button', 'room_off']);
+/** The kind that came with 2.55: a gate, garage door or lock. */
+const KINDS_255: ReadonlySet<string> = new Set(['access']);
+/** The kind that came with 2.59: the alarm as a start, a condition and a step that turns it on. */
+const KINDS_259: ReadonlySet<string> = new Set(['alarm']);
 
 /** Whether a Home box speaking this minor of Home API 2 takes the 2.8 kinds. */
 export function homeRulesPeopleSpoken(minor: number | null | undefined): boolean {
@@ -517,7 +323,8 @@ export function homeIncidentAlertsSpoken(minor: number | null | undefined): bool
 
 /**
  * The kinds the editors offer for a Home box at this minor: 2.1's, from 2.8 the mode, presence and messages, from 2.30
- * a start on an answer to one of the rule's alerts, and from 2.35 a step on a media player or display.
+ * a start on an answer to one of the rule's alerts, from 2.35 a step on a media player or display, and from 2.54 a start
+ * on a button and a step that switches a room off.
  */
 export function homeRuleKinds(minor: number | null | undefined) {
   const keep = <K extends string>(kinds: readonly K[]): K[] =>
@@ -525,7 +332,10 @@ export function homeRuleKinds(minor: number | null | undefined) {
       (k) =>
         (homeRulesPeopleSpoken(minor) || !KINDS_28.has(k)) &&
         (homeIncidentAlertsSpoken(minor) || !KINDS_230.has(k)) &&
-        (homeMediaSpoken(minor) || !KINDS_235.has(k)),
+        (homeMediaSpoken(minor) || !KINDS_235.has(k)) &&
+        (homeButtonsSpoken(minor) || !KINDS_254.has(k)) &&
+        (homeAccessStepSpoken(minor) || !KINDS_255.has(k)) &&
+        ((minor ?? 0) >= HOME_ALARM_LIVE_MINOR || !KINDS_259.has(k)),
     );
   return {
     when: keep(HOME_WHEN_KINDS),
@@ -587,6 +397,10 @@ export function homeBlankWhen(kind: HomeWhenForm['on'], form?: HomeRuleForm | nu
         action: first ? INCIDENT_ACKNOWLEDGE : null,
       };
     }
+    case 'button':
+      return { on: 'button', button: null, press: null };
+    case 'alarm':
+      return { on: 'alarm', partition: null, to: 'triggered' };
   }
 }
 
@@ -602,6 +416,8 @@ export function homeBlankIfOne(kind: HomeIfOneForm['if']): HomeIfOneForm {
       return { if: 'mode', is: ['home'], guests: null };
     case 'presence':
       return { if: 'presence', who: 'anyone', is: 'home' };
+    case 'alarm':
+      return { if: 'alarm', partition: null, is: ['armed'] };
   }
 }
 
@@ -624,6 +440,12 @@ export function homeBlankDo(kind: HomeDoForm['do']): HomeDoForm {
       return { do: 'notify', everyone: true, people: [], title: '', says: '', urgent: false };
     case 'media':
       return homeBlankMediaStep();
+    case 'room_off':
+      return { do: 'room_off', room: null, what: 'lights' };
+    case 'alarm':
+      return { do: 'alarm', partition: null, arm: null };
+    case 'access':
+      return { do: 'access', device: null, action: null };
   }
 }
 
@@ -667,6 +489,15 @@ function whenForm(w: RuleWhen): HomeWhenForm {
       return { ...w };
     case 'alert_answer':
       return { on: 'alert_answer', incident: w.incident, action: w.action };
+    case 'button':
+      return {
+        on: 'button',
+        button: { ...w.button },
+        press: { ...w.press },
+        ...(w.replies ? { replies: true as const } : {}),
+      };
+    case 'alarm':
+      return { on: 'alarm', partition: w.partition, to: w.to };
   }
 }
 
@@ -683,6 +514,8 @@ function ifOneForm(i: Exclude<RuleIf, { if: 'any' }>): HomeIfOneForm {
       return { if: 'mode', is: [...i.is], guests: i.guests ?? null };
     case 'presence':
       return { if: 'presence', who: i.who, is: i.is };
+    case 'alarm':
+      return { if: 'alarm', partition: i.partition, is: [...i.is] };
   }
 }
 
@@ -734,6 +567,12 @@ function doForm(d: RuleDo): HomeDoForm {
     case 'media':
       // The player, the action and the room it expects, exactly as the rule has them (2.35).
       return homeMediaStepFormOf(d);
+    case 'room_off':
+      return { do: 'room_off', room: d.room, what: d.what };
+    case 'alarm':
+      return { do: 'alarm', partition: d.partition, arm: d.arm };
+    case 'access':
+      return { do: 'access', device: d.device, action: d.action };
   }
 }
 
@@ -806,6 +645,19 @@ export type HomeFormWhy =
   | 'below_floor'
   | 'floor_not_here'
   | 'newer_home'
+  /* From 2.54: a start on a button, and a step that switches a room off. */
+  | 'pick_button'
+  | 'pick_press'
+  | 'scene_number'
+  | 'same_press'
+  | 'pick_room'
+  /* From 2.59: a part on the alarm. */
+  | 'pick_partition'
+  | 'pick_phase'
+  | 'arms_from_presence'
+  /* From 2.55: a step on a gate, garage door or lock. */
+  | 'pick_door'
+  | HomeNoDoor
   /* From 2.35: a step on a media player or display. */
   | HomeMediaWhy;
 
@@ -829,6 +681,8 @@ interface FormContext {
   choices?: HomeEditorChoices;
   minor?: number | null;
   lights?: HomeLightOptions;
+  /** Why no step there may move a gate, garage door or lock (2.55). */
+  noDoor?: (at: string) => HomeNoDoor | null;
 }
 
 /** A media step as the Home box takes it, or null with what keeps it (2.35). */
@@ -849,6 +703,27 @@ function mediaInput(
 /** Whether the Home box is known to be older than 2.32, so it would refuse a season, a whole day, a fade or a floor. */
 const olderThanLighting = (ctx: FormContext) =>
   ctx.minor !== undefined && ctx.minor !== null && !homeLightingSpoken(ctx.minor);
+
+/** Whether the Home box is known to be older than 2.54, so it would refuse a button or a room-off step. */
+const olderThanButtons = (ctx: FormContext) =>
+  ctx.minor !== undefined && ctx.minor !== null && !homeButtonsSpoken(ctx.minor);
+
+/** A partition the alarm has, or null with the problem said; without a list the Home box decides. */
+function partitionInput(
+  id: string | null,
+  at: string,
+  problems: HomeFormProblem[],
+  ctx: FormContext,
+): string | null {
+  if (ctx.minor !== undefined && ctx.minor !== null && ctx.minor < HOME_ALARM_LIVE_MINOR) {
+    problems.push({ at, why: 'newer_home' });
+    return null;
+  }
+  const parts = ctx.choices?.alarm;
+  if (id && (!parts || parts.some((p) => p.id === id))) return id;
+  problems.push({ at, why: 'pick_partition' });
+  return null;
+}
 
 function testInput(
   test: HomeTestForm | null,
@@ -959,7 +834,45 @@ function whenInput(
         return null;
       }
       return { on: 'alert_answer', incident: w.incident, action: w.action };
+    case 'button':
+      return buttonInput(w, at, problems, ctx);
+    case 'alarm': {
+      const partition = partitionInput(w.partition, at, problems, ctx);
+      return partition ? { on: 'alarm', partition, to: w.to } : null;
+    }
   }
+}
+
+/**
+ * A start on a button as the Home box takes it, the button, the press and `replies` as the form has them. A button the
+ * Home box doesn't list is a problem; without a list, or for a press the button doesn't mention, the Home box decides.
+ */
+function buttonInput(
+  w: Extract<HomeWhenForm, { on: 'button' }>,
+  at: string,
+  problems: HomeFormProblem[],
+  ctx: FormContext,
+): RuleWhen | null {
+  if (olderThanButtons(ctx)) {
+    problems.push({ at, why: 'newer_home' });
+    return null;
+  }
+  const buttons = ctx.choices?.buttons ?? null;
+  if (!w.button || (buttons && !buttons.of(w.button))) {
+    problems.push({ at, why: 'pick_button' });
+    return null;
+  }
+  const press = w.press ? ButtonPress.safeParse(w.press) : null;
+  if (!press?.success) {
+    problems.push({ at, why: w.press?.is === 'scene' ? 'scene_number' : 'pick_press' });
+    return null;
+  }
+  return {
+    on: 'button',
+    button: { ...w.button },
+    press: press.data,
+    ...(w.replies ? { replies: true as const } : {}),
+  };
 }
 
 /** Whom presence watches: anyone, everyone, or a person the Home box has. */
@@ -1004,6 +917,14 @@ function ifOneInput(
     case 'presence': {
       const who = whoInput(i.who, at, problems, choices);
       return who ? { if: 'presence', who, is: i.is } : null;
+    }
+    case 'alarm': {
+      if (!i.is.length) {
+        problems.push({ at, why: 'pick_phase' });
+        return null;
+      }
+      const partition = partitionInput(i.partition, at, problems, ctx);
+      return partition ? { if: 'alarm', partition, is: [...new Set(i.is)] } : null;
     }
   }
 }
@@ -1210,6 +1131,34 @@ function doInput(d: HomeDoForm, at: string, problems: HomeFormProblem[], ctx: Fo
     }
     case 'media':
       return mediaInput(d, at, problems, ctx);
+    case 'room_off': {
+      if (olderThanButtons(ctx)) {
+        problems.push({ at, why: 'newer_home' });
+        return null;
+      }
+      const rooms = choices?.allRooms;
+      if (!d.room || (rooms && !rooms.some((r) => r.id === d.room))) {
+        problems.push({ at, why: 'pick_room' });
+        return null;
+      }
+      return { do: 'room_off', room: d.room, what: d.what };
+    }
+    case 'alarm': {
+      const partition = partitionInput(d.partition, at, problems, ctx);
+      const modes = choices?.alarm?.find((p) => p.id === partition)?.modes;
+      if (partition && (!d.arm || (modes && !modes.includes(d.arm)))) problems.push({ at, why: 'pick_mode' });
+      else if (partition && d.arm) return { do: 'alarm', partition, arm: d.arm };
+      return null;
+    }
+    case 'access': {
+      const no = ctx.noDoor?.(at) ?? null;
+      if (ctx.minor !== undefined && ctx.minor !== null && !homeAccessStepSpoken(ctx.minor))
+        problems.push({ at, why: 'newer_home' });
+      else if (no) problems.push({ at, why: no });
+      else if (!d.device || !d.action) problems.push({ at, why: 'pick_door' });
+      else return { do: 'access', device: d.device, action: d.action };
+      return null;
+    }
   }
 }
 
@@ -1300,7 +1249,12 @@ export function homeRuleInput(
   } = {},
 ): HomeFormResult<RuleDraftInput> {
   const problems: HomeFormProblem[] = [];
-  const ctx: FormContext = { choices: options.choices, minor: options.minor, lights: options.lights };
+  const ctx: FormContext = {
+    choices: options.choices,
+    minor: options.minor,
+    lights: options.lights,
+    noDoor: (at) => homeNoDoor(form, at.startsWith('until')),
+  };
   const name = form.name.trim();
   if (!name || name.length > 80) problems.push({ at: 'name', why: 'name' });
   if (!form.when.length) problems.push({ at: 'when', why: 'need_when' });
@@ -1310,6 +1264,7 @@ export function homeRuleInput(
     const one = whenInput(w, `when.${n}`, problems, ctx);
     return one ? [one] : [];
   });
+  for (const n of homeSamePress(form.when)) problems.push({ at: `when.${n}`, why: 'same_press' });
   const onlyIf = form.onlyIf.flatMap((i, n) => {
     const one = ifInput(i, `onlyIf.${n}`, problems, ctx);
     return one ? [one] : [];
@@ -1323,6 +1278,18 @@ export function homeRuleInput(
   }
   if (problems.length) return { ok: false, problems };
   const body = { kind: 'steps' as const, when, onlyIf, do: steps, until };
+  // Nobody seen at home never means an empty home, so the alarm isn't turned on from it.
+  if (ruleArmsFromPresence(body))
+    return {
+      ok: false,
+      problems: steps
+        .flatMap((d, n) => (d.do === 'alarm' ? [{ at: `do.${n}`, why: 'arms_from_presence' as const }] : []))
+        .concat(
+          (until?.do ?? []).flatMap((d, n) =>
+            d.do === 'alarm' ? [{ at: `until.do.${n}`, why: 'arms_from_presence' as const }] : [],
+          ),
+        ),
+    };
   // A start on an answer hears only an answer one of the rule's own alerts offers (`when.1`, `until.when`).
   const unanswered = alertAnswerProblems(body);
   if (unanswered.length) return { ok: false, problems: unanswered.map((at) => ({ at, why: 'pick_answer' })) };
@@ -1370,7 +1337,7 @@ export function homeControlValueOf(reading: Reading | null, range: ValueRange): 
 }
 
 /** A first value for a step that sets this value: what it reads now, else on, open, the range's lowest or first state. */
-export function homeDefaultSetValue(value: Readable): ControlValue | null {
+export function homeDefaultSetValue(value: HomeReadable): ControlValue | null {
   const range = value.range;
   if (!range) return null;
   const now = homeControlValueOf(value.reading, range);

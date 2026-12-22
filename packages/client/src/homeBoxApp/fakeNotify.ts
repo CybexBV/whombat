@@ -16,6 +16,7 @@ import {
   roleMay,
 } from '@whombat/home-api/v2';
 
+import { randomBase32 } from './fakeBoxIds';
 import { quietNow, windowAlert } from './fakeIncidents';
 
 /** Who asks: the person and the way in their session came by. */
@@ -49,11 +50,24 @@ export const FAKE_HOME_NOTIFY_DEVICE = 'dev_fakehomebox';
 type Kept = Omit<NotifyDeviceRow, 'thisOne' | 'registered'> & { person: string };
 type Own = Omit<NotifySettings, 'link'>;
 
-const DEFAULTS: Own = { rules: true, deviceProblems: true, boxProblems: true, urgent: true, quiet: null };
+const TESTS_MAX = 3;
+const TEST_WINDOW_MS = 10 * 60_000;
+
+const DEFAULTS: Own = {
+  rules: true,
+  deviceProblems: true,
+  boxProblems: true,
+  urgent: true,
+  quiet: null,
+  alarm: true,
+  safety: true,
+};
 
 export function createFakeHomeNotify(options: {
   /** Whether the Home box's own Link is on now. */
   link: () => boolean;
+  /** The home has a gate, garage door or lock (2.55), so there is a switch for their messages. */
+  doors?: boolean;
   now?: () => number;
   onAnswer: (run: RuleRun) => void;
   active: () => boolean;
@@ -63,8 +77,10 @@ export function createFakeHomeNotify(options: {
 }): FakeHomeNotify {
   const now = options.now ?? Date.now;
   const alert = windowAlert(now, options.onAnswer);
+  const first: Own = options.doors ? { ...DEFAULTS, doors: true } : DEFAULTS;
   const devices = new Map<string, Kept>();
   const hidden = new Set<string>();
+  const tested = new Map<string, number[]>();
   const settings = new Map<string, Own>();
   const changed = (person: string) => options.onChange?.(person);
   const ok = (output: unknown): FakeHomeNotifyAnswer => ({ ok: true, output });
@@ -90,7 +106,7 @@ export function createFakeHomeNotify(options: {
               (roleMay(role, incident.minRole) && (!incident.roles || incident.roles.includes(role)))),
         )
         .map(({ person, name }) => {
-          const prefs = settings.get(person) ?? DEFAULTS;
+          const prefs = settings.get(person) ?? first;
           const muted = !prefs.rules || (incident?.quiet === 'respect' && quietNow(prefs.quiet, now()));
           const registered = [...devices.values()].some((d) => d.person === person);
           return {
@@ -114,7 +130,7 @@ export function createFakeHomeNotify(options: {
       switch (call) {
         case 'notify.alert.open':
         case 'notify.alert.reply': {
-          const prefs = settings.get(caller.person) ?? DEFAULTS;
+          const prefs = settings.get(caller.person) ?? first;
           const ref = String(input.ref);
           if (!prefs.rules || !options.active() || devices.get(caller.way)?.person !== caller.person)
             return ok(
@@ -129,6 +145,16 @@ export function createFakeHomeNotify(options: {
           const result = alert.reply(caller, ref, String(input.action), options.link(), prefs.quiet);
           if (result.status === 'answered' && !result.again) changed(caller.person);
           return ok(result);
+        }
+        case 'notify.test': {
+          if (devices.get(caller.way)?.person !== caller.person)
+            return ok({ status: 'refused', why: 'not_registered' });
+          if (!options.link()) return ok({ status: 'refused', why: 'link_off' });
+          const recent = (tested.get(caller.way) ?? []).filter((at) => now() - at < TEST_WINDOW_MS);
+          if (recent.length >= TESTS_MAX) return ok({ status: 'refused', why: 'too_soon' });
+          tested.set(caller.way, [...recent, now()]);
+          // Nothing is pushed here, so nothing ever arrives: the page keeps asking whether it rang.
+          return ok({ status: 'sent', ref: randomBase32(22) });
         }
         case 'notify.devices':
           return ok(list(caller));
@@ -163,7 +189,7 @@ export function createFakeHomeNotify(options: {
         }
         case 'notify.settings':
           return ok(
-            NotifySettings.parse({ ...(settings.get(caller.person) ?? DEFAULTS), link: options.link() }),
+            NotifySettings.parse({ ...(settings.get(caller.person) ?? first), link: options.link() }),
           );
         case 'notify.settings.set': {
           const update = NotifySettingsSetInput.parse(input);
@@ -175,7 +201,7 @@ export function createFakeHomeNotify(options: {
             else hidden.add(way);
             changed(caller.person);
             return ok(
-              NotifySettings.parse({ ...(settings.get(caller.person) ?? DEFAULTS), link: options.link() }),
+              NotifySettings.parse({ ...(settings.get(caller.person) ?? first), link: options.link() }),
             );
           }
           if (update.quiet) {
@@ -185,7 +211,7 @@ export function createFakeHomeNotify(options: {
               return { ok: false, error: { code: 'invalid_input', paths: ['quiet.timeZone'] } };
             }
           }
-          const next = { ...(settings.get(caller.person) ?? DEFAULTS), ...update };
+          const next = { ...(settings.get(caller.person) ?? first), ...update };
           settings.set(caller.person, next);
           changed(caller.person);
           return ok(NotifySettings.parse({ ...next, link: options.link() }));

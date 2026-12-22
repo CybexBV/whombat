@@ -205,10 +205,10 @@ export type DashboardEditor = ReturnType<typeof useDashboardEditor>;
 export function useWidgetLibrary(editor: DashboardEditor) {
   const { input, values, w, query, here, devices, overview, scenes } = editor;
   const energy = useHomeEnergy(here.api);
-  const { widgets, layout } = editor.draft;
+  const { widgets, layout, access } = editor.draft;
   const examples = useMemo(
-    () => dashboardLibrary(input, values, w, query, widgets, layout),
-    [input, values, w, query, widgets, layout],
+    () => dashboardLibrary(input, values, w, query, widgets, layout, access),
+    [input, values, w, query, widgets, layout, access],
   );
   return examples.map(({ kind, section, newer }) => {
     if (newer) return { kind, section, message: w.edit.newer };

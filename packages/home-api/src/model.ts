@@ -126,6 +126,11 @@ export const DeviceRow = z.object({
   voice: z.boolean().optional(),
   /** From Home API 2.9: the connector it is read through, when its maker is `connector`. Absent below 2.9. */
   connector: ConnectorRef.optional(),
+  /**
+   * From Home API 2.55: the gate, garage door or lock this device drives or tells about (`v2/access.ts`). A room page
+   * leaves such a device out where all it does is that; `devices` lists it. Absent below 2.55 and for any other device.
+   */
+  partOf: DeviceId.optional(),
 });
 export type DeviceRow = z.infer<typeof DeviceRow>;
 
@@ -391,6 +396,9 @@ export function roomGroupOf(kind: DeviceKind): RoomGroup | null {
     case 'valve':
       return 'climate';
     case 'contact':
+    case 'gate':
+    case 'garage':
+    case 'lock':
     case 'sensor':
     case 'button':
       return 'sensors';

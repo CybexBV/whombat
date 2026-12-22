@@ -2,6 +2,7 @@
 import type { ConnectorFamily, ConnectorModel, ConnectorRow } from '@whombat/home-api/v2';
 import { clientTree } from '../i18n/catalog';
 import { HOME_CONNECTOR_DIRECTORY_WORDS } from '../i18n/messages/homeConnectorDirectory';
+import { connectionFamilyOf } from './connectionsSetup';
 import { homeBrandLabel } from './discovery';
 
 export function connectorDirectoryWords(locale?: string | null) {
@@ -80,7 +81,13 @@ export function directoryDetails(entry: DirectoryEntry, w: ConnectorDirectoryWor
     controls:
       family?.controls?.map((key) => capability(key, w, row?.actions.find((a) => a.action === key)?.label)) ??
       (row?.actions.length ? row.actions.map((a) => a.label) : null),
-    requires: family?.requires.map((key) => w.requirement[key]) ?? [],
+    // From 2.60 the owner connects these in the app. On an older box they must be there already.
+    requires:
+      family?.requires.map((key) => {
+        const here = family.setup.includes('connections.setup');
+        if (here && key === 'mqtt_broker') return w.requirement.mqtt_broker_here;
+        return here && key === 'esphome_key' ? w.requirement.esphome_key_here : w.requirement[key];
+      }) ?? [],
     limits: family?.limits.map((key) => w.limit[key]) ?? [],
   };
 }
@@ -95,6 +102,8 @@ const tasks = {
   switches:
     'switch switches relay relays socket sockets plug plugs schakelen schakelaar schakelaars stopcontact stekker stekkers relais',
   energy: 'energy electricity power consumption usage energie stroom elektriciteit verbruik vermogen',
+  media:
+    'camera cameras doorbell nvr cctv video speaker speakers music tv television projector screen receiver deurbel muziek luidspreker televisie beamer scherm',
   other: '',
 };
 
@@ -127,6 +136,8 @@ const categories: Record<Exclude<Maker, 'connector'>, Category[]> = {
 
 export function directoryCategories(entry: DirectoryEntry): Category[] {
   if (entry.maker !== 'connector') return [...categories[entry.maker]];
+  // MQTT and ESPHome have makers of their own, so what is left here are cameras, players and screens.
+  if (connectionFamilyOf(entry.id)) return ['media'];
   const keys = new Set([...(entry.family?.reads ?? []), ...(entry.family?.controls ?? [])]);
   const result: Category[] = [];
   if (keys.has('brightness') || keys.has('color')) result.push('lighting');

@@ -73,16 +73,21 @@ import {
 } from '../setup.js';
 import { HomeApiVersion } from '../version.js';
 import { HomeWidgetRef, HomeWidgetView } from '../widgets.js';
+import { ACCESS_CALL_SPECS } from './access.js';
 import { ALARM_CALL_SPECS } from './alarm.js';
+import { ALARM_LIVE_CALL_SPECS } from './alarm-live.js';
 import { AppSensorsInput, AppSensorsOutput, HOME_APP_SENSORS_MINOR } from './app-sensors.js';
 import { HOME_PASSKEY_RP_IDS, PasskeyRegistration } from './app-session.js';
 import { ASSISTANT_CHOICE_CALL_SPECS } from './assistant-choice.js';
 import { ASSISTANT_HOST_CALL_SPECS } from './assistant-host.js';
+import { BUTTON_CALL_SPECS } from './buttons.js';
 import { type HomeCallSpec, read, whombat } from './call-spec.js';
 import { CAMERA_LIVE_CALL_SPECS } from './camera-live.js';
 import { CAMERA_CALL_SPECS } from './cameras.js';
 import { CHARGER_CALL_SPECS } from './charger.js';
 import { ClearImportInput, ClearImportResult, HOME_CLEAR_IMPORT_MINOR } from './clear-import.js';
+import { CONNECTIONS_SETUP_CALL_SPECS } from './connections-setup.js';
+import { CONNECTOR_ADDRESS_CALL_SPECS } from './connector-address.js';
 import { CONNECTOR_CALL_SPECS, CONNECTOR_SETUP_CALL_SPECS } from './connector-calls.js';
 import {
   DashboardPlanner,
@@ -153,6 +158,7 @@ import {
 } from './energy.js';
 import { ENERGY_PRICE_CALL_SPECS } from './energy-prices.js';
 import { ENERGY_PROVIDER_CALL_SPECS } from './energy-providers.js';
+import { ENERGY_SETUP_CALL_SPECS } from './energy-setup.js';
 import {
   HOME_ENTITY_COVERAGE_MINOR,
   MigrationEntitiesInput,
@@ -160,6 +166,7 @@ import {
   migrationEntitiesNeed,
 } from './entity-coverage.js';
 import { EquipmentReviewInput, EquipmentReviewOutput, HOME_EQUIPMENT_MINOR } from './equipment-review.js';
+import { EVENTS_SETUP_CALL_SPECS } from './events-setup.js';
 import {
   FavouritesOutput,
   FavouritesSetInput,
@@ -178,6 +185,7 @@ import {
   NotifyAlertReplyOutput,
 } from './incident-alerts.js';
 import { JoinApproval } from './join.js';
+import { KNX_DEVICES_CALL_SPECS } from './knx-devices.js';
 import { KNX_MAPPING_CALL_SPECS } from './knx-mapping.js';
 import { LIGHTING_CALL_SPECS } from './lighting.js';
 import {
@@ -234,12 +242,15 @@ import {
 import { NativeControlInput } from './native-control.js';
 import {
   HOME_NOTIFY_MINOR,
+  HOME_NOTIFY_TEST_MINOR,
   HomeNotifyNothing,
   NotifyDevicesOutput,
   NotifyRegisterInput,
   NotifyRegisterOutput,
   NotifySettings,
   NotifySettingsSetInput,
+  NotifyTestInput,
+  NotifyTestOutput,
   NotifyUnregisterInput,
   NotifyUnregisterOutput,
 } from './notify.js';
@@ -365,6 +376,7 @@ import {
   RulesWorkshopOutput,
   rulesWorkshopNeed,
 } from './rules-workshop.js';
+import { SAFETY_CALL_SPECS } from './safety.js';
 import {
   HOME_TARGETS_MINOR,
   SharedTargetsInput,
@@ -378,7 +390,9 @@ import {
 } from './targets.js';
 import { HomeRoute, OwnLinkHost, SealedData, SealedSeq, TunnelId } from './tunnel.js';
 import { HOME_VOICE_MINOR, VoiceSetInput, VoiceState } from './voice.js';
+import { WEATHER_SETUP_CALL_SPECS } from './weather-setup.js';
 import { WORKFLOW_CALL_SPECS } from './workflows-calls.js';
+import { WORKFLOW_READY_CALL_SPECS } from './workflows-ready-calls.js';
 
 const Nothing = z.object({});
 
@@ -1124,6 +1138,8 @@ const earlierCalls = {
     since: NOTIFY,
   },
   'notify.settings': { ...read(HomeNotifyNothing, NotifySettings), since: NOTIFY },
+  /** From 2.59. One marked message to the phone or browser that asks. */
+  'notify.test': { ...read(NotifyTestInput, NotifyTestOutput), since: HOME_NOTIFY_TEST_MINOR },
   'notify.settings.set': {
     ...read(NotifySettingsSetInput, NotifySettings),
     changes: 'people',
@@ -1361,6 +1377,10 @@ const callsFrom231 = {
   ...WORKFLOW_CALL_SPECS,
   /** From 2.34, the local alarm, disconnected (`alarm.ts`): each person's own grants; the setup the owner's at home. */
   ...ALARM_CALL_SPECS,
+  /** 2.59. The alarm for real: its steps, going live, codes, panic and its log. */
+  ...ALARM_LIVE_CALL_SPECS,
+  /** 2.59. Safety sensors: smoke, heat, carbon monoxide, gas and water, warned about at any time. */
+  ...SAFETY_CALL_SPECS,
   /** From 2.35: media and displays, online accounts and the maintenance review (`media.ts`, `online-services.ts`, …). */
   ...MEDIA_CALL_SPECS,
   ...ONLINE_CALL_SPECS,
@@ -1395,6 +1415,14 @@ const callsFrom231 = {
   ...ASSISTANT_HOST_CALL_SPECS,
   ...ASSISTANT_CHOICE_CALL_SPECS,
   ...KNX_MAPPING_CALL_SPECS,
+  ...KNX_DEVICES_CALL_SPECS,
+  ...BUTTON_CALL_SPECS,
+  /** 2.60. What an operator used to place on the box, set up by the owner in the app. */
+  ...CONNECTIONS_SETUP_CALL_SPECS,
+  /* From 2.61, a device of a ready-made connector added by its address (`connector-address.ts`). */
+  ...CONNECTOR_ADDRESS_CALL_SPECS,
+  ...WEATHER_SETUP_CALL_SPECS,
+  ...EVENTS_SETUP_CALL_SPECS,
   ...CONNECTOR_SETUP_CALL_SPECS,
   /** 2.48. Dutch electricity prices for members and the dynamic contract for admins. */
   ...ENERGY_PRICE_CALL_SPECS,
@@ -1402,6 +1430,12 @@ const callsFrom231 = {
   ...ENERGY_PROVIDER_CALL_SPECS,
   /** 2.52. A car charger, what past charges took and how Home charges the car. */
   ...CHARGER_CALL_SPECS,
+  /** 2.55. Gates, garage doors and locks: everyone reads them, a right of one's own opens them, the owner sets them up. */
+  ...ACCESS_CALL_SPECS,
+  /** 2.56. Which equipment does what for the energy manager, the home's limits and what Home does now. */
+  ...ENERGY_SETUP_CALL_SPECS,
+  /** 2.57. Checks on the real equipment, rehearsal or real, and what a value could be in a setup. */
+  ...WORKFLOW_READY_CALL_SPECS,
 } as const satisfies Record<string, HomeCallSpec>;
 
 export const HOME_CALLS: typeof earlierCalls & typeof callsFrom231 = { ...earlierCalls, ...callsFrom231 };
