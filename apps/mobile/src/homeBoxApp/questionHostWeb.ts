@@ -6,6 +6,7 @@
  * from the website: the page that opened it reads the home again.
  */
 import { AppState, type AppStateStatus, Linking, Platform } from 'react-native';
+import { inAppBrowser } from './homeWebPage';
 
 interface Subscription {
   remove(): void;
@@ -23,10 +24,7 @@ export interface HomeWebOpener {
 
 const nativeOpener: HomeWebOpener = {
   platform: Platform.OS === 'ios' ? 'ios' : 'android',
-  async browser(url) {
-    const WebBrowser = await import('expo-web-browser');
-    return WebBrowser.openBrowserAsync(url, { showTitle: true, enableBarCollapsing: true });
-  },
+  browser: inAppBrowser,
   system: (url) => Linking.openURL(url),
   watch: (listener) => AppState.addEventListener('change', listener),
 };

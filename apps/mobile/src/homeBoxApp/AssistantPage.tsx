@@ -1,7 +1,7 @@
 /**
  * A home's assistant on the phone (docs/decisions/product-apps.md): which of the person's Whombats answers their
- * questions about this home. Whombat Home holds no session with a Whombat, so the phone lists the Whombats its passkey
- * list names as not connected here and hands connecting and picking to the website's assistant page of this home
+ * questions about this home. Whombat Home holds no session with a Whombat, so the phone lists the Whombats its account
+ * and passkey name as not connected here and hands connecting and picking to the website's assistant page of this home
  * (`useHomeWebHandoff`), after the person read what happens there. An owner's or admin's choice is kept by the Home box
  * where it can (Home API 2.47): what they pick on the website shows here, with what it may do. Elsewhere the phone keeps
  * the person's own word only: pick each time, off, or skipped. Nothing picked keeps Ask as it always was.
@@ -29,8 +29,9 @@ import {
   useHomeAgentLink,
 } from '@whombat/client/home-box-app/react';
 import { useMemo, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { useI18n } from '../i18n';
+import { usePhoneFrame } from '../managed/phoneFrame';
 import { Card, type Dot, ErrorLine, LinkRow, Row } from '../managed/ui';
 import { useAppNavigation } from '../navigation/appNavigation';
 import { SettingSwitch } from '../settings/SettingSwitch';
@@ -67,6 +68,7 @@ const NO_SUBSCRIBE = () => () => {};
 export function HomeBoxAssistantPage({ back, setup = false }: { back?: string; setup?: boolean }) {
   const here = useHomeBoxScope();
   const { rawLocale } = useI18n();
+  const frame = usePhoneFrame();
   if (!here) return null;
   // The role the session says, or the last one it said while it opens again.
   const role = here.role ?? here.away?.role ?? null;
@@ -82,7 +84,15 @@ export function HomeBoxAssistantPage({ back, setup = false }: { back?: string; s
     );
   if (!homeMayAsk(role))
     return <NotAllowed key={here.box} here={here} {...(back !== undefined && { back })} />;
-  return <Assistant key={here.box} here={here} setup={setup} {...(back !== undefined && { back })} />;
+  // A directory read belongs to one signed-in account. Drop it immediately if that account changes.
+  return (
+    <Assistant
+      key={JSON.stringify([here.box, frame?.account?.email])}
+      here={here}
+      setup={setup}
+      {...(back !== undefined && { back })}
+    />
+  );
 }
 
 /**
@@ -187,7 +197,9 @@ function Assistant({ here, back, setup }: { here: HomeBoxHere; back?: string; se
   const p = useMemo(() => homeAssistantPageWords(rawLocale), [rawLocale]);
   const device = useHomeDevice();
   const who = useWho(here);
-  const inputs = useMemo(() => phoneHomeAgentInputs(device ?? NO_DEVICE), [device]);
+  const frame = usePhoneFrame();
+  const control = device?.demo ? null : frame?.account?.control;
+  const inputs = useMemo(() => phoneHomeAgentInputs(device ?? NO_DEVICE, control), [device, control]);
   // Spread, so the page reads the same with a client that doesn't take the Home box's connection yet.
   const kept = { connection: here.connection };
   const view = useHomeAgentLink({
@@ -200,7 +212,12 @@ function Assistant({ here, back, setup }: { here: HomeBoxHere; back?: string; se
   });
   const { w, discovery, resolved, link } = view;
   const [told, setTold] = useState<string | null>(null);
-  const web = usePhoneAgentHandoff(here, p, w.connect);
+  const web = usePhoneAgentHandoff(here, p, w.connect, view.look);
+  // On Android the button itself opens the tab. Explain the destination inline before the tap.
+  const direct = Platform.OS === 'android';
+  const connect = direct ? () => void web.open() : web.start;
+  const signIn = !frame?.account && discovery.state === 'none' ? frame?.onSignIn : null;
+  const failed = discovery.directory === 'failed';
   const goHome = () =>
     navigation.navigate({ name: 'HomeBox', params: { box: here.box }, merge: true } as never);
   const owner = here.role === 'owner';
@@ -215,7 +232,8 @@ function Assistant({ here, back, setup }: { here: HomeBoxHere; back?: string; se
       : link.kind === 'off'
         ? { title: p.now.off, body: w.resolved.off }
         : { title: p.now.manual, body: w.resolved.manual };
-  const note = view.sync === 'waiting' ? p.phone.note : `${p.phone.note} ${p.phone.kept[view.sync]}`;
+  const lead = direct && web.handoff ? web.handoff.lines.join(' ') : p.phone.note;
+  const note = view.sync === 'waiting' ? lead : `${lead} ${p.phone.kept[view.sync]}`;
 
   return (
     <SettingsPage
@@ -277,7 +295,11 @@ function Assistant({ here, back, setup }: { here: HomeBoxHere; back?: string; se
             accessibilityLiveRegion="polite"
             testID="home-assistant-state"
           >
-            {w.state[discovery.state]}
+            {failed
+              ? fillWords(p.directoryFailed, { look: w.look })
+              : signIn
+                ? p.signIn.line
+                : w.state[discovery.state]}
           </Text>
         </View>
         {discovery.candidates.map((c) => (
@@ -290,14 +312,25 @@ function Assistant({ here, back, setup }: { here: HomeBoxHere; back?: string; se
           />
         ))}
         <View style={{ padding: 16, gap: 10 }}>
+          {failed ? <Button label={w.look} variant="secondary" onPress={view.look} /> : null}
+          {signIn ? <Button label={p.signIn.button} variant="secondary" onPress={signIn} /> : null}
           <Text size={13} lh={1.45} color={theme.colors.mut} testID="home-assistant-note">
             {note}
           </Text>
+          {direct && web.stage === 'failed' && web.handoff ? (
+            <>
+              <ErrorLine text={web.handoff.failed} />
+              <Text selectable size={13}>
+                {web.handoff.url}
+              </Text>
+            </>
+          ) : null}
           <Button
             label={p.phone.connect}
             variant={discovery.candidates.length ? 'primary' : 'secondary'}
             disabled={!web.handoff}
-            onPress={web.start}
+            busy={direct && web.stage === 'away'}
+            onPress={connect}
             accessibilityHint={p.phone.title}
           />
         </View>
@@ -305,7 +338,12 @@ function Assistant({ here, back, setup }: { here: HomeBoxHere; back?: string; se
 
       {/* The owner's assistant on the Home box itself (Home API 2.47), for a home with no Whombat of its own; picking
           one of their own Whombats instead is the website's (the hand-off). */}
-      {owner ? <HomeAssistantHost connection={here.connection} onPickAssistant={web.start} /> : null}
+      {owner ? (
+        <HomeAssistantHost
+          connection={here.connection}
+          {...(web.handoff && web.stage !== 'away' && { onPickAssistant: connect })}
+        />
+      ) : null}
 
       <Card label={p.section.ways}>
         <Way
@@ -362,7 +400,7 @@ function Assistant({ here, back, setup }: { here: HomeBoxHere; back?: string; se
         </View>
       ) : null}
 
-      <HomeWebHandoffSheet web={web} />
+      {direct ? null : <HomeWebHandoffSheet web={web} />}
     </SettingsPage>
   );
 }
@@ -373,8 +411,19 @@ type PageWords = ReturnType<typeof homeAssistantPageWords>;
  * The hand-off to the website's assistant page of this home, with words of its own: there the person signs in,
  * connects their Whombat and picks it. The address names only the home and the page.
  */
-function usePhoneAgentHandoff(here: HomeBoxHere, p: PageWords, connect: string): HomeWebHandoffState {
-  const web = useHomeWebHandoff({ box: here.box, home: here.name, page: { kind: 'agent' }, ask: connect });
+function usePhoneAgentHandoff(
+  here: HomeBoxHere,
+  p: PageWords,
+  connect: string,
+  onBack: () => void,
+): HomeWebHandoffState {
+  const web = useHomeWebHandoff({
+    box: here.box,
+    home: here.name,
+    page: { kind: 'agent' },
+    ask: connect,
+    onBack,
+  });
   const h = web.handoff;
   if (!h) return web;
   const site = new URL(h.url).host;

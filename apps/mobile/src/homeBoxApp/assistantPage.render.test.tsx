@@ -12,6 +12,7 @@ import {
   homeBoxName,
   homeBoxStatus,
   homeConnectionView,
+  homeHandoffWords,
   homePowers,
   homeSessionApi,
   memoryHomeAgentLinkStore,
@@ -19,9 +20,12 @@ import {
 } from '@whombat/client/home-box-app';
 import { createFakeHomeApp, type FakeHomePerson } from '@whombat/client/home-box-app/fake';
 import { homeAgentLinkWords } from '@whombat/client/home-box-app/react';
+import type { ControlApi, LinkAccount } from '@whombat/client/managed';
 import type { PersonalPasskeyList } from '@whombat/protocol/session';
 import { createElement, type ReactNode } from 'react';
+import { Platform } from 'react-native';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PhoneFrameContext } from '../managed/phoneFrame';
 import { renderOnPhone } from '../test/render';
 import { HomeAssistantSettingsCard, HomeBoxAssistantPage } from './AssistantPage';
 import { type HomeDevice, HomeDeviceContext } from './device';
@@ -170,9 +174,11 @@ function device(box: string): HomeDevice {
 const browser = vi.fn(async (_url: string) => ({ type: 'cancel' }));
 /** The browser: nothing opens unless the person said go. */
 const opener: HomeWebOpener = {
-  platform: 'ios',
+  get platform() {
+    return Platform.OS === 'ios' ? 'ios' : 'android';
+  },
   browser,
-  system: browser,
+  system: vi.fn(),
   watch: () => ({ remove: () => {} }),
 };
 function Around({
@@ -220,7 +226,67 @@ beforeEach(() => {
 });
 
 describe('a home’s assistant on the phone', () => {
-  it('lists the passkey’s Whombat as not connected here and hands Connect to the website', async () => {
+  it('on Android lists the signed-in account’s Whombats without a saved passkey and opens the page in one tap', async () => {
+    const home = homeFor('owner');
+    const dev = { ...device(home.here.box), passkeys: null };
+    const linkAccount = vi.fn(
+      async () =>
+        ({
+          boxes: [
+            { device: 'dev_home', kind: 'homebox', peerId: home.here.box, name: 'My house' },
+            { device: 'dev_office', kind: 'whombat', peerId: OFFICE, name: 'Office' },
+            { device: 'dev_studio', kind: 'whombat', peerId: `12D3KooW${'Room'.repeat(11)}`, name: 'Studio' },
+          ],
+        }) as unknown as LinkAccount,
+    );
+    linkAccount.mockRejectedValueOnce(new Error('offline'));
+    const account = {
+      email: 'a@example.com',
+      control: { linkAccount } as unknown as ControlApi,
+      signOut: vi.fn(),
+    };
+    const signIn = vi.fn();
+    const page = (signedIn: boolean) => (
+      <PhoneFrameContext.Provider value={{ account: signedIn ? account : null, onSignIn: signIn }}>
+        <Around home={home} dev={dev}>
+          <HomeBoxAssistantPage />
+        </Around>
+      </PhoneFrameContext.Provider>
+    );
+    const screen = await renderOnPhone(page(true));
+    await until(screen, () => shows(screen, fillWords(p.directoryFailed, { look: w.look })));
+    expect(shows(screen, w.state.none)).toBe(false);
+    await button(screen, w.look).press();
+    await until(screen, () => shows(screen, 'Office') && shows(screen, 'Studio'));
+    expect(shows(screen, 'My house')).toBe(false);
+    expect(screen.texts().filter((t) => t.includes(w.availability.closed))).toHaveLength(2);
+    expect(shows(screen, 'app.whombat.com')).toBe(true);
+    expect(browser).not.toHaveBeenCalled();
+    const url = `https://app.whombat.com/homebox/${home.here.box}/assistant`;
+    browser.mockRejectedValueOnce(new Error('no browser'));
+    await button(screen, p.phone.connect).press();
+    expect(browser).toHaveBeenCalledExactlyOnceWith(url);
+    expect(shows(screen, homeHandoffWords('en').failed)).toBe(true);
+    expect(shows(screen, url)).toBe(true);
+    await button(screen, p.phone.connect).press();
+    expect(browser).toHaveBeenCalledTimes(2);
+    expect(shows(screen, homeHandoffWords('en').failed)).toBe(false);
+    expect((await home.held()).kind).toBe('unset');
+    await screen.rerender(page(false));
+    expect(shows(screen, 'Office')).toBe(false);
+    expect(shows(screen, w.state.none)).toBe(false);
+    await button(screen, p.signIn.button).press();
+    expect(signIn).toHaveBeenCalledOnce();
+  });
+
+  it('on iOS lists the passkey’s Whombat as not connected here and hands Connect to the website', async ({
+    onTestFinished,
+  }) => {
+    const before = Platform.OS;
+    Object.assign(Platform, { OS: 'ios' });
+    onTestFinished(() => {
+      Object.assign(Platform, { OS: before });
+    });
     const home = homeFor('owner');
     const screen = await renderOnPhone(
       <Around home={home}>
@@ -242,6 +308,10 @@ describe('a home’s assistant on the phone', () => {
     ).toBe(true);
     expect(shows(screen, 'tap Connect and pick your Whombat')).toBe(true);
     expect(browser).not.toHaveBeenCalled();
+    await button(screen, homeHandoffWords('en').open).press();
+    expect(browser).toHaveBeenCalledExactlyOnceWith(
+      `https://app.whombat.com/homebox/${home.here.box}/assistant`,
+    );
   });
 
   it('keeps Off on the Home box, and shows a Whombat picked on the website with what it may do', async () => {
