@@ -211,7 +211,7 @@
   position: relative;
   height: 190px;
   margin: 8px 14px 42px 78px;
-  font: 400 11px var(--font-mono);
+  font: 400 12px var(--font-mono);
   color: var(--mut);
 }
 
@@ -480,5 +480,12 @@
 
   .prices .icon {
     min-width: 48px;
+  }
+}
+
+/* On a phone or a touch screen a finger has 44px everywhere: the control itself, or the room around one that keeps its look. */
+@media (max-width: 720px), (pointer: coarse) {
+  .choice {
+    min-height: 44px;
   }
 }

@@ -44,6 +44,7 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import {
+  type CSSProperties,
   createContext,
   type KeyboardEvent,
   type PointerEvent,
@@ -683,7 +684,7 @@ function ColourPicker({ view }: { view: HomeColourView }) {
             max={359}
             step={STEP_HUE}
             value={Math.round(shown.hue) % 360}
-            style={{ background: HUES }}
+            style={{ '--strip': HUES } as CSSProperties}
             onChange={(e) => move({ ...shown, hue: Number(e.target.value) })}
             onPointerUp={() => {
               if (drag !== null) letGo(drag);
@@ -701,9 +702,11 @@ function ColourPicker({ view }: { view: HomeColourView }) {
             max={100}
             step={STEP_HUE}
             value={Math.round(shown.saturation)}
-            style={{
-              background: `linear-gradient(to right, hsl(0 0% 100%), ${colourHex({ hue: shown.hue, saturation: 100 })})`,
-            }}
+            style={
+              {
+                '--strip': `linear-gradient(to right, hsl(0 0% 100%), ${colourHex({ hue: shown.hue, saturation: 100 })})`,
+              } as CSSProperties
+            }
             onChange={(e) => move({ ...shown, saturation: Number(e.target.value) })}
             onPointerUp={() => {
               if (drag !== null) letGo(drag);

@@ -209,7 +209,7 @@
 .tabCount {
   margin-left: 4px;
   color: var(--warn-text);
-  font: 400 0.6875rem var(--font-mono);
+  font: 400 0.75rem var(--font-mono);
 }
 
 .body {
@@ -220,7 +220,7 @@
 
 .label {
   color: var(--mut);
-  font: 500 0.65625rem var(--font-mono);
+  font: 500 0.75rem var(--font-mono);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -582,7 +582,7 @@ a.lr:hover,
   padding: 10px 14px;
   border-bottom: 1px solid var(--line);
   color: var(--mut);
-  font: 500 0.65625rem var(--font-mono);
+  font: 500 0.75rem var(--font-mono);
   letter-spacing: 0.06em;
   text-align: left;
   text-transform: uppercase;
@@ -642,7 +642,7 @@ a.lr:hover,
   border-radius: var(--radius-tag);
   background: var(--sf2);
   color: var(--ink2);
-  font: 500 0.6875rem var(--font-mono);
+  font: 500 0.75rem var(--font-mono);
   letter-spacing: 0.03em;
   text-transform: uppercase;
 }
@@ -734,7 +734,7 @@ a.lr:hover,
 }
 
 .filter small {
-  font: 400 0.71875rem var(--font-mono);
+  font: 400 0.75rem var(--font-mono);
   opacity: 0.7;
 }
 
@@ -1105,7 +1105,7 @@ a.lr:hover,
   .day {
     min-height: 56px;
     padding: 7px 6px;
-    font-size: 0.6875rem;
+    font-size: 0.75rem;
   }
 
   .day b {
@@ -1141,5 +1141,37 @@ a.lr:hover,
   .rules li {
     flex-direction: column;
     gap: 0;
+  }
+}
+
+/* On a phone or a touch screen a finger has 44px everywhere: the control itself, or the room around one that keeps its look. */
+@media (max-width: 720px), (pointer: coarse) {
+  .nm {
+    height: 44px;
+  }
+
+  .nm a {
+    display: inline-block;
+    position: relative;
+  }
+
+  .nm a::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
+  }
+
+  .btn,
+  .small,
+  .btn.grows,
+  .btn.small.grows,
+  .back,
+  .filter,
+  .searchbox {
+    min-height: 44px;
+  }
+
+  .iconBtn {
+    width: 44px;
   }
 }

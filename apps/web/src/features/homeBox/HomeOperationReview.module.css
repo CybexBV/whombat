@@ -57,7 +57,7 @@
 .partTitle {
   margin: 0;
   color: var(--mut);
-  font: 500 0.65625rem var(--font-mono);
+  font: 500 0.75rem var(--font-mono);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -270,7 +270,7 @@
 
 .grantTitle {
   color: var(--mut);
-  font: 500 0.65625rem var(--font-mono);
+  font: 500 0.75rem var(--font-mono);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -378,7 +378,7 @@
 }
 
 .tx small.place {
-  font: 400 0.71875rem var(--font-mono);
+  font: 400 0.75rem var(--font-mono);
 }
 
 .issue {
@@ -530,7 +530,7 @@
 
 .tallies small {
   color: var(--mut);
-  font: 500 0.65625rem var(--font-mono);
+  font: 500 0.75rem var(--font-mono);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }

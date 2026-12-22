@@ -216,3 +216,15 @@
   color: var(--ink);
   font: 500 0.84375rem var(--font-sans);
 }
+
+/* On a phone or a touch screen a finger has 44px everywhere: the control itself, or the room around one that keeps its look. */
+@media (max-width: 720px), (pointer: coarse) {
+  .filter {
+    min-width: 44px;
+  }
+
+  .filter,
+  .select {
+    min-height: 44px;
+  }
+}

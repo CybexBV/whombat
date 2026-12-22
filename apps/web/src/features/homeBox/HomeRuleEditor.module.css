@@ -250,7 +250,7 @@
 .listTitle {
   margin: 12px 20px 0;
   color: var(--mut);
-  font: 500 0.65625rem var(--font-mono);
+  font: 500 0.75rem var(--font-mono);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -507,4 +507,22 @@
   padding: 10px;
   line-height: 1.5;
   font-size: 1rem;
+}
+
+/* On a phone or a touch screen a finger has 44px everywhere: the control itself, or the room around one that keeps its look. */
+@media (max-width: 720px), (pointer: coarse) {
+  .input,
+  .select,
+  .day,
+  .iconBtn {
+    min-height: 44px;
+  }
+
+  .iconBtn {
+    width: 44px;
+  }
+
+  .check {
+    min-height: 44px;
+  }
 }

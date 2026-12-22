@@ -306,7 +306,7 @@
 }
 
 .on {
-  color: var(--chart2);
+  color: var(--home-light);
 }
 
 .list {
@@ -499,6 +499,9 @@
 }
 
 .heat > .line {
+  position: relative;
+  /* The name's room for a finger lies over the dial under it. */
+  z-index: 1;
   align-self: stretch;
   min-height: 28px;
 }
@@ -557,7 +560,8 @@
 
 .scale {
   fill: currentColor;
-  font: 400 11px var(--font-mono);
+  /* The dial is drawn a little smaller on a narrow phone: 12px there too. */
+  font: 400 13px var(--font-mono);
 }
 
 .now {
@@ -1045,5 +1049,18 @@
   .slats,
   .act {
     transition: none;
+  }
+}
+
+/* On a phone or a touch screen a finger has 44px everywhere: the control itself, or the room around one that keeps its look. */
+@media (max-width: 720px), (pointer: coarse) {
+  .name {
+    position: relative;
+  }
+
+  .name::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
   }
 }

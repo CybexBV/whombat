@@ -180,6 +180,8 @@
   flex: none;
 }
 .detail {
+  /* The parts Settings shares with a Whombat (Remote help) take their label's size from here. */
+  --type-label: 500 12px var(--font-mono);
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -282,5 +284,17 @@
   }
   .status {
     font-size: 13px;
+  }
+}
+
+/* On a phone or a touch screen a finger has 44px everywhere: the control itself, or the room around one that keeps its look. */
+@media (max-width: 720px), (pointer: coarse) {
+  .back,
+  .preference select {
+    min-height: 44px;
+  }
+
+  .search {
+    height: 44px;
   }
 }

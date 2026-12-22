@@ -261,7 +261,7 @@
 
 .seg small {
   margin-left: 3px;
-  font: 400 0.71875rem var(--font-mono);
+  font: 400 0.75rem var(--font-mono);
   opacity: 0.8;
 }
 
@@ -740,5 +740,20 @@
 
   .hrow {
     padding: 13px 16px;
+  }
+}
+
+/* On a phone or a touch screen a finger has 44px everywhere: the control itself, or the room around one that keeps its look. */
+@media (max-width: 720px), (pointer: coarse) {
+  .search,
+  .scene {
+    min-height: 44px;
+  }
+
+  .name {
+    position: relative;
+    z-index: 1;
+    margin: -12px 0;
+    padding: 12px 0;
   }
 }

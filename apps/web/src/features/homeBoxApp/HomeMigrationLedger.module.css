@@ -241,6 +241,10 @@
 }
 
 /* Larger text can't push a part out of the card: the tabs wrap instead. */
+.tab > span {
+  font-size: 12px;
+}
+
 .tabs {
   flex-wrap: wrap;
   padding: 0 20px;
@@ -577,6 +581,18 @@
   }
 
   .check {
+    min-height: 44px;
+  }
+}
+
+/* On a phone or a touch screen a finger has 44px everywhere: the control itself, or the room around one that keeps its look. */
+@media (max-width: 720px), (pointer: coarse) {
+  .check {
+    min-height: 44px;
+  }
+
+  .filter,
+  .select {
     min-height: 44px;
   }
 }
