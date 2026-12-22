@@ -37,6 +37,7 @@ import { HomeAsk } from '../homeBoxApp/HomeQuestion';
 import { DeviceVoiceCard, homeVoiceShown } from '../homeBoxApp/HomeVoice';
 import { EverydayDeviceNow, EverydayDeviceRepair } from './EverydayDevice';
 import { HomeBrandMark } from './HomeBrandMark';
+import { HomeButtonCard } from './HomeButtonCard';
 import { HistoryRanges, RangeHistoryCard, useHomeEnergyHere } from './HomeEnergyPeriod';
 import { HealthLine, HealthMark } from './HomeHealth';
 import { DeviceManageCard } from './HomeManage';
@@ -412,6 +413,7 @@ export function DevicePageView({
                 ))}
               </section>
             ) : null}
+            <HomeButtonCard device={q.data.device.id} />
             {view.setItHere?.rows.length ? (
               <section className={styles.card} data-home-set-it-here="">
                 <div className={styles.ch}>

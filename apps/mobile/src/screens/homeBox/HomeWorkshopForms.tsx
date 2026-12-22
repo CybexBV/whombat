@@ -33,6 +33,7 @@ import { Layers, Undo2 } from '../../ui/icons';
 import { PickerRow } from '../../ui/pickerRow';
 import { Button } from '../../ui/primitives';
 import { RadioCards } from '../../ui/radioCards';
+import { ButtonRows } from './HomeRuleEditorButtons';
 import { ValueChoice } from './HomeRuleEditorParts';
 import { DryRunBody, NumberField, Tick, useSpoken, type WorkshopHere } from './HomeWorkshopParts';
 import { HomeCard, HomeCardHead, HomeSmallButton } from './parts';
@@ -812,6 +813,20 @@ function AnswerInput({
           editable={!busy}
           onChangeText={(text) => set({ kind: 'message', text })}
         />
+      );
+    case 'button':
+      return choices ? (
+        <View style={{ marginHorizontal: -16 }}>
+          <ButtonRows
+            when={answer.when}
+            choices={choices}
+            w={ew}
+            locale={locale}
+            onChange={(when) => when.on === 'button' && set({ kind: 'button', when })}
+          />
+        </View>
+      ) : (
+        <Text>{w.common.loading}</Text>
       );
   }
 }

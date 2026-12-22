@@ -58,6 +58,7 @@ import { ArrowDown, ArrowUp, Plus, TriangleAlert, X } from '../../ui/icons';
 import { PickerRow } from '../../ui/pickerRow';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
+import { ButtonRows, RoomOffRows } from './HomeRuleEditorButtons';
 import { RuleEventNote } from './HomeRuleEditorChoices';
 import {
   Choice,
@@ -365,6 +366,8 @@ export function WhenRows({
       );
     case 'alert_answer':
       return <AnswerRows when={when} onChange={onChange} w={w} />;
+    case 'button':
+      return <ButtonRows when={when} onChange={onChange} choices={choices} w={w} locale={locale} />;
   }
 }
 
@@ -966,6 +969,8 @@ export function DoRows({
       return <NotifyRows step={step} onChange={onChange} choices={choices} w={w} />;
     case 'media':
       return <MediaStepRows step={step} onChange={onChange} choices={choices} locale={locale} />;
+    case 'room_off':
+      return <RoomOffRows step={step} onChange={onChange} choices={choices} w={w} locale={locale} />;
   }
 }
 

@@ -10,7 +10,8 @@
  * light's step may fade and keep a lowest level, where the Home box and that light take them (`rules.lighting`'s
  * options); a rule that has them keeps them exactly. From 2.40 a scene may also hold up to eight player and screen steps,
  * kept exactly as the scene has them; once saved, the page says whether they wait for approval and offers owners and
- * admins their review and grant (`HomeSceneMediaEditor.tsx`).
+ * admins their review and grant (`HomeSceneMediaEditor.tsx`). From 2.54 an automation may start on any button and switch a
+ * room off (`HomeRuleEditorButtons.tsx`).
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
@@ -28,6 +29,7 @@ import {
   homeDraftSetNames,
   homeEditorRooms,
   homeFormProblemsAt,
+  homeFormWithButton,
   homeIncidentAlertsSpoken,
   homeMediaSceneWords,
   homeNewRuleForm,
@@ -47,6 +49,7 @@ import {
   homeOperationLookAgain,
 } from '@whombat/client/home-box-app';
 import {
+  useHomeButtonStartTaken,
   useHomeDraft,
   useHomeGroupStepsTaken,
   useHomeLightOptions,
@@ -69,6 +72,7 @@ import { useTheme } from '../../theme/theme';
 import { FormField } from '../../ui/formField';
 import { Plus, X } from '../../ui/icons';
 import { Touchable } from '../../ui/Touchable';
+import { RuleSelf } from './HomeRuleEditorButtons';
 import { RuleEventNote, useRuleEditorChoices, useRuleEventNotes } from './HomeRuleEditorChoices';
 import {
   EditorPage,
@@ -121,6 +125,8 @@ export function HomeRuleEditScreen({ navigation, route }: RuleProps) {
   const scope = rules?.scope ?? null;
   const you = scope?.state.phase === 'open' ? (scope.state.you as { person?: string } | null) : null;
   const fromGroup = useHomeGroupStepsTaken({ box: scope?.box, person: you?.person }, rule === null);
+  // The button a button's page starts a new automation with.
+  const fromButton = useHomeButtonStartTaken(scope?.box, rule === null);
   const d = rule ? (detail.data ?? null) : null;
   const back = route.params?.back ?? (d ? d.name : w.rule.back);
   const title = d ? homeFill(w.rule.editTitle, { name: d.name }) : w.rule.newTitle;
@@ -135,29 +141,37 @@ export function HomeRuleEditScreen({ navigation, route }: RuleProps) {
   if (d && !homeRuleEditable(d)) return page(<Notice text={w.refused.notEditable} />);
   if (!rules || !choices || (rule && !d))
     return page(<HomeReading failed={false} onRetry={() => void detail.refetch()} />);
-  const form = d ? homeRuleFormOf(d) : fromGroup ? homeGroupStepsForm(fromGroup) : homeNewRuleForm();
+  const form = d
+    ? homeRuleFormOf(d)
+    : fromGroup
+      ? homeGroupStepsForm(fromGroup)
+      : fromButton
+        ? homeFormWithButton(homeNewRuleForm(), fromButton)
+        : homeNewRuleForm();
   if (!form) return page(<Notice text={w.rule.program} />);
   return page(
     <RuleEventNote.Provider value={notes}>
       {!d && fromGroup ? <Notice text={homeGroupStepsNote(fromGroup, { locale: rawLocale })} /> : null}
-      <RuleForm
-        key={d?.changed.at ?? 'new'}
-        initial={form}
-        rule={rule}
-        choices={choices}
-        locale={rawLocale}
-        w={w}
-        onCancel={goBack}
-        onSaved={(saved) =>
-          rule
-            ? goBack()
-            : navigation.replace('HomeRule', {
-                rule: saved,
-                ...(route.params?.back !== undefined && { back: route.params.back }),
-                ...(route.params?.homeBox !== undefined && { homeBox: route.params.homeBox }),
-              })
-        }
-      />
+      <RuleSelf.Provider value={rule}>
+        <RuleForm
+          key={d?.changed.at ?? 'new'}
+          initial={form}
+          rule={rule}
+          choices={choices}
+          locale={rawLocale}
+          w={w}
+          onCancel={goBack}
+          onSaved={(saved) =>
+            rule
+              ? goBack()
+              : navigation.replace('HomeRule', {
+                  rule: saved,
+                  ...(route.params?.back !== undefined && { back: route.params.back }),
+                  ...(route.params?.homeBox !== undefined && { homeBox: route.params.homeBox }),
+                })
+          }
+        />
+      </RuleSelf.Provider>
     </RuleEventNote.Provider>,
   );
 }

@@ -36,6 +36,7 @@ import { HomePauseCard, HomeValueControlRow, useHomeControls } from './controls'
 import { HistoryRangeSwitch, RangeHistoryChart, useHomeEnergyScope } from './EnergyPeriod';
 import { EverydayNowPart, EverydayRepairPart } from './Everyday';
 import { HomeBrandMark } from './HomeBrandMark';
+import { HomeButtonCard } from './HomeButtonCard';
 import { HomeDayChart, HomeLegend, homeDayOf } from './HomeChart';
 import { HealthLine } from './HomeHealth';
 import { DeviceManageCard } from './HomeManageModals';
@@ -196,6 +197,7 @@ export function HomeDeviceScreen({ navigation, route }: Props) {
               />
             ) : null}
             {view.tiles.length ? <HomeTiles tiles={view.tiles} /> : null}
+            <HomeButtonCard device={route.params.device} back={view.name} navigation={navigation} o={o} />
             {view.setItHere ? (
               <HomeCard>
                 <HomeCardHead

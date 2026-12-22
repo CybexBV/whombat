@@ -11,6 +11,8 @@ import {
   type HomeEditorChoices,
   type HomeRuleNames,
   type HomeViewOptions,
+  homeButtonChoices,
+  homeButtonsSpoken,
   homeEditorChoices,
   homeMediaChoices,
   homeMediaSpoken,
@@ -31,6 +33,7 @@ import {
 import {
   homeAppQueryKey,
   useHomeMe as useHomeBoxMe,
+  useHomeButtons,
   useHomeMedia,
   useHomePeople,
   useHomeRuleSwitch,
@@ -111,7 +114,8 @@ export function useHomeRuleNames(rules: HomeRulesHere | null): { names: HomeRule
 
 /**
  * What the automation and scene editors pick from: the Home box's devices with their values by room, in Rooms'
- * order, its scenes, and from 2.35 the players and screens Home lists to this person with what each offers them now.
+ * order, its scenes, from 2.35 the players and screens Home lists to this person with what each offers them now, and
+ * from 2.54 its buttons and every room.
  * Null until the devices and rooms are read.
  */
 export function useHomeEditorChoices(rules: HomeRulesHere | null): HomeEditorChoices | null {
@@ -129,16 +133,33 @@ export function useHomeEditorChoices(rules: HomeRulesHere | null): HomeEditorCho
     connected: open !== null,
     enabled: !!rules && homeMediaSpoken(rules.minor),
   });
+  const buttons = useHomeButtons(rules?.app ?? null, rules?.minor, !!rules?.may);
+  const spoken = homeButtonsSpoken(rules?.minor);
   const floors = overview.data?.floors;
   return useMemo(() => {
     if (!devices.data || !floors) return null;
     const rooms = floors.flatMap((f) => f.rooms);
     const base = homeEditorChoices(devices.data, rooms, scenes.data ?? [], people.data?.people ?? []);
     if (places) base.places = places;
+    if (spoken) {
+      base.allRooms = rooms;
+      if (!buttons.isError) base.buttons = buttons.data ? homeButtonChoices(buttons.data, rooms) : null;
+    }
     if (!media.rows) return base;
     const roomName = (id: string) => rooms.find((r) => r.id === id)?.name ?? null;
     return { ...base, media: homeMediaChoices(media.rows, media.groups, roomName) };
-  }, [devices.data, floors, scenes.data, people.data, places, media.rows, media.groups]);
+  }, [
+    devices.data,
+    floors,
+    scenes.data,
+    people.data,
+    places,
+    media.rows,
+    media.groups,
+    spoken,
+    buttons.data,
+    buttons.isError,
+  ]);
 }
 
 /** Every device of the Home box by its name (the replies of a routine's decision, a device to pick); empty until read. */

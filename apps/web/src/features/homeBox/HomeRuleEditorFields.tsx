@@ -49,6 +49,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import c from './HomeControls.module.css';
 import e from './HomeRuleEditor.module.css';
+import { ButtonFields, RoomOffFields } from './HomeRuleEditorButtons';
 import { RuleEventNote } from './HomeRuleEditorChoices';
 import {
   Days,
@@ -285,6 +286,8 @@ export function WhenFields({
       );
     case 'alert_answer':
       return <AnswerFields when={when} onChange={onChange} w={w} />;
+    case 'button':
+      return <ButtonFields when={when} onChange={onChange} choices={choices} w={w} locale={locale} />;
   }
 }
 
@@ -777,6 +780,8 @@ export function DoFields({
       return <NotifyFields step={step} onChange={onChange} choices={choices} w={w} />;
     case 'media':
       return <MediaStepFields step={step} onChange={onChange} choices={choices} locale={locale} />;
+    case 'room_off':
+      return <RoomOffFields step={step} onChange={onChange} choices={choices} w={w} locale={locale} />;
   }
 }
 

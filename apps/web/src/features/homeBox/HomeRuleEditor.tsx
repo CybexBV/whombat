@@ -8,7 +8,8 @@
  * From 2.29 a new automation may start with a group's command as ordinary steps (the groups card's Make automation
  * steps), each a step the person can change or remove, with a line saying which group they came from. From 2.32 a time
  * window may last the whole day and hold only in some months, and a light's step may fade and keep a lowest level, where
- * the Home box and that light take them (`rules.lighting`'s options); a rule that has them keeps them exactly.
+ * the Home box and that light take them (`rules.lighting`'s options); a rule that has them keeps them exactly. From 2.54
+ * an automation may start on any button and switch a room off (`HomeRuleEditorButtons.tsx`).
  */
 
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -30,6 +31,7 @@ import {
   homeDraftSetNames,
   homeEditorRooms,
   homeFormProblemsAt,
+  homeFormWithButton,
   homeIncidentAlertsSpoken,
   homeMediaWords,
   homeNewRuleForm,
@@ -51,6 +53,7 @@ import {
   homeOperationLookAgain,
 } from '@whombat/client/home-box-app';
 import {
+  useHomeButtonStartTaken,
   useHomeDraft,
   useHomeGroupStepsTaken,
   useHomeLightOptions,
@@ -79,6 +82,7 @@ import {
   useOperationNames,
 } from './HomeOperationReview';
 import e from './HomeRuleEditor.module.css';
+import { RuleSelf } from './HomeRuleEditorButtons';
 import { RuleEventNote, useRuleEditorChoices, useRuleEventNotes } from './HomeRuleEditorChoices';
 import {
   type EW,
@@ -126,6 +130,8 @@ export function RuleEditorPage({
   const here = useHomeBoxHere();
   const you = here?.state.phase === 'open' ? (here.state.you as { person?: string } | null) : null;
   const fromGroup = useHomeGroupStepsTaken({ box: here?.box, person: you?.person }, rule === null);
+  // The button a button's page starts a new automation with.
+  const fromButton = useHomeButtonStartTaken(here?.box, rule === null);
   if (!r) return null;
   const back = rule ? homeRulePath(r.base, rule) : `${r.base}/automations`;
   const head = (title: string) => (
@@ -177,7 +183,13 @@ export function RuleEditorPage({
         </div>
       </>
     );
-  const form = d ? homeRuleFormOf(d) : fromGroup ? homeGroupStepsForm(fromGroup) : homeNewRuleForm();
+  const form = d
+    ? homeRuleFormOf(d)
+    : fromGroup
+      ? homeGroupStepsForm(fromGroup)
+      : fromButton
+        ? homeFormWithButton(homeNewRuleForm(), fromButton)
+        : homeNewRuleForm();
   return (
     <>
       {head(d ? fillWords(w.rule.editTitle, { name: d.name }) : w.rule.newTitle)}
@@ -523,7 +535,9 @@ function RuleEditor({
   // The alerts of a message and the starts on their answers read the whole automation.
   return (
     <RuleAlerts.Provider value={alerts}>
-      <RuleLighting.Provider value={lighting}>{page}</RuleLighting.Provider>
+      <RuleLighting.Provider value={lighting}>
+        <RuleSelf.Provider value={rule}>{page}</RuleSelf.Provider>
+      </RuleLighting.Provider>
     </RuleAlerts.Provider>
   );
 }
