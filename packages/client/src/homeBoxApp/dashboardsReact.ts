@@ -405,6 +405,20 @@ export function homeDashboardConflict(error: unknown): number | null {
   return e?.code === 'conflict' ? e.revision : null;
 }
 
+/**
+ * The home's players, for the rooms that have one: every home that keeps this layout (2.38) has that call (2.35). Without
+ * its answer the layout has no player card.
+ */
+async function layoutPlayers(api: HomeAppApi) {
+  try {
+    const first = await api.call('media', {});
+    const more = first.next ? await api.call('media', { after: first.next }) : null;
+    return [...first.players, ...(more?.players ?? [])];
+  } catch {
+    return [];
+  }
+}
+
 /** Resolve the layout only on request, from the same device list as the editor. */
 export function useDashboardLayout(here: { app: HomeAppApi; api: HomeBoxApi }, locale?: string | null) {
   const save = useHomeDashboardSave(here.app);
@@ -417,11 +431,12 @@ export function useDashboardLayout(here: { app: HomeAppApi; api: HomeBoxApi }, l
         rows.push(...out.rows);
         after = out.next ?? undefined;
       } while (after && rows.length < 1600);
+      const values = dashPickValues(rows);
       return save.mutateAsync({
-        dashboard: (style === 'everyday' ? dashboardEverydayLayout : dashboardWidgetLayout)(
-          dashPickValues(rows),
-          locale,
-        ),
+        dashboard:
+          style === 'everyday'
+            ? dashboardEverydayLayout(values, locale)
+            : dashboardWidgetLayout(values, locale, await layoutPlayers(here.app)),
       });
     },
   });

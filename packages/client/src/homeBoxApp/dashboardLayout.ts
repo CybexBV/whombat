@@ -1,26 +1,46 @@
 import type { DashboardInput, DashboardPage, DashboardSection } from '@whombat/home-api/v2';
+import { type DashRoomIcon, dashRoomIcon } from '../homeBox/roomIcon';
 import { dashLayoutWords } from '../i18n/messages/dashLayout';
 import { type DashPickValue, dashAirSlot, dashPickFits, dashPickUnit, dashSectionOf } from './dashboardEdit';
 
 export { dashLayoutWords };
 
-/** Make a personal copy. Only pick devices the person can see, and leave out cards that would have invented targets. */
-export function dashboardWidgetLayout(
-  values: readonly DashPickValue[],
-  locale?: string | null,
-): DashboardInput {
-  const w = dashLayoutWords(locale);
-  const contacts = values.filter((v) => dashPickFits('open_now', v));
-  const temperatures = values.filter((v) => dashAirSlot(v) === 'temperature');
-  const humidity = values.filter((v) => dashAirSlot(v) === 'humidity');
-  const fan = values.filter((v) => dashAirSlot(v) === 'fan' && v.writable);
-  const near = (t: DashPickValue, choices: DashPickValue[]) =>
-    choices.find((v) => t.device === v.device) ?? choices.find((v) => t.room && t.room === v.room);
-  const pairs = temperatures.flatMap((t) => {
-    const h = near(t, humidity);
-    return h ? [{ t, h, f: near(t, fan) }] : [];
+const pick = (
+  kind: 'open_now' | 'compare' | 'air' | 'colour_light' | 'climate',
+  values: DashPickValue[],
+  deviceValues?: readonly DashPickValue[],
+): DashboardSection[] => {
+  const made = dashSectionOf(kind, { values, ...(deviceValues && { deviceValues }) });
+  return made ? [made.section] : [];
+};
+
+/** The page's icon for a room, by the kind of room its name says. */
+const ROOM_PAGE_ICON: Record<DashRoomIcon, DashboardPage['icon']> = {
+  laundry: 'laundry',
+  kitchen: 'kitchen',
+  living: 'sofa',
+  entry: 'hall',
+  pool: 'pool',
+  cinema: 'cinema',
+  gym: 'gym',
+  bedroom: 'bed',
+  bathroom: 'bath',
+  play: 'game',
+  office: 'office',
+  outside: 'garden',
+  other: 'sofa',
+};
+
+/** A room's own cards, from its own devices only: a card it has nothing for is left out. */
+function roomCards(values: readonly DashPickValue[], plays: boolean): DashboardSection[] {
+  const slot = (want: ReturnType<typeof dashAirSlot>) => values.filter((v) => dashAirSlot(v) === want);
+  const humidity = slot('humidity');
+  const fan = slot('fan').find((v) => v.writable);
+  const pairs = slot('temperature').flatMap((t) => {
+    const h = humidity.find((v) => v.device === t.device) ?? humidity[0];
+    return h ? [{ t, h }] : [];
   });
-  const air = pairs.find((p) => p.f) ?? pairs[0];
+  const air = pairs.find((p) => p.t.device === p.h.device) ?? pairs[0];
   const colours = new Set(
     values
       .filter((v) => v.writable && /\.(?:colour|color|hue|kelvin|warmth)/.test(v.value))
@@ -29,23 +49,75 @@ export function dashboardWidgetLayout(
   const lamps = values.filter((v) => v.writable && dashPickFits('colour_light', v));
   const lamp =
     lamps.find((v) => colours.has(v.device)) ?? lamps.find((v) => v.range?.kind === 'number') ?? lamps[0];
-  const pick = (
-    kind: 'open_now' | 'compare' | 'air' | 'colour_light',
-    selected: DashPickValue[],
-  ): DashboardSection[] => {
-    const made = dashSectionOf(kind, { values: selected });
-    return made ? [made.section] : [];
-  };
+  // A thermostat says what it is and can be set; a sensor alone is in the air card already.
+  const thermostat = slot('temperature').find(
+    (t) =>
+      t.deviceKind === 'climate' &&
+      values.some((v) => v.device === t.device && v.writable && v.range?.unit === '°C'),
+  );
+  return [
+    ...(plays ? [{ kind: 'media' } as const] : []),
+    ...(air ? pick('air', [air.t, air.h, ...(fan ? [fan] : [])]) : []),
+    ...(lamp ? pick('colour_light', [lamp]) : []),
+    ...(thermostat ? pick('climate', [thermostat], values) : []),
+  ];
+}
+
+/** The room a ready-made dashboard has a page about: the living room, else the one with the most to show. */
+function roomPage(
+  values: readonly DashPickValue[],
+  players: readonly DashLayoutPlayer[],
+): { room: string; name: string; sections: DashboardSection[] } | null {
+  const rooms = new Map<string, { name: string; values: DashPickValue[] }>();
+  for (const v of values) {
+    if (!v.room || !v.roomName) continue;
+    const at = rooms.get(v.room) ?? { name: v.roomName, values: [] };
+    at.values.push(v);
+    rooms.set(v.room, at);
+  }
+  const plays = new Set(players.filter((p) => p.kind !== 'projection_screen').map((p) => p.room));
+  const found = [...rooms]
+    .map(([room, r]) => ({
+      room,
+      name: r.name,
+      sections: roomCards(r.values, plays.has(room)),
+      of: r.values,
+    }))
+    .filter((r) => r.sections.length > 0)
+    .sort((a, b) => b.sections.length - a.sections.length || b.of.length - a.of.length);
+  return found.find((r) => dashRoomIcon(r.name) === 'living') ?? found[0] ?? null;
+}
+
+/** A player as far as the layout needs it: which room it is in. */
+export interface DashLayoutPlayer {
+  room: string;
+  kind: string;
+}
+
+/**
+ * Make a personal copy. Only pick devices the person can see, and leave out cards that would have invented targets.
+ * One page is about one room and has only what is in that room; what the whole home keeps changed is on the first page.
+ */
+export function dashboardWidgetLayout(
+  values: readonly DashPickValue[],
+  locale?: string | null,
+  players: readonly DashLayoutPlayer[] = [],
+): DashboardInput {
+  const w = dashLayoutWords(locale);
+  const contacts = values.filter((v) => dashPickFits('open_now', v));
+  const temperatures = values.filter((v) => dashAirSlot(v) === 'temperature');
+  const room = roomPage(values, players);
   const page = (
     key: 'overview' | 'living' | 'outside' | 'insights',
     icon: DashboardPage['icon'],
     sections: DashboardSection[],
+    about: { room: string; name: string } | null = null,
   ): DashboardPage => ({
     key,
-    title: w[key],
+    title: about?.name ?? w[key],
     icon,
     accent: 'neutral',
-    room: null,
+    room: about?.room ?? null,
     bar: true,
     sections: [{ kind: 'chips', chips: [{ kind: 'lights_on' }, { kind: 'lights_off' }] }, ...sections],
   });
@@ -58,13 +130,9 @@ export function dashboardWidgetLayout(
         ...pick('open_now', contacts),
         ...pick('compare', temperatures.slice(0, 2)),
         { kind: 'health' },
-      ]),
-      page('living', 'sofa', [
-        { kind: 'media' },
-        ...(air ? pick('air', [air.t, air.h, ...(air.f ? [air.f] : [])]) : []),
-        ...(lamp ? pick('colour_light', [lamp]) : []),
         { kind: 'holds' },
       ]),
+      ...(room ? [page('living', ROOM_PAGE_ICON[dashRoomIcon(room.name)], room.sections, room)] : []),
       page('outside', 'garden', [
         { kind: 'weather' },
         { kind: 'camera' },
