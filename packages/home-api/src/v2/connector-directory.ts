@@ -73,6 +73,7 @@ export const ConnectorFamily = z.strictObject({
         'knx.mapping',
         'connectors.install',
         'push.setup',
+        'connections.setup',
       ]),
     )
     .max(6),
@@ -95,6 +96,9 @@ export const ConnectorFamily = z.strictObject({
         'owner',
         'own_link',
         'matching_device',
+        'local_api_key',
+        'local_account',
+        'home_address',
       ]),
     )
     .max(8),
@@ -114,6 +118,9 @@ export const ConnectorFamily = z.strictObject({
         'action_permissions',
         'model_dependent',
         'details_after_install',
+        'no_live_video',
+        'readable_on_network',
+        'one_app_at_a_time',
       ]),
     )
     .max(8),

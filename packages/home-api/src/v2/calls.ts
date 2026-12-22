@@ -84,6 +84,7 @@ import { CAMERA_LIVE_CALL_SPECS } from './camera-live.js';
 import { CAMERA_CALL_SPECS } from './cameras.js';
 import { CHARGER_CALL_SPECS } from './charger.js';
 import { ClearImportInput, ClearImportResult, HOME_CLEAR_IMPORT_MINOR } from './clear-import.js';
+import { CONNECTIONS_SETUP_CALL_SPECS } from './connections-setup.js';
 import { CONNECTOR_CALL_SPECS, CONNECTOR_SETUP_CALL_SPECS } from './connector-calls.js';
 import {
   DashboardPlanner,
@@ -161,6 +162,7 @@ import {
   migrationEntitiesNeed,
 } from './entity-coverage.js';
 import { EquipmentReviewInput, EquipmentReviewOutput, HOME_EQUIPMENT_MINOR } from './equipment-review.js';
+import { EVENTS_SETUP_CALL_SPECS } from './events-setup.js';
 import {
   FavouritesOutput,
   FavouritesSetInput,
@@ -380,6 +382,7 @@ import {
 } from './targets.js';
 import { HomeRoute, OwnLinkHost, SealedData, SealedSeq, TunnelId } from './tunnel.js';
 import { HOME_VOICE_MINOR, VoiceSetInput, VoiceState } from './voice.js';
+import { WEATHER_SETUP_CALL_SPECS } from './weather-setup.js';
 import { WORKFLOW_CALL_SPECS } from './workflows-calls.js';
 
 const Nothing = z.object({});
@@ -1399,6 +1402,10 @@ const callsFrom231 = {
   ...KNX_MAPPING_CALL_SPECS,
   ...KNX_DEVICES_CALL_SPECS,
   ...BUTTON_CALL_SPECS,
+  /** 2.60. What an operator used to place on the box, set up by the owner in the app. */
+  ...CONNECTIONS_SETUP_CALL_SPECS,
+  ...WEATHER_SETUP_CALL_SPECS,
+  ...EVENTS_SETUP_CALL_SPECS,
   ...CONNECTOR_SETUP_CALL_SPECS,
   /** 2.48. Dutch electricity prices for members and the dynamic contract for admins. */
   ...ENERGY_PRICE_CALL_SPECS,

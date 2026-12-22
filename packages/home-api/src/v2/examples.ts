@@ -78,6 +78,11 @@ import { RULE_CHECK_CALL_EXAMPLES, RULE_CHECK_ERRORS, RULE_CHECK_REFUSED } from 
 import { RULE_CALL_EXAMPLES, RULE_LIVE_EXAMPLES, RULE_REFUSED } from './rules-examples.js';
 import { RULES_HELPERS_CALL_EXAMPLES, RULES_HELPERS_REFUSED } from './rules-helpers-examples.js';
 import { WORKSHOP_CALL_EXAMPLES, WORKSHOP_REFUSED } from './rules-workshop-examples.js';
+import {
+  CONNECTIONS_SETUP_EXAMPLES,
+  EVENTS_SETUP_EXAMPLES,
+  WEATHER_SETUP_EXAMPLES,
+} from './sources-setup-examples.js';
 import { TARGET_CALL_EXAMPLES, TARGET_FIXTURES } from './target-examples.js';
 import { VOICE_CALL_EXAMPLES, VOICE_REFUSED } from './voice-examples.js';
 import { WORKFLOW_CALL_EXAMPLES, WORKFLOWS_REFUSED } from './workflows-examples.js';
@@ -831,6 +836,9 @@ export const CALL_EXAMPLES = {
   ...KNX_MAPPING_CALL_EXAMPLES,
   ...KNX_DEVICES_CALL_EXAMPLES,
   ...BUTTONS_EXAMPLES,
+  'connections.setup': CONNECTIONS_SETUP_EXAMPLES.summary,
+  'weather.setup': WEATHER_SETUP_EXAMPLES.status,
+  'events.setup': EVENTS_SETUP_EXAMPLES.list,
   ...CONNECTOR_DIRECTORY_EXAMPLES,
   'migration.clearImport': {
     input: {},

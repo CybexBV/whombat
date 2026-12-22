@@ -288,5 +288,17 @@ export {
  * 2.52 adds a car charger as one picture (`charger`), the cheapest hours for a goal (`charger.plan`), what past
  * charges took (`charger.history`) and the household's choice of how Home charges the car (`charger.set`). Below 2.52
  * the four calls are unknown and `energy` still tells the charger's state, power and last charge.
+ *
+ * 2.53 lets owners and admins add, change and remove any ordinary KNX device in the app (`knx.devices`). `knx.mapping`
+ * stays for older apps.
+ *
+ * 2.54 starts an automation with any button Home knows and switches a room off in one step (`buttons`, `buttons.find`,
+ * `buttons.name`, `rooms.off`). Earlier apps can't edit an automation that has either.
+ *
+ * 2.60 lets the owner set up in the app what an operator used to place on the box: cameras, players and screens, an MQTT
+ * broker and ESPHome nodes (`connections.setup`), weather from the home's own sensors or an area forecast, with a solar
+ * forecast worked out on the box (`weather.setup`), and calendars, webhooks, MQTT messages and presence inputs for
+ * routines (`events.setup`). Secrets are only ever inputs, except a webhook's key, shown once when it is made. Older apps
+ * see what was set up, and can't change it.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 54 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 60 };

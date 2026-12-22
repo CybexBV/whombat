@@ -68,6 +68,7 @@ import { liveWithoutButtonParts, withoutButtonParts } from './buttons-for-minor.
 import type { HomeCallName, HomeCallOutput } from './calls.js';
 import { HOME_CAMERA_LIVE_MINOR, withoutCameraLive } from './camera-live.js';
 import { HOME_CAMERAS_MINOR } from './cameras.js';
+import { HOME_SOURCES_SETUP_MINOR } from './connections-setup.js';
 import { HOME_CONNECTOR_REPAIR_MINOR } from './connector-repair.js';
 import { type Build, HOME_CONNECTOR_SETUP_MINOR, HOME_CONNECTORS_MINOR } from './connectors.js';
 import { DASHBOARD_PAGE_LIGHTS_MAX_2_15, HOME_DASHBOARD_LIGHTS_MINOR } from './dashboard-lights.js';
@@ -129,6 +130,7 @@ import {
   ruleWhenUses28,
 } from './rules.js';
 import { HOME_RUN_NOT_FOR_SCENES_MINOR } from './run-not-for-scenes.js';
+import { connectorsBeforeSources, directoryBeforeSources } from './sources-for-minor.js';
 import { HOME_TARGETS_MINOR } from './targets.js';
 import { withoutCameraSources } from './workshop-cameras.js';
 
@@ -1100,6 +1102,12 @@ export function answerForMinor<N extends HomeCallName>(
   minor: number,
 ): HomeCallOutput<N> {
   if (minor < HOME_BUTTONS_MINOR) given = withoutButtonParts(call, given);
+  if (minor < HOME_SOURCES_SETUP_MINOR) {
+    if (call === 'connectors.directory')
+      given = directoryBeforeSources(given as HomeCallOutput<'connectors.directory'>) as HomeCallOutput<N>;
+    if (call === 'connectors')
+      given = connectorsBeforeSources(given as HomeCallOutput<'connectors'>) as HomeCallOutput<N>;
+  }
   if (call === 'energy.prices')
     return energyPricesForMinor(given as HomeCallOutput<'energy.prices'>, minor) as HomeCallOutput<N>;
   if (call === 'targets')
