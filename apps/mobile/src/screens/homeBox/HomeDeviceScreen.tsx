@@ -16,7 +16,13 @@ import {
   homeList,
 } from '@whombat/client/home-box';
 import { useHomeDevice, useHomeHistory, useHomeOverview } from '@whombat/client/home-box/react';
-import { everydayDeviceHeader, type HistoryRange, homeDiscoverySpoken } from '@whombat/client/home-box-app';
+import {
+  everydayDeviceHeader,
+  type HistoryRange,
+  homeAccessSpoken,
+  homeDiscoverySpoken,
+  isAccessKind,
+} from '@whombat/client/home-box-app';
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { homeChartPlan, homeDeviceLines, homeFill } from '../../data/homeSection';
@@ -32,6 +38,7 @@ import { BackBar, Screen } from '../../ui/headers';
 import { Cable, GitCompare, SlidersHorizontal } from '../../ui/icons';
 import { ThemedRefreshControl } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
+import { AccessDevice, AccessPartOf } from './access/AccessDevice';
 import { HomePauseCard, HomeValueControlRow, useHomeControls } from './controls';
 import { HistoryRangeSwitch, RangeHistoryChart, useHomeEnergyScope } from './EnergyPeriod';
 import { EverydayNowPart, EverydayRepairPart } from './Everyday';
@@ -76,6 +83,8 @@ export function HomeDeviceScreen({ navigation, route }: Props) {
   );
   const { ctx, controls, card } = useHomeControls(here, o);
   const view = box && device.data ? homeDevicePageView(device.data, o, ctx) : null;
+  // A gate, garage door or lock has a page of its own: its bare values stay out of the way.
+  const door = isAccessKind(device.data?.device.kind) && homeAccessSpoken(inBox?.version);
   const history = useHomeHistory(
     here.api,
     view?.chart.length ? { values: view.chart.slice(0, 4).map((c) => c.id), day: homeDay(o) } : null,
@@ -196,7 +205,20 @@ export function HomeDeviceScreen({ navigation, route }: Props) {
                 }
               />
             ) : null}
-            {view.tiles.length ? <HomeTiles tiles={view.tiles} /> : null}
+            {door ? <AccessDevice device={route.params.device} onGone={goBack} /> : null}
+            {device.data ? (
+              <AccessPartOf
+                device={device.data.device}
+                onOpen={(of) =>
+                  navigation.push('HomeDevice', {
+                    device: of,
+                    back: view.name,
+                    ...(inBox && { homeBox: inBox.box }),
+                  })
+                }
+              />
+            ) : null}
+            {view.tiles.length && !door ? <HomeTiles tiles={view.tiles} /> : null}
             <HomeButtonCard device={route.params.device} back={view.name} navigation={navigation} o={o} />
             {view.setItHere ? (
               <HomeCard>
@@ -231,7 +253,7 @@ export function HomeDeviceScreen({ navigation, route }: Props) {
                 ))}
               </HomeCard>
             ))}
-            {device.data ? (
+            {device.data && !door ? (
               <EverydayNowPart
                 page={device.data}
                 history={history.data}
@@ -301,7 +323,8 @@ export function HomeDeviceScreen({ navigation, route }: Props) {
                 onDeleted={goBack}
               />
             ) : null}
-            {homeVoiceShown(inBox) && device.data ? (
+            {/* No assistant ever opens, closes or locks one. */}
+            {homeVoiceShown(inBox) && device.data && !door && !device.data.device.partOf ? (
               <DeviceVoicePart here={inBox} device={device.data.device} />
             ) : null}
             {view.comparison ? <ComparisonCard comparison={view.comparison} /> : null}

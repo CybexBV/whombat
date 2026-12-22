@@ -427,7 +427,15 @@ export function accessHistoryView(events: readonly AccessEvent[], o: HomeViewOpt
       when: [day === time ? time : `${day} ${time}`, e.away ? w.history.away : null]
         .filter(Boolean)
         .join(' · '),
-      why: e.why ? accessWhyText(e.why, o) : null,
+      // About whoever tried, not about the owner who reads it.
+      why:
+        e.why === 'no_right'
+          ? w.history.noRight
+          : e.why === 'right_ended'
+            ? w.history.rightEnded
+            : e.why
+              ? accessWhyText(e.why, o)
+              : null,
       tone: BAD.has(e.what) ? 'bad' : WARN.has(e.what) ? 'warn' : 'plain',
     };
   });

@@ -78,29 +78,32 @@ for (const theme of THEMES)
     const tag = `${theme}-${width}`;
     const w = homeAccessWords(lang);
 
-    test(`room cards ${tag}`, async ({ page }) => {
-      // One look per story on the desktop in light; the other sizes show the ones that differ most.
-      for (const [room, device, stories] of ROOMS)
-        for (const story of theme === 'light' && width === 1440 ? stories : stories.slice(0, 4)) {
-          await open(page, `/rooms/${room}`, story, theme, width, lang);
-          const row = page.locator(`[data-room-card="access"] [data-access="${device}"]`);
-          await expect(row).toBeVisible({ timeout: 45_000 });
-          await settle(page, 60);
-          if (story === 'noContact') {
-            await expect(row).toHaveAttribute('data-access-state', 'unknown');
-            await expect(row).toContainText(w.states.unknown);
-            await expect(row).not.toContainText(w.states.closed);
+    for (const [room, device, all] of ROOMS) {
+      // Every story on the desktop in light; the other sizes show the ones that differ most.
+      const stories = theme === 'light' && width === 1440 ? all : all.slice(0, 4);
+      for (let i = 0; i < stories.length; i += 3)
+        test(`room cards ${room} ${i / 3 + 1} ${tag}`, async ({ page }) => {
+          for (const story of stories.slice(i, i + 3)) {
+            await open(page, `/rooms/${room}`, story, theme, width, lang);
+            const row = page.locator(`[data-room-card="access"] [data-access="${device}"]`);
+            await expect(row).toBeVisible({ timeout: 20_000 });
+            await settle(page, 60);
+            if (story === 'noContact') {
+              await expect(row).toHaveAttribute('data-access-state', 'unknown');
+              await expect(row).toContainText(w.states.unknown);
+              await expect(row).not.toContainText(w.states.closed);
+            }
+            expect(await inspect(page, '[data-room-card="access"]')).toEqual([]);
+            await page
+              .locator('[data-room-card="access"]')
+              .screenshot({ path: resolve(SHOTS, `room-${room}-${story.replace(' ', '-')}-${tag}.png`) });
           }
-          expect(await inspect(page, '[data-room-card="access"]')).toEqual([]);
-          await page
-            .locator('[data-room-card="access"]')
-            .screenshot({ path: resolve(SHOTS, `room-${room}-${story.replace(' ', '-')}-${tag}.png`) });
-        }
-    });
+        });
+    }
 
     test(`device page and confirmation ${tag}`, async ({ page }) => {
       await open(page, `/devices/${FAKE_GATE}`, 'closed', theme, width, lang);
-      await expect(page.locator('[data-access-device]')).toBeVisible({ timeout: 45_000 });
+      await expect(page.locator('[data-access-device]')).toBeVisible({ timeout: 20_000 });
       await expect(page.locator('[data-access-history] li').first()).toBeVisible();
       await expect(page.locator('[data-access-owner]')).toBeVisible();
       await settle(page);
@@ -118,11 +121,11 @@ for (const theme of THEMES)
       await expect(page.locator('[role="dialog"]')).toHaveCount(0);
 
       await open(page, `/devices/${FAKE_GATE}`, 'noContact', theme, width, lang);
-      await expect(page.locator('[data-access-scene="unknown"]')).toBeVisible({ timeout: 45_000 });
+      await expect(page.locator('[data-access-scene="unknown"]')).toBeVisible({ timeout: 20_000 });
       await settle(page);
       await shoot(page, `device-unknown-${tag}`);
       await open(page, '/devices/gate-relay', 'closed', theme, width, lang);
-      await expect(page.locator(`[data-access-part-of="${FAKE_GATE}"]`)).toBeVisible({ timeout: 45_000 });
+      await expect(page.locator(`[data-access-part-of="${FAKE_GATE}"]`)).toBeVisible({ timeout: 20_000 });
       await settle(page);
       await shoot(page, `device-part-${tag}`);
     });
@@ -133,13 +136,13 @@ for (const theme of THEMES)
       await open(page, '/settings?section=security', 'rehearsal', theme, width, lang);
       await expect(
         page.locator('[data-household-notice="access-not-driven"], [data-home-access-setup]').first(),
-      ).toBeVisible({ timeout: 45_000 });
+      ).toBeVisible({ timeout: 20_000 });
       await expect(setup).toContainText(w.setup.notDriven.all);
       await settle(page);
       await setup.screenshot({ path: resolve(SHOTS, `setup-rehearsal-${tag}.png`) });
 
       await open(page, '/settings?section=security', 'untested', theme, width, lang);
-      await expect(page.locator(`[data-access-setup-row="${FAKE_GATE}"]`)).toBeVisible({ timeout: 45_000 });
+      await expect(page.locator(`[data-access-setup-row="${FAKE_GATE}"]`)).toBeVisible({ timeout: 20_000 });
       await settle(page);
       expect(await inspect(page, '[data-home-access-setup]')).toEqual([]);
       await setup.screenshot({ path: resolve(SHOTS, `setup-list-${tag}.png`) });
@@ -179,6 +182,6 @@ for (const theme of THEMES)
 test('nothing of it shows on a Home box below 2.55', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('whombat:fixture-home-api', '2.54'));
   await open(page, '/settings?section=security', 'closed', 'light', 1440, 'en');
-  await expect(page.locator('[data-household-camera-access]')).toBeVisible({ timeout: 45_000 });
+  await expect(page.locator('[data-household-camera-access]')).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('[data-home-access-setup]')).toHaveCount(0);
 });

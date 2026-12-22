@@ -47,6 +47,7 @@ import { ArrowDown, ArrowUp, Plus, TriangleAlert, X } from 'lucide-react';
 import { type ReactNode, useContext, useId, useMemo } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { AccessStepFields } from '../homeAccess/AccessStep';
 import c from './HomeControls.module.css';
 import e from './HomeRuleEditor.module.css';
 import { ButtonFields, RoomOffFields } from './HomeRuleEditorButtons';
@@ -782,6 +783,8 @@ export function DoFields({
       return <MediaStepFields step={step} onChange={onChange} choices={choices} locale={locale} />;
     case 'room_off':
       return <RoomOffFields step={step} onChange={onChange} choices={choices} w={w} locale={locale} />;
+    case 'access':
+      return <AccessStepFields step={step} onChange={onChange} />;
   }
 }
 

@@ -58,6 +58,7 @@ import { ArrowDown, ArrowUp, Plus, TriangleAlert, X } from '../../ui/icons';
 import { PickerRow } from '../../ui/pickerRow';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
+import { AccessStepRows } from './access/AccessStep';
 import { ButtonRows, RoomOffRows } from './HomeRuleEditorButtons';
 import { RuleEventNote } from './HomeRuleEditorChoices';
 import {
@@ -971,6 +972,8 @@ export function DoRows({
       return <MediaStepRows step={step} onChange={onChange} choices={choices} locale={locale} />;
     case 'room_off':
       return <RoomOffRows step={step} onChange={onChange} choices={choices} w={w} locale={locale} />;
+    case 'access':
+      return <AccessStepRows step={step} onChange={onChange} />;
   }
 }
 

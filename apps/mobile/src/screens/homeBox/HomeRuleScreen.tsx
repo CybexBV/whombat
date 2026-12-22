@@ -46,6 +46,7 @@ import { ArrowRightLeft, Bell, ChevronRight, Clock, Settings, SlidersVertical } 
 import { ThemedRefreshControl } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
+import { AccessAllowCards } from './access/AccessStep';
 import { HomePauseCard, useHomeControls, WaitMark } from './controls';
 import { HomeRuleLighting } from './HomeLightingRepair';
 import { HomeRuleMedia } from './HomeMediaGrant';
@@ -535,6 +536,7 @@ function RulePage({
         </Touchable>
       ) : null}
 
+      <AccessAllowCards rule={detail.rule} body={detail.body} />
       {operations(burst?.effect ?? null)}
       {lighting}
       {media}

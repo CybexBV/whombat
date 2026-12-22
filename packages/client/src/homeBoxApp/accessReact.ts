@@ -55,7 +55,7 @@ function retryReadOnce(failures: number, error: unknown): boolean {
   return !(error instanceof HomeBoxV2Error) && failures < 1;
 }
 
-export function useHomeAccess(place: HomeAccessPlace, on = true) {
+export function useHomeAccess(place: Pick<HomeAccessPlace, 'app' | 'connected' | 'spoken'>, on = true) {
   const { app, connected, spoken } = place;
   return useQuery({
     queryKey: homeAppQueryKey('access'),

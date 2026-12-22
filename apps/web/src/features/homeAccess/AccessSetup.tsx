@@ -194,7 +194,7 @@ export function AccessSetup({ place }: { place: HomeAccessPlace }) {
             </button>
           </Notice>
         ) : !answer ? (
-          <p className={s.empty}>{place.connected ? ws.loading : w.line.notSent.split('.')[0]}</p>
+          <p className={s.empty}>{place.connected ? ws.loading : w.line.unreachable}</p>
         ) : rows.length === 0 && answer.suggestions.length === 0 ? (
           <p className={s.empty}>{ws.none}</p>
         ) : null}
@@ -202,7 +202,7 @@ export function AccessSetup({ place }: { place: HomeAccessPlace }) {
           {rows.map((r) => (
             <div key={r.device} className={s.row} data-access-setup-row={r.device}>
               <div className={s.main}>
-                <AccessMark view={{ icon: r.kind, tone: r.tone === 'warn' ? 'open' : 'calm' } as never} />
+                <AccessMark view={{ icon: r.kind, tone: r.tone === 'warn' ? 'open' : 'none' }} />
                 <div className={s.text}>
                   <b>{r.name}</b>
                   <small className={r.tone === 'warn' ? s.warn : undefined}>{r.needs ?? ws.ready}</small>

@@ -191,7 +191,7 @@ describe('what happened', () => {
     if (!a?.ok) throw new Error('refused');
     const rows = accessHistoryView((a.output as { events: never[] }).events, en);
     expect(rows[1]?.text).toBe('Opened by Teo');
-    expect(rows.find((r) => r.why)).toMatchObject({ why: w.why.no_right, tone: 'warn' });
+    expect(rows.find((r) => r.why)).toMatchObject({ why: w.history.noRight, tone: 'warn' });
   });
 });
 

@@ -1,13 +1,13 @@
 /**
  * What the cards of a gate, garage door or lock share (Home API 2.55): the Home box they are read from, their icon, the
  * buttons and the confirmation. An opening is confirmed in a sheet, or held where the owner chose that for at home; a
- * keyboard and a screen reader get the sheet instead of the hold. Nothing moves on the screen before Home says so.
+ * short click, a keyboard and a screen reader get the sheet instead of the hold. Nothing moves on the screen before Home says so.
  */
 import type {
   AccessAction,
   AccessButtonView,
-  AccessCardView,
   AccessIcon,
+  AccessMarkTone,
 } from '@whombat/client/home-box-app';
 import {
   ACCESS_HOLD_MS,
@@ -33,7 +33,7 @@ export const ACCESS_ICONS: Record<AccessIcon, LucideIcon> = {
 };
 
 /** Where the doors are read from, in the page's language; `spoken` false below 2.55 and without a Home box. */
-export function accessPlace(here: HomeBoxHere | null, locale: string): HomeAccessPlace {
+export function accessPlace(here: HomeBoxHere | null, locale: string | null): HomeAccessPlace {
   return {
     app: here?.app ?? null,
     connected: here?.state.phase === 'open',
@@ -45,10 +45,16 @@ export function accessPlace(here: HomeBoxHere | null, locale: string): HomeAcces
 export function useAccessPlace(): HomeAccessPlace {
   const here = useHomeBoxHere();
   const { tag } = useWebI18n();
-  return useMemo(() => accessPlace(here, tag), [here, tag]);
+  return useMemo(() => accessPlace(here, tag ?? null), [here, tag]);
 }
 
-export function AccessMark({ view, large = false }: { view: AccessCardView; large?: boolean }) {
+export function AccessMark({
+  view,
+  large = false,
+}: {
+  view: { icon: AccessIcon; tone: AccessMarkTone };
+  large?: boolean;
+}) {
   return (
     <span className={cx(s.mark, large && s.markLarge)} data-tone={view.tone} aria-hidden="true">
       <Icon icon={ACCESS_ICONS[view.icon]} size={large ? 26 : 20} />
@@ -56,9 +62,10 @@ export function AccessMark({ view, large = false }: { view: AccessCardView; larg
   );
 }
 
-const PRIMARY_MS = ACCESS_HOLD_MS;
-
-/** Held for a moment, with a ring that fills. Let go too soon and nothing is asked. */
+/**
+ * Held for a moment, with a ring that fills. A short click, a keyboard or a screen reader asks first instead, so nobody
+ * has to hold and nothing opens by a touch.
+ */
 function HoldButton({
   button,
   disabled,
@@ -68,11 +75,11 @@ function HoldButton({
   button: AccessButtonView;
   disabled: boolean;
   onHeld: () => void;
-  /** From a keyboard or a screen reader, which can't hold. */
   onAsk: () => void;
 }) {
   const [holding, setHolding] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const held = useRef(false);
   const end = () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
@@ -83,7 +90,7 @@ function HoldButton({
     <button
       type="button"
       className={cx(s.button, s.primary, s.hold, holding && s.holding)}
-      style={{ '--hold': `${PRIMARY_MS}ms` } as CSSProperties}
+      style={{ '--hold': `${ACCESS_HOLD_MS}ms` } as CSSProperties}
       aria-label={button.spoken}
       disabled={disabled}
       data-access-act={button.action}
@@ -91,19 +98,22 @@ function HoldButton({
       onPointerDown={(e) => {
         if (e.button !== 0 || disabled) return;
         end();
+        held.current = false;
         setHolding(true);
         timer.current = setTimeout(() => {
           end();
+          held.current = true;
           onHeld();
-        }, PRIMARY_MS);
+        }, ACCESS_HOLD_MS);
       }}
       onPointerUp={end}
       onPointerLeave={end}
       onPointerCancel={end}
       onContextMenu={(e) => e.preventDefault()}
-      // A click no pointer made.
-      onClick={(e) => {
-        if (e.detail === 0) onAsk();
+      // The click that ends a hold isn't another press.
+      onClick={() => {
+        if (!held.current) onAsk();
+        held.current = false;
       }}
     >
       <span className={s.ring} aria-hidden="true" />

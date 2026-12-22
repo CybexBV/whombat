@@ -6,7 +6,9 @@ import type { AccessAutomation, RuleBody, RuleDo } from '@whombat/home-api/v2';
 import { HOME_ACCESS_MINOR } from '@whombat/home-api/v2';
 import { clientTree } from '../i18n/catalog';
 import { HOME_ACCESS_WORDS } from '../i18n/messages/homeAccess';
+import type { HomeWeekday } from './ruleForm';
 
+export type { RuleBody } from '@whombat/home-api/v2';
 export type RuleAccessDo = Extract<RuleDo, { do: 'access' }>;
 export type HomeAccessStepForm = {
   do: 'access';
@@ -78,4 +80,12 @@ export function accessWindowOf(body: RuleBody): AccessWindow | null {
     from: clock(Math.max(0, Math.min(...times) - MARGIN)),
     to: clock(Math.min(23 * 60 + 59, Math.max(...times) + MARGIN)),
   };
+}
+
+/** The window's days as the editors' own row has them: none marked there is every day. */
+export function accessWindowWeekdays(days: readonly number[]): HomeWeekday[] {
+  return days.length === 7 ? [] : days.flatMap((d) => WEEK[d - 1] ?? []);
+}
+export function accessWindowDays(days: readonly HomeWeekday[]): number[] {
+  return (days.length ? days : WEEK).map((d) => WEEK.indexOf(d) + 1).sort((a, b) => a - b);
 }

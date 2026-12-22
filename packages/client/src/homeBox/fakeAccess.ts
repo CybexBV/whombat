@@ -954,7 +954,7 @@ export function createFakeAccess(options: {
   function testNow(t: Test, d: Door): AccessTestOutput {
     const senses = SENSES.flatMap((s) => {
       const seen = t.seen.get(s);
-      return seen ? [{ at: s, says: seen.looks % 4 >= 2, seen: { yes: seen.yes, no: seen.no } }] : [];
+      return seen ? [{ at: s, says: seen.looks % 2 === 1, seen: { yes: seen.yes, no: seen.no } }] : [];
     });
     const needs: AccessTestNeed[] = senses.flatMap((s) => [
       ...(s.seen.yes ? [] : [{ need: 'see' as const, at: s.at, says: true }]),
@@ -1019,7 +1019,10 @@ export function createFakeAccess(options: {
         const need = next.status === 'testing' ? next.needs[0] : undefined;
         if (need?.need === 'see') {
           const seen = t.seen.get(need.at);
-          if (seen && ++seen.looks % 2 === 0) seen[need.says ? 'yes' : 'no'] = true;
+          if (seen) {
+            seen.looks += 1;
+            seen[need.says ? 'yes' : 'no'] = true;
+          }
         }
         return testNow(t, d);
       }

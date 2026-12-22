@@ -112,6 +112,8 @@ export const HOME_ACCESS_WORDS = treeCatalogs(
     history: {
       title: 'What happened',
       line: '{what} by {who}',
+      noRight: 'Without a right to open it.',
+      rightEnded: 'The right to open it had ended.',
       empty: 'Nothing yet.',
       more: 'Show more',
       what: {
@@ -510,6 +512,8 @@ export const HOME_ACCESS_WORDS = treeCatalogs(
     history: {
       title: 'Wat er gebeurde',
       line: '{what} door {who}',
+      noRight: 'Zonder recht om hem te openen.',
+      rightEnded: 'Het recht om hem te openen was gestopt.',
       empty: 'Nog niets.',
       more: 'Meer laten zien',
       what: {

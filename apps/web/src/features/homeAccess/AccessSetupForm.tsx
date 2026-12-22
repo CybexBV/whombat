@@ -7,6 +7,7 @@
 import { Link } from '@tanstack/react-router';
 import type { DeviceRow } from '@whombat/client/home-box';
 import { useHomeOverview } from '@whombat/client/home-box/react';
+import { homeV2Lang } from '@whombat/client/home-box/v2';
 import {
   ACCESS_AUTO_CLOSE_TIMES,
   ACCESS_NEW_DRAFT,
@@ -38,7 +39,6 @@ import {
   fillWords,
   homeAccessWords,
   homeAppErrorText,
-  homeV2Lang,
   homeWorkflowDuration,
 } from '@whombat/client/home-box-app';
 import {

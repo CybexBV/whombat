@@ -97,6 +97,7 @@ import { SegmentedControl } from '../../components/SegmentedControl';
 import { useToast } from '../../components/Toast';
 import { useLocaleWords } from '../../i18n/localeWords';
 import { useWebI18n } from '../../i18n/provider';
+import { AccessAllowCards } from '../homeAccess/AccessStep';
 import { useHomeApi, useHomeBoxHere } from '../homeBoxApp/context';
 import { HomeMigrateRulesLine } from '../homeBoxApp/HomeMigrateParts';
 import { HomeAsk } from '../homeBoxApp/HomeQuestion';
@@ -909,6 +910,7 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
                 onOpenRule={(created) => void navigate({ to: homeRulePath(r.base, created) } as never)}
               />
             ) : null}
+            <AccessAllowCards rule={d.rule} body={d.body} />
             {r.may && homeOperationReviewsHere(r) ? (
               <RuleOperationsCard
                 key={`operations:${d.rule}`}

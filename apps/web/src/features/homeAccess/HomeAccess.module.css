@@ -264,6 +264,7 @@
 
 .link {
   min-height: 44px;
+  margin-left: -4px;
   padding: 0 4px;
   border: 0;
   border-radius: var(--radius-small);
@@ -543,6 +544,7 @@
 }
 
 .seen small {
+  flex: none;
   margin-left: auto;
   color: var(--ok-text);
 }
@@ -680,4 +682,35 @@
 .history time {
   color: var(--mut);
   font-size: 0.8125rem;
+}
+
+/* The owner's yes to an automation that opens a gate. */
+.window {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 16px;
+  margin-bottom: 12px;
+}
+
+.time {
+  display: grid;
+  gap: 4px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.time input {
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--sf);
+  color: var(--ink);
+  font: 400 0.9375rem var(--font-sans);
+}
+
+.time input:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 2px;
 }
