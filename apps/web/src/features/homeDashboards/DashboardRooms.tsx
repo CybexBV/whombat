@@ -14,9 +14,9 @@ import {
   type DashRoomIcon,
   dashRoomIcon,
   dashRoomLamp,
-  dashRoomPageCurrent,
-  dashRoomPageLamp,
+  dashRoomLampStill,
   dashRoomReadings,
+  dashRoomReadLamp,
   homeDashboardWords,
 } from '@whombat/client/home-box-app';
 import { useRoomPilotChoice } from '@whombat/client/home-box-app/react';
@@ -379,14 +379,17 @@ function Room({ room: r, list }: { room: DashRoomCardView; list: boolean }) {
   const { nav, display, showLights, taps, o } = useRoomDisplay();
   const base = useHomeBase();
   // Home's built-in start has no rows of lights. A room with one light that the app already read names its lamp, and is
-  // kept current for it; a room nobody opened isn't read for its bulb.
+  // kept current for it: the home says when a room changed, so its page doesn't grow old by itself. A room nobody opened
+  // isn't read for its bulb.
   const cache = useQueryClient();
   const names = !!taps && r.lamp === undefined && r.lightsOf === 1;
   const known = names && cache.getQueryData(homeBoxQueryKey('room', { room: r.room })) !== undefined;
-  const read = useHomeRoom(useHomeApi(), names ? r.room : null, known);
-  const lamp = dashRoomLamp(
-    names ? { ...r, lamp: dashRoomPageCurrent(read) ? dashRoomPageLamp(read.data, o) : null } : r,
-  );
+  const read = useHomeRoom(useHomeApi(), names ? r.room : null, known, Number.POSITIVE_INFINITY);
+  const lamp = dashRoomLamp(names ? { ...r, lamp: dashRoomReadLamp(read, o) } : r);
+  const press = async (to: NonNullable<typeof lamp>) => {
+    if (!names || (await dashRoomLampStill(read, to.key, o)))
+      taps?.act(to.key, { kind: 'control', ...to.set });
+  };
   const page = r.page && nav ? nav.link(r.page) : null;
   const glyph = dashRoomIcon(r.name);
   const lit = !!r.lightsOn;
@@ -454,7 +457,7 @@ function Room({ room: r, list }: { room: DashRoomCardView; list: boolean }) {
           aria-label={lamp.label}
           aria-busy={(taps.press?.key === lamp.key && taps.press.state === 'sending') || undefined}
           title={lamp.label}
-          onClick={() => taps.act(lamp.key, { kind: 'control', ...lamp.set })}
+          onClick={() => void press(lamp)}
           data-dash-lamp={lamp.key}
         >
           <span>

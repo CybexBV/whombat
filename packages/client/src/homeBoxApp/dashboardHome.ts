@@ -148,17 +148,36 @@ export function dashRoomLamp(
   return set ? { key: lamp.key, on, label: `${lamp.name}, ${room.name}`, set } : null;
 }
 
-/**
- * Whether a room's own page may name its lamp now: read since this screen opened, or moments before, and not on its way
- * again. An older one may name a lamp that has moved to another room since.
- */
-export function dashRoomPageCurrent(read: {
-  isFetchedAfterMount: boolean;
+/** A room's own page as its bulb reads it, in the query cache's words. */
+export interface DashRoomRead {
+  data: RoomPage | undefined;
   isStale: boolean;
   isFetching: boolean;
   isError: boolean;
-}): boolean {
-  return !read.isFetching && !read.isError && (read.isFetchedAfterMount || !read.isStale);
+}
+
+const isCurrent = (read: DashRoomRead) => !read.isStale && !read.isFetching && !read.isError;
+
+/**
+ * The lamp a room's bulb names on Home's built-in start. While the room is read again it stays the one it was, so the
+ * bulb doesn't change under a finger. A page that is out of date, with nothing reading it, names none.
+ */
+export function dashRoomReadLamp(read: DashRoomRead, o: HomeViewOptions): DashLightView | null {
+  return read.isFetching || isCurrent(read) ? dashRoomPageLamp(read.data, o) : null;
+}
+
+/**
+ * Whether a tap on that lamp may go: at once while the room's page is current. While the room is read again the tap
+ * waits for the answer, and goes only when the room's one lamp is still this one: it may have moved to another room.
+ */
+export async function dashRoomLampStill(
+  read: DashRoomRead & { refetch: (options: { cancelRefetch: boolean }) => Promise<DashRoomRead> },
+  lamp: string,
+  o: HomeViewOptions,
+): Promise<boolean> {
+  if (isCurrent(read)) return true;
+  const again = await read.refetch({ cancelRefetch: false });
+  return isCurrent(again) && dashRoomPageLamp(again.data, o)?.key === lamp;
 }
 
 /**

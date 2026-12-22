@@ -8,8 +8,8 @@ import { type HomeViewOptions, homeBoxWords } from '@whombat/client/home-box';
 import { homeBoxQueryKey } from '@whombat/client/home-box/react';
 import {
   type DashRoomGroup,
-  dashRoomPageCurrent,
-  dashRoomPageLamp,
+  dashRoomLampStill,
+  dashRoomReadLamp,
   homeDashboardWords,
 } from '@whombat/client/home-box-app';
 import { useHomeDashboardAct } from '@whombat/client/home-box-app/react';
@@ -38,18 +38,22 @@ export function useRoomLamps(
         if (!api) throw new Error('no home open');
         return api.call('room', { room: room as never });
       },
-      staleTime: 60_000,
+      // The home says when a room changed, so its page doesn't grow old by itself.
+      staleTime: Number.POSITIVE_INFINITY,
       enabled: allowed && api !== null && cache.getQueryData(homeBoxQueryKey('room', { room })) !== undefined,
     })),
-    combine: (read) => read.map((r) => (dashRoomPageCurrent(r) ? r.data : undefined)),
   });
   const named = useMemo(() => {
-    const pageOf = new Map(rooms.map((room, i) => [room, pages[i]]));
+    const lampOf = new Map(pages.map((page, i) => [rooms[i], dashRoomReadLamp(page, o)]));
     return groups.map((g) => ({
       ...g,
-      rooms: g.rooms.map((r) => ({ ...r, lamp: r.lamp ?? dashRoomPageLamp(pageOf.get(r.room), o) })),
+      rooms: g.rooms.map((r) => ({ ...r, lamp: r.lamp ?? lampOf.get(r.room) ?? null })),
     }));
   }, [groups, rooms, pages, o]);
+  const send = async (key: string, what: Parameters<typeof act>[1]) => {
+    const page = pages.find((p) => dashRoomReadLamp(p, o)?.key === key);
+    if (page && (await dashRoomLampStill(page, key, o))) void act(key, what);
+  };
 
   const told = useRef<typeof press>(null);
   useEffect(() => {
@@ -62,5 +66,5 @@ export function useRoomLamps(
       showToast(homeBoxWords(o.locale).control.notConfirmedNote.other);
   }, [press, o.locale]);
 
-  return { groups: named, taps: allowed ? { act: (key, what) => void act(key, what), press } : undefined };
+  return { groups: named, taps: allowed ? { act: (key, what) => void send(key, what), press } : undefined };
 }

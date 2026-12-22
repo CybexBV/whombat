@@ -177,24 +177,30 @@ export function HomeBoxProvider({
     qc.setQueryData(HOME_BOX_STATUS_KEY, homeBoxStatus(entry, state, { openedAt: openedAt.current }));
   }
 
-  // Seed fresh fast-start data (`app_welcome.start`) synchronously when the session opens.
+  // Seed fresh fast-start data (`app_welcome.start`) synchronously when the session opens. A session that was open before
+  // this page came says there what the home was like when it opened: only for what the cache doesn't have yet, and dated
+  // before now, so it is read again below.
   const seededStartRef = useRef<unknown>(null);
   const openNowRef = useRef<number | null>(null);
   const wasOpenRenderRef = useRef(state.phase === 'open');
   if (state.phase === 'open') {
-    if (!wasOpenRenderRef.current || openNowRef.current === null) {
+    const openedHere = !wasOpenRenderRef.current;
+    if (openedHere || openNowRef.current === null) {
       openNowRef.current = Date.now();
     }
     if (state.start && seededStartRef.current !== state.start) {
       seededStartRef.current = state.start;
-      seedHomeStartCache(qc, state.start, { nowMs: openNowRef.current });
+      const nowMs = openNowRef.current;
+      seedHomeStartCache(qc, state.start, openedHere ? { nowMs } : { nowMs: nowMs - 1, keepLive: true });
     }
   }
   wasOpenRenderRef.current = state.phase === 'open';
 
   // Refresh hydrated or stale cached queries when the session transitions to open (including the very first open,
-  // because `read_again` only fires on reconnects). Queries freshly seeded by `app_welcome.start` keep `openNow`.
-  const prevPhaseRef = useRef(state.phase);
+  // because `read_again` only fires on reconnects), and when this page comes back to a session that stayed open: what
+  // changed at home while the person was elsewhere in Whombat wasn't heard. Queries freshly seeded by
+  // `app_welcome.start` keep `openNow`.
+  const prevPhaseRef = useRef<HomeConnectionState['phase'] | null>(null);
   useEffect(() => {
     const wasOpen = prevPhaseRef.current === 'open';
     prevPhaseRef.current = state.phase;

@@ -56,20 +56,21 @@ const keyOf = (call: string, input: Record<string, unknown> = {}) =>
 /**
  * Seeds a Home box's `QueryClient` with start-screen reads. Pass `stale: true` (`dataUpdatedAt: 1`) when hydrating from
  * encrypted storage so queries render instantly yet still refresh once the live session opens; pass `stale: false`
- * (default) for live `app_welcome.start` data so TanStack Query treats them as fresh.
+ * (default) for live `app_welcome.start` data so TanStack Query treats them as fresh. `keepLive` leaves alone what the
+ * cache already read from the home.
  */
 export function seedHomeStartCache(
   qc: QueryClient,
   start: AppWelcomeStart,
-  options: { stale?: boolean; nowMs?: number } = {},
+  options: { stale?: boolean; nowMs?: number; keepLive?: boolean } = {},
 ): boolean {
   const updatedAt = options.stale ? 1 : (options.nowMs ?? Date.now());
   let seeded = false;
 
   const set = <T>(call: string, data: T | undefined, input: Record<string, unknown> = {}) => {
     if (data === undefined) return;
-    // Never let a stale disk hydration overwrite live data already in the cache.
-    if (options.stale) {
+    // Never let a stale disk hydration, or the start of a session opened long ago, overwrite live data in the cache.
+    if (options.stale || options.keepLive) {
       const existing = qc.getQueryState(keyOf(call, input));
       if (existing && existing.data !== undefined && existing.dataUpdatedAt > 1) return;
     }

@@ -1,13 +1,15 @@
 import type { DeviceRow, Overview, RoomCard, RoomPage } from '@whombat/home-api';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
+  type DashRoomRead,
   dashHomeGroups,
   dashLightSummary,
   dashRoomIcon,
   dashRoomLamp,
-  dashRoomPageCurrent,
+  dashRoomLampStill,
   dashRoomPageLamp,
   dashRoomReadings,
+  dashRoomReadLamp,
 } from './dashboardHome';
 
 const room = (id: string, on: number | null): RoomCard => ({
@@ -188,14 +190,45 @@ describe('a room card’s bulb', () => {
     expect(dashRoomPageLamp(page([lampRow('desk', { main: level })]), o)).toBeNull();
   });
 
-  it('goes by the room’s own page only while that is current', () => {
-    const read = { isFetchedAfterMount: true, isStale: false, isFetching: false, isError: false };
-    expect(dashRoomPageCurrent(read)).toBe(true);
-    // Read a moment before this screen opened.
-    expect(dashRoomPageCurrent({ ...read, isFetchedAfterMount: false })).toBe(true);
-    // Read long before, on its way again, or not answered.
-    expect(dashRoomPageCurrent({ ...read, isFetchedAfterMount: false, isStale: true })).toBe(false);
-    expect(dashRoomPageCurrent({ ...read, isFetching: true })).toBe(false);
-    expect(dashRoomPageCurrent({ ...read, isError: true })).toBe(false);
+  describe('whose room the app read', () => {
+    const settled = { isStale: false, isFetching: false, isError: false };
+    const read = (devices: DeviceRow[], more: Partial<DashRoomRead> = {}): DashRoomRead => ({
+      data: page(devices),
+      ...settled,
+      ...more,
+    });
+    const named = (r: DashRoomRead) => dashRoomReadLamp(r, o)?.key;
+
+    it('stays that lamp’s switch while the room is read again, not once its page is out of date', () => {
+      expect(named(read([lampRow('desk')]))).toBe('desk.on');
+      expect(named(read([lampRow('desk')], { isStale: true, isFetching: true }))).toBe('desk.on');
+      expect(named(read([lampRow('desk')], { isStale: true }))).toBeUndefined();
+      expect(named(read([lampRow('desk')], { isError: true }))).toBeUndefined();
+      expect(named({ ...settled, data: undefined, isFetching: true })).toBeUndefined();
+    });
+
+    it('sends a tap at once while its page is current', async () => {
+      const refetch = vi.fn();
+      expect(await dashRoomLampStill({ ...read([lampRow('desk')]), refetch }, 'desk.on', o)).toBe(true);
+      expect(refetch).not.toHaveBeenCalled();
+    });
+
+    it('has a tap wait for the room’s new page, and drops it when the lamp isn’t the room’s one any more', async () => {
+      const still = (answer: DashRoomRead) =>
+        dashRoomLampStill(
+          {
+            ...read([lampRow('desk')], { isStale: true, isFetching: true }),
+            refetch: async () => answer,
+          },
+          'desk.on',
+          o,
+        );
+      expect(await still(read([lampRow('desk')]))).toBe(true);
+      expect(await still(read([lampRow('shelf')]))).toBe(false);
+      expect(await still(read([lampRow('desk'), lampRow('shelf')]))).toBe(false);
+      // Not answered, or already being read once more.
+      expect(await still(read([lampRow('desk')], { isError: true }))).toBe(false);
+      expect(await still(read([lampRow('desk')], { isFetching: true }))).toBe(false);
+    });
   });
 });

@@ -118,10 +118,13 @@ function hereFor(
   const name = homeBoxName(entry);
   const base = homeAppApi(() => fake.connection.session());
   const calls: { call: string; input: unknown }[] = [];
+  /** A room is answered only once this is, when a test sets it. */
+  const slow: { answer: ReturnType<typeof deferred<void>> | null } = { answer: null };
   const app: HomeAppApi = {
     call: ((call, input) => {
       calls.push({ call, input });
       if (options.noTariff && call === 'energy.tariff') return Promise.resolve({ tariff: null });
+      if (call === 'room' && slow.answer) return slow.answer.promise.then(() => base.call(call, input));
       return base.call(call, input);
     }) as HomeAppApi['call'],
   };
@@ -141,7 +144,7 @@ function hereFor(
     powers: homePowers(as),
     forget: () => {},
   };
-  return { here, calls, fake };
+  return { here, calls, fake, slow };
 }
 
 function navigationStub() {
@@ -402,7 +405,7 @@ describe('Home’s default dashboard for someone without a start, at 2.13', () =
   });
 
   it('goes by the lamp the room has now, also after another came or its own left', async () => {
-    const { here, fake } = hereFor('ready', 'owner');
+    const { here, fake, calls, slow } = hereFor('ready', 'owner');
     /** The app hears what the home says; the person looked at the bedroom before and left it. */
     const Heard = () => {
       useHomeLive(here.connection, useQueryClient());
@@ -427,6 +430,22 @@ describe('Home’s default dashboard for someone without a start, at 2.13', () =
       home.screen.all('Pressable').find((n) => n.props.testID === 'dash-room-lights-bedroom')?.props;
     await home.until(() => bulb()?.accessibilityLabel === 'Bedside lamp, Bedroom');
     const told = () => act(async () => fake.emit({ kind: 'changed', what: ['devices', 'rooms'] }));
+    // While the room is read again the bulb stays that lamp's; a tap goes once the home has answered.
+    const sent = () => calls.filter((c) => c.call === 'control').map((c) => c.input);
+    const rooms = () => calls.filter((c) => c.call === 'room').length;
+    const asked = rooms();
+    slow.answer = deferred<void>();
+    await told();
+    await home.until(() => rooms() > asked);
+    expect(bulb()?.accessibilityLabel).toBe('Bedside lamp, Bedroom');
+    await act(async () => {
+      bulb()?.onPress({});
+    });
+    expect(sent()).toEqual([]);
+    await act(async () => slow.answer?.resolve());
+    await home.until(() => sent().length === 1);
+    expect(sent()).toMatchObject([{ device: 'bedroom-lamp', value: true }]);
+    slow.answer = null;
     const things = fake.home.homeState?.devices ?? [];
     const at = things.findIndex((x) => x.id === 'bedroom-lamp');
     const lamp = things[at];
