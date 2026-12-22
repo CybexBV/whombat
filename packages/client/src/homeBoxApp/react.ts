@@ -1,5 +1,6 @@
 /** Public Home hooks. Feature hooks import shared primitives directly to avoid cycles in Metro. */
 export * from './accessReact';
+export * from './accessSetupReact';
 export * from './agentLinkReact';
 export * from './alarmReact';
 export * from './appSensorsReact';

@@ -38,6 +38,8 @@ export type {
   AccessWhy,
 } from '@whombat/home-api/v2';
 
+export { ACCESS_HOLD_MS } from '@whombat/home-api/v2';
+
 export type AccessAnswer = HomeCallOutput<'access'>;
 export type AccessConfirm = Extract<AccessActOutput, { status: 'confirm' }>;
 

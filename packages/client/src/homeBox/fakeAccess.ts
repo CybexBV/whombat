@@ -141,7 +141,7 @@ const PARTS: readonly Part[] = [
     kind: 'on',
     on: false,
   }),
-  part('door-bolt', 'Front door bolt', 'living-room', 'contact', 'Matter lock', 'bolt', 'Bolt', {
+  part('door-lock', 'Front door lock', 'living-room', 'contact', 'Matter lock', 'lock', 'Lock', {
     kind: 'state',
     state: 'locked',
   }),
@@ -158,12 +158,7 @@ const PARTS: readonly Part[] = [
     open: false,
   }),
 ];
-const WRITABLE: ReadonlySet<string> = new Set([
-  'gate-relay.on',
-  'garage-cover.position',
-  'door-bolt.bolt',
-  'side-relay.on',
-]);
+const WRITABLE: ReadonlySet<string> = new Set(['gate-relay.on', 'garage-cover.position', 'side-relay.on']);
 
 function part(
   id: DeviceId,
@@ -220,7 +215,7 @@ const LOCK_SETUP: AccessSetup = {
   name: 'Front door',
   room: 'living-room',
   kind: 'lock',
-  drive: { by: 'lock', output: 'door-bolt.bolt' },
+  drive: { by: 'lock', output: 'door-lock.lock' },
   closed: null,
   opened: null,
   door: { value: 'door-contact.open', when: false },
@@ -537,7 +532,9 @@ export function createFakeAccess(options: {
   function show(): void {
     const state = home?.homeState;
     if (!state || !options.here) return;
-    const claimed = new Map(doors.flatMap((d) => accessParts(d.setup).map((p) => [p, d.device] as const)));
+    // A rehearsal takes nothing: what moves it stays the switch it was.
+    const taken = doors.filter((d) => d.live);
+    const claimed = new Map(taken.flatMap((d) => accessParts(d.setup).map((p) => [p, d.device] as const)));
     for (const spec of state.devices) {
       const mine = claimed.get(spec.id);
       if (PARTS.some((p) => p.id === spec.id)) {
@@ -545,7 +542,7 @@ export function createFakeAccess(options: {
         else delete spec.partOf;
         for (const v of spec.values)
           if (WRITABLE.has(v.id)) {
-            v.writable = !doors.some((d) =>
+            v.writable = !taken.some((d) =>
               (accessOutputs(d.setup.drive) as readonly string[]).includes(v.id),
             );
             v.range =
