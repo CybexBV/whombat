@@ -370,7 +370,7 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
           because: seed.run.because,
           outcome,
           notMet: i === 0 ? (seed.run.notMet ?? null) : null,
-          sent: outcome === 'not_met' || outcome === 'paused' ? [] : sent,
+          sent: ['not_met', 'paused', 'rehearsal'].includes(outcome) ? [] : sent,
         } as RuleRun);
       }
     }

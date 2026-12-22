@@ -940,6 +940,30 @@ describe('names inside a sentence', () => {
   });
 });
 
+describe('a routine on an alarm that only rehearsed (2.59)', () => {
+  it('says that it didn’t run, and that it would have with a real alarm', () => {
+    const run = RunSummary.parse({
+      run: 'hn_alarmrunaaaaaaaa',
+      at: '2026-12-18T23:10:00+01:00',
+      because: {
+        by: 'when',
+        part: 'do',
+        when: { on: 'alarm', partition: 'house', to: 'armed' },
+        reading: null,
+      },
+      outcome: 'rehearsal',
+      notMet: null,
+    });
+    const line = homeRunLine(run, o);
+    expect(line).toMatchObject({ mark: 'not_met', warn: false });
+    expect(line.text).toMatch(
+      /^Didn’t run .+: the alarm was only rehearsing\. With a real alarm it would have run\.$/,
+    );
+    expect(homeRunLine(run, { ...o, bare: true }).text).toMatch(/^Didn’t run: the alarm/);
+    expect(homeRunLine(run, { ...o, locale: 'nl' }).text).toContain('het alarm oefende alleen');
+  });
+});
+
 describe('a season that didn’t hold (2.32)', () => {
   const ran = (onlyIf: unknown, at = '2026-03-10T21:15:00+01:00') =>
     RunSummary.parse({

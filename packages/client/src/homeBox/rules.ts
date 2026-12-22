@@ -541,6 +541,8 @@ export function homeRunLine(
   switch (run.outcome) {
     case 'paused':
       return { mark: 'paused', text: fill(t(w.paused), { when }), warn: false };
+    case 'rehearsal':
+      return { mark: 'not_met', text: fill(t(w.rehearsal), { when }), warn: false };
     case 'not_met':
       return { mark: 'not_met', text: fill(t(w.notMet), { when, why: whyNotMet(run, o) }), warn: false };
     case 'partly': {

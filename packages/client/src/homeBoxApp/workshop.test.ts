@@ -312,6 +312,8 @@ describe('checks before and after a run', () => {
     expect(first.text).toContain('1');
     expect(first.text).toContain('10°');
     expect(homeWorkshopSkipView(missed as never, null, o).text).toContain('03:05');
+    const rehearsed = { ...(missed as object), skip: { why: 'alarm_rehearsal' } };
+    expect(homeWorkshopSkipView(rehearsed as never, null, o).text).toContain('only rehearsing');
   });
 
   it('speaks Dutch', () => {
