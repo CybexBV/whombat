@@ -409,24 +409,19 @@ app build in memory (`session/route-counts.ts`), logs them once a day and answer
   their start time and progress. It also picks up to two machines from the servers the hosts hub watches
   (the widget's choice, else those the build feed's jobs name and the one T3 Code runs on; `software-machines.ts`)
   with their processor, memory, disk and 1-hour history, and compares each read with the one before for the newest
-  event (`software-news.ts`). The screen (`@whombat/screen` `FlowsView`, with `FlowsCanvas`, `flowsWayDraw.ts`,
-  `flowsMoments.ts`, `FlowsCouncil`, `FlowsWay`, `FlowsShip` and `FlowsMachines`) renders a 1240 × 724 GPU-native stage
-  with a top live pulse strip, three AI model cards with smooth sparklines and combined weekly bars on the left, two
-  cropped HiDPI `<canvas>` rivers sharing one display-paced frame loop at up to 60 a second (each stream keeps its
-  motion between views, `flowsMotion.ts`, so a new view never makes it jump) — model tokens flowing left-to-right into
-  T3 Code threads (each card's pill saying what it is busy with, its step and for how long beside its change's chip,
-  and its last half hour as a thin coloured line along its foot), a dedicated Whombat card and a split Council Chamber
-  in the middle (reading cached T3 Code reviewer
-  scores and verdicts, switching across multiple active councils, showing per-seat timers, open-ended round pips,
-  wrapping synthesis, last-council resting summaries, and a matching lantern glow with live seat dots on the active
-  council's lead thread), and hand-off streams in the colour of their change's state, reverse amber fix loops and vertical release and
-  phone-app drops flowing into *On its way* on the right (with canvas 3-stop transit rails and scanning check comets, maker-coloured cargo beads on the
-  Release bar, one-off transition moments diffed between snapshots for passed parts/stops, fixes turning green, conduit
-  bead drops, Beta landings, phone-app completions and safety-net counter pops, end-to-end tap tracing across both
-  rivers, the next release, the apps, the day's safety net and a “How it works” panel over the page; a feed without
-  `changes` gets the tests, land and CI cards), and two full-width server cards with radial gauges, 1-hour oscilloscopes
-  and 3-column workloads across the bottom, falling back to static paths and CSS bars under reduced motion or while
-  editing.
+  event (`software-news.ts`). The screen (`@whombat/screen` `FlowsView`) draws it on a stage of 1240 × 724 as one
+  journey from left to right (`flowsLayout.ts` works out every place and line): the models, whose rings show what is
+  left of their week, stream their tokens into a lane for each piece of work (the threads by their model, then changes
+  no thread here works on, then Whombat's own work); a ring under *Checking* or *Joining* fills as a change's parts pass,
+  a caught problem runs back amber, and joined work runs into the release, with Beta, the phone apps and Production at
+  the right. A council sits on its lead's lane as its elders' faces. On top the assistant says how things are, beside
+  the most pressing thing that needs the person (`needsOf`: a thread's question, a stopped release, an app that didn't
+  publish, last night's failed check). Under the ground each machine has a room with its hour, and a root from each check
+  that runs on it. A tap tells more in the rooms' place (`FlowsStory`) for a minute: a thread's half hour, a council at
+  its table, a model's hour, the needs. The moving lines are one HiDPI `<canvas>` (`FlowsCanvas`) with a display-paced
+  loop of up to 60 frames a second that stops while nothing flows; each line keeps its motion between views
+  (`flowsMotion.ts`), so a new view never makes it jump. Everything still is SVG, which is also what shows under reduced
+  motion and while editing. A feed without `changes` is read as changes from its tests and its land (`withChanges`).
 
 The web and phone share recovery orchestration in `packages/client/src/managed/recovery-ceremony.ts`: identity
 checks before secrets, enrollment over the pinned session, record creation, error mapping and session cleanup.

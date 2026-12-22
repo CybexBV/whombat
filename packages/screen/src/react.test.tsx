@@ -15,7 +15,6 @@ import {
   FIXTURE_FLOWS_VIEW_LOCKED,
   FIXTURE_FLOWS_VIEW_OLDER,
   FIXTURE_FLOWS_VIEW_PIPELINE,
-  FIXTURE_FLOWS_VIEW_QUIET,
   FIXTURE_FLOWS_VIEW_STILL,
   FIXTURE_FLOWS_VIEW_WHOMBAT,
   FIXTURE_LIMITS_VIEWS,
@@ -32,7 +31,7 @@ import { HomeControlStore } from './homeControl';
 import { HomeSceneStore } from './homeScenes';
 import { AttentionModal, EnvProvider, Screen, type ScreenProps, WidgetPreview, WidgetView } from './react';
 import type { DeskFlowsView, DeskGrid, DeskHomeboxView, DeskWidget } from './types';
-import { fillWords, SCREEN_WORDS, screenWords } from './words';
+import { SCREEN_WORDS, screenWords } from './words';
 
 const draw = (grid: DeskGrid, more: Partial<ScreenProps> = {}) =>
   renderToStaticMarkup(
@@ -806,262 +805,124 @@ describe('the Software page', () => {
         />
       </EnvProvider>,
     );
-  /** The streams drawn from a maker, and where they go. */
-  const ribbons = (html: string, maker: string) =>
-    [...html.matchAll(new RegExp(`data-from="${maker}" data-to="([^"]+)"`, 'g'))].map((m) => m[1]);
+  const words = SCREEN_WORDS.flows;
+  const SHIP = FIXTURE_FLOWS_VIEW.ship as NonNullable<DeskFlowsView['ship']>;
+  /** One lane's own HTML. */
+  const lane = (html: string, key: string) =>
+    html.slice(html.indexOf(`data-lane="${key}"`)).split('data-lane=')[1] ?? '';
+  /** Where the lines drawn from a node go. */
+  const from = (html: string, node: string) =>
+    [...html.matchAll(new RegExp(`data-from="${node}" data-to="([^"]+)"`, 'g'))].map((m) => m[1]).sort();
 
-  it('draws the makers, the threads at work, Whombat, the council, builds and wide servers', () => {
+  it('draws the journey: the models, the work, what is out, and the machines under it', () => {
     const html = page(FIXTURE_FLOWS_VIEW, { pictures: true });
-    // One fact from each part of the page: the makers, the threads, the top line and the newest event, the
-    // council, the changes on their way, the releases and apps, and the machines.
-    for (const words of [
-      'Claude',
+    for (const text of [
+      'Seven at work, one waits for you',
       '1,174',
       '179 % of 300 % left this week',
       'Finance books receipts from mail',
-      '>Waits for you<',
-      '3 more at work',
+      '2 of 3 parts',
       'Sorting receipts from mail',
-      'House wave 5: room list',
-      'Round 2 of 4',
-      '4 changes · 1 being fixed',
-      'House wave 6: room screens',
-      '27 Oct · no. 3',
-      'Building for TestFlight',
-      '03:12',
+      'keep the old image',
+      '46 today, 18 caught',
+      'Next: 27 Oct · no. 4',
+      'With “House wave 5: room list”',
+      '3.235.0',
+      '26 Oct · no. 2',
       'the-falcon',
-      '68 of 186 GB',
-      '8 threads at work · 11 helpers',
+      '8 threads at work, 11 helpers',
+      // Branches as people say them, without their `t3/`.
+      'Checking finance-receipts',
     ])
-      expect(html, words).toContain(words);
-    // Branches as people say them, without their `t3/`.
-    expect(html).toContain('finance-receipts');
-    // A page of its own: no card around it, 1:1 native on the box's 1240 × 724 widget.
+      expect(html, text).toContain(text);
+    // A page of its own: 1:1 native on the box's 1240 × 724 widget.
     expect(html).toContain('data-view="flows"');
     expect(html).toContain('scale(1)');
-    // The elders sit in their makers' order: Claude's, ChatGPT's, Gemini's.
-    const order = ['weaver-thinking', 'tinker-agrees', 'scholar-thinking'].map((p) =>
-      html.indexOf(`/art/${p}.webp`),
-    );
-    expect(order.every((at) => at > 0)).toBe(true);
-    expect([...order].sort((a, b) => a - b)).toEqual(order);
-    expect(html).toContain('/art/room.webp');
+    // Each check's ring has as many parts as it checks.
+    expect(html).toContain('data-ring="check" data-parts="3"');
+    expect(html).toContain('data-ring="join" data-parts="5"');
   });
 
-  it('runs a pure left-to-right stream from each maker to the work its tokens flow into', () => {
+  it('runs the tokens into the lanes, and nothing into work that doesn’t move', () => {
     const html = page(FIXTURE_FLOWS_VIEW);
-    const row = (id: string) => `row:${id}`;
-    // Into its threads, into the Council Chamber, and into the Whombat card (merging Whombat + Elsewhere).
-    expect(ribbons(html, 'claude').sort()).toEqual(
-      [row('th_finance'), row('th_house6'), row('th_council'), 'council', 'whombat'].sort(),
-    );
-    expect(ribbons(html, 'openai')).toEqual([row('th_notes')]);
-    // The Gemini helper's tokens flow into its Claude thread's card, and Neon's into the Council Chamber.
-    expect(ribbons(html, 'gemini').sort()).toEqual(['council', row('th_house6')].sort());
-    // The thread waiting for its person keeps its card, without a stream.
-    expect(html).toContain('data-thread="th_installer"');
-    // Without the paintings the room is plain.
-    expect(html).not.toContain('<img');
-  });
-
-  it('gives work that doesn’t move no stream, and draws none at all when nothing flows', () => {
-    const quiet = page(FIXTURE_FLOWS_VIEW_QUIET);
-    expect(ribbons(quiet, 'claude')).toHaveLength(4);
-    expect(quiet).not.toContain('data-to="row:th_installer"');
+    expect(from(html, 'maker:openai')).toEqual(['row:th_notes']);
+    expect(from(html, 'maker:gemini')).toEqual(['row:th_council', 'row:th_house6']);
+    expect(html).toContain('data-lane="row:th_installer"');
+    expect(html).not.toContain('data-to="row:th_installer"');
     const still = page(FIXTURE_FLOWS_VIEW_STILL);
-    expect(still).not.toContain('data-from=');
-    expect(still).not.toContain('data-sink=');
-    expect(still).not.toContain('data-fed=');
-    // Calm state shows the Done today panel.
+    expect(still).not.toContain('data-from="maker:');
+    // Nothing at work: what was finished today.
     expect(still).toContain('Hosts guide in plain English');
+    expect(from(page(FIXTURE_FLOWS_VIEW_WHOMBAT), 'maker:claude')).toEqual(['whombat']);
+    expect(from(page(FIXTURE_FLOWS_VIEW_OLDER), 'maker:openai')).toEqual(['row:th_notes']);
   });
 
-  it('shows Whombat and Elsewhere flow badges only while tokens flow there, with live rate', () => {
+  it('says what each lane does: its work, its change, or that it waits', () => {
     const html = page(FIXTURE_FLOWS_VIEW);
-    expect(html).toContain('data-sink="whombat"');
-    expect(html).toContain('data-sink="elsewhere"');
-    expect(html).toContain(SCREEN_WORDS.flows.elsewhere);
-    expect(html).toContain('126');
-    const own = page(FIXTURE_FLOWS_VIEW_WHOMBAT);
-    expect(ribbons(own, 'claude')).toEqual(['whombat']);
-    expect(own).not.toContain('data-sink="elsewhere"');
+    expect(lane(html, 'row:th_finance')).toContain(words.change.joining);
+    expect(lane(html, 'row:th_notes')).toContain(words.change.chipFixing);
+    expect(lane(html, 'row:th_notes')).toContain('data-tone="warn"');
+    expect(html).toContain(words.lane.caught);
+    expect(lane(html, 'row:th_installer')).toContain(words.thread.waiting);
+    const writing = page({ ...FIXTURE_FLOWS_VIEW, ship: { ...SHIP, changes: [] } });
+    expect(lane(writing, 'row:th_house6')).toContain(words.doing.editing);
+    expect(lane(writing, 'row:th_notes')).toContain('Screen checks failed');
   });
 
-  it('shares each maker’s tokens over its work itself for an older runtime', () => {
-    const html = page(FIXTURE_FLOWS_VIEW_OLDER);
-    expect(ribbons(html, 'claude')).toHaveLength(5);
-    expect(ribbons(html, 'openai')).toEqual(['row:th_notes']);
-    expect(ribbons(html, 'gemini')).toEqual(['council']);
-    const quiet = page({
-      ...FIXTURE_FLOWS_VIEW_OLDER,
-      makers: FIXTURE_FLOWS_VIEW_OLDER.makers.map((m) =>
-        m.id === 'claude' ? { ...m, to: m.to?.filter((o) => o.to !== 'code') } : { ...m, rate: 0, to: [] },
-      ),
-    });
-    expect(ribbons(quiet, 'openai')).toEqual([]);
-    expect(ribbons(quiet, 'gemini')).toEqual([]);
-    expect(ribbons(quiet, 'claude')).toEqual(['whombat']);
-    const unmeasured = page({
-      ...FIXTURE_FLOWS_VIEW_OLDER,
-      makers: FIXTURE_FLOWS_VIEW_OLDER.makers.map(({ rate: _rate, to: _to, ...m }) => m),
-    });
-    expect(ribbons(unmeasured, 'openai')).toEqual(['row:th_notes']);
-    expect(ribbons(unmeasured, 'gemini')).toEqual(['council']);
-    const away = page({
-      ...FIXTURE_FLOWS_VIEW_OLDER,
-      threads: FIXTURE_FLOWS_VIEW_OLDER.threads.filter((t) => t.who !== 'openai'),
-    });
-    expect(ribbons(away, 'openai')).toEqual([]);
-    // Elsewhere tokens show their quiet pill without falsely streaming into or lighting up the Whombat card.
-    const onlyElsewhere = page({
-      ...FIXTURE_FLOWS_VIEW,
-      whombat: undefined,
-      sinks: { whombat: [], elsewhere: [{ from: 'openai', rate: 49.5 }] },
-    });
-    expect(ribbons(onlyElsewhere, 'openai')).toEqual(['row:th_notes']);
-    expect(onlyElsewhere).toContain('data-sink="elsewhere"');
-    expect(onlyElsewhere).not.toMatch(/data-whombat=""[^>]*data-fed=/);
-  });
-
-  it('draws a maker’s subscriptions as one bar of what is left of them all this week', () => {
-    const bar = (html: string, maker: string) =>
-      new RegExp(`data-maker="${maker}"[^]*?data-tone="(\\w+)"[^]*?<i style="width:([0-9.]+)%"`)
-        .exec(html)
-        ?.slice(1);
-    const html = page(FIXTURE_FLOWS_VIEW);
-    expect(html).toContain('154 % left');
-    expect(html).toContain('92 % left');
-    const older = page({
-      ...FIXTURE_FLOWS_VIEW,
-      makers: FIXTURE_FLOWS_VIEW.makers.map(({ week: _week, ...m }) => m),
-    });
-    expect(older).toContain('179 % of 300 % left this week');
-    const low = page({
-      ...FIXTURE_FLOWS_VIEW,
-      makers: FIXTURE_FLOWS_VIEW.makers.map((m) =>
-        m.id === 'claude' ? { ...m, week: { left: 0, of: 3, tone: 'bad' as const } } : m,
-      ),
-    });
-    expect(bar(low, 'claude')).toEqual(['bad', '0']);
-    expect(low).toContain('0 % of 300 % left this week');
-  });
-
-  it('keeps the council on its bench, resting, while none sits', () => {
-    const html = page({ ...FIXTURE_FLOWS_VIEW, council: undefined }, { pictures: true });
-    expect(html).toContain(SCREEN_WORDS.flows.noCouncil);
-    // Each maker's elder in its colours, in the makers' order: Claude's, ChatGPT's, Gemini's.
-    const order = ['weaver', 'tinker', 'scholar'].map((e) => html.indexOf(`/art/${e}-resting.webp`));
+  it('sits a council on its lead’s lane, its elders in their makers’ order, and shows none while none sits', () => {
+    const html = page(FIXTURE_FLOWS_VIEW, { pictures: true });
+    const lead = lane(html, 'row:th_council');
+    expect(lead).toContain('round 2 of 4');
+    const order = ['weaver-thinking', 'tinker-agrees', 'scholar-thinking'].map((p) =>
+      lead.indexOf(`/art/${p}.webp`),
+    );
     expect(order.every((at) => at > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
-    expect(html.match(new RegExp(SCREEN_WORDS.flows.pose.resting, 'g'))).toHaveLength(4);
+    expect(page({ ...FIXTURE_FLOWS_VIEW, council: undefined }, { pictures: true })).not.toContain('/art/');
+    // Without the paintings each elder is its maker's mark.
+    expect(page(FIXTURE_FLOWS_VIEW)).not.toContain('<img');
   });
 
-  it('lights what is at work and dims what is quiet', () => {
-    const html = page(FIXTURE_FLOWS_VIEW_QUIET);
-    expect(html).toMatch(/data-maker="claude" data-live="true"/);
-    expect(html).toMatch(/data-maker="openai" data-idle="true"/);
-    // Three threads and Whombat take Claude's tokens; the quiet thread isn't lit.
-    expect(html.match(/data-fed="claude"/g)).toHaveLength(4);
-    expect(html.match(/data-tone="live"/g)?.length).toBeGreaterThanOrEqual(1);
-    expect(html).toContain(SCREEN_WORDS.flows.way.one);
-  });
-
-  it('draws the tests, the land and CI for a builds feed without the changes on their way', () => {
-    const html = page(FIXTURE_FLOWS_VIEW_PIPELINE);
-    const words = SCREEN_WORDS.flows;
-    for (const text of [words.ship, words.land, '+3 waiting', '“finance-receipts” is joining', 'Mac Studio'])
-      expect(html).toContain(text);
-    expect(html).not.toContain(words.way.title);
-    // A failed test run is red there, as it always was.
-    const failed = page({
-      ...FIXTURE_FLOWS_VIEW_PIPELINE,
-      ship: {
-        ...(FIXTURE_FLOWS_VIEW_PIPELINE.ship as NonNullable<DeskFlowsView['ship']>),
-        tests: [{ label: 'thetitan', what: 't3/x', state: 'failed' }],
-      },
-    });
-    expect(failed).toContain('data-alert="bad"');
-  });
-
-  it('keeps red for what needs people: a problem a check caught is amber', () => {
-    const ship = FIXTURE_FLOWS_VIEW.ship as NonNullable<DeskFlowsView['ship']>;
-    const caught = page({
-      ...FIXTURE_FLOWS_VIEW,
-      news: { kind: 'failed', at: ship.release.beta?.at ?? '', what: 'A' },
-    });
+  it('keeps red for what needs people, and says it at the top', () => {
+    const caught = page(FIXTURE_FLOWS_VIEW);
     expect(caught).not.toContain('data-alert="bad"');
-    expect(caught).toMatch(/data-news="failed" data-tone="warn"/);
-    expect(caught).toContain('data-tone="fix" data-change="c_notes00000"');
-    const stopped = page({
-      ...FIXTURE_FLOWS_VIEW,
-      ship: {
-        ...ship,
-        release: { ...ship.release, candidate: { label: 'r', state: 'failed', at: ship.release.beta?.at } },
-      },
-    });
-    expect(stopped).toContain('data-alert="bad"');
-    expect(stopped).toContain(SCREEN_WORDS.flows.release.stoppedTitle);
-    const night = page({ ...FIXTURE_FLOWS_VIEW, ship: { ...ship, night: { state: 'failed', others: 2 } } });
+    expect(caught).toContain('data-need="row:th_installer"');
+    const calm = { ...FIXTURE_FLOWS_VIEW, threads: [] };
+    const night = page({ ...calm, ship: { ...SHIP, night: { state: 'failed' } } });
     expect(night).toContain('data-alert="bad"');
-    expect(night).toContain(SCREEN_WORDS.flows.night.failed);
-    expect(night).toContain(fillWords(SCREEN_WORDS.flows.night.othersMany, { n: 2 }));
-  });
-
-  it('shows on each thread’s card how its change is getting on', () => {
-    const html = page(FIXTURE_FLOWS_VIEW);
-    const card = (id: string) =>
-      html.slice(html.indexOf(`data-thread="${id}"`)).split('data-thread=')[1] ?? '';
-    expect(card('th_notes')).toContain(SCREEN_WORDS.flows.change.chipFixing);
-    expect(card('th_finance')).toContain(SCREEN_WORDS.flows.change.joining);
-    // A thread without a change keeps its last step.
-    expect(card('th_installer')).toContain('keep the old image');
-    expect(card('th_installer')).not.toContain('data-chip');
+    expect(night).toContain(words.night.failed);
+    const stopped = page({
+      ...calm,
+      ship: { ...SHIP, release: { ...SHIP.release, candidate: { label: 'r', state: 'failed' } } },
+    });
+    expect(stopped).toContain(words.need.stopped);
+    expect(stopped).toContain('data-release="bad"');
   });
 
   it('draws what a locked screen leaves: the flows and the states, not what the work is about', () => {
     const html = page(FIXTURE_FLOWS_VIEW_LOCKED);
-    const hidden = new RegExp(SCREEN_WORDS.locked.hidden, 'g');
-    expect(html.match(hidden)).toHaveLength(FIXTURE_FLOWS_VIEW.threads.length + 1);
     const open = FIXTURE_FLOWS_VIEW;
-    for (const t of open.threads) if (t.step) expect(html).not.toContain(t.step);
-    for (const branch of open.ship?.land.queue ?? []) expect(html).not.toContain(branch);
+    for (const t of open.threads) {
+      expect(html).not.toContain(t.title);
+      if (t.step) expect(html).not.toContain(t.step);
+    }
     for (const c of open.ship?.changes ?? []) if (c.title) expect(html).not.toContain(c.title);
-    expect(html).toContain(SCREEN_WORDS.flows.change.hidden);
+    for (const branch of open.ship?.land.queue ?? []) expect(html).not.toContain(branch);
     expect(html).not.toContain('Sorting receipts from mail');
-    expect(html.match(/data-thread=/g)).toHaveLength(open.threads.length);
-    expect(html.match(/data-from=/g)?.length).toBe(page(open).match(/data-from=/g)?.length);
-    // Delivery, fix-loop and release streams, plus the council-lead highlight, stay intact on a locked screen.
-    expect(html.match(/data-way-stream=/g)?.length).toBe(page(open).match(/data-way-stream=/g)?.length);
-    expect(html).toContain('data-council-lead="warn"');
+    expect(html).toContain(SCREEN_WORDS.locked.hidden);
+    const lines = (h: string) => h.match(/data-stream=/g)?.length;
+    expect(lines(html)).toBe(lines(page(open)));
   });
 
-  it('draws right-hand delivery, fix-loop and vertical release streams and links the council lead with glow and seat dots', () => {
-    const html = page(FIXTURE_FLOWS_VIEW);
-    expect(html).not.toContain('data-way-stream="counsel"');
-    expect(html).toContain('data-council-lead="warn"');
-    expect(html).toContain('data-seat-pose="thinking"');
-    expect(html).toContain('data-seat-pose="agrees"');
-    expect(html).toContain('data-way-stream="join"');
-    expect(html).toContain('data-way-stream="fix"');
-    expect(html).toContain('data-way-stream="release"');
-    expect(html).toContain('data-way-stream="app"');
-    expect(html).toContain('data-junction="check-join"');
-    expect(html).toContain('data-junction="join-release"');
-    // Quiet fixture has a 3-part check that renders part ticks on its active segment.
-    const quiet = page(FIXTURE_FLOWS_VIEW_QUIET);
-    expect(quiet).toContain('data-ticks="3"');
-    // Still fixture draws no delivery streams at all.
-    const still = page(FIXTURE_FLOWS_VIEW_STILL);
-    expect(still).not.toContain('data-way-stream=');
-    // Settings preview renders no buttons anywhere in On its way either.
-    const preview = draw(FIXTURE_SOFTWARE_GRID, { width: 1280, height: 800, editing: true });
-    expect(preview).not.toContain('<button');
+  it('draws a feed that names no changes from its tests and its land', () => {
+    const html = page(FIXTURE_FLOWS_VIEW_PIPELINE);
+    expect(html).toContain('data-ring="join"');
+    expect(html).toContain('finance-receipts');
   });
 
   it('says what isn’t connected, and what doesn’t answer just now', () => {
-    const words = SCREEN_WORDS.flows;
     const empty = page(FIXTURE_FLOWS_VIEW_EMPTY);
-    for (const note of [words.missing.models, words.missing.code, words.missing.builds, words.noCouncil])
+    for (const note of [words.missing.models, words.missing.code, words.missing.builds, words.machines.none])
       expect(empty).toContain(note);
     const down = page(FIXTURE_FLOWS_VIEW_DOWN);
     expect(down).toContain(words.down.models);
@@ -1072,146 +933,20 @@ describe('the Software page', () => {
 
   it('speaks Dutch', () => {
     const html = page(FIXTURE_FLOWS_VIEW, { locale: 'nl-NL' });
-    const words = screenWords('nl-NL').flows;
-    for (const text of [
-      words.machine.atWork,
-      `>${words.thread.waiting}<`,
-      '>12 min<',
-      '1.174',
-      'Ronde 2',
-      words.pose.agrees,
-    ])
+    for (const text of ['Zeven aan het werk', '1.174', 'ronde 2', screenWords('nl-NL').flows.zone.joining])
       expect(html).toContain(text);
   });
 
-  it('turns each server card into a button when the host handles onServer, and leaves it plain while editing', () => {
-    const interactive = draw(FIXTURE_SOFTWARE_GRID, {
-      width: 1280,
-      height: 800,
-      onServer: () => {},
-    });
-    expect(interactive).toContain('aria-label="the-falcon"');
-    expect(interactive).toContain('aria-label="thetitan"');
-    const editing = draw(FIXTURE_SOFTWARE_GRID, {
-      width: 1280,
-      height: 800,
-      editing: true,
-      onServer: () => {},
-    });
-    expect(editing).not.toContain('aria-label="the-falcon"');
-    // It fills the box's screen as a page of its own.
-    const plain = draw(FIXTURE_SOFTWARE_GRID, { width: 1280, height: 800 });
-    expect(plain).toContain('data-widget="w_software"');
-    expect(plain).toContain('Finance books receipts from mail');
-    expect(plain).not.toContain('aria-label="the-falcon"');
-  });
-
-  it('renders council switcher, project, tok/s, per-seat timer, wrapping consensus and resting summary', () => {
-    const active: DeskFlowsView = {
-      ...FIXTURE_FLOWS_VIEW,
-      council: {
-        topic: 'Dusty - Hunt for bugs',
-        project: 'acme-app',
-        thread: 't_plan000001',
-        round: 4,
-        since: '2026-10-27T14:24:00Z',
-        seats: [
-          { name: 'Opus', model: 'Opus 5.5', who: 'claude', elder: 'weaver', pose: 'agrees', score: 9 },
-          { name: 'Sol', model: 'GPT-6.2 Sol', who: 'openai', elder: 'tinker', pose: 'doubts', score: 7 },
-          {
-            name: 'Neon',
-            model: 'Gemini 4 Neon',
-            who: 'gemini',
-            elder: 'scholar',
-            pose: 'thinking',
-            since: '2026-10-27T14:29:00Z',
-          },
-        ],
-        inflow: [{ from: 'gemini', rate: 35 }],
-      },
-      councils: [
-        {
-          topic: 'Dusty - Hunt for bugs',
-          project: 'acme-app',
-          thread: 'th_council',
-          round: 4,
-          since: '2026-10-27T14:24:00Z',
-          seats: [
-            { name: 'Opus', model: 'Opus 5.5', who: 'claude', elder: 'weaver', pose: 'agrees', score: 9 },
-            { name: 'Sol', model: 'GPT-6.2 Sol', who: 'openai', elder: 'tinker', pose: 'doubts', score: 7 },
-            {
-              name: 'Neon',
-              model: 'Gemini 4 Neon',
-              who: 'gemini',
-              elder: 'scholar',
-              pose: 'thinking',
-              since: '2026-10-27T14:29:00Z',
-            },
-          ],
-          inflow: [{ from: 'gemini', rate: 35 }],
-        },
-        {
-          topic: 'Release prep',
-          project: 'Whombat',
-          thread: 'th_notes',
-          round: 2,
-          wrapping: true,
-          seats: [
-            { name: 'Opus', model: 'Opus 5.5', who: 'claude', elder: 'weaver', pose: 'agrees', score: 9 },
-          ],
-        },
-      ],
-    };
-    const html = page(active);
-    expect(html).toContain('1/2 ▾');
-    expect(html).toContain('Council 1/2');
-    expect(html).toContain('Council 2/2');
-    expect(html).toContain('data-council-other=""');
-    expect(html).toContain('data-seat-pose="doubts"');
-    expect(html).toContain('acme-app');
-    expect(html).toContain('35 tok/s');
-    expect(html).toContain('9/10');
-    expect(html).toContain('7/10');
-    expect(html).toContain('3m');
-    // Singular Dutch form when 1 elder is thinking.
-    expect(page(active, { locale: 'nl-NL' })).toContain('1 denkt na');
-
-    const wrapping = page({
-      ...FIXTURE_FLOWS_VIEW,
-      council: {
-        topic: 'Release prep',
-        project: 'Whombat',
-        thread: 'th_council',
-        round: 2,
-        wrapping: true,
-        seats: [
-          { name: 'Opus', model: 'Opus 5.5', who: 'claude', elder: 'weaver', pose: 'agrees', score: 9 },
-          { name: 'Sol', model: 'GPT-6.2 Sol', who: 'openai', elder: 'tinker', pose: 'agrees', score: 9 },
-        ],
-      },
-    });
-    expect(wrapping).toContain('data-consensus="ok"');
-    expect(wrapping).toContain('data-council-lead="ok"');
-    expect(wrapping).toContain(SCREEN_WORDS.flows.wrapping);
-    expect(wrapping).toContain(SCREEN_WORDS.flows.allAgreed);
-
-    const resting = page({
-      ...FIXTURE_FLOWS_VIEW,
-      council: undefined,
-      councilsToday: 4,
-      councilLast: {
-        topic: 'Prompt badges',
-        at: '2026-10-27T14:20:00Z',
-        agreed: true,
-        scores: [
-          { who: 'claude', score: 9 },
-          { who: 'openai', score: 9 },
-          { who: 'gemini', score: 8 },
-        ],
-      },
-    });
-    expect(resting).toContain('4 today');
-    expect(resting).toContain('Prompt badges');
-    expect(resting).toContain(SCREEN_WORDS.flows.allAgreed);
+  it('answers taps on its work and its machines where it fills the screen, and none while it is edited', () => {
+    const size = { width: 1280, height: 800 };
+    const plain = draw(FIXTURE_SOFTWARE_GRID, { ...size, onServer: () => {} });
+    expect(plain).toMatch(/<button[^>]*data-lane="row:th_finance"/);
+    expect(plain).toContain('aria-label="the-falcon"');
+    // Nothing over the page opens it big: it already has the whole screen.
+    expect(plain).not.toMatch(/<button[^>]*aria-label="Software"/);
+    expect(draw(FIXTURE_SOFTWARE_GRID, size)).not.toContain('aria-label="the-falcon"');
+    expect(draw(FIXTURE_SOFTWARE_GRID, { ...size, editing: true, onServer: () => {} })).not.toContain(
+      '<button',
+    );
   });
 });

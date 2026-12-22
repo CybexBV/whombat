@@ -1,16 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import {
-  cubicPoints,
-  type FlowStream,
-  streamIntensity,
-  streamsOf,
-  WAY_X0,
-  WAY_XT,
-  type WayStream,
-} from './flowsLayout';
+import { FIXTURE_FLOWS_VIEW } from './fixtures';
+import { lanesOf, type Stream, streamIntensity, streamSpeed, tokenStreamsOf } from './flowsLayout';
 import {
   advanceMotion,
-  advanceWayMotion,
   cometAt,
   FADE_SECONDS,
   framePacer,
@@ -18,19 +10,18 @@ import {
   type Shown,
   SPARKS,
   sparkAt,
-  streamSpeed,
   syncMotion,
-  syncWayMotion,
-  type WayShown,
-  wayCometAt,
 } from './flowsMotion';
 
+const [lane] = lanesOf({ ...FIXTURE_FLOWS_VIEW, ship: undefined }, []).lanes;
+
 /** One Claude stream into thread `t1` at `rate` tokens a second, its card's middle at `y`. */
-function stream(rate: number, y = 200): FlowStream {
-  const [s] = streamsOf(
+function stream(rate: number, y = 200): Stream {
+  if (!lane) throw new Error('no lane');
+  const [s] = tokenStreamsOf(
     [{ who: 'claude', to: 'row:t1', rate }],
-    () => 150,
-    () => ({ at: 'row:t1', kind: 'thread', y }),
+    { claude: 150, openai: 300, gemini: 450 },
+    [{ ...lane, key: 'row:t1', y }],
   );
   if (!s) throw new Error('no stream');
   return s;
@@ -126,7 +117,7 @@ describe('the Software page’s flow river in motion', () => {
     const shown = new Map<string, Shown>();
     syncMotion(shown, [stream(100)], true);
     expect(only(shown).alpha).toBe(1);
-    const other = { ...stream(100), key: 'openai|row:t1', who: 'openai' as const };
+    const other = { ...stream(100), key: 'openai|row:t1', colour: 'openai' as const };
     syncMotion(shown, [stream(100), other], false);
     expect(shown.get(other.key)?.alpha).toBe(0);
   });
@@ -176,56 +167,5 @@ describe('the flow river’s frames', () => {
       expect(pacer.due(ts, true)).toBe(true);
       expect(pacer.wait(ts + 0.5)).toBe(0);
     }
-  });
-});
-
-describe('the right-hand delivery river in motion', () => {
-  function wayStream(opts: { key?: string; comets?: 1 | 2; y1?: number; speed?: number } = {}): WayStream {
-    const [p0, p1, p2, p3] = cubicPoints(WAY_X0, 120, WAY_XT, opts.y1 ?? 160);
-    return {
-      key: opts.key ?? 'join|row:t1|change:c1',
-      kind: opts.comets === 2 ? 'join' : 'check',
-      tone: 'ok',
-      nodes: ['row:t1', 'change:c1'],
-      intensity: 0.78,
-      phase: 0.25,
-      comets: opts.comets ?? 1,
-      speed: opts.speed ?? 0.48,
-      p0,
-      p1,
-      p2,
-      p3,
-      d: `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y} ${p2.x} ${p2.y} ${p3.x} ${p3.y}`,
-    };
-  }
-
-  function runWay(shown: Map<string, WayShown>, seconds: number) {
-    let settled = false;
-    for (let i = 0; i < Math.round(seconds * 60); i++) settled = advanceWayMotion(shown, 1 / 60).settled;
-    return settled;
-  }
-
-  it('keeps comets steady across refreshes, glides when rows move, and fades in a second comet', () => {
-    const shown = new Map<string, WayShown>();
-    syncWayMotion(shown, [wayStream({ comets: 1, y1: 160 })], true);
-    runWay(shown, 4);
-    const e = [...shown.values()][0];
-    if (!e) throw new Error('expected way stream');
-    const before = wayCometAt(e, 0);
-    const y0 = e.pts[3].y;
-
-    expect(syncWayMotion(shown, [wayStream({ comets: 2, y1: 213 })], false)).toBe(true);
-    expect(wayCometAt(e, 0)).toBe(before);
-    advanceWayMotion(shown, 1 / 60);
-    expect(e.pts[3].y).toBeGreaterThan(y0);
-    expect(e.pts[3].y).toBeLessThan(y0 + 53);
-
-    expect(runWay(shown, 1.5)).toBe(true);
-    expect(e.pts[3].y).toBe(y0 + 53);
-    expect(e.second).toBe(1);
-
-    syncWayMotion(shown, [], false);
-    runWay(shown, FADE_SECONDS + 0.1);
-    expect(shown.size).toBe(0);
   });
 });

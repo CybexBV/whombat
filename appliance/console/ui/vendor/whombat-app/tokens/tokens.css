@@ -237,6 +237,20 @@
   --maker-claude: #c2643f;
   --maker-openai: #0e8c6c;
   --maker-gemini: #2a73db;
+  --car-paint: #cdbda9;
+  --car-paint-lo: #b9a792;
+  --car-paint-hi: #ddd0bf;
+  --car-glass: #4a4340;
+  --car-glass-hi: #6a625e;
+  --car-tyre: #2b2521;
+  --car-rim: #e9e1d5;
+  --car-well: #2b2521;
+  --car-cable: #453c35;
+  --car-wall: #fffdf9;
+  --car-lamp: #fff6e2;
+  --car-tail: #b4553f;
+  --car-cell: #6fcf97;
+  --car-cell-off: rgba(255, 255, 255, 0.13);
 }
 
 [data-theme="dark"] {
@@ -290,4 +304,18 @@
   --maker-claude: #d97757;
   --maker-openai: #10a37f;
   --maker-gemini: #3186ff;
+  --car-paint: #8d7d6b;
+  --car-paint-lo: #786957;
+  --car-paint-hi: #a39381;
+  --car-glass: #191512;
+  --car-glass-hi: #3a332d;
+  --car-tyre: #0f0d0b;
+  --car-rim: #8d8277;
+  --car-well: #14110e;
+  --car-cable: #5a4c40;
+  --car-wall: #37302a;
+  --car-lamp: #e9dcc4;
+  --car-tail: #c0634c;
+  --car-cell: #6fcf97;
+  --car-cell-off: rgba(255, 255, 255, 0.13);
 }
