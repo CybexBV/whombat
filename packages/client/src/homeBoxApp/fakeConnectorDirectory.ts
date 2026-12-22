@@ -1,12 +1,14 @@
 /** The catalogue works with an empty inventory. Only configured sources and real demo devices
  * create connections. Hue bridges are separate even when their driver shares one status. */
 import {
+  answerForMinor,
   type ConnectorConnection,
   type ConnectorRow,
   type ConnectorsDirectoryInput,
   type ConnectorsDirectoryOutput,
   type ConnectorsList,
   channelSetupRouteAllowed,
+  HOME_SOURCES_SETUP_MINOR,
   type HomeSources,
   type PushEndpointRow,
 } from '@whombat/home-api/v2';
@@ -21,6 +23,8 @@ interface Equipment {
   setup: ConnectorsList['setup'];
   sources(): HomeSources;
   endpoints(person: { person: string; name: string }): PushEndpointRow[];
+  connections(): ConnectorConnection[];
+  onvif: boolean;
   hue: ReturnType<typeof createFakeHueGuide>;
   signed: ReturnType<typeof createFakeSignedConnector>;
 }
@@ -154,6 +158,7 @@ function connections(home: Equipment, actor?: ConnectorActor) {
         deviceIds: [e.device],
       });
     }
+    result.push(...home.connections());
   }
   return result;
 }
@@ -164,7 +169,7 @@ export function createFakeConnectorDirectory(home: Equipment) {
     const configured = connections(home);
     const connectors: ConnectorRow[] = [];
     for (const { maker, id, brand, title } of MADE_UP_FAMILIES) {
-      if (maker === 'mqtt' || maker === 'esphome') continue;
+      if (maker === 'mqtt' || maker === 'esphome' || maker === 'connector') continue;
       const targets = configured.filter((c) => c.family === id);
       const degraded = targets.find((c) => c.state === 'degraded');
       connectors.push({
@@ -188,15 +193,20 @@ export function createFakeConnectorDirectory(home: Equipment) {
   }
 
   function directory({ after }: ConnectorsDirectoryInput, actor: ConnectorActor): ConnectorsDirectoryOutput {
-    const rows = [...MADE_UP_FAMILIES, home.signed.family(), ...connections(home, actor)];
+    const families = MADE_UP_FAMILIES.filter((f) => f.id !== 'c-onvif' || home.onvif);
+    const rows = [...families, home.signed.family(), ...connections(home, actor)];
     const start = after ? Number(after.slice(1)) : 0;
     const page = rows.slice(start, start + 64);
-    return {
+    const answer = {
       families: page.filter((r) => 'origin' in r),
       connections: page.filter((r) => 'family' in r),
       pending: home.setup?.hue ? home.hue.pending(actor.person) : [],
       next: start + page.length < rows.length ? `o${start + page.length}` : null,
     };
+    // A box without the setup lists what an older one does.
+    return home.setup?.connections
+      ? answer
+      : answerForMinor('connectors.directory', answer, HOME_SOURCES_SETUP_MINOR - 1);
   }
   return { list, directory };
 }

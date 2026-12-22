@@ -14,6 +14,7 @@ import type { HomeLiveMessage, MoveAi, MoveAiLive } from '@whombat/home-api/v2';
 import type { HomeLiveEvent } from '../homeBox/v2/session';
 import { applyHomeBoxMessage } from '../query/homeBox';
 import { QUERY_ROOT } from '../query/keys';
+import { accessStateChanged } from './accessCache';
 import { chargerStateChanged } from './chargerCache';
 import { patchDashboardReadings } from './dashboardsCache';
 import { patchFavouriteReadings } from './quickAccessCache';
@@ -71,7 +72,15 @@ const CONNECTOR_CALLS = ['connectors', 'connectors.repair'] as const;
 const SETUP_CALLS = {
   'devices.channels': ['devices', 'rules'],
   'push.setup': ['devices', 'discovery', 'connectors'],
+  // What the owner connects in the app, the weather and what may start a routine (2.60).
+  'connections.setup': ['connectors', 'devices', 'discovery'],
+  'weather.setup': ['settings', 'dashboards', 'devices'],
+  'events.setup': ['rules', 'connectors', 'people', 'presence'],
 } as const;
+
+/** What a gate, garage door or lock that moved changes (2.55), and what setting one up or a right changes besides. */
+const ACCESS_MOVED_CALLS = ['access', 'access.history'] as const;
+const ACCESS_CALLS = [...ACCESS_MOVED_CALLS, 'access.setup', 'access.rights'] as const;
 
 function readAgain(qc: QueryClient, call: string): void {
   void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox', { call }] });
@@ -109,6 +118,8 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
       patchDashboardReadings(qc, message.changes);
       // From 2.52 a charger's own answer follows its state: a car plugged in, a charge that began or stopped.
       if (chargerStateChanged(qc, message.changes)) readAgain(qc, 'charger');
+      // From 2.55 a gate, garage door or lock that moved: who asked, what may be asked now and what happened.
+      if (accessStateChanged(qc, message.changes)) for (const call of ACCESS_MOVED_CALLS) readAgain(qc, call);
       return applyHomeBoxMessage(qc, message);
     case 'compare':
     case 'box':
@@ -120,6 +131,9 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
       readAgain(qc, 'targets.shared');
       readAgain(qc, 'plans');
       readAgain(qc, 'charger');
+      readAgain(qc, 'access');
+      readAgain(qc, 'energy.setup');
+      readAgain(qc, 'energy.now');
       readAgain(qc, 'migration.status');
       return applyHomeBoxMessage(qc, message);
     case 'changed': {
@@ -225,6 +239,15 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
           part === 'you'
         )
           readAgain(qc, 'charger');
+        // Doors and gates (2.55): moved, set up or shared out; their names and rooms; who this person is here.
+        if (part === 'access') for (const call of ACCESS_CALLS) readAgain(qc, call);
+        else if (part === 'devices' || part === 'rooms' || part === 'you' || part === 'people')
+          for (const call of ACCESS_CALLS) if (call !== 'access.history') readAgain(qc, call);
+        // What Home does with the energy (2.56): its setup, the equipment it uses, the automation that turns it on.
+        if (part === 'settings' || part === 'devices' || part === 'rules' || part === 'you') {
+          readAgain(qc, 'energy.setup');
+          readAgain(qc, 'energy.now');
+        }
         // Media players and displays (2.35): their state reaches their devices' values and `changed` devices; what a
         // person may ask follows their role. A review follows the steps, the players' rooms and identities.
         if (part === 'devices' || part === 'rooms' || part === 'you' || part === 'settings')

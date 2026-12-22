@@ -4,10 +4,13 @@ import type { ByteStream } from '@whombat/secure-channel';
 import type { FakeMigration } from '../homeBox/fakeMigration';
 import type { FakeConnectorOptions } from './fakeConnectorBox';
 import type { FakeHomeRemoteHelp } from './fakeRemoteHelp';
+import type { FakeSourcesOptions } from './fakeSetupCalls';
 import type { FakeWorldHome } from './fakeWorld';
 
 export interface FakeWorldHomeBoxOptions {
   connectors?: FakeConnectorOptions;
+  /** What the owner set up in the app at the start (2.60); a home that isn't new has some of each. */
+  sources?: FakeSourcesOptions;
   /** The record as the fake world keeps it. */
   home: FakeWorldHome;
   /** Its public key (hex), which its seed makes: the record names the key by its PeerId only. */

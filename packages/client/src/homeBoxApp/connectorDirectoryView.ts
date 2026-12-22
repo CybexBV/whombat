@@ -6,6 +6,7 @@ import {
   HueBridgeId,
   roleMay,
 } from '@whombat/home-api/v2';
+import { connectionFamilyOf } from './connectionsSetup';
 import { type ConnectorDirectoryAction, directoryActions } from './connectorDirectoryActions';
 import type { ConnectorDirectoryData, ConnectorDirectoryPending } from './connectorDirectoryRead';
 import {
@@ -49,6 +50,12 @@ export interface ConnectorDirectoryFamily extends DirectoryEntry, ReturnType<typ
   note: string | null;
   /** Older boxes have only aggregate counts. Never treat a stopped driver as a saved connection. */
   legacyDevices: number | null;
+}
+
+/** A family only this setup connects shows where the box can, so one a release doesn't have yet isn't there. */
+function here(data: ConnectorDirectoryData, entry: DirectoryEntry) {
+  const own = entry.maker === 'connector' ? connectionFamilyOf(entry.id) : null;
+  return !own || !data.connections || data.connections.limits.some((l) => l.family === own);
 }
 
 function entries(data: ConnectorDirectoryData) {
@@ -150,6 +157,8 @@ export function connectorDirectoryView(
     found,
     shortcuts,
     categories,
+    /** The owner's own connections (2.60): what came back from a backup, and an older file that didn't read. */
+    connections: null as ConnectorDirectoryData['connections'] | null,
     legacy: false,
     lastScanAt: null,
     canScan: false,
@@ -159,7 +168,7 @@ export function connectorDirectoryView(
   if (!data || !roleMay(data.role, 'admin') || data.api.major !== 2) return empty;
 
   const routes = directoryActions(data, locale);
-  const list = entries(data);
+  const list = entries(data).filter((entry) => here(data, entry));
   const active = new Map(list.map((f) => [f.id, f]));
   const setups: ConnectorDirectorySetup[] = [];
   if (routes.hue && active.get(HUE_FAMILY)?.family?.setup.includes('connectors.guide')) {
@@ -247,6 +256,7 @@ export function connectorDirectoryView(
   return {
     ...empty,
     shortcuts: routes.shortcuts(),
+    connections: data.connections ?? null,
     legacy: !data.directory,
     lastScanAt: data.discovery?.lastScanAt ?? null,
     canScan: routes.discover,
