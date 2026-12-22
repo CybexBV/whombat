@@ -103,7 +103,13 @@ export function LaneWords({
   );
   const props = {
     className: cx(f.lane, lined && f.laneLined, !!council && f.laneCouncil),
-    style: { left: WORDS_X, top: lane.y, width } as CSSProperties,
+    // Before a ring at Joining the time left stands on the name's line.
+    style: {
+      left: WORDS_X,
+      top: lane.y,
+      width,
+      '--name': lane.stop === 'join' ? `${width - 112}px` : '100%',
+    } as CSSProperties,
     'data-lane': lane.key,
     'data-thread': t?.id,
     'data-state': t?.state,
@@ -136,25 +142,29 @@ export function LaneAhead({
   const fw = words.flows;
   const c = lane.change;
   if (!c) return null;
-  const mark = (x: number, tone: 'ok' | 'warn', body: React.ReactNode) => (
+  // The way on from Joining turns off to the release right behind the ring: there its words stand before it.
+  const ring = lane.ringX ?? 0;
+  const beside: CSSProperties =
+    lane.stop === 'join' ? { right: FLOWS_STAGE.width - ring + 24 } : { left: ring + 22 };
+  const mark = (place: CSSProperties, tone: 'ok' | 'warn', body: React.ReactNode) => (
     <span
       className={f.eta}
-      style={{ left: x, top: lane.y - 15 }}
+      style={{ ...place, top: lane.y - 15 }}
       data-tone={tone}
       data-dim={dim || undefined}
     >
       {body}
     </span>
   );
-  if (beingFixed(c)) return mark(gateX(c) + 20, 'warn', fw.lane.caught);
+  if (beingFixed(c)) return mark({ left: gateX(c) + 20 }, 'warn', fw.lane.caught);
   if (lane.ringX === undefined) return null;
   return (
     <>
       {c.state === 'waiting'
-        ? mark(lane.ringX + 22, 'warn', fw.change.right.waiting)
+        ? mark(beside, 'warn', fw.change.right.waiting)
         : c.state === 'running' &&
           c.etaS !== undefined &&
-          mark(lane.ringX + 22, 'ok', <LiveEta baseS={c.etaS} at={at} still={env.editing} words={fw} />)}
+          mark(beside, 'ok', <LiveEta baseS={c.etaS} at={at} still={env.editing} words={fw} />)}
       {c.ships === false && lane.stop === 'check' && c.project && (
         <span
           className={f.then}
