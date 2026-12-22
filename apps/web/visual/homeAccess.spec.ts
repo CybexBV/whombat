@@ -1,0 +1,184 @@
+/**
+ * Gates, garage doors and locks on the made-up Home box (Home API 2.55): the room card, the device page, the
+ * confirmation, the owner's setup, the guided test and who may open them, light and dark, English at 1440 and Dutch at
+ * 390.
+ *
+ * There is no baseline: these check what a picture can't promise by itself. Nothing is wider than the screen, every
+ * control is a 44px target, and unknown never looks or reads like closed. The pictures go to `tmp/visual/home-access/`.
+ */
+import { resolve } from 'node:path';
+import type { Page } from '@playwright/test';
+import { homeAccessWords, homeBoxPath } from '@whombat/client/home-box-app';
+import { FAKE_GARAGE, FAKE_GATE, FAKE_HOME_BOX, FAKE_LOCK } from '@whombat/client/home-box-app/fake';
+import { expect, OUT, openApp, settle, THEMES, type Theme, test } from './support/harness';
+
+const SHOTS = resolve(OUT, 'home-access');
+const HOME = homeBoxPath(FAKE_HOME_BOX.key);
+const SCREENS = [
+  [1440, 'en'],
+  [390, 'nl'],
+] as const;
+type Lang = (typeof SCREENS)[number][1];
+
+test.describe.configure({ mode: 'parallel', timeout: 60_000 });
+
+async function open(page: Page, path: string, story: string, theme: Theme, width: number, lang: Lang) {
+  await page.addInitScript((told) => {
+    localStorage.setItem('whombat:fixture-homeboxes', 'owner');
+    localStorage.setItem('whombat:fixture-home-access', told);
+  }, story);
+  const at = `${HOME}${path}`;
+  await openApp(page, { path: `${at}${at.includes('?') ? '&' : '?'}lang=${lang}`, theme, width });
+}
+
+/** What is wider than the screen, or too small to press, in `scope`. */
+function inspect(page: Page, scope: string) {
+  return page.evaluate((scope) => {
+    const root = document.querySelector<HTMLElement>(scope);
+    if (!root) return ['nothing drawn'];
+    const found: string[] = [];
+    const name = (el: Element) => (el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 40);
+    if (document.documentElement.scrollWidth > window.innerWidth) found.push('the page scrolls sideways');
+    for (const el of root.querySelectorAll<HTMLElement>('button, select, a[href], label:has(input)')) {
+      const r = el.getBoundingClientRect();
+      if (r.width === 0) continue;
+      if (r.right > window.innerWidth + 0.5) found.push(`outside: ${name(el)}`);
+      // A name in a row is a link in a sentence; everything pressed on purpose is a whole target.
+      if (el.tagName !== 'A' && r.height < 43.5) found.push(`small: ${name(el)} ${Math.round(r.height)}`);
+    }
+    return found;
+  }, scope);
+}
+
+const shoot = (page: Page, name: string) =>
+  page.screenshot({ path: resolve(SHOTS, `${name}.png`), fullPage: true, animations: 'disabled' });
+
+const ROOMS = [
+  [
+    'garden',
+    FAKE_GATE,
+    [
+      'closed',
+      'moving',
+      'stopped',
+      'noContact',
+      'beamBlocked',
+      'didNotClose',
+      'rehearsal',
+      'closed hold',
+      'noRight',
+    ],
+  ],
+  ['living-room', FAKE_LOCK, ['closed', 'jammed', 'doorOpen']],
+  ['garage', FAKE_GARAGE, ['openLong']],
+] as const;
+
+for (const theme of THEMES)
+  for (const [width, lang] of SCREENS) {
+    const tag = `${theme}-${width}`;
+    const w = homeAccessWords(lang);
+
+    test(`room cards ${tag}`, async ({ page }) => {
+      // One look per story on the desktop in light; the other sizes show the ones that differ most.
+      for (const [room, device, stories] of ROOMS)
+        for (const story of theme === 'light' && width === 1440 ? stories : stories.slice(0, 4)) {
+          await open(page, `/rooms/${room}`, story, theme, width, lang);
+          const row = page.locator(`[data-room-card="access"] [data-access="${device}"]`);
+          await expect(row).toBeVisible({ timeout: 45_000 });
+          await settle(page, 60);
+          if (story === 'noContact') {
+            await expect(row).toHaveAttribute('data-access-state', 'unknown');
+            await expect(row).toContainText(w.states.unknown);
+            await expect(row).not.toContainText(w.states.closed);
+          }
+          expect(await inspect(page, '[data-room-card="access"]')).toEqual([]);
+          await page
+            .locator('[data-room-card="access"]')
+            .screenshot({ path: resolve(SHOTS, `room-${room}-${story.replace(' ', '-')}-${tag}.png`) });
+        }
+    });
+
+    test(`device page and confirmation ${tag}`, async ({ page }) => {
+      await open(page, `/devices/${FAKE_GATE}`, 'closed', theme, width, lang);
+      await expect(page.locator('[data-access-device]')).toBeVisible({ timeout: 45_000 });
+      await expect(page.locator('[data-access-history] li').first()).toBeVisible();
+      await expect(page.locator('[data-access-owner]')).toBeVisible();
+      await settle(page);
+      expect(await inspect(page, 'main')).toEqual([]);
+      await shoot(page, `device-gate-${tag}`);
+      await page.locator('[data-access-act="open"]').click();
+      await expect(page.locator('[data-access-confirm]')).toBeVisible();
+      // Asked, not opened.
+      await expect(page.locator('[data-access-device]')).toHaveAttribute('data-access-state', 'closed');
+      await settle(page);
+      expect(await inspect(page, '[role="dialog"]')).toEqual([]);
+      await page.screenshot({ path: resolve(SHOTS, `confirm-${tag}.png`), animations: 'disabled' });
+      await page.locator('[role="dialog"] [data-sheet-actions] button').last().click();
+      await expect(page.locator('[data-access-device]')).toHaveAttribute('data-access-state', 'opening');
+      await expect(page.locator('[role="dialog"]')).toHaveCount(0);
+
+      await open(page, `/devices/${FAKE_GATE}`, 'noContact', theme, width, lang);
+      await expect(page.locator('[data-access-scene="unknown"]')).toBeVisible({ timeout: 45_000 });
+      await settle(page);
+      await shoot(page, `device-unknown-${tag}`);
+      await open(page, '/devices/gate-relay', 'closed', theme, width, lang);
+      await expect(page.locator(`[data-access-part-of="${FAKE_GATE}"]`)).toBeVisible({ timeout: 45_000 });
+      await settle(page);
+      await shoot(page, `device-part-${tag}`);
+    });
+
+    test(`setup, test and rights ${tag}`, async ({ page }) => {
+      const setup = page.locator('[data-home-access-setup]');
+      const sheet = page.locator('[role="dialog"]');
+      await open(page, '/settings?section=security', 'rehearsal', theme, width, lang);
+      await expect(
+        page.locator('[data-household-notice="access-not-driven"], [data-home-access-setup]').first(),
+      ).toBeVisible({ timeout: 45_000 });
+      await expect(setup).toContainText(w.setup.notDriven.all);
+      await settle(page);
+      await setup.screenshot({ path: resolve(SHOTS, `setup-rehearsal-${tag}.png`) });
+
+      await open(page, '/settings?section=security', 'untested', theme, width, lang);
+      await expect(page.locator(`[data-access-setup-row="${FAKE_GATE}"]`)).toBeVisible({ timeout: 45_000 });
+      await settle(page);
+      expect(await inspect(page, '[data-home-access-setup]')).toEqual([]);
+      await setup.screenshot({ path: resolve(SHOTS, `setup-list-${tag}.png`) });
+
+      const row = page.locator(`[data-access-setup-row="${FAKE_GATE}"]`);
+      await row.getByRole('button', { name: w.setup.edit }).click();
+      await expect(sheet.locator('[data-access-sense="closed"]')).toBeVisible();
+      await sheet.locator('[data-access-more]').click();
+      await settle(page);
+      expect(await inspect(page, '[role="dialog"]')).toEqual([]);
+      await page.screenshot({ path: resolve(SHOTS, `form-top-${tag}.png`), animations: 'disabled' });
+      await sheet.locator('[data-access-sense="closed"]').scrollIntoViewIfNeeded();
+      await page.screenshot({ path: resolve(SHOTS, `form-senses-${tag}.png`), animations: 'disabled' });
+      await sheet
+        .locator('[data-access-more-fields]')
+        .evaluate((el) => el.scrollIntoView({ block: 'start' }));
+      await page.screenshot({ path: resolve(SHOTS, `form-more-${tag}.png`), animations: 'disabled' });
+      await page.keyboard.press('Escape');
+
+      await row.getByRole('button', { name: w.setup.test }).click();
+      await sheet.getByRole('button', { name: w.testing.start }).click();
+      await expect(sheet.locator('[data-access-step="see"]')).toBeVisible();
+      await page.screenshot({ path: resolve(SHOTS, `test-see-${tag}.png`), animations: 'disabled' });
+      await expect(sheet.locator('[data-access-step="press"]')).toBeVisible({ timeout: 25_000 });
+      await page.screenshot({ path: resolve(SHOTS, `test-press-${tag}.png`), animations: 'disabled' });
+      await sheet.locator('[data-access-test-press]').first().click();
+      await sheet.locator('[data-access-saw="opened"]').click();
+      await sheet.getByRole('button', { name: w.testing.finish }).click();
+      await sheet.getByRole('button', { name: w.testing.rightsNext }).click();
+      await expect(sheet.locator('[data-access-person]').first()).toBeVisible();
+      await settle(page);
+      expect(await inspect(page, '[role="dialog"]')).toEqual([]);
+      await page.screenshot({ path: resolve(SHOTS, `rights-${tag}.png`), animations: 'disabled' });
+    });
+  }
+
+test('nothing of it shows on a Home box below 2.55', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('whombat:fixture-home-api', '2.54'));
+  await open(page, '/settings?section=security', 'closed', 'light', 1440, 'en');
+  await expect(page.locator('[data-household-camera-access]')).toBeVisible({ timeout: 45_000 });
+  await expect(page.locator('[data-home-access-setup]')).toHaveCount(0);
+});
