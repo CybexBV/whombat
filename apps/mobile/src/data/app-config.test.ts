@@ -122,6 +122,17 @@ describe.each(variants)('$product build', ({ product, app, id, version }) => {
     ]);
   });
 
+  it('keeps the class that starts the app without a screen, which only Expo’s manifest names (AP-9412)', () => {
+    const properties = app.plugins.find((p) => p[0] === 'expo-build-properties')?.[1] as {
+      android: { extraProguardRules: string };
+    };
+    const core = require.resolve('expo-modules-core/package.json', { paths: [require.resolve('expo')] });
+    const manifest = readFileSync(resolve(core, '../android/src/main/AndroidManifest.xml'), 'utf8');
+    const loader = /AppLoader#react-native-headless"\s+android:value="([^"]+)"/.exec(manifest)?.[1];
+    expect(loader).toBeTruthy();
+    expect(properties.android.extraProguardRules).toBe(`-keep class ${loader} { <init>(); }`);
+  });
+
   it('uses the same identity for push, Android, iOS and the matching widget group', async () => {
     try {
       vi.stubEnv('EXPO_PUBLIC_WHOMBAT_PRODUCT', product);

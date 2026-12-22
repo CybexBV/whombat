@@ -744,7 +744,7 @@ decision gets a row in the section it belongs to.
 | AP-6320…AP-6324 | The iPhone app does what the Android app does. (`docs/app/decisions/ios-parity.md`) | `docs/app/decisions/ios-parity.md` |
 | AP-6330…AP-6337, AP-6380…AP-6382 | Each automation has its own page, on the phone and the web. (`docs/app/decisions/automation-page.md`) | `docs/app/decisions/automation-page.md` |
 | AP-6370…AP-6372 | The phone app keeps working with a newer Whombat and a locked phone. (`docs/app/decisions/phone-resilience.md`) | `docs/app/decisions/phone-resilience.md` |
-| AP-9260…AP-9262, AP-9400…AP-9411 | The phone app notes what ended it, and the known ways it could end are closed. (`docs/app/decisions/phone-resilience.md`) | [phone-resilience.md](docs/app/decisions/phone-resilience.md) |
+| AP-9260…AP-9262, AP-9400…AP-9412 | The phone app notes what ended it, and the known ways it could end are closed. (`docs/app/decisions/phone-resilience.md`) | [phone-resilience.md](docs/app/decisions/phone-resilience.md) |
 | AP-6390…AP-6393 | A thread in Chat and Feedback swipes left to Settle. (`docs/app/decisions/chat-settle.md`) | `docs/app/decisions/chat-settle.md` |
 | AP-9300…AP-9324, AP-9330…AP-9345, AP-9370…AP-9397 | Chat and Feedback are an inbox on the web and the phone. (`docs/app/decisions/chat-inbox-web.md`, `chat-inbox-phone.md`) | `docs/app/decisions/chat-inbox-web.md`, `chat-inbox-phone.md` |
 | AP-10230…AP-10238 | A thread's menu on the web and the phone renames it, makes a new title, settles it and more. (`docs/app/decisions/thread-titles.md`) | `docs/app/decisions/thread-titles.md` |

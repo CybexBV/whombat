@@ -38,7 +38,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { androidTool } from './android-tools.mjs';
 import { product, versionCodeOf } from './product.mjs';
-import { verifyAndroidManifest } from './verify-android-manifest.mjs';
+import { verifyAndroidManifest, verifyAppLoader } from './verify-android-manifest.mjs';
 
 const mobile = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -111,6 +111,8 @@ function verifyApk(apk) {
     encoding: 'utf8',
   });
   verifyAndroidManifest(tree, product.id);
+  const dex = execFileSync('unzip', ['-p', apk, 'classes*.dex'], { maxBuffer: 512 * 1024 * 1024 });
+  verifyAppLoader(tree, dex);
 }
 
 /** How many builds' maps stay: a few weeks of them, each some megabytes. */

@@ -50,3 +50,14 @@ name itself. None is proven to be the crash of that week.
 | AP-9410 | **What iOS reports about the app's endings becomes notes** (`modules/whombat-diagnostics`, MetricKit; `errors/diagnostics.ts`): a crash is `NativeCrash` (iOS's reason, the build and time span it is about, the crashed thread's frames as binary, UUID and offset), a hang is `Hang` (`kind: 'page'`), and a day's counts of endings that weren't ordinary (memory limit, watchdog, bad access…) are `ExitCounts`. The module keeps each payload as iOS's JSON until it is noted; one that can't be read stays. **`publish:ios` keeps each build's dSYMs** (`~/whombat-ios-build/dsyms/<build>-<rev>/`, the newest 30). | The only place a native crash is described and a memory or watchdog ending is named, with no third party. It arrives a start or a day late and can't be tried on a simulator: it is proven by the first real payload. |
 | AP-9411 | **Each note also goes into the phone's sync log** (`noteLine`, within the length the log reads back), the pending ones again at the start. | A note exists where the person can share it even when no session opens to send it. |
 
+## Whombat Home ended after every update on Android (2026-12-22)
+
+John, 2026-12-22: Whombat Home crashes on his Android phone each time he updates it. With who's home or live location
+on, Android starts the updated app in the background at once and the watched places report in. Expo then starts the app's
+code without a screen, through a class that only its manifest names. R8 doesn't read that name and had removed the class
+from every release since 1.0.0, so `TaskService.executeTask` called a loader that wasn't there (`NullPointerException`).
+Reproduced on the published 1.34.0, on an emulator with a watched home.
+
+| # | Decision | Why |
+|---|---|---|
+| AP-9412 | **R8 keeps Expo's app loader** (`extraProguardRules` in `app.config.cjs`), **and `publish:apk` refuses an APK whose classes lack the loader its manifest names** (`verifyAppLoader`). | The same ending came at any arrival or departure while the app was closed, and that report was lost. A debug build isn't shrunk, so only a check of the release APK sees it. |
