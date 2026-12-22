@@ -1,20 +1,19 @@
 /**
- * The Software page's “On its way” column in words (FlowsWay.tsx): where each change is between its checks and a
- * release, how the next Whombat release is getting on, and the day's safety net. Amber is a problem caught before it
- * reached anyone, or a turn waited; red only what reached people or stopped a release.
+ * The changes on their way in words (FlowsLanes.tsx): where each one is between its checks and a release. Amber is a
+ * problem caught before it reached anyone, or a turn waited; red is only what reached people or stopped a release.
  */
 
-import { type FlowWords, jobEtaS, parse, releaseName } from './flowsText';
+import { branch, type FlowWords, parse } from './flowsText';
 import type { DeskFlowChange, DeskFlowJob, DeskFlowShip } from './types';
 import { clockText, fillWords } from './words';
 
-export type WayTone = 'live' | 'fix' | 'wait' | 'done' | 'bad' | 'idle';
-
-/** The journey's three stops a change passes before it is out; `out` is past the last one. */
-export const WAY_STOPS = ['check', 'join', 'release'] as const;
 const STOP_AT: Record<DeskFlowChange['stop'], number> = { check: 0, join: 1, release: 2, out: 3 };
 /** At the same stop, a change being fixed first: it is what someone may want to see. */
 const STATE_RANK: Record<DeskFlowChange['state'], number> = { fixing: 0, running: 1, waiting: 2, passed: 3 };
+
+/** Back with its thread for a problem a check caught; a stopped release is the release's own, the change is fine. */
+export const beingFixed = (c: DeskFlowChange | undefined) =>
+  c?.state === 'fixing' && (c.stop === 'check' || c.stop === 'join');
 
 /** Still on its way: not out yet. */
 export const onItsWay = (c: DeskFlowChange) => c.stop !== 'out';
@@ -30,206 +29,83 @@ export function changesInOrder(changes: readonly DeskFlowChange[]): DeskFlowChan
   });
 }
 
-/** How a change looks: its tone, its stop, how far that stop is, and what it does now in a few words. */
-export interface ChangeLook {
-  tone: WayTone;
-  /** 0 checking, 1 joining, 2 in the next release, 3 out. */
-  stop: number;
-  /** How far the current stop is, 0–100; undefined while unknown (a sliding bar when it runs). */
-  pct?: number | undefined;
-  say: string;
-  /** The thread card's chip: the same, shorter where it can be. */
-  chip: string;
-  right?: string | undefined;
-  /** Seconds left, counted down by the screen. */
-  etaS?: number | undefined;
-  where?: string | undefined;
-}
+/** More parts than this are a share of the whole, not parts people count. */
+export const PARTS_MAX = 12;
 
-const TONE: Record<DeskFlowChange['state'], WayTone> = {
-  running: 'live',
-  waiting: 'wait',
-  fixing: 'fix',
-  passed: 'done',
-};
-
-const partsPct = (c: DeskFlowChange) =>
-  c.of && c.done !== undefined ? Math.max(0, Math.min(100, Math.round((c.done / c.of) * 100))) : undefined;
-
-export function changeLook(
+/** What a change does now, in a few words, for its lane. */
+export function changeSay(
   c: DeskFlowChange,
   fw: FlowWords,
-  opts: {
-    now: number;
-    candidate?: DeskFlowJob | undefined;
-    timeZone?: string | undefined;
-    locale?: string | undefined;
-  },
-): ChangeLook {
+  opts: { timeZone?: string | undefined; locale?: string | undefined },
+): string {
   const w = fw.change;
-  const r = w.right;
-  const clock = (iso: string | undefined) => {
-    const at = parse(iso);
-    return Number.isFinite(at) ? clockText(at, opts.timeZone, opts.locale) : '';
-  };
-  const stop = STOP_AT[c.stop];
-  const tone = c.stop === 'out' ? 'done' : TONE[c.state];
-  const where = c.where ? fillWords(w.on, { where: c.where }) : undefined;
-  const pct = partsPct(c);
-  const parts = c.of && c.done !== undefined ? fillWords(w.parts, { done: c.done, of: c.of }) : undefined;
-  const look = (say: string, more: Partial<ChangeLook> = {}): ChangeLook => ({
-    tone,
-    stop,
-    say,
-    chip: say,
-    ...more,
-  });
-
+  if (beingFixed(c)) return w.chipFixing;
   switch (c.stop) {
     case 'check':
-      switch (c.state) {
-        case 'running':
-          return look(parts ? `${w.checking} · ${parts}` : w.checking, { pct, etaS: c.etaS, where });
-        case 'waiting':
-          return look(w.checkWaits, { pct: 0, right: r.waiting });
-        case 'fixing':
-          return look(w.fixing, { pct: pct ?? 100, right: r.fixing, chip: w.chipFixing });
-        case 'passed':
-          return look(w.checked, { pct: 100, right: r.passed });
-      }
-      break;
-    case 'join':
-      switch (c.state) {
-        case 'running':
-          return look(w.joining, { pct, etaS: c.etaS, where });
-        case 'waiting': {
-          const say = c.ahead ? `${w.joinWaits} · ${fillWords(w.ahead, { n: c.ahead })}` : w.joinWaits;
-          return look(say, { pct: 0, right: r.waiting, chip: w.joinWaits });
-        }
-        case 'fixing':
-          return look(w.joinFixing, { pct: pct ?? 100, right: r.fixing, chip: w.chipFixing });
-        case 'passed':
-          return look(fillWords(w.joinedAt, { clock: clock(c.at) }), { pct: 100, right: r.joined });
-      }
-      break;
-    case 'release': {
-      if (c.state === 'running') {
-        const cand = opts.candidate?.state === 'running' ? opts.candidate : undefined;
-        const etaS = cand ? jobEtaS(cand, opts.now) : undefined;
-        return look(w.releasing, {
-          pct: cand?.progress,
-          etaS,
-          right: etaS === undefined ? r.building : undefined,
-        });
-      }
-      // Waiting for a release, or one that stopped (the release card says so): the change itself is fine.
-      return { ...look(w.releaseWaits, { pct: 0, right: r.waiting }), tone: 'wait' };
+      if (c.state === 'waiting') return w.checkWaits;
+      if (c.state === 'passed') return w.checked;
+      return c.of && c.of <= PARTS_MAX && c.done !== undefined
+        ? fillWords(w.parts, { done: c.done, of: c.of })
+        : w.checking;
+    case 'join': {
+      if (c.state === 'running') return w.joining;
+      if (c.state === 'waiting')
+        return c.ahead ? `${w.joinWaits} · ${fillWords(w.ahead, { n: c.ahead })}` : w.joinWaits;
+      const at = parse(c.at);
+      return Number.isFinite(at)
+        ? fillWords(w.joinedAt, { clock: clockText(at, opts.timeZone, opts.locale) })
+        : w.right.joined;
     }
+    case 'release':
+      return c.state === 'running' ? w.releasing : w.releaseWaits;
     case 'out':
-      return c.ships === false
-        ? look(fillWords(w.joinedAt, { clock: clock(c.at) }), { pct: 100, right: r.joined })
-        : look(fillWords(w.inBeta, { clock: clock(c.at) }), { pct: 100, right: r.inBeta });
-  }
-  return look(w.checking);
-}
-
-/** The column's heading: how many changes are on their way, and how many of them are being fixed or wait. */
-export function wayHeading(changes: readonly DeskFlowChange[], fw: FlowWords): string {
-  const w = fw.way;
-  const going = changes.filter(onItsWay);
-  if (!going.length) return w.nothing;
-  const head = going.length === 1 ? w.one : fillWords(w.many, { n: going.length });
-  const fixing = going.filter((c) => c.state === 'fixing').length;
-  if (fixing) return `${head} · ${fillWords(w.fixing, { n: fixing })}`;
-  const waiting = going.filter((c) => c.state === 'waiting').length;
-  if (waiting) return `${head} · ${fillWords(w.waiting, { n: waiting })}`;
-  return head;
-}
-
-/** How the next Whombat release is getting on, for its card. */
-export interface ReleaseLook {
-  tone: WayTone;
-  title: string;
-  say: string;
-  right?: string | undefined;
-  etaS?: number | undefined;
-  pct?: number | undefined;
-}
-
-export function releaseLook(
-  ship: DeskFlowShip,
-  fw: FlowWords,
-  opts: { now: number; timeZone?: string | undefined; locale?: string | undefined },
-): ReleaseLook {
-  const w = fw.release;
-  const cand = ship.release.candidate;
-  const changes = ship.changes ?? [];
-  const at = parse(cand?.at);
-  const clock = Number.isFinite(at) ? clockText(at, opts.timeZone, opts.locale) : undefined;
-  if (cand?.state === 'failed')
-    return {
-      tone: 'bad',
-      title: w.stoppedTitle,
-      say: w.stopped,
-      right: clock ? fillWords(w.at, { clock }) : undefined,
-      pct: cand.progress,
-    };
-  if (cand?.state === 'running') {
-    const n = changes.filter((c) => c.stop === 'release' && c.state === 'running').length;
-    const etaS = jobEtaS(cand, opts.now);
-    return {
-      tone: 'live',
-      title: w.next,
-      say: n === 1 ? w.buildingOne : n > 1 ? fillWords(w.buildingMany, { n }) : w.building,
-      etaS,
-      right: etaS === undefined && cand.progress !== undefined ? `${Math.round(cand.progress)} %` : undefined,
-      pct: cand.progress,
-    };
-  }
-  if (cand?.state === 'queued' || cand?.state === 'waiting')
-    return { tone: 'wait', title: w.next, say: w.queued, right: fw.change.right.waiting };
-  const ready = changes.filter((c) => c.stop === 'release' && c.ships !== false).length;
-  if (ready)
-    return {
-      tone: 'wait',
-      title: w.next,
-      say: ready === 1 ? w.readyOne : fillWords(w.readyMany, { n: ready }),
-    };
-  const beta = ship.release.beta;
-  const betaAt = parse(beta?.at);
-  if (cand?.state === 'passed' && beta && Number.isFinite(betaAt))
-    return {
-      tone: 'done',
-      title: w.latest,
-      say: fillWords(w.inBeta, { clock: clockText(betaAt, opts.timeZone, opts.locale) }),
-      right: releaseName(beta.version, fw, opts.locale),
-    };
-  return { tone: 'idle', title: w.none, say: w.allIn };
-}
-
-/** What the page calls a problem that needs people: a stopped release, last night's failed check, an app that failed. */
-export function wayAlert(ship: DeskFlowShip | undefined): boolean {
-  if (!ship) return false;
-  return (
-    ship.release.candidate?.state === 'failed' ||
-    ship.night?.state === 'failed' ||
-    ship.apps.some((a) => a.job.state === 'failed')
-  );
-}
-
-/** A phone app's tone. */
-export function appTone(job: DeskFlowJob): WayTone {
-  switch (job.state) {
-    case 'running':
-      return 'live';
-    case 'failed':
-      return 'bad';
-    case 'passed':
-      return 'done';
-    case 'waiting':
-    case 'queued':
-      return 'wait';
-    default:
-      return 'idle';
+      return '';
   }
 }
+
+/**
+ * The changes on their way: the feed's, else (a builds feed that doesn't name them) read from its tests and its land,
+ * each called by its branch.
+ */
+export function withChanges(ship: DeskFlowShip | undefined): DeskFlowShip | undefined {
+  if (!ship) return ship;
+  if (ship.changes) {
+    // A change without its own time left takes that of the run that carries its name.
+    const runs = [...ship.tests, ...(ship.land.now ? [ship.land.now] : [])];
+    const etaOf = (c: DeskFlowChange) =>
+      runs.find((r) => r.state === 'running' && r.what && (r.what === c.title || r.what === c.branch))?.etaS;
+    return {
+      ...ship,
+      changes: ship.changes.map((c) =>
+        c.state === 'running' && c.etaS === undefined && c.stop !== 'release' ? { ...c, etaS: etaOf(c) } : c,
+      ),
+    };
+  }
+  const out: DeskFlowChange[] = [];
+  const add = (job: DeskFlowJob, stop: 'check' | 'join', state: DeskFlowChange['state']) => {
+    const title = job.what && branch(job.what);
+    if (title && out.some((c) => c.title === title)) return;
+    out.push({
+      id: `${stop}:${job.what ?? job.label}`,
+      ...(title ? { title } : {}),
+      stop,
+      state,
+      ...(job.progress !== undefined ? { done: Math.round(job.progress), of: 100 } : {}),
+      ...(job.etaS !== undefined ? { etaS: job.etaS } : {}),
+      where: job.label,
+      at: job.at,
+    });
+  };
+  const land = ship.land.now;
+  if (land?.state === 'running') add(land, 'join', 'running');
+  for (const t of ship.tests) {
+    if (t.state === 'running') add(t, 'check', 'running');
+    if (t.state === 'failed') add(t, 'check', 'fixing');
+  }
+  for (const what of ship.land.queue) add({ label: 'land', what, state: 'queued' }, 'join', 'waiting');
+  return { ...ship, changes: out };
+}
+
+/** The changes the next Whombat release is being built with, or that wait for it. */
+export const inRelease = (ship: DeskFlowShip): DeskFlowChange[] =>
+  (ship.changes ?? []).filter((c) => c.stop === 'release' && c.ships !== false);

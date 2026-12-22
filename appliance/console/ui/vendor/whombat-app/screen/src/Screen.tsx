@@ -69,6 +69,7 @@ export interface ScreenProps extends AttentionActions {
   renderFace?: ((size: number) => ReactNode) | undefined;
   /** The council's painted elders and their wall, for the Software page (`ScreenEnv`). */
   elderPicture?: ScreenEnv['elderPicture'];
+  renderFigure?: ScreenEnv['renderFigure'];
   councilRoom?: string | undefined;
   /** The page shown, when the host decides it (the editor); else the screen turns its own pages. */
   page?: number | undefined;
@@ -214,6 +215,9 @@ export function WidgetBox({
   className?: string | undefined;
 }) {
   const r = cellRect(g, widget);
+  // The Software page answers its own taps where it has the whole screen already: opened big it would look the same.
+  const most = bigSize(sizeOf(widget, view?.kind).max, g);
+  const asBig = view?.kind === 'flows' && !view.locked && widget.w >= most.w && widget.h >= most.h;
   const style = useMemo<CSSProperties>(
     () => ({ left: r.left, top: r.top, width: r.width, height: r.height }),
     [r.left, r.top, r.width, r.height],
@@ -228,6 +232,7 @@ export function WidgetBox({
       pw={r.width}
       ph={r.height}
       now={widget.type === 'clock' ? now : undefined}
+      big={asBig}
       style={style}
       className={className}
     />
@@ -374,6 +379,7 @@ export function Screen(props: ScreenProps) {
     load: !!props.loadImage,
     face: !!props.renderFace,
     elders: !!props.elderPicture,
+    figure: !!props.renderFigure,
     server: !!props.onServer,
     servers: !!props.onServers,
     done: !!props.onDoneToday,
@@ -387,6 +393,7 @@ export function Screen(props: ScreenProps) {
       loadImage: has.load ? (image) => latest.current.loadImage?.(image) ?? Promise.reject() : undefined,
       renderFace: has.face ? (size) => latest.current.renderFace?.(size) : undefined,
       elderPicture: has.elders ? (elder, pose) => latest.current.elderPicture?.(elder, pose) : undefined,
+      renderFigure: has.figure ? (size, mood) => latest.current.renderFigure?.(size, mood) : undefined,
       councilRoom: props.councilRoom,
       editing,
       onServer: has.server ? (id) => latest.current.onServer?.(id) : undefined,
@@ -407,6 +414,7 @@ export function Screen(props: ScreenProps) {
       has.load,
       has.face,
       has.elders,
+      has.figure,
       props.councilRoom,
       has.server,
       has.servers,
@@ -800,6 +808,7 @@ export function WidgetPreview({
   loadImage,
   renderFace,
   elderPicture,
+  renderFigure,
   councilRoom,
 }: {
   widget: Pick<DeskWidget, 'id' | 'type' | 'opts'> & { ref?: string | undefined };
@@ -816,14 +825,25 @@ export function WidgetPreview({
   loadImage?: ((image: DeskImage) => Promise<string>) | undefined;
   renderFace?: ((size: number) => ReactNode) | undefined;
   elderPicture?: ScreenEnv['elderPicture'];
+  renderFigure?: ScreenEnv['renderFigure'];
   councilRoom?: string | undefined;
 }) {
   const g = screenGrid(screen.width, screen.height);
   const r = cellRect(g, { x: 0, y: 0, w, h });
   const s = width / r.width;
   const env = useMemo<ScreenEnv>(
-    () => ({ assistant, timeZone, locale, loadImage, renderFace, elderPicture, councilRoom, editing: true }),
-    [assistant, timeZone, locale, loadImage, renderFace, elderPicture, councilRoom],
+    () => ({
+      assistant,
+      timeZone,
+      locale,
+      loadImage,
+      renderFace,
+      elderPicture,
+      renderFigure,
+      councilRoom,
+      editing: true,
+    }),
+    [assistant, timeZone, locale, loadImage, renderFace, elderPicture, renderFigure, councilRoom],
   );
   return (
     <div className={st.frame} style={{ width, height: r.height * s }}>
