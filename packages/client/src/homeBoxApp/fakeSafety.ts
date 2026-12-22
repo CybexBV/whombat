@@ -25,7 +25,7 @@ export function isSafetyCall(call: HomeCallName): call is SafetyCallName {
 }
 
 const TEST_PRESSED_MS = 2_000;
-const TEST_RINGS_MS = 6_000;
+const TEST_RINGS_MS = 14_000;
 const iso = (ms: number) => new Date(ms).toISOString();
 const copy = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 

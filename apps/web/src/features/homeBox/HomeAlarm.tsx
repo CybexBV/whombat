@@ -168,7 +168,7 @@ export function HomeAlarm({
   const more = access.view === 'shown' && access.more;
   // The home's own locks and gates go by the names access has for them, asked only when one is in the way.
   const doors = useHomeAccess(
-    { app: place.app, connected: place.connected, spoken: more, owner: place.role === 'owner', o },
+    { app: place.app, connected: place.connected, spoken: more },
     more && !!held?.partitions.some((p) => p.blocking.some((b) => b.kind === 'door')),
   );
   const points = doors.data?.points;

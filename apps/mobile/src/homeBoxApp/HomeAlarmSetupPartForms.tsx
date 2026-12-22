@@ -5,18 +5,23 @@
  * straight into the owner's draft and touches only its own field; nothing is saved until Home has reviewed the draft.
  * Where a sensor has nothing to offer the form says so instead of guessing.
  */
+import { formatHomeStateWord } from '@whombat/client/home-box';
 import {
   fillWords,
   HOME_ALARM_ROLES,
   type HomeAlarmDraft,
   type HomeAlarmWords,
+  homeAlarmLikelyWords,
+  homeAlarmLiveWords,
   homeAlarmPartitionEdit,
   homeAlarmRemove,
   homeAlarmRolesBelow,
   homeAlarmSirenPartition,
+  homeAlarmStates,
   homeAlarmTamperChoices,
   homeAlarmValueName,
   homeAlarmWhole,
+  homeAlarmWordToggle,
   homeAlarmZoneEdit,
   homeAppErrorText,
 } from '@whombat/client/home-box-app';
@@ -228,6 +233,39 @@ export function Reading({ error, loading, o }: { error: unknown; loading: string
   );
 }
 
+/** The words of a state that mean open, active or tampered with (2.59). */
+export function WordChoices({
+  legend,
+  states,
+  chosen,
+  missing,
+  onChange,
+  locale,
+}: {
+  legend: string;
+  states: readonly string[];
+  chosen: readonly string[];
+  /** Said while none is chosen. */
+  missing: string | null;
+  onChange: (words: string[]) => void;
+  locale: string;
+}) {
+  return (
+    <>
+      <Legend>{legend}</Legend>
+      {[...new Set([...states, ...chosen])].map((x) => (
+        <Tick
+          key={x}
+          label={formatHomeStateWord(x, locale)}
+          checked={chosen.includes(x)}
+          onChange={(on) => onChange(homeAlarmWordToggle(chosen, x, on))}
+        />
+      ))}
+      {missing && !chosen.length ? <Missing text={missing} /> : null}
+    </>
+  );
+}
+
 /** A zone's own settings: when it is watched, its sensor's tamper input, and how long it may stay silent. */
 export function ZoneForm({
   id,
@@ -235,10 +273,13 @@ export function ZoneForm({
   current,
   w,
   o,
+  more = false,
   onEdit,
   onClose,
 }: {
   id: string;
+  /** From 2.59: sensors that report words. */
+  more?: boolean;
   place: HomeAlarmPlace;
   current: HomeAlarmDraft;
   w: HomeAlarmWords;
@@ -254,7 +295,14 @@ export function ZoneForm({
   const own = current.partitions.find((p) => p.id === z.partition)?.modes ?? [];
   const edit = (change: Parameters<typeof homeAlarmZoneEdit>[2]) =>
     onEdit(homeAlarmZoneEdit(current, z.id, change));
-  const tamper = devices.rows ? homeAlarmTamperChoices(devices.rows, current, z.id, o) : null;
+  const tamper = devices.rows ? homeAlarmTamperChoices(devices.rows, current, z.id, o, more) : null;
+  const wl = homeAlarmLiveWords(o.locale).setup;
+  /** What a state of the home may read as, from the devices read. */
+  const statesOf = (valueId: string) => {
+    for (const r of devices.rows ?? [])
+      for (const v of [r.main, ...r.more]) if (v?.id === valueId) return homeAlarmStates(v);
+    return [];
+  };
   const savedTamper = z.tamper && !tamper?.some((t) => t.valueId === z.tamper?.valueId) ? z.tamper : null;
   return (
     <FormFrame title={fillWords(wz.title, { name: z.name })} testID="alarm-setup-zone">
@@ -274,6 +322,16 @@ export function ZoneForm({
           ))}
         </>
       )}
+      {z.input.sense === 'state' ? (
+        <WordChoices
+          legend={wl.words}
+          states={statesOf(z.input.valueId)}
+          chosen={z.input.activeWhen ?? []}
+          missing={wl.wordsNone}
+          onChange={(activeWhen) => edit({ activeWhen })}
+          locale={o.locale}
+        />
+      ) : null}
       <Legend>{wz.tamper}</Legend>
       <Line>{wz.tamperLine}</Line>
       {!tamper ? (
@@ -295,7 +353,15 @@ export function ZoneForm({
               key={t.valueId}
               label={t.label}
               chosen={z.tamper?.valueId === t.valueId}
-              onPress={() => edit({ tamper: { deviceId: t.deviceId, valueId: t.valueId } })}
+              onPress={() =>
+                edit({
+                  tamper: {
+                    deviceId: t.deviceId,
+                    valueId: t.valueId,
+                    ...(t.states && { activeWhen: homeAlarmLikelyWords(t.states, true) }),
+                  },
+                })
+              }
               testID={`alarm-setup-tamper-${t.valueId}`}
             />
           ))}
@@ -306,6 +372,16 @@ export function ZoneForm({
       )}
       {devices.hasMore ? (
         <Button label={ws.pick.more} variant="quiet" disabled={devices.readingMore} onPress={devices.more} />
+      ) : null}
+      {z.tamper?.activeWhen ? (
+        <WordChoices
+          legend={wl.tamperWords}
+          states={statesOf(z.tamper.valueId)}
+          chosen={z.tamper.activeWhen}
+          missing={wl.wordsNone}
+          onChange={(activeWhen) => z.tamper && edit({ tamper: { ...z.tamper, activeWhen } })}
+          locale={o.locale}
+        />
       ) : null}
       <Tick
         label={wz.supervised}

@@ -26,6 +26,8 @@ export const HOME_SAFETY_SETUP_KEY = homeAppQueryKey('safety.setup', {});
 /** Home says when something changes; this is for a message that got lost, and for times that move on. */
 export const HOME_SAFETY_READ_MS = 60_000;
 export const HOME_SAFETY_READ_URGENT_MS = 10_000;
+/** While someone stands at a detector with a finger on its button. */
+export const HOME_SAFETY_READ_TEST_MS = 3_000;
 
 const unreachable = () => new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() });
 const retry = (count: number, error: unknown) => !(error instanceof HomeBoxV2Error) && count < 1;
@@ -57,7 +59,8 @@ export function useHomeSafety(place: HomeSafetyPlace) {
     refetchInterval: (q) => {
       if (!read) return false;
       const testing = q.state.data?.sensors.some((s) => s.testingUntil !== null);
-      return homeSafetyUrgent(q.state.data) || testing ? HOME_SAFETY_READ_URGENT_MS : HOME_SAFETY_READ_MS;
+      if (testing) return HOME_SAFETY_READ_TEST_MS;
+      return homeSafetyUrgent(q.state.data) ? HOME_SAFETY_READ_URGENT_MS : HOME_SAFETY_READ_MS;
     },
   });
   const refetch = query.refetch;
