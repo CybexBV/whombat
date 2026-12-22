@@ -102,7 +102,7 @@ import {
   fakeWorldHomePeople,
   fakeWorldHomeWayOf,
 } from './fakeWorld';
-import type { FakeWorldHomeBox, FakeWorldHomeBoxOptions } from './fakeWorldBoxTypes';
+import type { AppSessionConn, FakeWorldHomeBox, FakeWorldHomeBoxOptions } from './fakeWorldBoxTypes';
 import { fakeWorldInviteJoins, fakeWorldOtherJoins } from './fakeWorldJoiners';
 import { newHomeHouseholdAnswer } from './fakeWorldNewHousehold';
 import { fakeWorldStreamPipe } from './fakeWorldStreamPipe';
@@ -129,19 +129,6 @@ type JoinOutcome = { done: JoinDone } | { refused: Extract<JoinFrame, { t: 'join
 export { fakeWorldHomeIdentity, fakeWorldLetters } from './fakeWorldIdentity';
 
 export type { FakeWorldHomeBox, FakeWorldHomeBoxOptions };
-
-interface AppSessionConn {
-  setupSession: symbol;
-  route: HomeRoute;
-  person: string;
-  way: string;
-  key: string;
-  channel: SecureConnection;
-  sendChain: Promise<void>;
-  liveSeq: number;
-  /** The app's language, from its hello. */
-  lang: 'en' | 'nl';
-}
 
 /** Starts the Home box over its record. */
 export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWorldHomeBox {

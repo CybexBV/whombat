@@ -63,7 +63,10 @@ for (const theme of THEMES)
       await expect(editor.locator('[data-home-rule-press]')).toHaveValue('short');
 
       await editor.locator('[data-home-rule-name]').fill('Study off');
-      await editor.locator('[data-home-rule-editor-card="do"]').getByLabel(w.rule.kind).selectOption('room_off');
+      await editor
+        .locator('[data-home-rule-editor-card="do"]')
+        .getByLabel(w.rule.kind)
+        .selectOption('room_off');
       await editor.locator('[data-home-rule-room]').selectOption('study');
       await editor.locator('[data-home-rule-room-what]').selectOption('lights_and_devices');
       await editor.locator('[data-home-rule-room-choose]').click();
