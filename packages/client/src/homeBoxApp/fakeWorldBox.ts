@@ -868,25 +868,9 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     if (!person?.ways.some((w) => w.way === who.way)) return { ok: false, error: { code: 'removed' } };
     if (isMediaCall(call))
       return { ok: true, output: media.answer(call, input, person.person, person.role, who.route) };
-    if (isWorkflowCall(call)) {
-      const refused = workflows.refusal(call, input, person.person, minor, who.lang);
-      if (refused) return { ok: false, error: refused };
-      return {
-        ok: true,
-        output: workflows.answer(
-          call,
-          input,
-          person.person,
-          person.role,
-          who.route,
-          who.lang,
-          minor,
-        ),
-      };
-    }
+    if (isWorkflowCall(call)) return workflows.reply(call, input, person, who, minor);
     if (isAlarmCall(call)) return { ok: true, output: alarm.answer(call, input, person, who.route) };
-    if (isAlarmLiveCall(call))
-      return { ok: true, output: alarm.answerLive(call, input, person, who.route) };
+    if (isAlarmLiveCall(call)) return { ok: true, output: alarm.answerLive(call, input, person, who.route) };
     if (isSafetyCall(call)) return { ok: true, output: safety.answer(call, input, person) };
     if (isCameraLiveCall(call))
       return {

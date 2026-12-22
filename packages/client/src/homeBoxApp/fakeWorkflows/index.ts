@@ -388,5 +388,17 @@ export function createDemoWorkflows(
       waterReadySetupRefusal(read.data, minor, ready, homeBox)
     );
   }
-  return { answer, refresh, refusal };
+  /** A call from a session of the made-up world: what an older app is refused first, then the answer. */
+  function reply(
+    call: AnyWorkflowCall,
+    input: unknown,
+    person: { readonly person: string; readonly role: HomeRole },
+    who: { readonly route: HomeRoute; readonly lang: 'en' | 'nl' },
+    minor: number,
+  ): { ok: true; output: unknown } | { ok: false; error: HomeError } {
+    const error = refusal(call, input, person.person, minor, who.lang);
+    if (error) return { ok: false, error };
+    return { ok: true, output: answer(call, input, person.person, person.role, who.route, who.lang, minor) };
+  }
+  return { answer, refresh, refusal, reply };
 }
