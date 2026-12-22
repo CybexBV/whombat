@@ -118,6 +118,15 @@ export const CONNECTOR_ADDRESS_EXAMPLES = {
       usedBy: { device: 'kitchen-plug', name: 'Kitchen plug' },
     },
   },
+  /** Its router gave it a new address. */
+  already: {
+    input: look,
+    output: {
+      status: 'failed',
+      problem: 'already_added',
+      usedBy: { device: 'inverter', name: 'Inverter' },
+    },
+  },
   nobody: { input: look, output: failed('no_answer') },
   linkOff: { input: look, output: failed('link_off') },
   late: { input: { action: 'save', look: LOOK }, output: failed('expired') },

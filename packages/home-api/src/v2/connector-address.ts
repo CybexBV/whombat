@@ -97,6 +97,8 @@ export const CONNECTOR_ADDRESS_PROBLEMS = [
   'other_device',
   /** A device or source of this home uses this address already (`usedBy`). */
   'address_used',
+  /** This home has this very device, by its serial number, at another address (`usedBy`): move that one instead. */
+  'already_added',
   /** The box doesn't have this connector, and its own Link is off. */
   'link_off',
   /** Whombat hasn't released this connector for this box. */
@@ -149,7 +151,10 @@ export const ConnectorsAddressOutput = z.discriminatedUnion('status', [
   z.strictObject({
     status: z.literal('failed'),
     problem: ConnectorAddressProblem,
-    /** For `address_used`: what uses it. `device` is null for a source without one device, such as a KNX interface. */
+    /**
+     * For `address_used` and `already_added`: which one. `device` is null for a source without one device, such as a
+     * KNX interface.
+     */
     usedBy: z.strictObject({ device: DeviceId.nullable(), name: Name }).nullable(),
   }),
   /** After `save` of a new device: a step to answer with `connectors.setup.step`, or done with the device added. */

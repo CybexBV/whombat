@@ -149,8 +149,11 @@ export const ConnectorConnection = z.strictObject({
   lastAt: Timestamp.nullable(),
   devices: Count,
   deviceIds: z.array(DeviceId).max(256),
-  /** From 2.61, for a device `connectors.address` can move: where it is now. `unit` is null when it has none. */
-  port: DevicePort.optional(),
+  /**
+   * From 2.61, for a device `connectors.address` can move: where it is now. Null: it has none, or Home finds it by itself
+   * on each connection, so leave that field empty.
+   */
+  port: DevicePort.nullable().optional(),
   unit: DeviceUnit.nullable().optional(),
 });
 export type ConnectorConnection = z.infer<typeof ConnectorConnection>;
