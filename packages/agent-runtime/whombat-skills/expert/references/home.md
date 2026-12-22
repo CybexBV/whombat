@@ -197,6 +197,14 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   is back. A tap changes nothing until Home has answered, and a line says so while the charger still has to follow.
   Without any choices the card says why (for example Home doesn't steer this charger); start and stop the car at the
   charger or in its own app then, and use Plan for the cheapest hours.
+- From Home API 2.56 Energy starts with **What Home does now**: what Home does by itself with sun, cheap hours, the
+  battery and the main fuse, and why. **Advice only** means Home shows what it would do and sends nothing, because it
+  doesn't steer that make of equipment yet; never tell someone Home controls it then. Owners and admins open **Set
+  up** there (or **Energy settings → What Home may do with your energy**). The page says on top what Home does, what it
+  only gives advice about and the next thing to do. The owner says which equipment Home may use, fills in the limits
+  (phases, main fuse, contract, what to keep free), checks that the meters count the right way and tries a device
+  once, at home. Home adds no loads until the main fuse is filled in; an installer knows it. Admins can switch what
+  Home may do, except the weekly heating against legionella.
 - Energy, from Home 2.8: Day, Week, Month and Year with previous and next show what came from and went to the grid,
   the sun, the battery, the car and the gas, with the cost from the home's tariff (parts without a meter don't show).
   Owners and admins open Energy settings there to say which device is the grid, the solar panels, the home battery, the
@@ -366,8 +374,17 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   recommending a purchase. Support for a family alone cannot confirm a particular model.
   If several bridges appear, ask which to use. For Philips Hue, approve pairing in Home and press
   the button on that bridge. Home saves the bridge and its devices once paired. Skipping the room
-  choices leaves it connected. A KNX interface still needs addresses for the lights it serves.
+  choices leaves it connected. A KNX interface still needs the addresses of what it serves.
   Never ask for a project file, password or pairing code in Chat. Use the form in Home.
+- KNX devices (from Home 2.53, owners and admins): Settings → Connectors → KNX, then Add a device. Choose what it
+  is: a light, plug, blind, thermostat, floor valve, sensor or wall button. “Set by” is the address the wall button
+  sends to; “Reports on” is the one the device answers on, which ETS often calls status or feedback. There are
+  three ways to an address: type it, choose it by name from an ETS project (it stays on that device), or press Use
+  it now and use the device or button while Home listens for two minutes. A new device only listens. Use it once so
+  Home sees it change, choose Check again, then Review control and Turn on control. A blind that doesn’t report its
+  position can be moved, but Home can’t check that it did. Two devices may share an address when they do the same
+  thing; the review says so. A changed address must be checked again. Don’t add a gate, garage door or lock there.
+  A Home box before 2.53 sets up KNX lights only.
 - Teach Home (Home API 2.11). In the Connectors catalogue → Learning devices, only the home owner can turn on Let Home learn
   devices and sign in to Claude with their subscription or an Anthropic API key. The owner and home admins
   can then choose Teach Home beside a device in Found on your network. Before every attempt they agree to send

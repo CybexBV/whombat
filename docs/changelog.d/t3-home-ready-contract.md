@@ -1,1 +1,5 @@
 - [Home] Any button in the house can start an automation: push it and Home finds it. One step switches a whole room off.
+- [Home] Energy shows what Home does now and why. Set up which equipment it may use, your main fuse and what it may do
+  by itself; where Home doesn't steer your equipment yet, it says so and only gives advice.
+- [Home] Set up any KNX device in the app: lights, plugs, blinds, thermostats, floor valves, sensors and wall buttons.
+  Pick addresses by name from your ETS project, or use the device and Home shows its address.

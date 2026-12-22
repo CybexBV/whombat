@@ -348,10 +348,18 @@ confirms pairing before pressing the bridge button. The bridge and devices are t
 placing the lights is a separate step. A suggestion in private Chat can open setup, but only the
 person's Home session can apply changes. Device credentials and project files stay out of Chat.
 
-For KNX the app can read supported light groups locally from an unprotected ETS project. It cannot
-verify the project's signature. The person reviews the addresses before Home adds a light. Home
-starts with feedback only. Enabling control requires a change on the feedback address and a separate
-confirmation of the command address.
+For KNX, on Home API 2.53 and later, owners and admins add, change and remove lights, plugs, blinds,
+thermostats, floor valves, sensors and wall buttons on web and phone (`homeBoxApp/knxDevices*.ts`). The
+person first says what it is and then sees only the parts that kind can have. An address can be typed, picked
+by name from an ETS project, or found with **Use it now**: Home listens for two minutes and the app shows
+what it hears. The app reads an unprotected ETS project on the person's own device and offers only addresses
+of a fitting data type. It cannot verify the project's signature, and it never pairs addresses or guesses
+which one sets and which one reports. The form and the box share one check (`knxDeviceIssues`), so a problem
+shows at its field, and the review names every other device on an address. A new device only listens. When
+Home has seen it change, the person reviews its exact addresses once more and turns on control per part, and
+can turn it off again. A changed address starts listening again. The box keeps each review itself, for five
+minutes and one use, and the app never sends one twice. A box below 2.53 keeps the screen that maps lights
+only (`homeBoxApp/knxSetup*.ts`, `knx.mapping`).
 
 Home API 2.9 adds connectors. The negotiated minor controls device visibility, including individual reads and deletes.
 From Home API 2.11, **Found on your network** offers **Teach Home** for learnable devices. The web and phone
@@ -630,6 +638,20 @@ advice. A charging car is read again about every ten seconds while the page show
 opened. A box below 2.52 keeps the section with the charger's switch and current. The made-up charger is
 `homeBox/fakeCharger.ts`; web fixture mode picks its story with `whombat:fixture-home-charger` (`waiting`,
 `charging home=prices`).
+From Home API 2.56 Energy opens with “What Home does now” (`energy.now`): what Home does by itself and why, the main
+fuse, and for owners and admins the one thing that is missing. Lines about equipment Home doesn't steer yet stand
+apart in a dashed inset, in “would” words and never in green, here and on the setup page. The page is
+`/homebox/<key>/energy/setup` on the web and `HomeEnergySetup` on the phone (`?unit=` opens one unit); its ways in are
+the card, the energy settings and the charger's page. It has a summary on top (does, advises, next) and four parts:
+equipment, limits, check, and what Home may do. With `revision` 0 the owner gets the parts one at a time. No field is
+filled in beforehand; `suggested` is a tap beside it. A save carries the `revision` that was read, `expired` reads
+again and keeps what was typed. `energy.setup.check` is asked every three seconds for the open unit only, while the
+page is in sight; `energy.setup.test` starts only on a press, by the owner on the home network. Sentences, the next
+thing and what counts as advice are `homeBoxApp/energySetup.ts`, the fields `energySetupForm.ts`, the hooks
+`energySetupReact.ts`, the words `i18n/messages/homeEnergySetup.ts`; web `features/homeEnergy/`, phone
+`screens/homeBox/EnergyNowCard.tsx`, `EnergySetupScreen.tsx` and `energySetupSections.tsx`. The made-up setup is
+`homeBox/fakeEnergySetup.ts`; web fixture mode picks its story with `whombat:fixture-home-energy-setup` (`fresh`,
+`rehearsal`, `on refuse=expired`).
 Every word and figure on the device controls comes from `homeBox/views.ts`, the reads are the Home request's hooks
 (`homeBox/react.ts`), kept only in the query cache and patched by live messages while Home is open (`query/homeBox.ts`,
 web `features/homeBox/HomeSection.tsx`, phone `screens/homeBox/HomeScreen.tsx`). In fixture mode and the phone's demo
