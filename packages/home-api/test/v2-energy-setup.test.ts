@@ -57,7 +57,12 @@ describe('Home API 2.56: the energy setup', () => {
     const save = (more: object) =>
       askerRefusal('energy.setup.save', person('admin'), { revision: 1, ...more });
     expect(save({ functions: { water_sun: true } })).toBeNull();
-    for (const more of [{ functions: { legionella: false } }, { limits: setup.limits }, { on: true }])
+    for (const more of [
+      { functions: { legionella: false } },
+      { limits: setup.limits },
+      { on: true },
+      { stopped: ['boiler'] },
+    ])
       expect(save(more)).toEqual({ code: 'not_allowed', need: 'owner' });
     expect(energySetupSaveNeed({ nonsense: 1 })).toBe('owner');
   });
@@ -73,6 +78,8 @@ describe('Home API 2.56: the energy setup', () => {
       });
     expect(EnergyLimits.safeParse({ ...setup.limits, fuseA: null, keepFreeA: 60 }).success).toBe(true);
     expect(EnergySetupSaveInput.safeParse({ revision: 0, on: false }).success).toBe(true);
+    expect(EnergySetupSaveInput.safeParse({ revision: 0, stopped: ['boiler'] }).success).toBe(true);
+    expect(EnergySetupSaveInput.safeParse({ revision: 0, stopped: [] }).success).toBe(false);
   });
   it('says every function once and in order', () => {
     expect(setup.functions.map((f) => f.function)).toEqual([...ENERGY_FUNCTIONS]);

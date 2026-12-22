@@ -446,6 +446,9 @@ const UnitChange = z
  * is `expired`: read again. A setting the box refuses is `invalid_input` at its path (`units.0.settings.maxA`). A new or
  * changed value has to be checked again before Home uses it. It never sends anything; turning it off puts back what
  * Home holds. `busy` while it still waits for a device.
+ *
+ * `stopped`: the owner switched these devices off themselves. `energy.now` says `does_not_stop` of them, and Home goes on
+ * trying until it sees them off or hears this. A device that itself still says it is on is refused: `stopped.0`.
  */
 export const EnergySetupSaveInput = z
   .strictObject({
@@ -454,23 +457,21 @@ export const EnergySetupSaveInput = z
     limits: EnergyLimits.optional(),
     functions: z.partialRecord(EnergyChoice, z.boolean()).optional(),
     on: z.boolean().optional(),
+    stopped: z.array(DeviceId).min(1).max(12).optional(),
   })
-  .refine(
-    (v) => v.units !== undefined || v.limits !== undefined || v.functions !== undefined || v.on !== undefined,
-    'change something',
-  )
+  .refine(({ revision: _, ...v }) => Object.values(v).some((x) => x !== undefined), 'change something')
   .refine((v) => new Set(v.units?.map((u) => u.id)).size === (v.units?.length ?? 0), {
     path: ['units'],
     message: 'every unit once',
   });
 export type EnergySetupSaveInput = z.infer<typeof EnergySetupSaveInput>;
 
-/** An admin may switch what Home does. Equipment, limits, legionella and on or off are the owner's. */
+/** An admin may switch what Home does. Equipment, limits, legionella, on or off and what stopped are the owner's. */
 export function energySetupSaveNeed(input: unknown): HomeRole {
   const parsed = EnergySetupSaveInput.safeParse(input);
   if (!parsed.success) return 'owner';
-  const { units, limits, on, functions } = parsed.data;
-  const owners = units || limits || on !== undefined || functions?.legionella !== undefined;
+  const { units, limits, on, functions, stopped } = parsed.data;
+  const owners = units || limits || stopped || on !== undefined || functions?.legionella !== undefined;
   return owners ? 'owner' : 'admin';
 }
 
@@ -596,6 +597,7 @@ export const ENERGY_PROBLEMS = [
   'over_fuse',
   'over_contract',
   'no_phase_reading',
+  /** Home asked it to stop, or has to, and didn't see it off since. `unit` is null once it left the setup. */
   'does_not_stop',
   'ignores',
   'changed',
