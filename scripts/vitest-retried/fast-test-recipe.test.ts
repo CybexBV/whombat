@@ -13,6 +13,7 @@ interface RecipeStep {
   coveredBy?: string[];
   where?: string;
   inFull?: boolean;
+  first?: boolean;
   run: string;
 }
 
@@ -109,6 +110,17 @@ describe('.fast-test.json routing', () => {
     expect(names).toContain('dependents-typecheck');
     expect(names).toContain('dependents');
     expect(names).toContain('unit-packages');
+  });
+
+  it('runs the seconds-long checks first, also when a wide change sends everything to the build server', () => {
+    const names = planSteps(recipe, [
+      ['M', 'pnpm-lock.yaml'],
+      ['M', 'packages/screen/src/i18n/catalog.ts'],
+    ]).map((s) => s.name);
+    expect(names).toContain('full');
+    const first = recipe.steps.filter((s) => s.first).map((s) => s.name);
+    expect(first).toEqual(expect.arrayContaining(['biome', 'decision-ids', 'i18n']));
+    expect(names).toEqual(expect.arrayContaining(first));
   });
 
   it('keeps Go contract source edits wide so appliance builds against contracts/go', () => {

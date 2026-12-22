@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 22 December 2026
 
+- The Software page says “Problem caught” only when a finished change was stopped on its way in. A check that fails while
+  a thread is still working, or because the test machine had a problem, now says so quietly in its line.
 - When last night’s full check fails, the Software page on your screen says what failed and for how many nights. Press
   the button to let your assistant fix it; the card turns calm once a thread is on it.
 - The Software page says what each command is for and how long a thread has been waiting, always shows the thread that

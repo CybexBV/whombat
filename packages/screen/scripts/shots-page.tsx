@@ -17,6 +17,7 @@ import {
   FIXTURE_FLOWS_VIEW_COUNCIL,
   FIXTURE_FLOWS_VIEW_DOWN,
   FIXTURE_FLOWS_VIEW_EMPTY,
+  FIXTURE_FLOWS_VIEW_HALFWAY,
   FIXTURE_FLOWS_VIEW_HELPER,
   FIXTURE_FLOWS_VIEW_LOCKED,
   FIXTURE_FLOWS_VIEW_NIGHT,
@@ -550,6 +551,15 @@ export const SHOTS: Record<string, () => ReactNode> = {
   'f-software-night-fixing': () => night({}, 'working'),
   'f-software-dutch': () =>
     box(FIXTURE_SOFTWARE_GRID, { ...art, locale: 'nl-NL' }, { width: 1440, height: 900 }),
+  /** Checks that failed halfway through the work: calm words, nothing amber. */
+  'f-software-halfway': () => software(FIXTURE_FLOWS_VIEW_HALFWAY),
+  'f-software-halfway-light': () => software(FIXTURE_FLOWS_VIEW_HALFWAY, 'light'),
+  'f-software-halfway-dutch': () =>
+    box(
+      { ...FIXTURE_SOFTWARE_GRID, views: [FIXTURE_FLOWS_VIEW_HALFWAY] },
+      { ...art, locale: 'nl-NL' },
+      { width: 1440, height: 900 },
+    ),
   /** What needs people: the release stopped and last night's check failed; changes wait for their turn. */
   'f-software-stopped': () => {
     const ship = FIXTURE_FLOWS_VIEW.ship as NonNullable<DeskFlowsView['ship']>;

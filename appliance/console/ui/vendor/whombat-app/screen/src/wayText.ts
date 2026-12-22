@@ -1,6 +1,6 @@
 /**
  * The changes on their way in words (FlowsLanes.tsx): where each one is between its checks and a release. Amber is a
- * problem caught before it reached anyone, or a turn waited; red is only what reached people or stopped a release.
+ * finished change that joining stopped, or a turn waited; red is only what reached people or stopped a release.
  */
 
 import { branch, type FlowWords, parse } from './flowsText';
@@ -11,9 +11,15 @@ const STOP_AT: Record<DeskFlowChange['stop'], number> = { check: 0, join: 1, rel
 /** At the same stop, a change being fixed first: it is what someone may want to see. */
 const STATE_RANK: Record<DeskFlowChange['state'], number> = { fixing: 0, running: 1, waiting: 2, passed: 3 };
 
-/** Back with its thread for a problem a check caught; a stopped release is the release's own, the change is fine. */
-export const beingFixed = (c: DeskFlowChange | undefined) =>
+/** Back with its agent, from a check or from joining; a stopped release is the release's own, the change is fine. */
+export const sentBack = (c: DeskFlowChange | undefined) =>
   c?.state === 'fixing' && (c.stop === 'check' || c.stop === 'join');
+
+/**
+ * A problem caught: a change its agent called finished, stopped on its way into the main version. A check that fails
+ * before that is part of the work (agents check halfway too), and says so calmly.
+ */
+export const problemCaught = (c: DeskFlowChange | undefined) => sentBack(c) && c?.stop === 'join';
 
 /** Still on its way: not out yet. */
 export const onItsWay = (c: DeskFlowChange) => c.stop !== 'out';
@@ -39,7 +45,7 @@ export function changeSay(
   opts: { timeZone?: string | undefined; locale?: string | undefined },
 ): string {
   const w = fw.change;
-  if (beingFixed(c)) return w.chipFixing;
+  if (sentBack(c)) return problemCaught(c) ? w.chipFixing : c.cause === 'machine' ? w.machine : w.notYet;
   switch (c.stop) {
     case 'check':
       if (c.state === 'waiting') return w.checkWaits;

@@ -33,6 +33,8 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   server. The full suite runs there every night and with `fast-test --full` when someone asks ([fast-testing.md](../decisions/fast-testing.md)).
   A change to a shared package's source (`packages/*/src/**`) runs the types of everything that depends on the package
   and every unit test that imports the changed files, on the build server; other shared files run the full check there.
+  The checks a slip fails most often (format and lint, decision ids, the catalogs) go first and take seconds; nothing
+  else starts when one fails, and what Biome can repair in the changed files it repairs.
   A failing test runs once more by itself (every Vitest config, through `scripts/vitest-project.ts`), not the step
   around it, and a test that passed only on that retry is named at the end of the run as likely flaky
   (`scripts/vitest-retried/`). `appliance/` and `hosts/` have steps of their own, which run inside their folder

@@ -287,6 +287,8 @@ function screenCatalog(word: Word) {
         parts: word('flows.change.parts'),
         checkWaits: word('flows.change.checkWaits'),
         chipFixing: word('flows.change.chipFixing'),
+        notYet: word('flows.change.notYet'),
+        machine: word('flows.change.machine'),
         checked: word('flows.change.checked'),
         joining: word('flows.change.joining'),
         joinWaits: word('flows.change.joinWaits'),
@@ -421,6 +423,8 @@ function screenCatalog(word: Word) {
       /** A lane’s own words. */
       lane: {
         caught: word('flows.lane.caught'),
+        notYet: word('flows.lane.notYet'),
+        machine: word('flows.lane.machine'),
         onward: word('flows.lane.onward'),
         finishedAt: word('flows.lane.finishedAt'),
         finished: word('flows.lane.finished'),

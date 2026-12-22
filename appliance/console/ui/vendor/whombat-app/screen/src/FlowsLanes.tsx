@@ -22,7 +22,7 @@ import {
 import { elapsed, parse, type Words } from './flowsText';
 import { cx, Face, useEnv } from './parts';
 import type { DeskFlowsView } from './types';
-import { beingFixed, changeSay, changesInOrder, PARTS_MAX } from './wayText';
+import { changeSay, changesInOrder, PARTS_MAX, problemCaught, sentBack } from './wayText';
 import { clockText, fillWords } from './words';
 
 const WORDS_W = 454;
@@ -49,7 +49,7 @@ export function LaneWords({
   const env = useEnv();
   const fw = words.flows;
   const { thread: t, change: c, council } = lane;
-  const fixing = beingFixed(c);
+  const fixing = problemCaught(c);
   const lined = !!c && (fixing || lane.stop !== 'write');
   const width =
     c && fixing
@@ -97,10 +97,14 @@ export function LaneWords({
               ? fillWords(fw.lane.waitsFor, { what: t.step })
               : fw.lane.waitsPlain
             : (own ?? (doing ? fw.doing[doing] : fw.thread[t.state])));
-    if (t.state === 'working' && !say && !own && !t.held) more = t.step;
+    if (t.state === 'working' && !say && !own && !t.held) {
+      // A check that didn't pass halfway through the work is part of it: said in the line, never as an alarm.
+      const back = !sentBack(c) ? undefined : c?.cause === 'machine' ? fw.lane.machine : fw.lane.notYet;
+      more = c?.cause === 'machine' ? back : (t.step ?? back);
+    }
     parts.push(t.project);
   } else if (c) {
-    lead = say || fw.change.checking;
+    lead = say || changeSay(c, fw, env);
     parts.push(c.project);
   } else if (lane.done) {
     const at = parse(lane.done.at);
@@ -193,7 +197,7 @@ export function LaneAhead({
       {body}
     </span>
   );
-  if (beingFixed(c)) return mark({ left: gateX(c) + 20 }, 'warn', fw.lane.caught);
+  if (problemCaught(c)) return mark({ left: gateX(c) + 20 }, 'warn', fw.lane.caught);
   if (lane.ringX === undefined) return null;
   return (
     <>
@@ -234,7 +238,7 @@ export function LaneNodes({
       {lanes.map((lane) => {
         const c = lane.change;
         const waits = lane.thread?.state === 'waiting';
-        const warn = waits || beingFixed(c);
+        const warn = waits || problemCaught(c);
         const colour = warn ? 'var(--warn)' : lane.done ? 'var(--mut)' : colourOf(lane.who);
         const helpers = live ? 0 : helpersOf(lane);
         return (
@@ -263,7 +267,7 @@ export function LaneNodes({
                 fill={colour}
               />
             ))}
-            {c && beingFixed(c) && (
+            {c && problemCaught(c) && (
               <path
                 d={`M${gateX(c) - 5} ${lane.y - 5}l10 10m0 -10l-10 10`}
                 stroke="var(--warn)"

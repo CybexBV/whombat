@@ -817,8 +817,9 @@ const DeskFlowRelease = z.object({ version: line(24), at: Timestamp.optional() }
  */
 export const DESK_FLOW_STOPS = ['check', 'join', 'release', 'out'] as const;
 /**
- * How a change is at its stop: `running`, `waiting` (its turn, a free slot, the next release), `fixing` (a check
- * found a problem, or joining stopped: its agent fixes it, nothing reached anyone) or `passed` (done there).
+ * How a change is at its stop: `running`, `waiting` (its turn, a free slot, the next release), `fixing` (back with its
+ * agent: a check didn't pass, `cause` saying when the machine was at fault, or joining stopped; nothing reached anyone)
+ * or `passed` (done there).
  */
 export const DESK_FLOW_CHANGE_STATES = ['running', 'waiting', 'fixing', 'passed'] as const;
 
@@ -849,6 +850,11 @@ export const DeskFlowChange = z.object({
   where: line(40).optional(),
   /** Changes ahead of it in the queue to join. */
   ahead: Count.optional(),
+  /**
+   * Why a check sent it back: the machine couldn't run it, so nothing is known about the change yet. Without, the check
+   * found something. A cause this version doesn't know says nothing.
+   */
+  cause: z.enum(['machine']).optional().catch(undefined),
   /** Whether its project's releases come through this feed: without, `out` means joined. */
   ships: z.boolean().optional(),
   /** Since when it is at its stop (at work), or when it got there (done). */

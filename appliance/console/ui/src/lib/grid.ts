@@ -629,6 +629,7 @@ function parseFlowChange(v: unknown): DeskFlowChange | null {
     etaS: int(v.etaS, 0, 86_400),
     where: text(v.where, 40),
     ahead: count(v.ahead),
+    cause: oneOf(v.cause, ['machine'] as const),
     ships: typeof v.ships === 'boolean' ? v.ships : undefined,
     at: time(v.at),
   });
