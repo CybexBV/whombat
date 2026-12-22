@@ -1,5 +1,5 @@
 /**
- * The dashboard's Automation activity and Temporary changes in React, for the web and the phone (`dashRoutines.ts`):
+ * The dashboard's What routines did and Temporary changes in React, for the web and the phone (`dashRoutines.ts`):
  * one automation run's details, every hold Home and the workflows report, and Resume and Extend. Every change is
  * reviewed by Home first where Home reviews it, sent once, and read again after; a refusal or a lost answer says so and
  * is never repeated by itself. Resume and Extend are checked against the newest read at Home's clock before they are
@@ -52,7 +52,7 @@ import {
 } from './workflowsControls';
 import { useHomeWorkflowControl, useHomeWorkflowsOverview, useHomeWorkflowsPart } from './workflowsReact';
 
-/* Automation activity ------------------------------------------------------------------------------------------- */
+/* What routines did --------------------------------------------------------------------------------------------- */
 
 /** One run of an automation, read when its sheet opens: the automation and its five newest runs with what each sent. */
 export function useDashRunDetail(

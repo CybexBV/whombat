@@ -93,7 +93,6 @@ export const HOUSEHOLD_ICONS: Record<HouseholdGlyph, LucideIcon> = {
 export function householdLinkIcon(to: HouseholdLink): LucideIcon {
   if (!to) return ChevronRight;
   if (to.kind === 'room') return Armchair;
-  if (to.kind === 'advanced') return SlidersHorizontal;
   switch (to.place) {
     case 'energy':
       return Zap;

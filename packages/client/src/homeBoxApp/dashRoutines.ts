@@ -1,5 +1,5 @@
 /**
- * The dashboard's Automation activity and Temporary changes widgets, shared by the web and the phone (Home API 2.38):
+ * The dashboard's What routines did and Temporary changes widgets, shared by the web and the phone (Home API 2.38):
  *
  * - Activity lists the automations' latest runs from `rules` (each automation's last run, newest first), with the line
  *   the Automations tab says for it. A run opens what it did, from the automation's own runs (`rules.runs`).
@@ -63,7 +63,7 @@ import {
 
 export { dashRoutinesWords } from '../i18n/messages/dashRoutines';
 
-/* Automation activity ------------------------------------------------------------------------------------------- */
+/* What routines did --------------------------------------------------------------------------------------------- */
 
 /** The most runs the card lists: the mock's four. */
 export const DASH_ACTIVITY_MAX = 4;

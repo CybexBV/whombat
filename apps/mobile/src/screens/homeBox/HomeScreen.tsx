@@ -191,15 +191,11 @@ export function HomeScreen({ navigation, route, root }: Props) {
     else if (to.kind === 'room') navigation.push('HomeRoom', { room: to.room, back, ...boxParam });
     else navigation.push('HomeDevice', { device: to.device, back, ...boxParam });
   };
-  // Where a household row or notice leads: a place of this page, a room, Settings, or the automations.
+  // Where a household row or notice leads: a place of this page, a room or Settings.
   const go = (to: HouseholdLink) => {
     if (!to) return;
     if (to.kind === 'room') navigation.push('HomeRoom', { room: to.room, back, ...boxParam });
-    else if (to.kind === 'advanced') {
-      if (!rules) return;
-      if (tab === 'routines') toTop();
-      else navigation.setParams({ tab: 'automations' });
-    } else if (to.place !== 'settings') navigation.setParams({ tab: to.place });
+    else if (to.place !== 'settings') navigation.setParams({ tab: to.place });
     else if (inBox) navigation.push('HomeBoxSettings', { box: inBox.box, back: inBox.name });
   };
   const base: HouseholdBase | null =

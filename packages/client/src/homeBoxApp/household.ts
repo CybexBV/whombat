@@ -213,11 +213,10 @@ export type HouseholdGlyph =
 
 export type HouseholdTone = 'amber' | 'sage' | 'lilac' | null;
 
-/** Where a row or notice leads: a place, a room, the existing rules, or nowhere. */
+/** Where a row or notice leads: a place, a room, or nowhere. */
 export type HouseholdLink =
   | { kind: 'place'; place: HouseholdPlace | 'settings' }
   | { kind: 'room'; room: string }
-  | { kind: 'advanced' }
   | null;
 
 export interface HouseholdRow {
@@ -952,22 +951,6 @@ export function householdRoutinesView(input: HouseholdInput): HouseholdRoutinesV
     goals,
     plans,
     editing: householdEditing(input.minor, input.o.locale),
-  };
-}
-
-/** One of the Home box's routines (a rule), as the Routines card lists it. */
-export function householdRoutineRow(
-  rule: { id: string; name: string; enabled: boolean },
-  locale?: string | null,
-): HouseholdRow {
-  const w = homeHouseholdWords(locale);
-  return {
-    id: `rule:${rule.id}`,
-    glyph: 'calendar',
-    tone: rule.enabled ? 'lilac' : null,
-    title: rule.name,
-    detail: rule.enabled ? w.routines.on : w.routines.off,
-    to: { kind: 'advanced' },
   };
 }
 

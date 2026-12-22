@@ -1,8 +1,8 @@
 /**
- * The Automation activity and Temporary changes widgets of a Home dashboard on the phone (Home API 2.38, the mock in
+ * The What routines did and Temporary changes widgets of a Home dashboard on the phone (Home API 2.38, the mock in
  * docs/design-handoff/home-dashboard-widgets/), as the web draws them (`apps/web/.../RoutineWidgets.tsx`):
  *
- * - **Automation activity**: the automations' latest runs, newest first, each with the line the Automations tab says
+ * - **What routines did**: the routines' latest runs, newest first, each with the line the Automations tab says
  *   for it. A run opens a sheet with what it did, read from the automation's own runs.
  * - **Temporary changes**: what Home holds away from its automations now, with Resume and Extend only where Home allows
  *   them for this person, each beside the hold it concerns with Home's question about it. Workflows only rehearse: the
@@ -61,7 +61,7 @@ import { Touchable } from '../../../ui/Touchable';
 import { useHomeRuleNames, useHomeRulesHere } from '../rulesHere';
 import type { DashCtx } from './sections';
 
-/** The Automation activity or Temporary changes widget, as its kind says. */
+/** The What routines did or Temporary changes widget, as its kind says. */
 export function RoutineWidgets({ widget, ctx }: { widget: DashboardSection; ctx: DashCtx }) {
   if (widget.kind === 'activity') return <ActivityCard title={widget.title ?? null} ctx={ctx} />;
   if (widget.kind === 'holds') return <HoldsCard title={widget.title ?? null} ctx={ctx} />;
@@ -202,7 +202,7 @@ function Button({
   );
 }
 
-/* Automation activity ------------------------------------------------------------------------------------------- */
+/* What routines did --------------------------------------------------------------------------------------------- */
 
 const RUN_ICON: Record<DashRunGlyph, LucideIcon> = {
   sunrise: Sunrise as LucideIcon,
