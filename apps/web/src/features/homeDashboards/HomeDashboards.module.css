@@ -1012,10 +1012,6 @@ a.lr:hover {
     min-height: 44px;
   }
 
-  .rdLabel {
-    display: none;
-  }
-
   .btn,
   .btnSm {
     min-height: 44px;
@@ -1169,9 +1165,6 @@ a.lr:hover {
     width: 44px;
     height: 44px;
   }
-  .rdLabel {
-    display: none;
-  }
   .sub {
     gap: 4px 10px;
     font-size: 0.8125rem;
@@ -1228,9 +1221,6 @@ a.lr:hover {
 }
 .widgetTop .acts {
   flex-wrap: nowrap;
-}
-.widgetTop .rdLabel {
-  display: none;
 }
 .widgetWhen {
   color: var(--mut);
@@ -1310,15 +1300,6 @@ button.customise {
 }
 .customise:hover {
   text-decoration: underline;
-}
-.phoneLayout {
-  max-width: 406px;
-  margin-inline: auto;
-}
-@media (max-width: 600px) {
-  button.phoneToggle {
-    display: none;
-  }
 }
 @container dash (max-width: 900px) {
   .layout {

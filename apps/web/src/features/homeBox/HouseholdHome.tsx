@@ -30,7 +30,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useHomeBase } from '../homeBoxApp/context';
 import { HomeOverviewRooms } from '../homeDashboards/DashboardLights';
-import { RoomsAndDevices, useDashboardsHere } from '../homeDashboards/HomeDashboard';
+import { useDashboardsHere } from '../homeDashboards/HomeDashboard';
 import d from '../homeDashboards/HomeDashboards.module.css';
 import { EverydaySetupCard } from './EverydaySetup';
 import { HomeAlarmHere } from './HomeAlarm';
@@ -126,7 +126,6 @@ export function HouseholdHome({
         <PlaceHead title={w.nav.home} stamp={stamp} cached={read.cached} titleRef={titleRef} />
         {dashboard && box ? (
           <div className={d.acts}>
-            <RoomsAndDevices here={box} label={words.top.roomsDevices} />
             <Link
               className={cx(d.btn, d.btnSm, d.btnIcon)}
               to={`${base}/dashboards` as never}

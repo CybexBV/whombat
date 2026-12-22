@@ -2,7 +2,8 @@
  * A Home dashboard in the phone app, in Whombat Home's own look (HOM-287). Home opens on the person's start dashboard
  * when they chose one (else the built-in dashboard). On a tab page the nav row has the pencil for who may change it and ⋯ with
  * Manage dashboards and Settings (and Rooms and devices where Home's bar of places isn't under it); under it the dashboard's name is the title, with a menu of the
- * others and Manage dashboards, then the date line and the mode, then underlined tabs. Every other page is
+ * others and Manage dashboards, then the date line and the mode (under a clock, the home's name), then underlined tabs
+ * and what needs someone (`DashboardNotice.tsx`). Every other page is
  * pushed: Back to the first page, named after it, its title and its line. The dashboard has no bar of its own: under
  * a start dashboard is Home's (`HomePlacesBar.tsx`). From Home API 2.15
  * each page is read on its own. Tabs and linked rooms are read ahead. While a room's page is on its way,
@@ -440,12 +441,7 @@ function Dashboard({
                     <DashboardName here={here} view={view} o={o} navigation={navigation} />
                     {!greeting ? (
                       <Text size={13} color={theme.colors.mut}>
-                        {w.top.home}
-                        {clock
-                          ? o.timeZone
-                            ? ` · ${o.timeZone.split('/').at(-1)?.replaceAll('_', ' ')}`
-                            : ''
-                          : ` · ${dashboardDateLine(o)}`}
+                        {clock ? here.name : `${w.top.home} · ${dashboardDateLine(o)}`}
                       </Text>
                     ) : null}
                   </View>
