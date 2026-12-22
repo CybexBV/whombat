@@ -5,6 +5,7 @@
 import { sha256Hex } from '@whombat/core/audit';
 import {
   ALARM_LIVE_CALL_SPECS,
+  ALARM_SENSORS_MAX,
   ALARM_WALK_MINUTES,
   type AlarmChecks,
   type AlarmFinding,
@@ -18,6 +19,7 @@ import {
   type HomeCallName,
   type HomeRoute,
 } from '@whombat/home-api/v2';
+import { DEMO_ALARM_SENSORS } from './fakeAlarmEquipment';
 
 export function isAlarmLiveCall(call: HomeCallName): call is AlarmLiveCallName {
   return Object.hasOwn(ALARM_LIVE_CALL_SPECS, call);
@@ -278,6 +280,16 @@ export function createDemoAlarmLive(options: {
       case 'alarm.live':
         // The release stands before it here as on every Home box.
         return { status: 'refused', why: local ? 'release' : 'route', revision: saved?.revision ?? 0 };
+      case 'alarm.sensors': {
+        if (!local) return { status: 'refused', why: 'route', revision: saved?.revision ?? 0 };
+        const { after } = data as HomeCallInput<'alarm.sensors'>;
+        const rows = DEMO_ALARM_SENSORS.filter((s) => !after || s.valueId > after);
+        return {
+          status: 'sensors',
+          sensors: rows.slice(0, ALARM_SENSORS_MAX),
+          more: rows.length > ALARM_SENSORS_MAX,
+        };
+      }
       case 'alarm.log': {
         const { before, limit = 20 } = data as HomeCallInput<'alarm.log'>;
         const rows = log.filter((r) => !before || Date.parse(r.at) < Date.parse(before));

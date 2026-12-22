@@ -44,6 +44,7 @@ import {
   type AlarmRefusalItem,
   type AlarmRuns,
   type AlarmSaveRefusal,
+  type AlarmSensorRow,
   AlarmSetup,
   type AlarmSetupPreview,
   type AlarmStatus,
@@ -85,7 +86,7 @@ import {
   homeAlarmIds,
   homeAlarmNewId,
   homeAlarmRolesBelow,
-  homeAlarmStates,
+  homeAlarmTaken,
 } from './alarmSetupParts';
 import { fillWords } from './words';
 
@@ -431,7 +432,7 @@ export interface HomeAlarmPartitionView {
   alarm: { text: string; items: readonly string[] } | null;
   /** From 2.59: what turning it off here takes besides the right. */
   proof: 'none' | 'passkey' | 'code';
-  /** From 2.59: panic from the app, `off` where it isn't offered. */
+  /** From 2.59: panic from the app; `off` where it isn't offered, and in a rehearsal, which would warn nobody. */
   panic: 'off' | 'silent' | 'audible';
 }
 
@@ -648,7 +649,7 @@ export function homeAlarmView(
             }
           : null,
       proof: p.proof ?? 'none',
-      panic: access.view === 'shown' && access.more && s.operation !== 'off' ? (p.panic ?? 'off') : 'off',
+      panic: access.view === 'shown' && access.more && live ? (p.panic ?? 'off') : 'off',
     };
   });
 
@@ -862,8 +863,8 @@ export interface HomeAlarmValueChoice {
   room: string | null;
   /** For a zone: what its reading reports, taken from the value's own reading, never guessed. */
   sense: AlarmZoneSense;
-  /** From 2.59, for a state: the words it may read as, of which the owner marks the active ones. */
-  states?: readonly string[];
+  /** From 2.59: the sensor as Home judged it, with the tamper switch and the silence limit that judgement needs. */
+  sensor?: AlarmSensorRow;
 }
 
 const SENSES: readonly AlarmZoneSense[] = ['open', 'presence', 'on'];
@@ -877,29 +878,16 @@ export function homeAlarmValueChoices(
   draft: HomeAlarmDraft | null,
   kind: 'zone' | 'siren',
   o: HomeViewOptions,
-  /** From 2.59: a zone may also watch a state by its words. */
-  words = false,
 ): HomeAlarmValueChoice[] {
   const w = homeAlarmWords(o.locale).setup.pick;
-  const taken = new Set<string>();
-  for (const z of draft?.zones ?? []) {
-    taken.add(z.input.valueId);
-    if (z.tamper) taken.add(z.tamper.valueId);
-  }
-  for (const r of [...(draft?.sirens ?? []), ...(draft?.sounders ?? [])]) taken.add(r.output.valueId);
-  for (const a of draft?.access ?? []) {
-    taken.add(a.output.valueId);
-    taken.add(a.feedback.valueId);
-    if (a.obstruction) taken.add(a.obstruction.valueId);
-  }
+  const taken = homeAlarmTaken(draft);
   const out: HomeAlarmValueChoice[] = [];
   const seen = new Set<string>();
   for (const row of rows)
     for (const v of [row.main, ...row.more]) {
       if (!v || seen.has(v.id) || taken.has(v.id)) continue;
       const sense = v.reading?.kind;
-      const states = kind === 'zone' && words && sense === 'state' ? homeAlarmStates(v) : [];
-      if (!sense || (!(SENSES as readonly string[]).includes(sense) && !states.length)) continue;
+      if (!sense || !(SENSES as readonly string[]).includes(sense)) continue;
       if (kind === 'siren' && (sense !== 'on' || v.writable !== true)) continue;
       seen.add(v.id);
       out.push({
@@ -908,7 +896,6 @@ export function homeAlarmValueChoices(
         label: fillWords(w.value, { device: row.name, value: v.name }),
         room: row.roomName,
         sense: sense as AlarmZoneSense,
-        ...(states.length && { states }),
       });
     }
   return out;
@@ -922,8 +909,6 @@ export function homeAlarmAddZone(
     name: string;
     type: AlarmZoneType;
     value: HomeAlarmValueChoice;
-    /** For a state: the words that mean open or active. */
-    activeWhen?: readonly string[];
   },
 ): HomeAlarmDraft {
   const d = homeAlarmDraftOf(draft);
@@ -938,11 +923,11 @@ export function homeAlarmAddZone(
       deviceId: z.value.deviceId,
       valueId: z.value.valueId,
       sense: z.value.sense,
-      ...(z.value.sense === 'state' && { activeWhen: [...(z.activeWhen ?? [])] }),
+      ...(z.value.sense === 'state' && { activeWhen: [...(z.value.sensor?.activeWhen ?? [])] }),
     },
-    tamper: null,
+    tamper: z.value.sensor?.tamper ?? null,
     bypassable: false,
-    supervisionS: null,
+    supervisionS: z.value.sensor?.supervisionS ?? null,
   });
   return d;
 }

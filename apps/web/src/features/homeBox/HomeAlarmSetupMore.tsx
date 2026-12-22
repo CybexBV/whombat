@@ -393,7 +393,7 @@ export function PartitionLive({
           </Choice>
         ))}
       </Choices>
-      <Choices legend={w.panic}>
+      <Choices legend={w.panic} line={w.panicLine}>
         {(['off', 'silent', 'audible'] as const).map((x) => (
           <Choice
             key={x}

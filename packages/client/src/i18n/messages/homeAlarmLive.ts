@@ -67,6 +67,8 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       noPasskey:
         'You have no passkey for this home yet. Add one in your account, or use a device that has one.',
       cancelled: 'The passkey wasn’t confirmed, so nothing changed.',
+      unchecked:
+        'This passkey question couldn’t be checked, so you weren’t asked. Nothing changed. Try again.',
       delete: 'Delete the last digit',
       go: 'Turn the alarm off',
       goArm: 'Turn the alarm on',
@@ -119,7 +121,6 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       nobody: 'No phone could be warned. Call for help yourself.',
       withheld: 'This is a rehearsal: nobody was warned. Call for help yourself.',
       title: 'Panic · {name}',
-      rehearsal: 'This alarm only rehearses. Panic warns nobody. In danger, call for help yourself.',
       lost: 'No answer came from Home, so it’s not known whether anyone was warned. Call for help yourself.',
       silentLine: 'Sends a message. Nothing sounds.',
       audibleLine: 'Sends a message and sounds the siren.',
@@ -138,6 +139,8 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       release: 'This version of Home',
       enable: 'Turn it on',
       open: 'Steps to a real alarm',
+      see: 'See the steps',
+      allDone: 'Every step is done. You can turn the alarm on for real.',
       rehearses:
         'Until the last step this alarm only rehearses: no siren sounds and nobody is alerted. It doesn’t protect your home.',
       states: { done: 'Done', todo: 'To do', failed: 'Didn’t work', blocked: 'Not yet' },
@@ -210,6 +213,9 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       release: 'Reviewed by {reviewer} on {date}.',
     },
     release: 'This version of Home doesn’t sound sirens yet. You can finish the other steps now.',
+    shut: 'A real alarm isn’t possible yet: this version of Home only rehearses.',
+    waits:
+      'You’ve done every step you can. A real alarm isn’t possible yet: Whombat has to open it in a later version of Home.',
     agree: {
       not_certified: 'This is not a certified alarm, and my insurer may not accept it.',
       needs_power_and_internet: 'Without power or internet nobody gets a message.',
@@ -270,12 +276,17 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       },
       panic: 'Panic button in the app',
       panics: { off: 'Not offered', silent: 'Without a sound', audible: 'With the sirens' },
+      panicLine:
+        'You see the button once the alarm is real. In a rehearsal it would warn nobody, so it isn’t there.',
       routines: 'Automations may turn it on in',
       routinesLine: 'Never from who is home, and never off.',
       words: 'It means open or active when it reads',
       wordsNone: 'Choose at least one word.',
       tamperWords: 'It is tampered with when it reads',
       fit: 'How far Home trusts it: {fit}',
+      nevers: 'Can’t guard a zone',
+      never: 'Can’t be chosen: {why}',
+      pickLead: 'Home looked at every sensor and says how far it trusts each one.',
       gone: 'No longer here',
       noneChosen: 'Nobody',
       sensorTitle: 'Zone · {name}',
@@ -466,6 +477,8 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       noPasskey:
         'Je hebt nog geen passkey voor dit huis. Voeg er een toe in je account of gebruik een apparaat dat er een heeft.',
       cancelled: 'De passkey is niet bevestigd, dus er is niets veranderd.',
+      unchecked:
+        'Deze passkeyvraag kon niet worden gecontroleerd, dus je kreeg hem niet te zien. Er is niets veranderd. Probeer het nog eens.',
       delete: 'Wis het laatste cijfer',
       go: 'Zet het alarm uit',
       goArm: 'Zet het alarm aan',
@@ -518,7 +531,6 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       nobody: 'Er kon geen telefoon gewaarschuwd worden. Bel zelf om hulp.',
       withheld: 'Dit is een oefening: niemand is gewaarschuwd. Bel zelf om hulp.',
       title: 'Paniek · {name}',
-      rehearsal: 'Dit alarm oefent alleen. Paniek waarschuwt niemand. Bel bij gevaar zelf om hulp.',
       lost: 'Er kwam geen antwoord van Home, dus het is niet bekend of iemand is gewaarschuwd. Bel zelf om hulp.',
       silentLine: 'Stuurt een bericht. Er klinkt niets.',
       audibleLine: 'Stuurt een bericht en laat de sirene klinken.',
@@ -537,6 +549,8 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       release: 'Deze versie van Home',
       enable: 'Zet hem aan',
       open: 'Stappen naar een echt alarm',
+      see: 'Bekijk de stappen',
+      allDone: 'Elke stap is klaar. Je kunt het alarm echt aanzetten.',
       rehearses:
         'Tot de laatste stap oefent dit alarm alleen: er klinkt geen sirene en niemand krijgt bericht. Het beschermt je huis niet.',
       states: { done: 'Klaar', todo: 'Te doen', failed: 'Lukte niet', blocked: 'Nog niet' },
@@ -609,6 +623,9 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       release: 'Gecontroleerd door {reviewer} op {date}.',
     },
     release: 'Deze versie van Home laat nog geen sirenes klinken. De andere stappen kun je nu al doen.',
+    shut: 'Een echt alarm kan nog niet: deze versie van Home oefent alleen.',
+    waits:
+      'Je hebt elke stap gedaan die je kunt doen. Een echt alarm kan nog niet: Whombat moet het openzetten in een latere versie van Home.',
     agree: {
       not_certified: 'Dit is geen gecertificeerd alarm, en mijn verzekeraar accepteert het misschien niet.',
       needs_power_and_internet: 'Zonder stroom of internet krijgt niemand bericht.',
@@ -670,12 +687,17 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       },
       panic: 'Paniekknop in de app',
       panics: { off: 'Niet aangeboden', silent: 'Zonder geluid', audible: 'Met de sirenes' },
+      panicLine:
+        'Je ziet de knop zodra het alarm echt is. In een oefening zou hij niemand waarschuwen, dus dan staat hij er niet.',
       routines: 'Automatiseringen mogen het aanzetten in',
       routinesLine: 'Nooit door wie er thuis is, en nooit uit.',
       words: 'Hij is open of actief bij de stand',
       wordsNone: 'Kies minstens één woord.',
       tamperWords: 'Er is sabotage bij de stand',
       fit: 'Hoe goed Home hem vertrouwt: {fit}',
+      nevers: 'Kan geen zone bewaken',
+      never: 'Niet te kiezen: {why}',
+      pickLead: 'Home bekeek elke sensor en zegt hoe ver het hem vertrouwt.',
       gone: 'Niet meer hier',
       noneChosen: 'Niemand',
       sensorTitle: 'Zone · {name}',

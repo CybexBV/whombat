@@ -309,14 +309,12 @@ function CodeField({
 
 export function PanicSheet({
   place,
-  status,
   p,
   returnTo,
   onClose,
   o,
 }: {
   place: HomeAlarmPlace;
-  status: AlarmStatus;
   p: HomeAlarmPartitionView | null;
   returnTo: RefObject<HTMLElement | null>;
   onClose: () => void;
@@ -338,11 +336,6 @@ export function PanicSheet({
       data="alarm-panic"
       actions={<Button onClick={close}>{w.panic.close}</Button>}
     >
-      {status.operation === 'live' ? null : (
-        <Notice icon={CircleAlert} tone="bad" data="alarm-panic-rehearsal">
-          <strong>{w.panic.rehearsal}</strong>
-        </Notice>
-      )}
       {state.status === 'said' ? (
         <div role="alert" data-alarm-panic-said={state.bad ? 'bad' : 'sent'}>
           <Notice icon={CircleAlert} tone={state.bad ? 'bad' : 'warn'}>
@@ -354,7 +347,7 @@ export function PanicSheet({
         <div className={c.panics}>
           <HoldButton
             label={w.panic.silent}
-            line={status.operation === 'live' ? w.panic.silentLine : null}
+            line={w.panic.silentLine}
             hold={w.panic.hold}
             busy={state.status === 'sending'}
             onDone={() => void panic.raise(p.id, true)}
@@ -362,7 +355,7 @@ export function PanicSheet({
           {p.panic === 'audible' ? (
             <HoldButton
               label={w.panic.audible}
-              line={status.operation === 'live' ? w.panic.audibleLine : null}
+              line={w.panic.audibleLine}
               hold={w.panic.hold}
               busy={state.status === 'sending'}
               onDone={() => void panic.raise(p.id, false)}

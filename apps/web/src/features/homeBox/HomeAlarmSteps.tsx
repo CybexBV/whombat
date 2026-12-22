@@ -100,7 +100,7 @@ export function HomeAlarmSteps({
   const next = step ? HOME_ALARM_STEP_IDS[step.n] : undefined;
   return (
     <Card
-      title={w.steps.title}
+      title={view?.released ? w.steps.title : w.steps.open}
       data="alarm-steps"
       extra={
         view?.live ? (
@@ -155,6 +155,11 @@ export function HomeAlarmSteps({
         </div>
       ) : (
         <>
+          {view.live || view.released ? null : (
+            <Notice icon={LockKeyhole} data="alarm-steps-shut">
+              {view.notYet}
+            </Notice>
+          )}
           <ol className={c.steps} data-alarm-steps-list="">
             {view.steps.map((s) => (
               <li key={s.id}>
@@ -420,13 +425,12 @@ function Sirens({
   const [warned, setWarned] = useState(false);
   const [asked, setAsked] = useState<string | null>(null);
   const shut = view.steps.find((s) => s.id === 'sirens')?.state === 'blocked';
-  const released = view.steps.find((s) => s.id === 'release')?.state === 'done';
   if (!view.sirens.length) return <p className={a.note}>{w.siren.none}</p>;
   return (
     <>
       {shut ? (
         <Notice icon={LockKeyhole} data="alarm-sirens-shut">
-          {released ? w.steps.first : w.release}
+          {view.released ? w.steps.first : view.release}
         </Notice>
       ) : (
         <Choice type="checkbox" checked={warned} onChange={setWarned}>
@@ -496,10 +500,10 @@ function Enable({
   const [agreed, setAgreed] = useState<readonly string[]>([]);
   const terms = homeAlarmTerms(o);
   if (view.live) return <p className={a.note}>{view.live}</p>;
-  if (!view.mayEnable)
+  if (view.notYet)
     return (
       <Notice icon={LockKeyhole} data="alarm-enable-shut">
-        {w.steps.first}
+        {view.notYet}
       </Notice>
     );
   return (
@@ -519,9 +523,9 @@ function Enable({
           primary
           disabled={busy || agreed.length < terms.length}
           onClick={() =>
-            void checks.enable(agreed, (digest) =>
+            void checks.enable(agreed, (what) =>
               place.app
-                ? homeAlarmTouch(place.app, PASSKEYS, { what: 'live', digest }, pageHomePasskeyRpId())
+                ? homeAlarmTouch(place.app, PASSKEYS, what, pageHomePasskeyRpId())
                 : Promise.resolve({ status: 'cancelled' as const }),
             )
           }

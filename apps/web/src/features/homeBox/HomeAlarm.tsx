@@ -28,6 +28,7 @@ import {
   homeAlarmLiveWords,
   homeAlarmRefusalText,
   homeAlarmSensors,
+  homeAlarmStepsNote,
   homeAlarmUnconfirmed,
   homeAlarmView,
   homeAlarmWords,
@@ -183,7 +184,7 @@ export function HomeAlarm({
   const acting = useHomeAlarmActing({
     api: place.app,
     status: held,
-    send: (request, proof) => req.send(request, { status: held, access }, proof),
+    send: (request, proof, revision) => req.send(request, { status: held, access }, proof, revision),
     platform: PASSKEYS,
     rpId: pageHomePasskeyRpId(),
     locale: o.locale,
@@ -263,7 +264,7 @@ export function HomeAlarm({
   const busy = req.sending || acting.touching;
   const sensors = more ? homeAlarmSensors(held, o) : [];
   const shared = held.mine?.shared === true;
-  const steps = more ? held.needed.find((n) => n.need === 'steps') : undefined;
+  const steps = homeAlarmStepsNote(held, access, o);
   const partition = arming ? (view.partitions.find((p) => p.id === arming) ?? null) : null;
   return (
     <>
@@ -459,13 +460,13 @@ export function HomeAlarm({
             })}
           </>
         ) : null}
-        {steps && steps.need === 'steps' ? (
+        {steps ? (
           <Notice
             icon={ShieldAlert}
             data="alarm-steps"
-            action={access.setup && setupHref ? <More href={setupHref}>{wl.steps.open}</More> : undefined}
+            action={access.setup && setupHref ? <More href={setupHref}>{wl.steps.see}</More> : undefined}
           >
-            {wl.steps.title}
+            {steps}
           </Notice>
         ) : null}
         {view.access.length ? (
@@ -565,9 +566,10 @@ export function HomeAlarm({
           <CodePad place={place} acting={acting} sending={req.sending} returnTo={opener} o={o} />
           <PanicSheet
             place={place}
-            status={held}
             p={
-              sheet?.kind === 'panic' ? (view.partitions.find((x) => x.id === sheet.partition) ?? null) : null
+              sheet?.kind === 'panic'
+                ? (view.partitions.find((x) => x.id === sheet.partition && x.panic !== 'off') ?? null)
+                : null
             }
             returnTo={opener}
             onClose={() => setSheet(null)}

@@ -195,6 +195,8 @@ export function useHomeAlarmRequest(api: HomeAppApi | null, o: HomeAlarmRequestO
       held: { status: AlarmStatusOutput | null; access: HomeAlarmAccess },
       /** From 2.59: goes into the call alone; no state here ever holds a code. */
       proof?: AlarmProof,
+      /** The revision that proof was made for, when a newer answer came in meanwhile. */
+      revision?: number,
     ): Promise<HomeAlarmRequestState> => {
       if (!api || inFlight.current || o.session === null) return { status: 'idle' };
       const from = whereRef.current;
@@ -209,7 +211,7 @@ export function useHomeAlarmRequest(api: HomeAppApi | null, o: HomeAlarmRequestO
       setState({ status: 'sending', request });
       let next: HomeAlarmRequestState;
       try {
-        const ask = homeAlarmRequestCall(request, s.revision, proof);
+        const ask = homeAlarmRequestCall(request, revision ?? s.revision, proof);
         let out:
           | { status: 'done' | 'withheld' }
           | { status: 'refused'; why: AlarmRefusal; items: AlarmRefusalItem[] };

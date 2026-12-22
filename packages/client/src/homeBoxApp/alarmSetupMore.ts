@@ -14,6 +14,7 @@ import {
   ALARM_SOUNDERS_MAX,
   ALARM_SOUNDS,
   type AlarmMode,
+  type AlarmSensorRow,
   type AlarmSounderSetup,
   type DeviceRow,
   type HomeCallOutput,
@@ -23,7 +24,14 @@ import { clientTree } from '../i18n/catalog';
 import { HOME_ALARM_WORDS } from '../i18n/messages/homeAlarm';
 import { HOME_ALARM_LIVE_WORDS } from '../i18n/messages/homeAlarmLive';
 import { isAccessKind } from './accessKinds';
-import { type HomeAlarmDraft, homeAlarmDraftOf, homeAlarmIds, homeAlarmNewId } from './alarmSetupParts';
+import type { HomeAlarmValueChoice } from './alarm';
+import {
+  type HomeAlarmDraft,
+  homeAlarmDraftOf,
+  homeAlarmIds,
+  homeAlarmNewId,
+  homeAlarmTaken,
+} from './alarmSetupParts';
 import { fillWords, homeBoxAppWords } from './words';
 
 export { ALARM_SOUNDS } from '@whombat/home-api/v2';
@@ -137,6 +145,51 @@ export function homeAlarmDoorsMove(draft: HomeAlarmDraft): HomeAlarmDraft {
     .map((g) => ({ ...g, access: [] }))
     .filter((g) => g.arm.length > 0 || g.disarm.length > 0);
   return d;
+}
+
+/* Sensors for a zone ----------------------------------------------------------------------------------------------- */
+
+/** A sensor no zone may watch, and why. */
+export interface HomeAlarmSensorNever {
+  valueId: string;
+  label: string;
+  why: string;
+}
+
+/**
+ * The sensors Home judged, for the zone picker: the ones a zone may watch, each with what Home thinks of it, and the
+ * ones it may not, with why. What the draft already uses stays out.
+ */
+export function homeAlarmSensorChoices(
+  rows: readonly AlarmSensorRow[],
+  draft: HomeAlarmDraft | null,
+  o: HomeViewOptions,
+): { choices: HomeAlarmValueChoice[]; never: HomeAlarmSensorNever[] } {
+  const w = clientTree(o.locale, HOME_ALARM_LIVE_WORDS);
+  const taken = homeAlarmTaken(draft);
+  const choices: HomeAlarmValueChoice[] = [];
+  const never: HomeAlarmSensorNever[] = [];
+  for (const s of rows) {
+    if (taken.has(s.valueId)) continue;
+    const label = [s.name, s.roomName].filter(Boolean).join(' · ');
+    if (s.fit === null) {
+      const why = formatLocaleList(
+        s.why.map((x) => w.fitWhy[x]),
+        o.locale,
+      );
+      never.push({ valueId: s.valueId, label, why: fillWords(w.setup.never, { why }) });
+      continue;
+    }
+    choices.push({
+      deviceId: s.deviceId,
+      valueId: s.valueId,
+      label: s.name,
+      room: s.roomName,
+      sense: s.sense,
+      sensor: s,
+    });
+  }
+  return { choices, never };
 }
 
 /* Buzzers ---------------------------------------------------------------------------------------------------------- */

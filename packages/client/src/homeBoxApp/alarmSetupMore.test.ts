@@ -1,4 +1,4 @@
-import { AlarmSetup, type DeviceRow } from '@whombat/home-api/v2';
+import { type AlarmSensorRow, AlarmSetup, type DeviceRow } from '@whombat/home-api/v2';
 import { ALARM_PEOPLE, HERON_LIVE_SETUP, HERON_SETUP } from '@whombat/home-api/v2/examples';
 import { describe, expect, it } from 'vitest';
 import {
@@ -13,6 +13,7 @@ import {
   homeAlarmLikelyWords,
   homeAlarmPartitionMore,
   homeAlarmRemove,
+  homeAlarmSensorChoices,
   homeAlarmSetupView,
   homeAlarmSharedSet,
   homeAlarmSounderSet,
@@ -21,6 +22,7 @@ import {
   homeAlarmWayRows,
   homeAlarmZoneEdit,
 } from './alarm';
+import { homeAlarmLiveWords } from './alarmLive';
 
 const OLD = AlarmSetup.parse(HERON_SETUP);
 const NEW = AlarmSetup.parse(HERON_LIVE_SETUP);
@@ -83,17 +85,53 @@ describe('the setup’s 2.59 parts', () => {
     expect(AlarmSetup.safeParse(moved).success).toBe(true);
   });
 
-  it('watch a sensor that reports words, and know its likely ones', () => {
+  it('watch a sensor as Home judged it, and never one that anyone on the network can write', () => {
+    // An older Home box is offered opening, movement and on-and-off alone, from the devices.
     expect(homeAlarmValueChoices([vibration], OLD, 'zone', o)).toEqual([]);
-    const [value] = homeAlarmValueChoices([vibration], OLD, 'zone', o, true);
-    expect(value).toMatchObject({ sense: 'state', states: ['still', 'vibration'] });
-    const words = homeAlarmLikelyWords(value?.states ?? [], false);
-    expect(words).toEqual(['vibration']);
-    const zone = { partition: 'house', name: 'Attic', type: 'instant', value: value as never } as const;
-    const blank = homeAlarmAddZone(OLD, zone);
-    expect(homeAlarmDraftProblems(blank, new Map(), o).some((p) => p.blocks)).toBe(true);
-    const d = homeAlarmAddZone(OLD, { ...zone, activeWhen: words });
+    expect(homeAlarmLikelyWords(['still', 'vibration'], false)).toEqual(['vibration']);
+    const w = homeAlarmLiveWords('en');
+    const sensor = (over: Partial<AlarmSensorRow>): AlarmSensorRow => ({
+      deviceId: 'attic',
+      valueId: 'attic.shake',
+      name: 'Attic window',
+      roomName: 'Attic',
+      sense: 'state',
+      activeWhen: ['vibration'],
+      tamper: null,
+      supervisionS: 14_400,
+      fit: 'basic',
+      why: ['no_tamper', 'unmeasured'],
+      ...over,
+    });
+    const open = sensor({
+      deviceId: 'cellar',
+      valueId: 'cellar.open',
+      name: 'Cellar window',
+      fit: null,
+      why: ['open_network'],
+    });
+    const { choices, never } = homeAlarmSensorChoices([sensor({}), open], OLD, o);
+    expect(choices.map((c) => c.valueId)).toEqual(['attic.shake']);
+    expect(never).toEqual([
+      {
+        valueId: 'cellar.open',
+        label: 'Cellar window · Attic',
+        why: `Can’t be chosen: ${w.fitWhy.open_network}`,
+      },
+    ]);
+    const zone = { partition: 'house', name: 'Attic', type: 'instant', value: choices[0] as never } as const;
+    const d = homeAlarmAddZone(OLD, zone);
     expect(AlarmSetup.safeParse(d).success).toBe(true);
+    // Home's judgement holds with its own silence limit and tamper switch, so both come along.
+    expect(d.zones.at(-1)).toMatchObject({
+      supervisionS: 14_400,
+      tamper: null,
+      input: { activeWhen: ['vibration'] },
+    });
+    const sealedBy = { deviceId: 'attic', valueId: 'attic.case', activeWhen: ['tampered'] };
+    const [sealed] = homeAlarmSensorChoices([sensor({ tamper: sealedBy })], OLD, o).choices;
+    expect(homeAlarmAddZone(OLD, { ...zone, value: sealed as never }).zones.at(-1)?.tamper).toEqual(sealedBy);
+    expect(homeAlarmSensorChoices([sensor({})], d, o).choices).toEqual([]);
     const id = d.zones.at(-1)?.id as string;
     const [, tamper] = [0, ...homeAlarmTamperChoices([vibration], d, id, o, true)];
     expect(tamper).toMatchObject({ states: ['clear', 'tampered'] });

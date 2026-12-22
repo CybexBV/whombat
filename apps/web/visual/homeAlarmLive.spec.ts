@@ -113,12 +113,14 @@ test('on a shared tablet: who, a wrong code that says no more, then the alarm is
   await expect(page.locator(CARD)).toContainText(fillWords(w.done.disarm, { name: 'House' }));
 });
 
-test('panic is held for two seconds, and a rehearsal says that nobody was warned', async ({ page }) => {
+test('a rehearsal has no panic button; on a live alarm it is held for two seconds', async ({ page }) => {
   const w = homeAlarmLiveWords('en');
   await open(page, 'rehearsal', 'light', 'en', 390);
+  await expect(page.getByRole('button', { name: /Panic/ })).toHaveCount(0);
+  await open(page, 'armed', 'light', 'en', 390);
   await page.locator('[data-alarm-more]').getByRole('button', { name: /Panic/ }).click();
   const panic = page.locator(sheet('alarm-panic'));
-  await expect(panic).toContainText(w.panic.rehearsal);
+  await expect(panic).toContainText(w.panic.silentLine);
   await settle(page, 150);
   expectClean(await inspect(page, sheet('alarm-panic'), true), 'panic');
   const hold = panic.getByRole('button', { name: new RegExp(w.panic.silent) });
@@ -126,9 +128,12 @@ test('panic is held for two seconds, and a rehearsal says that nobody was warned
   await expect(panic.locator('[data-alarm-panic-said]')).toHaveCount(0);
   await hold.hover();
   await page.mouse.down();
-  await expect(panic.locator('[data-alarm-panic-said="bad"]')).toContainText(w.panic.withheld, {
-    timeout: 6_000,
-  });
+  await expect(panic.locator('[data-alarm-panic-said]')).toContainText(
+    /Home can’t tell if anyone has seen it/,
+    {
+      timeout: 6_000,
+    },
+  );
   await page.mouse.up();
   await shot(page, 'panic-390-light-en');
 });
@@ -151,17 +156,19 @@ test('a person’s codes are set twice over, and never on the page', async ({ pa
   await shot(page, 'codes-390-light-en');
 });
 
-test('the setup’s new parts: a sensor that reports a word, the doors, and large text', async ({ page }) => {
+test('the setup’s new parts: the judged sensors, the doors, and large text', async ({ page }) => {
   const w = homeAlarmWords('en').setup;
   const l = homeAlarmLiveWords('en').setup;
   await open(page, 'settings', 'light', 'en', 390);
   await page.getByRole('button', { name: w.add.zone, exact: true }).click();
   const pick = page.locator(sheet('alarm-setup-pick-zone'));
-  await pick.getByRole('radio', { name: /Attic window sensor/ }).check();
-  await expect(pick).toContainText(l.words);
+  await pick.getByRole('radio', { name: /Attic window/ }).check();
+  // The one anybody on the network can write is named with why, and can't be chosen.
+  await expect(pick.locator('[data-alarm-setup-never]')).toContainText('Cellar window');
+  await expect(pick.getByRole('radio', { name: /Cellar window/ })).toHaveCount(0);
   await settle(page, 150);
-  expectClean(await inspect(page, sheet('alarm-setup-pick-zone'), true), 'a sensor with words');
-  await shot(page, 'pick-words-390-light-en');
+  expectClean(await inspect(page, sheet('alarm-setup-pick-zone'), true), 'the sensors as Home judged them');
+  await shot(page, 'pick-sensors-390-light-en');
   await page.keyboard.press('Escape');
   await page
     .getByRole('button', { name: fillWords(w.of, { action: w.change, name: l.doors }), exact: true })

@@ -84,7 +84,11 @@ export function HomeAlarmStepsPart({
   const step = at && view ? view.steps.find((s) => s.id === at) : null;
   const next = step ? HOME_ALARM_STEP_IDS[step.n] : undefined;
   return (
-    <FormFrame key={at ?? 'all'} title={step ? step.title : w.steps.title} testID="alarm-steps">
+    <FormFrame
+      key={at ?? 'all'}
+      title={step ? step.title : view?.released ? w.steps.title : w.steps.open}
+      testID="alarm-steps"
+    >
       {step && view ? (
         <Line testID="alarm-step-of">
           {`${fillWords(w.steps.of, { n: String(step.n), total: String(view.steps.length) })} · ${step.stateText}`}
@@ -125,6 +129,11 @@ export function HomeAlarmStepsPart({
         </>
       ) : (
         <>
+          {view.live || view.released ? null : (
+            <Note warn={false} testID="alarm-steps-shut">
+              {view.notYet ?? ''}
+            </Note>
+          )}
           {view.left ? <Line>{view.left}</Line> : null}
           <View testID="alarm-steps-list">
             {view.steps.map((s, i) => {
@@ -410,13 +419,12 @@ function Sirens({
   const [warned, setWarned] = useState(false);
   const [asked, setAsked] = useState<string | null>(null);
   const shut = view.steps.find((s) => s.id === 'sirens')?.state === 'blocked';
-  const released = view.steps.find((s) => s.id === 'release')?.state === 'done';
   if (!view.sirens.length) return <Line>{w.siren.none}</Line>;
   return (
     <>
       {shut ? (
         <Note warn={false} testID="alarm-sirens-shut">
-          {released ? w.steps.first : w.release}
+          {view.released ? w.steps.first : view.release}
         </Note>
       ) : (
         <Tick label={w.siren.warn} checked={warned} onChange={setWarned} />
@@ -483,10 +491,10 @@ function Enable({
   const [agreed, setAgreed] = useState<readonly string[]>([]);
   const terms = homeAlarmTerms(o);
   if (view.live) return <Line>{view.live}</Line>;
-  if (!view.mayEnable)
+  if (view.notYet)
     return (
       <Note warn={false} testID="alarm-enable-shut">
-        {w.steps.first}
+        {view.notYet}
       </Note>
     );
   return (
@@ -504,9 +512,9 @@ function Enable({
           label={w.go}
           disabled={busy || agreed.length < terms.length}
           onPress={() =>
-            void checks.enable(agreed, (digest) =>
+            void checks.enable(agreed, (what) =>
               place.app && platform
-                ? homeAlarmTouch(place.app, platform, { what: 'live', digest }, HOSTED_APP_RP_ID)
+                ? homeAlarmTouch(place.app, platform, what, HOSTED_APP_RP_ID)
                 : Promise.resolve({ status: 'none' as const }),
             )
           }

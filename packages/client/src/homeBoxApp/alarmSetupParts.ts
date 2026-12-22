@@ -622,3 +622,19 @@ export function homeAlarmFeedbackText(
           : w.readings.off;
   return fillWords(kind === 'gate' ? w.closedWhen : w.lockedWhen, { reading });
 }
+
+/** Every value the draft already gives a role. */
+export function homeAlarmTaken(draft: HomeAlarmDraft | null): ReadonlySet<string> {
+  const taken = new Set<string>();
+  for (const z of draft?.zones ?? []) {
+    taken.add(z.input.valueId);
+    if (z.tamper) taken.add(z.tamper.valueId);
+  }
+  for (const r of [...(draft?.sirens ?? []), ...(draft?.sounders ?? [])]) taken.add(r.output.valueId);
+  for (const a of draft?.access ?? []) {
+    taken.add(a.output.valueId);
+    taken.add(a.feedback.valueId);
+    if (a.obstruction) taken.add(a.obstruction.valueId);
+  }
+  return taken;
+}

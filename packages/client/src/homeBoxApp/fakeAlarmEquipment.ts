@@ -3,6 +3,7 @@ import {
   ALARM_TRANSFER_GAPS,
   type AlarmBinding,
   type AlarmOwnedOutput,
+  type AlarmSensorRow,
   type AlarmSetup,
   type AlarmSetupIssue,
   type AlarmStatusBase,
@@ -21,6 +22,11 @@ const channels = new Map<string, Channel>([
   ['living-window.tamper', { sense: 'state', reading: 'clear' }],
   ['panic-button.pressed', { sense: 'on', reading: false }],
   ['shed-door.open', { sense: 'open', reading: false }],
+  ['garage-window.open', { sense: 'open', reading: false }],
+  ['garage-window.tamper', { sense: 'state', reading: 'clear' }],
+  ['landing-motion.presence', { sense: 'presence', reading: false }],
+  ['cellar-window.open', { sense: 'open', reading: false }],
+  ['attic-window.vibration', { sense: 'state', reading: 'still' }],
   ['hall-siren.on', { commands: ['switch'] }],
   ['hall-buzzer.on', { commands: ['switch'] }],
   ['front-lock.bolt', { commands: ['switch'] }],
@@ -30,6 +36,53 @@ const channels = new Map<string, Channel>([
   ['drive-gate-beam.blocked', { sense: 'on', reading: false }],
 ]);
 const devices = new Set([...channels.keys()].map((id) => id.split('.')[0]));
+
+const judged = (
+  valueId: string,
+  name: string,
+  roomName: string,
+  over: Omit<AlarmSensorRow, 'deviceId' | 'valueId' | 'name' | 'roomName'>,
+): AlarmSensorRow => ({ deviceId: valueId.split('.')[0] ?? valueId, valueId, name, roomName, ...over });
+
+/** What could be a zone, as Home judges it (2.59), by value id: one of each kind the picker shows. */
+export const DEMO_ALARM_SENSORS: readonly AlarmSensorRow[] = [
+  judged('attic-window.vibration', 'Attic window', 'Attic', {
+    sense: 'state',
+    activeWhen: ['vibration'],
+    tamper: null,
+    supervisionS: 14_400,
+    fit: 'basic',
+    why: ['no_tamper', 'unmeasured'],
+  }),
+  judged('cellar-window.open', 'Cellar window', 'Cellar', {
+    sense: 'open',
+    tamper: null,
+    supervisionS: null,
+    fit: null,
+    why: ['open_network'],
+  }),
+  judged('front-door-contact.open', 'Front door contact', 'Hall', {
+    sense: 'open',
+    tamper: { deviceId: 'front-door-contact', valueId: 'front-door-contact.tamper' },
+    supervisionS: 14_400,
+    fit: 'strong',
+    why: [],
+  }),
+  judged('garage-window.open', 'Garage window', 'Garage', {
+    sense: 'open',
+    tamper: { deviceId: 'garage-window', valueId: 'garage-window.tamper', activeWhen: ['tampered'] },
+    supervisionS: 14_400,
+    fit: 'strong',
+    why: [],
+  }),
+  judged('landing-motion.presence', 'Landing motion', 'Landing', {
+    sense: 'presence',
+    tamper: null,
+    supervisionS: null,
+    fit: 'extra',
+    why: ['silent'],
+  }),
+];
 
 /** The home's own lock and gate, as access knows them (2.55). */
 const DOORS: ReadonlySet<string> = new Set(['front-lock', 'drive-gate']);
@@ -66,6 +119,8 @@ export function review(setup: AlarmSetup, present: (person: string) => boolean) 
   }
   setup.zones.forEach((zone, i) => {
     check(`zones[${i}].input`, zone.input, zone.input.sense);
+    if (DEMO_ALARM_SENSORS.some((s) => s.valueId === zone.input.valueId && s.fit === null))
+      issues.push({ path: `zones[${i}].input`, code: 'open_network' });
     if (zone.tamper) check(`zones[${i}].tamper`, zone.tamper, zone.tamper.activeWhen ? 'state' : 'on');
   });
   setup.sirens.forEach((s, i) => {

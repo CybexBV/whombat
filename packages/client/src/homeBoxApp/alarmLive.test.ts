@@ -1,7 +1,9 @@
 import {
   ALARM_CODE_REFUSALS,
+  ALARM_EVIDENCE_REFUSALS,
   ALARM_FINDINGS,
   ALARM_FIT_WHYS,
+  ALARM_LIVE_REFUSALS,
   ALARM_LIVE_TERMS,
   ALARM_LOG_WHAT,
   ALARM_REFUSALS,
@@ -36,6 +38,7 @@ import {
   homeAlarmSecondsLeft,
   homeAlarmSensors,
   homeAlarmStepRefusal,
+  homeAlarmStepsNote,
   homeAlarmStepsView,
   homeAlarmTag,
 } from './alarmLive';
@@ -73,27 +76,13 @@ describe('words', () => {
       ];
       for (const t of texts) expect(typeof t === 'string' && t.length > 0).toBe(true);
     }
-    // Each reason a step or going live may be refused for has its own text, never the fallback.
-    const whys = [
-      'route',
-      'stale',
-      'no_setup',
-      'disarm_first',
-      'not_shadow',
-      'release',
-      'not_saved',
-      'fenced',
-    ];
-    for (const why of [
-      ...whys,
-      'too_soon',
-      'unknown_target',
-      'link_off',
-      'steps',
-      'passkey_needed',
-      'passkey_failed',
-    ])
-      expect(homeAlarmStepRefusal(why, o)).not.toBe(homeAlarmLiveWords('en').evidence.busy);
+    // Each reason a step or going live may be refused for has a sentence of its own.
+    const whys = [...new Set([...ALARM_EVIDENCE_REFUSALS, ...ALARM_LIVE_REFUSALS])];
+    for (const locale of ['en', 'nl']) {
+      const said = whys.map((why) => homeAlarmStepRefusal(why, { ...o, locale }));
+      expect(said.every(Boolean)).toBe(true);
+      expect(new Set(said).size).toBe(whys.length);
+    }
   });
 });
 
@@ -259,6 +248,14 @@ describe('codes and duress', () => {
 });
 
 describe('panic', () => {
+  it('is offered by a live alarm alone: in a rehearsal it would warn nobody', () => {
+    const offered = part(LIVE, { panic: 'audible' });
+    expect(view(offered).partitions[0]?.panic).toBe('audible');
+    for (const operation of ['shadow', 'off'] as const)
+      expect(view({ ...offered, operation, outputs: 'disconnected' }).partitions[0]?.panic).toBe('off');
+    expect(view(offered, asker(58)).partitions[0]?.panic).toBe('off');
+  });
+
   it('never says that help is coming, and in a rehearsal that nobody was warned', () => {
     const w = homeAlarmLiveWords('en').panic;
     expect(homeAlarmPanicText({ status: 'withheld' }, o)).toEqual({ bad: true, text: w.withheld });
@@ -320,6 +317,47 @@ describe('the steps', () => {
     );
     expect(live).toMatchObject({ status: 'refused', why: 'release' });
     expect(checks().operation).toBe('shadow');
+  });
+
+  it('turn it on only when the version of Home may and none is left, and say which of the two it waits for', () => {
+    const w = homeAlarmLiveWords('en');
+    const done = { state: 'done' as const };
+    const all: AlarmChecks = {
+      ...CHECKS,
+      setup: { ...CHECKS.setup, ...done },
+      walk: { ...CHECKS.walk, ...done },
+      alerts: { ...CHECKS.alerts, ...done },
+      handback: { ...CHECKS.handback, ...done },
+      sirens: { ...CHECKS.sirens, ...done },
+      review: { ...CHECKS.review, ...done },
+      release: { state: 'blocked' },
+    };
+    const step = (c: AlarmChecks) => homeAlarmStepsView(c, NAMES, o);
+    expect(step(all)).toMatchObject({ left: null, mayEnable: false, notYet: w.waits, released: false });
+    expect(step({ ...all, release: done })).toMatchObject({ mayEnable: true, notYet: null, released: true });
+    expect(step({ ...CHECKS, release: done })).toMatchObject({ mayEnable: false, notYet: w.steps.first });
+    expect(step(CHECKS)).toMatchObject({ mayEnable: false, notYet: w.shut });
+  });
+
+  it('are never an invitation on the card while this version of Home only rehearses', () => {
+    const w = homeAlarmLiveWords('en');
+    const at = (missing: NonNullable<AlarmStatus['gaps']>['missing'], left: number): AlarmStatus => ({
+      ...LIVE,
+      operation: 'shadow',
+      outputs: 'disconnected',
+      gaps: { digest: CHECKS.digest, engine: 'local-alarm/2', missing, walkTestPending: [], peopleGone: [] },
+      needed: left ? [{ need: 'steps', left }] : [],
+    });
+    const note = (s: AlarmStatus, a = asker()) => homeAlarmStepsNote(s, a, o);
+    const shut = note(at(['release_not_cleared', 'siren_test'], 3));
+    expect(shut).toBe(`${w.shut} 3 steps left.`);
+    expect(shut).not.toContain(w.steps.title);
+    expect(note(at(['release_not_cleared'], 0))).toBe(w.waits);
+    expect(note(at(['siren_test'], 1))).toBe(`${w.steps.title}: 1 step left.`);
+    expect(note(at(['owner_enable'], 0))).toBe(w.steps.allDone);
+    for (const a of [asker(58), asker(59, { role: 'admin' })])
+      expect(note(at(['siren_test'], 1), a)).toBeNull();
+    expect(note(LIVE)).toBeNull();
   });
 
   it('say what a live alarm did in its own words', () => {

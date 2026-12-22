@@ -14,8 +14,10 @@ import {
   ALARM_STEPS,
   type AlarmCheckState,
   type AlarmChecks,
+  type AlarmEvidenceRefusal,
   type AlarmFinding,
   type AlarmLatchRow,
+  type AlarmLiveRefusal,
   type AlarmLogRow,
   type AlarmMode,
   type AlarmPanicOutput,
@@ -32,6 +34,7 @@ import type { HomeViewOptions } from '../homeBox/when';
 import { clientTree } from '../i18n/catalog';
 import { HOME_ALARM_WORDS } from '../i18n/messages/homeAlarm';
 import { HOME_ALARM_LIVE_WORDS } from '../i18n/messages/homeAlarmLive';
+import type { HomeAlarmAccess } from './alarm';
 import { homeSafetyWhen } from './safety';
 import { fillWords } from './words';
 
@@ -303,12 +306,36 @@ export interface HomeAlarmStepsView {
   sirens: readonly { id: string; name: string; line: string; heard: boolean }[];
   review: string;
   release: string;
-  /** Every step before the last is done. */
+  /** Every step before the last is done, and this version of Home may be a real alarm. */
   mayEnable: boolean;
+  /** Why it can't be turned on now: this version of Home, whatever is done here, or steps still to take. */
+  notYet: string | null;
+  /** This version of Home may be a real alarm. */
+  released: boolean;
 }
 
 /** A handback of under a minute proves nothing: Home refuses the answer until then. */
 export const HOME_ALARM_HANDBACK_MS = 60_000;
+
+/**
+ * What the card says to the owner about a real alarm while it only rehearses, or null. While this version of Home can't
+ * be one, it says so and never asks to turn it on; the steps can still be taken.
+ */
+export function homeAlarmStepsNote(
+  s: AlarmStatus,
+  access: HomeAlarmAccess,
+  o: HomeViewOptions,
+): string | null {
+  if (access.view !== 'shown' || !access.more || access.role !== 'owner') return null;
+  if (s.operation !== 'shadow' || !s.gaps) return null;
+  const w = homeAlarmLiveWords(o.locale);
+  const need = s.needed.find((n) => n.need === 'steps');
+  const left = need?.need === 'steps' ? need.left : 0;
+  const count = left ? w.steps.left(left, { count: String(left) }) : null;
+  const shut = s.gaps.missing.some((g) => g === 'release_not_cleared' || g === 'outputs_disconnected');
+  if (shut) return count ? `${w.shut} ${count}.` : w.waits;
+  return count ? `${w.steps.title}: ${count}.` : w.steps.allDone;
+}
 
 /** The steps as the pages draw them, at `now`. */
 export function homeAlarmStepsView(
@@ -320,6 +347,7 @@ export function homeAlarmStepsView(
   const now = (o.now ?? new Date()).getTime();
   const when = (iso: string) => homeSafetyWhen(iso, o);
   const left = alarmStepsLeft(c);
+  const released = c.release.state === 'done';
   const steps = HOME_ALARM_STEP_IDS.map((id, i): HomeAlarmStepView => {
     const state = c[id].state;
     return { id, n: i + 1, title: w.steps[id], state, stateText: w.steps.states[state] };
@@ -401,15 +429,19 @@ export function homeAlarmStepsView(
       c.review.state === 'done' && c.review.reviewer && c.review.at
         ? fillWords(w.review.release, { reviewer: c.review.reviewer, date: when(c.review.at) })
         : w.review.none,
-    release: c.release.state === 'done' ? w.ready : w.release,
-    mayEnable: left.length === 0,
+    release: released ? w.ready : left.length ? w.release : w.waits,
+    mayEnable: released && left.length === 0,
+    notYet: released ? (left.length ? w.steps.first : null) : left.length ? w.shut : w.waits,
+    released,
   };
 }
 
-/** Why a step or going live didn't happen, in words; a reason these words don't know yet reads as busy. */
-export function homeAlarmStepRefusal(why: string, o: HomeViewOptions): string {
-  const w: Readonly<Record<string, string>> = homeAlarmLiveWords(o.locale).evidence;
-  return w[why] ?? homeAlarmLiveWords(o.locale).evidence.busy;
+/** Why a step or going live didn't happen, in words. */
+export function homeAlarmStepRefusal(
+  why: AlarmEvidenceRefusal | AlarmLiveRefusal,
+  o: HomeViewOptions,
+): string {
+  return homeAlarmLiveWords(o.locale).evidence[why];
 }
 
 /** What the owner agrees to, each on its own. */

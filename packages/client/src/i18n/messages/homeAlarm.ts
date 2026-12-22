@@ -462,6 +462,7 @@ export const HOME_ALARM_WORDS = treeCatalogs(
         no_disarm: '{name}: nobody may disarm it.',
         not_a_door: '{name}: that isn’t a lock, gate or garage door of this home.',
         no_way: '{name}: that device or person can’t be used for this.',
+        open_network: '{name}: anyone on your network can fake this sensor, so no zone may watch it.',
       },
       theSetup: 'The setup',
       saved: {
@@ -949,6 +950,8 @@ export const HOME_ALARM_WORDS = treeCatalogs(
         no_disarm: '{name}: niemand mag het uitschakelen.',
         not_a_door: '{name}: dat is geen slot, poort of garagedeur van dit huis.',
         no_way: '{name}: dat apparaat of die persoon kan hier niet voor dienen.',
+        open_network:
+          '{name}: iedereen op je netwerk kan deze sensor namaken, dus geen zone mag hem gebruiken.',
       },
       theSetup: 'De instellingen',
       saved: {

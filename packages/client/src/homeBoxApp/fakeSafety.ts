@@ -45,7 +45,7 @@ export function createDemoSafety(options: {
   const start = now();
   const hours = (h: number) => iso(start - h * 3_600_000);
   let setup: SafetySetupOutput = options.empty
-    ? { ...seed, revision: 0, sensors: [], found: [] }
+    ? { ...seed, revision: 0, sensors: [], found: [], routines: [] }
     : copy(seed);
   let alarms: SafetyAlarmRow[] = [];
   const live = new Map<string, Live>(
@@ -61,14 +61,16 @@ export function createDemoSafety(options: {
           battery: r.battery,
           testedAt: r.testedAt ? hours(24 * 16) : null,
           testingUntil: null,
+          canBeImitated: r.canBeImitated,
         },
       ];
     }),
   );
   /** Tests that run: when the button is “pressed”, and whether it rang. */
   const tests = new Map<string, { at: number; until: number; rang: boolean }>();
-  const newLive = (roomName: string | null): Live => ({
+  const newLive = (roomName: string | null, canBeImitated: boolean): Live => ({
     roomName,
+    canBeImitated,
     state: 'ok',
     since: iso(now()),
     heard: iso(now()),
@@ -170,15 +172,19 @@ export function createDemoSafety(options: {
       const at = found.findIndex((f) => f.valueId === s.valueId);
       const [was] = at < 0 ? [] : found.splice(at, 1);
       const id = `ss_${randomBase32()}`;
-      live.set(id, newLive(was?.roomName ?? null));
+      live.set(id, newLive(was?.roomName ?? null, was?.canBeImitated ?? false));
       return { ...s, id };
     });
     // A detector someone removed is one Home still recognises.
     for (const s of setup.sensors)
       if (!sensors.some((x) => x.valueId === s.valueId)) {
         const { deviceId, valueId, name, kind, active, silentAfterS } = s;
-        const roomName = (s.id && live.get(s.id)?.roomName) || null;
-        found.push({ deviceId, valueId, name, roomName, kind, active, silentAfterS });
+        const was = s.id ? live.get(s.id) : undefined;
+        found.push({
+          ...{ deviceId, valueId, name, kind, active, silentAfterS },
+          roomName: was?.roomName ?? null,
+          canBeImitated: was?.canBeImitated ?? false,
+        });
         if (s.id) live.delete(s.id);
       }
     setup = { ...setup, revision: setup.revision + 1, sensors, found, to: input.to, addNew: input.addNew };

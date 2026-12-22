@@ -5,25 +5,35 @@
  * got no answer keeps its own id, so asking once more is the same call to Home.
  */
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import type {
-  AlarmChecks,
-  AlarmCodesOutput,
-  AlarmCodesSetInput,
-  AlarmEvidenceInput,
-  AlarmLogOutput,
-  AlarmMode,
-  AlarmPanicOutput,
-  AlarmProof,
-  AlarmProofInput,
-  AlarmStatus,
-  AlarmStatusOutput,
-  PasskeyAssertion,
+import { sha256Bytes } from '@whombat/core/audit';
+import {
+  type AlarmChecks,
+  type AlarmCodesOutput,
+  type AlarmCodesSetInput,
+  type AlarmEvidenceInput,
+  type AlarmLogOutput,
+  type AlarmMode,
+  type AlarmPanicOutput,
+  type AlarmProof,
+  type AlarmProofFor,
+  type AlarmProofInput,
+  type AlarmSensorsOutput,
+  type AlarmStatus,
+  type AlarmStatusOutput,
+  alarmProofText,
+  type PasskeyAssertion,
 } from '@whombat/home-api/v2';
+import { base64urlEncode } from '@whombat/protocol';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import type { HomeViewOptions } from '../homeBox/when';
 import { canonicalAssertion, PasskeyCancelled, type PasskeyPlatform } from '../managed/passkeys';
-import type { HomeAlarmAccess, HomeAlarmRequest } from './alarm';
+import {
+  type HomeAlarmAccess,
+  type HomeAlarmDraft,
+  type HomeAlarmRequest,
+  homeAlarmValueChoices,
+} from './alarm';
 import {
   ALARM_LIVE_TERMS,
   HOME_ALARM_LIVE_MINOR,
@@ -33,13 +43,21 @@ import {
   homeAlarmPanicText,
   homeAlarmStepRefusal,
 } from './alarmLive';
-import { HOME_ALARM_KEY, HOME_ALARM_SETUP_KEY, type useHomeAlarmRequest } from './alarmReact';
+import {
+  HOME_ALARM_KEY,
+  HOME_ALARM_SETUP_KEY,
+  HomeAlarmSetupRefused,
+  useHomeAlarmDevices,
+  type useHomeAlarmRequest,
+} from './alarmReact';
+import { homeAlarmSensorChoices } from './alarmSetupMore';
 import type { HomeAppApi } from './api';
 import { homeAppErrorText } from './api';
 import { homeAppQueryKey } from './reactBase';
 
 export const HOME_ALARM_CHECKS_KEY = homeAppQueryKey('alarm.checks', {});
 export const HOME_ALARM_CODES_KEY = homeAppQueryKey('alarm.codes', {});
+export const HOME_ALARM_SENSORS_KEY = homeAppQueryKey('alarm.sensors', {});
 export const HOME_ALARM_LOG_KEY = homeAppQueryKey('alarm.log', {});
 /** The walk ticks zones as they happen; the other steps are read again when Home says something changed. */
 export const HOME_ALARM_WALK_READ_MS = 2_000;
@@ -55,22 +73,29 @@ export type HomeAlarmTouch =
   /** No passkey of theirs on this Home box for this app. */
   | { status: 'none' }
   /** Dismissed, or the device couldn't: nothing was asked of the alarm. */
-  | { status: 'cancelled' };
+  | { status: 'cancelled' }
+  /** The challenge isn't the one this session, person, purpose and revision make: no touch was asked. */
+  | { status: 'unchecked' };
 
 /**
- * One touch for one thing: Home's challenge for exactly this disarm, or for going live with this setup. The touch is
- * asked only under the app's own address, with the person checked, and used once.
+ * One touch for one thing: Home's challenge for exactly this disarm, or for going live with this setup, at the revision
+ * the call will name. The app makes that challenge again from what it knows of its own session and asks nothing when it
+ * differs, so a touch given here can never be used elsewhere. Asked only under the app's own address, with the person
+ * checked, and used once.
  */
 export async function homeAlarmTouch(
   api: HomeAppApi,
   platform: Pick<PasskeyPlatform, 'get'>,
-  what: AlarmProofInput['for'],
+  what: AlarmProofFor,
   rpId: string,
 ): Promise<HomeAlarmTouch> {
   const out = await api.call('alarm.proof', { for: what, rpId: rpId as AlarmProofInput['rpId'] });
   if (out.status === 'no_passkey') return { status: 'none' };
-  // An answer for another address isn't one this app may sign.
-  if (out.options.rpId !== rpId) return { status: 'cancelled' };
+  const at = api.proofSession?.();
+  const expected = at && base64urlEncode(sha256Bytes(alarmProofText(at, what, out.nonce)));
+  // Another address or another challenge isn't one this app may sign.
+  if (out.options.rpId !== rpId || !expected || out.options.challenge !== expected)
+    return { status: 'unchecked' };
   try {
     const raw = await platform.get({ ...out.options, userVerification: 'required' });
     const assertion = canonicalAssertion(raw) as PasskeyAssertion;
@@ -79,6 +104,12 @@ export async function homeAlarmTouch(
     if (error instanceof PasskeyCancelled) return { status: 'cancelled' };
     throw error;
   }
+}
+
+/** Why no touch came of it, in words. */
+function touchProblem(why: Exclude<HomeAlarmTouch['status'], 'proof'>, locale?: string | null): string {
+  const w = homeAlarmLiveWords(locale).proof;
+  return why === 'none' ? w.noPasskey : why === 'unchecked' ? w.unchecked : w.cancelled;
 }
 
 /* Turning it on and off with a proof ---------------------------------------------------------------------------------- */
@@ -93,7 +124,8 @@ type Sent = Awaited<ReturnType<ReturnType<typeof useHomeAlarmRequest>['send']>>;
 export function useHomeAlarmActing(input: {
   api: HomeAppApi | null;
   status: AlarmStatus | null;
-  send: (request: HomeAlarmRequest, proof?: AlarmProof) => Promise<Sent>;
+  /** `revision`: the one a touch was made for. */
+  send: (request: HomeAlarmRequest, proof?: AlarmProof, revision?: number) => Promise<Sent>;
   platform: Pick<PasskeyPlatform, 'get'> | null;
   rpId: string;
   locale?: string | null;
@@ -106,15 +138,22 @@ export function useHomeAlarmActing(input: {
   const busy = useRef(false);
 
   const touch = useCallback(async (request: HomeAlarmRequest) => {
-    const { api, platform, rpId, locale, send } = latest.current;
-    const w = homeAlarmLiveWords(locale).proof;
-    if (request.kind !== 'disarm' || !api) return;
-    if (!platform) return setProblem(w.noPasskey);
+    const { api, platform, rpId, locale, status } = latest.current;
+    if (request.kind !== 'disarm' || !api || !status) return;
+    if (!platform) return setProblem(touchProblem('none', locale));
+    const { revision } = status;
     setTouching(true);
     try {
-      const got = await homeAlarmTouch(api, platform, { what: 'disarm', partition: request.partition }, rpId);
-      if (got.status === 'proof') await send(request, got.proof);
-      else setProblem(got.status === 'none' ? w.noPasskey : w.cancelled);
+      const got = await homeAlarmTouch(
+        api,
+        platform,
+        { what: 'disarm', partition: request.partition, revision },
+        rpId,
+      );
+      // Sent with the revision it was made for. Home takes an older one while the alarm counts down or goes off; else it
+      // says that things changed, and the person looks and touches again.
+      if (got.status === 'proof') await latest.current.send(request, got.proof, revision);
+      else setProblem(touchProblem(got.status, locale));
     } catch (error) {
       setProblem(homeAppErrorText(error, { locale }));
     } finally {
@@ -371,15 +410,15 @@ export function useHomeAlarmChecks(api: HomeAppApi | null, access: HomeAlarmAcce
    * Home says so by refusing without it.
    */
   const enable = useCallback(
-    (agreed: readonly string[], touch: (digest: string) => Promise<HomeAlarmTouch>) =>
+    (agreed: readonly string[], touch: (what: AlarmProofFor) => Promise<HomeAlarmTouch>) =>
       run('enable', async (a, c) => {
         const w = homeAlarmLiveWords(o.locale);
         if (!ALARM_LIVE_TERMS.every((t) => agreed.includes(t))) return w.agreeFirst;
         const base = { revision: c.revision, digest: c.digest, agreed: [...ALARM_LIVE_TERMS] };
         let out = await a.call('alarm.live', base);
         if (out.status === 'refused' && out.why === 'passkey_needed') {
-          const got = await touch(c.digest);
-          if (got.status !== 'proof') return got.status === 'none' ? w.proof.noPasskey : w.proof.cancelled;
+          const got = await touch({ what: 'live', digest: c.digest, revision: c.revision });
+          if (got.status !== 'proof') return touchProblem(got.status, o.locale);
           out = await a.call('alarm.live', { ...base, proof: got.proof });
         }
         return out.status === 'refused' ? homeAlarmStepRefusal(out.why, o) : null;
@@ -398,6 +437,64 @@ export function useHomeAlarmChecks(api: HomeAppApi | null, access: HomeAlarmAcce
     enable,
     readAgain: useCallback(() => void refetch(), [refetch]),
     dismiss: useCallback(() => setState((s) => (s.status === 'sending' ? s : { status: 'idle' })), []),
+  };
+}
+
+/* Choosing what a zone or a siren uses ------------------------------------------------------------------------------ */
+
+const SENSOR_PAGES_MAX = 20;
+
+/** What the setup's picker offers: from 2.59 the sensors as Home judged them for a zone, else the devices Home lists. */
+export function useHomeAlarmPick(
+  api: HomeAppApi | null,
+  kind: 'zone' | 'siren',
+  more: boolean,
+  draft: HomeAlarmDraft,
+  o: HomeViewOptions,
+) {
+  const judged = more && kind === 'zone';
+  const devices = useHomeAlarmDevices(api, !judged);
+  const sensors = useInfiniteQuery({
+    queryKey: HOME_ALARM_SENSORS_KEY,
+    queryFn: async ({ pageParam }): Promise<Extract<AlarmSensorsOutput, { status: 'sensors' }>> => {
+      if (!api) throw unreachable();
+      const out = await api.call('alarm.sensors', pageParam ? { after: pageParam } : {});
+      if (out.status === 'refused') throw new HomeAlarmSetupRefused();
+      return out;
+    },
+    initialPageParam: null as string | null,
+    getNextPageParam: (last, pages) =>
+      last.more && pages.length < SENSOR_PAGES_MAX ? (last.sensors.at(-1)?.valueId ?? null) : null,
+    enabled: api !== null && judged,
+    retry,
+    // How far a sensor can be trusted changes while Home follows it.
+    staleTime: 0,
+  });
+  const pages = sensors.data?.pages;
+  const found = useMemo(() => {
+    if (judged)
+      return pages
+        ? homeAlarmSensorChoices(
+            pages.flatMap((p) => p.sensors),
+            draft,
+            o,
+          )
+        : null;
+    return devices.rows ? { choices: homeAlarmValueChoices(devices.rows, draft, kind, o), never: [] } : null;
+  }, [judged, pages, devices.rows, draft, kind, o]);
+  const failed = found ? null : judged ? sensors.error : devices.error;
+  return {
+    choices: found?.choices ?? null,
+    never: found?.never ?? [],
+    problem:
+      failed instanceof HomeAlarmSetupRefused
+        ? homeAlarmStepRefusal(failed.why, o)
+        : failed
+          ? homeAppErrorText(failed, o)
+          : null,
+    hasMore: judged ? sensors.hasNextPage : devices.hasMore,
+    readingMore: judged ? sensors.isFetchingNextPage : devices.readingMore,
+    readMore: () => (judged ? void sensors.fetchNextPage() : devices.more()),
   };
 }
 

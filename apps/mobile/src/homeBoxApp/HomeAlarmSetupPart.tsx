@@ -34,14 +34,12 @@ import {
   homeAlarmFitText,
   homeAlarmGrantRemove,
   homeAlarmGrantSet,
-  homeAlarmLikelyWords,
   homeAlarmLiveWords,
   homeAlarmPartitionSet,
   homeAlarmPreviewView,
   homeAlarmRemove,
   homeAlarmSetupRefusalText,
   homeAlarmSetupView,
-  homeAlarmValueChoices,
   homeAlarmWords,
   homeAlarmZoneSet,
   homeAppErrorText,
@@ -49,7 +47,7 @@ import {
 import {
   type HomeAlarmSetupChange,
   useHomeAlarm,
-  useHomeAlarmDevices,
+  useHomeAlarmPick,
   useHomeAlarmSetup,
   useHomeAlarmSetupChange,
   useHomePeople,
@@ -74,7 +72,6 @@ import {
   PartitionMore,
   SirenForm,
   WholeField,
-  WordChoices,
   ZoneForm,
 } from './HomeAlarmSetupPartForms';
 import {
@@ -297,7 +294,7 @@ function AlarmSetupPart({
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                   {more && operation !== 'off' && !open && !held ? (
                     <Button
-                      label={wl.steps.open}
+                      label={wl.steps.see}
                       disabled={!access.connected}
                       onPress={() => openForm({ kind: 'steps' })}
                     />
@@ -917,7 +914,7 @@ function PickForm({
   onClose,
 }: {
   kind: 'zone' | 'siren' | 'sounder';
-  /** From 2.59: sensors that report words. */
+  /** From 2.59: the sensors as Home judged them. */
   more: boolean;
   place: HomeAlarmPlace;
   current: HomeAlarmDraft;
@@ -929,15 +926,8 @@ function PickForm({
   const theme = useTheme();
   const ws = w.setup;
   const wl = homeAlarmLiveWords(o.locale).setup;
-  const devices = useHomeAlarmDevices(place.app, true);
-  const choices = useMemo(
-    () =>
-      devices.rows
-        ? homeAlarmValueChoices(devices.rows, current, kind === 'zone' ? 'zone' : 'siren', o, more)
-        : null,
-    [devices.rows, current, kind, o, more],
-  );
-  const [words, setWords] = useState<readonly string[]>([]);
+  const list = useHomeAlarmPick(place.app, kind === 'zone' ? 'zone' : 'siren', more, current, o);
+  const { choices } = list;
   const one = current.partitions.length === 1 ? (current.partitions[0]?.id ?? null) : null;
   const [partition, setPartition] = useState<string | null>(one);
   const [type, setType] = useState<AlarmZoneType | null>(null);
@@ -949,11 +939,10 @@ function PickForm({
     type: kind === 'zone' && !type,
     value: !value,
     name: !name.trim(),
-    words: !!value?.states && !words.length,
   };
   const add = () => {
     setTried(true);
-    if (!value || missing.name || missing.partition || missing.type || missing.words) return;
+    if (!value || missing.name || missing.partition || missing.type) return;
     onEdit(
       kind === 'zone'
         ? homeAlarmAddZone(current, {
@@ -961,7 +950,6 @@ function PickForm({
             name,
             type: type as AlarmZoneType,
             value,
-            ...(value.states && { activeWhen: words }),
           })
         : kind === 'siren'
           ? homeAlarmAddSiren(current, { name, value })
@@ -975,11 +963,17 @@ function PickForm({
       testID={`alarm-setup-pick-${kind}`}
     >
       <Text size={13} lh={1.4} color={theme.colors.mut}>
-        {kind === 'zone' ? ws.pick.lead : kind === 'siren' ? ws.pick.sirenLead : wl.sounderLead}
+        {kind === 'zone'
+          ? more
+            ? wl.pickLead
+            : ws.pick.lead
+          : kind === 'siren'
+            ? ws.pick.sirenLead
+            : wl.sounderLead}
       </Text>
       <Legend>{kind === 'zone' ? ws.zones : kind === 'siren' ? ws.sirens : wl.sounders}</Legend>
-      {devices.error ? (
-        <ErrorLine text={homeAppErrorText(devices.error, o)} />
+      {list.problem ? (
+        <ErrorLine text={list.problem} />
       ) : !choices ? (
         <MoveChip tone="plain" text={ws.pick.loading} busy />
       ) : choices.length === 0 ? (
@@ -996,7 +990,6 @@ function PickForm({
                 chosen={value?.valueId === c.valueId}
                 onPress={() => {
                   setValue(c);
-                  setWords(c.states ? homeAlarmLikelyWords(c.states, false) : []);
                   if (!name.trim()) setName(c.label.slice(0, 48));
                 }}
                 testID={`alarm-setup-value-${c.valueId}`}
@@ -1004,24 +997,34 @@ function PickForm({
               <Text size={12.5} lh={1.4} color={theme.colors.mut}>
                 {[c.room, ws.senses[c.sense]].filter(Boolean).join(' · ')}
               </Text>
+              {c.sensor ? (
+                <Text size={12.5} lh={1.4} color={theme.colors.mut}>
+                  {homeAlarmFitText({ fit: c.sensor.fit ?? undefined, fitWhy: c.sensor.why }, o)}
+                </Text>
+              ) : null}
             </View>
           ))}
         </View>
       )}
-      {devices.hasMore ? (
-        <Button label={ws.pick.more} variant="quiet" disabled={devices.readingMore} onPress={devices.more} />
+      {list.hasMore ? (
+        <Button label={ws.pick.more} variant="quiet" disabled={list.readingMore} onPress={list.readMore} />
+      ) : null}
+      {list.never.length ? (
+        <View testID="alarm-setup-never" style={{ gap: 8 }}>
+          <Legend>{wl.nevers}</Legend>
+          {list.never.map((n) => (
+            <View key={n.valueId}>
+              <Text size={15} weight={600}>
+                {n.label}
+              </Text>
+              <Text size={12.5} lh={1.4} color={theme.colors.mut}>
+                {n.why}
+              </Text>
+            </View>
+          ))}
+        </View>
       ) : null}
       {tried && missing.value ? <Missing text={ws.pick.choose} /> : null}
-      {value?.states ? (
-        <WordChoices
-          legend={wl.words}
-          states={value.states}
-          chosen={words}
-          missing={tried ? wl.wordsNone : null}
-          onChange={setWords}
-          locale={o.locale}
-        />
-      ) : null}
       <FormField label={ws.name} value={name} maxLength={48} onChangeText={setName} />
       {tried && missing.name ? <Missing text={ws.newPartition.chooseName} /> : null}
       {kind === 'zone' ? (

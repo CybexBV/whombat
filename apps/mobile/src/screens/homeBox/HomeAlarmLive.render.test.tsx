@@ -1,7 +1,7 @@
 /**
  * The alarm on the phone from Home API 2.59, over the made-up alarm, which no call can make live (`forScreens` only draws
  * it): a live entry delay counts down with the disarm in reach; a shared device asks who and a code, and a wrong one says
- * no more; a rehearsal's panic says that nobody was warned; the steps say on every page that the alarm only rehearses and
+ * no more; a rehearsal has no panic button; the steps say on every page that the alarm only rehearses and
  * stop at the release; and nothing of it shows on an older Home box.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -167,15 +167,23 @@ describe('a live alarm on the phone', () => {
   });
 });
 
-describe('a rehearsal on the phone', () => {
-  it('says before a panic that it warns nobody', async () => {
-    const page = await draw(card);
-    expect(page.text()).toContain(OLD.rehearsal.shadow);
+describe('panic on the phone', () => {
+  it('is on a live alarm, and a tap alone raises none', async () => {
+    const page = await draw(card, { start: (d) => d.forScreens({ partition: 'house', phase: 'armed' }) });
     await page.press(fillWords(W.panic.title, { name: 'House' }));
-    expect(page.text()).toContain(W.panic.rehearsal);
-    // A tap alone is no panic: it is held, or a screen reader's own double tap.
+    // It is held, or a screen reader's own double tap.
     await page.press(W.panic.silent);
     expect(page.calls).not.toContain('alarm.panic');
+  });
+});
+
+describe('a rehearsal on the phone', () => {
+  it('has no panic button, and never asks to turn a real alarm on', async () => {
+    const page = await draw(card);
+    expect(page.text()).toContain(OLD.rehearsal.shadow);
+    expect(page.button(fillWords(W.panic.title, { name: 'House' }))).toBeUndefined();
+    expect(page.text()).toContain(W.shut);
+    expect(page.text()).not.toContain(W.steps.title);
   });
 
   it('walks the steps, saying on each that it doesn’t protect, and stops at the release', async () => {
@@ -197,7 +205,7 @@ describe('a rehearsal on the phone', () => {
       if (n === 7) expect(page.text()).toContain(W.release);
       if (n < 8) await page.press(W.steps.next);
     }
-    expect(page.text()).toContain(W.steps.first);
+    expect(page.text()).toContain(W.shut);
     expect(page.button(W.go)).toBeUndefined();
     expect(page.calls).not.toContain('alarm.live');
   });

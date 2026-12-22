@@ -315,6 +315,7 @@ export function PartitionLive({
         ))}
       </Radios>
       <Legend>{w.panic}</Legend>
+      <Line>{w.panicLine}</Line>
       <Radios label={w.panic}>
         {(['off', 'silent', 'audible'] as const).map((x) => (
           <Pill

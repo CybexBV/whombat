@@ -23,6 +23,7 @@ import {
   homeAlarmLiveWords,
   homeAlarmRefusalText,
   homeAlarmSensors,
+  homeAlarmStepsNote,
   homeAlarmUnconfirmed,
   homeAlarmView,
   homeAlarmWords,
@@ -150,7 +151,7 @@ export function HomeAlarm({
   const acting = useHomeAlarmActing({
     api: place.app,
     status: held,
-    send: (request, proof) => req.send(request, { status: held, access }, proof),
+    send: (request, proof, revision) => req.send(request, { status: held, access }, proof, revision),
     platform: device?.passkeys?.platform ?? null,
     rpId: HOSTED_APP_RP_ID,
     locale: o.locale,
@@ -214,7 +215,7 @@ export function HomeAlarm({
   const busy = req.sending || acting.touching;
   const sensors = more ? homeAlarmSensors(held, o) : [];
   const shared = held.mine?.shared === true;
-  const steps = more ? held.needed.find((n) => n.need === 'steps') : undefined;
+  const steps = homeAlarmStepsNote(held, access, o);
   const partition = arming ? (view.partitions.find((p) => p.id === arming) ?? null) : null;
   const small = { size: 14, lh: 1.45, color: theme.colors.ink2 } as const;
   return (
@@ -419,13 +420,13 @@ export function HomeAlarm({
             })}
           </View>
         ) : null}
-        {steps && steps.need === 'steps' ? (
+        {steps ? (
           <View testID="alarm-steps" style={{ paddingTop: 8 }}>
             <HouseholdNoticeView
               icon={ShieldAlert}
-              text={wl.steps.title}
+              text={steps}
               action={
-                access.setup && onSetup ? { label: wl.steps.open, icon: Settings, onPress: onSetup } : null
+                access.setup && onSetup ? { label: wl.steps.see, icon: Settings, onPress: onSetup } : null
               }
             />
           </View>
@@ -532,9 +533,10 @@ export function HomeAlarm({
           <CodePad place={place} acting={acting} sending={req.sending} o={o} />
           <PanicSheet
             place={place}
-            status={held}
             p={
-              sheet?.kind === 'panic' ? (view.partitions.find((x) => x.id === sheet.partition) ?? null) : null
+              sheet?.kind === 'panic'
+                ? (view.partitions.find((x) => x.id === sheet.partition && x.panic !== 'off') ?? null)
+                : null
             }
             onClose={() => setSheet(null)}
             o={o}

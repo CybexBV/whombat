@@ -272,13 +272,11 @@ export function CodePad({
 
 export function PanicSheet({
   place,
-  status,
   p,
   onClose,
   o,
 }: {
   place: HomeAlarmPlace;
-  status: AlarmStatus;
   p: HomeAlarmPartitionView | null;
   onClose: () => void;
   o: HomeViewOptions;
@@ -301,7 +299,6 @@ export function PanicSheet({
       actions={<HouseholdButton label={w.close} grow onPress={close} />}
     >
       <View style={{ gap: 12 }} testID="alarm-panic">
-        {status.operation === 'live' ? null : <Said text={w.rehearsal} bad testID="alarm-panic-rehearsal" />}
         {state.status === 'said' ? (
           <Said text={state.text} bad={state.bad} testID={`alarm-panic-${state.bad ? 'bad' : 'sent'}`} />
         ) : null}
@@ -309,7 +306,7 @@ export function PanicSheet({
           <>
             <HoldButton
               label={w.silent}
-              line={status.operation === 'live' ? w.silentLine : null}
+              line={w.silentLine}
               hold={w.hold}
               busy={state.status === 'sending'}
               onDone={() => void panic.raise(shown.id, true)}
@@ -317,7 +314,7 @@ export function PanicSheet({
             {shown.panic === 'audible' ? (
               <HoldButton
                 label={w.audible}
-                line={status.operation === 'live' ? w.audibleLine : null}
+                line={w.audibleLine}
                 hold={w.hold}
                 busy={state.status === 'sending'}
                 onDone={() => void panic.raise(shown.id, false)}

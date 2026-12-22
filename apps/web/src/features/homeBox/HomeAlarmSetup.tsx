@@ -35,14 +35,12 @@ import {
   homeAlarmFitText,
   homeAlarmGrantRemove,
   homeAlarmGrantSet,
-  homeAlarmLikelyWords,
   homeAlarmLiveWords,
   homeAlarmPartitionSet,
   homeAlarmPreviewView,
   homeAlarmRemove,
   homeAlarmSetupRefusalText,
   homeAlarmSetupView,
-  homeAlarmValueChoices,
   homeAlarmWords,
   homeAlarmZoneSet,
   homeAppErrorText,
@@ -50,7 +48,7 @@ import {
 import {
   type HomeAlarmSetupChange,
   useHomeAlarm,
-  useHomeAlarmDevices,
+  useHomeAlarmPick,
   useHomeAlarmSetup,
   useHomeAlarmSetupChange,
   useHomePeople,
@@ -72,7 +70,7 @@ import { type ReactNode, useEffect, useId, useMemo, useState } from 'react';
 import { type HomeAlarmPlace, useHomeAlarmPlace } from './HomeAlarm';
 import a from './HomeAlarm.module.css';
 import { AccessSheet } from './HomeAlarmSetupAccess';
-import { MoreParts, PartitionLive, PersonCode, SounderSheet, WordChoices } from './HomeAlarmSetupMore';
+import { MoreParts, PartitionLive, PersonCode, SounderSheet } from './HomeAlarmSetupMore';
 import { PartitionMore, SirenSheet, WholeField, ZoneSheet } from './HomeAlarmSetupSheets';
 import { HomeAlarmSteps } from './HomeAlarmSteps';
 import hs from './Household.module.css';
@@ -294,7 +292,7 @@ export function HomeAlarmSetup({ place, o }: { place: HomeAlarmPlace; o: HomeVie
             {more && setup.setup && !changed && operation !== 'off' ? (
               <div className={a.actions}>
                 <Button disabled={!access.connected} onClick={() => setOpen({ kind: 'steps' })}>
-                  {wl.steps.open}
+                  {wl.steps.see}
                 </Button>
               </div>
             ) : null}
@@ -805,7 +803,7 @@ function PickSheet({
   onClose,
 }: {
   kind: 'zone' | 'siren' | 'sounder';
-  /** From 2.59: sensors that report words. */
+  /** From 2.59: the sensors as Home judged them. */
   more: boolean;
   place: HomeAlarmPlace;
   current: HomeAlarmDraft;
@@ -816,15 +814,8 @@ function PickSheet({
 }) {
   const ws = w.setup;
   const wl = homeAlarmLiveWords(o.locale).setup;
-  const devices = useHomeAlarmDevices(place.app, true);
-  const choices = useMemo(
-    () =>
-      devices.rows
-        ? homeAlarmValueChoices(devices.rows, current, kind === 'zone' ? 'zone' : 'siren', o, more)
-        : null,
-    [devices.rows, current, kind, o, more],
-  );
-  const [words, setWords] = useState<readonly string[]>([]);
+  const list = useHomeAlarmPick(place.app, kind === 'zone' ? 'zone' : 'siren', more, current, o);
+  const { choices } = list;
   const one = current.partitions.length === 1 ? (current.partitions[0]?.id ?? null) : null;
   const [partition, setPartition] = useState<string | null>(one);
   const [type, setType] = useState<AlarmZoneType | null>(null);
@@ -837,11 +828,10 @@ function PickSheet({
     type: kind === 'zone' && !type,
     value: !value,
     name: !name.trim(),
-    words: !!value?.states && !words.length,
   };
   const add = () => {
     setTried(true);
-    if (!value || missing.name || missing.partition || missing.type || missing.words) return;
+    if (!value || missing.name || missing.partition || missing.type) return;
     onEdit(
       kind === 'zone'
         ? homeAlarmAddZone(current, {
@@ -849,7 +839,6 @@ function PickSheet({
             name,
             type: type as AlarmZoneType,
             value,
-            ...(value.states && { activeWhen: words }),
           })
         : kind === 'siren'
           ? homeAlarmAddSiren(current, { name, value })
@@ -878,14 +867,20 @@ function PickSheet({
       }
     >
       <p className={a.note}>
-        {kind === 'zone' ? ws.pick.lead : kind === 'siren' ? ws.pick.sirenLead : wl.sounderLead}
+        {kind === 'zone'
+          ? more
+            ? wl.pickLead
+            : ws.pick.lead
+          : kind === 'siren'
+            ? ws.pick.sirenLead
+            : wl.sounderLead}
       </p>
       <fieldset className={a.fields} aria-labelledby={ids.value}>
         <legend id={ids.value} className={a.legend}>
           {kind === 'zone' ? ws.zones : kind === 'siren' ? ws.sirens : wl.sounders}
         </legend>
-        {devices.error ? (
-          <p className={a.problem}>{homeAppErrorText(devices.error, o)}</p>
+        {list.problem ? (
+          <p className={a.problem}>{list.problem}</p>
         ) : !choices ? (
           <p className={a.note}>{ws.pick.loading}</p>
         ) : choices.length === 0 ? (
@@ -899,7 +894,6 @@ function PickSheet({
                 checked={value?.valueId === c.valueId}
                 onChange={() => {
                   setValue(c);
-                  setWords(c.states ? homeAlarmLikelyWords(c.states, false) : []);
                   if (!name.trim()) setName(c.label.slice(0, 48));
                 }}
               />
@@ -908,28 +902,36 @@ function PickSheet({
                 <span className={`${a.note} ${a.muted}`}>
                   {' · '}
                   {[c.room, ws.senses[c.sense]].filter(Boolean).join(' · ')}
+                  {c.sensor ? (
+                    <>
+                      <br />
+                      {homeAlarmFitText({ fit: c.sensor.fit ?? undefined, fitWhy: c.sensor.why }, o)}
+                    </>
+                  ) : null}
                 </span>
               </span>
             </label>
           ))
         )}
-        {devices.hasMore ? (
-          <MoreButton onClick={devices.more} disabled={devices.readingMore}>
+        {list.hasMore ? (
+          <MoreButton onClick={list.readMore} disabled={list.readingMore}>
             {ws.pick.more}
           </MoreButton>
         ) : null}
       </fieldset>
-      {tried && missing.value ? problem(ws.pick.choose) : null}
-      {value?.states ? (
-        <WordChoices
-          legend={wl.words}
-          states={value.states}
-          chosen={words}
-          onChange={setWords}
-          locale={o.locale}
-        />
+      {list.never.length ? (
+        <div data-alarm-setup-never="">
+          <h4 className={a.legend}>{wl.nevers}</h4>
+          {list.never.map((n) => (
+            <p key={n.valueId} className={a.note}>
+              <strong>{n.label}</strong>
+              <br />
+              {n.why}
+            </p>
+          ))}
+        </div>
       ) : null}
-      {tried && missing.words ? problem(wl.wordsNone) : null}
+      {tried && missing.value ? problem(ws.pick.choose) : null}
       <label className={a.field}>
         {ws.name}
         <input value={name} maxLength={48} onChange={(e) => setName(e.currentTarget.value)} />
