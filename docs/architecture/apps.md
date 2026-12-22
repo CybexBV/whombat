@@ -378,7 +378,9 @@ where the box offers it (`limits`). A connection's own page tests, changes, swit
 exactly that preview. Its map is a drawing of the square the box names: the app asks no map service. **What can start a
 routine** (`events.setup`, `homeBoxApp/eventsSetup*.ts`) sits in the automation workshop above who may hear a source. An
 `.ics` file is read on the person's device (`icsTimes.ts`) and only times go to the box. A webhook's key stays in the
-open card's memory and goes when the owner says they saved it. All three share preview, confirm once and undo
+open card's memory and goes when the owner says they saved it. A price limit in the automation editor
+(`homeBox/rulePrice.ts`, `homeBoxApp/rulePriceReact.ts`) is saved through the same call, right after the automation. When
+only the limit doesn't arrive, the editor keeps Save shut and tries the limit alone again. All three share preview, confirm once and undo
 (`connectionsSetupChange.ts`). They ask nothing unless the owner is on the home network or the box's own Link. A box
 below 2.60 shows what it did.
 
@@ -1087,6 +1089,22 @@ checks each grant. Stopping all watering is available to everyone. Reviewing cha
 has its own owner page and never initiates a payment. From 2.43 a water zone's feedback can measure flow
 or valve position. The editor sends `measures: 'flow'` only for a flow switch. Older apps cannot edit a
 setup containing one. They can still show status and stop all watering.
+
+From Home API 2.57 (climate) and 2.58 (water) the page starts with what a household looks for
+([HOM-328 and HOM-329](../decisions/home.md)): the rooms with how warm they are and each floor's changeover, or Stop all
+watering, each program's next start and the garden (`HomeWorkflowsReady.tsx` on web and phone). Then come the checks on
+the equipment and what stands before real use (`HomeWorkflowChecks.tsx`); everything technical sits under Details. The
+words and decisions are in `homeBoxApp/workflowsReady.ts` and `workflowsChecks.ts`, the reads and changes in
+`workflowsReadyReact.ts`, the words themselves in `i18n/messages/homeWorkflowsReady*.ts`. While effects are simulated a
+state is said with “would”; only what the equipment itself reports is said plainly. A walkthrough asks Home every two
+seconds what it sees, a step only Home can see has no button, and no check sends a control. While a release is
+outstanding the page says that nobody in a home can change that, and draws no switch, whatever else the box answers.
+Stop all watering has a sending of its own, so a control that hangs never holds it up, and it shows also when nothing
+else could be read. Setup can start from what Home found; `workflowsSetupReady.ts` describes forms where every device,
+reading and item is chosen by name (`HomeWorkflowPicker.tsx`, `workflows.candidates`), ids come from names and times are
+in minutes. Below those minors the forms and the page are the ones above. Pausing Home first asks about the water only
+while a real run is under way (`HomeWaterPause.tsx`), and pauses at once when that can't be read. The made-up home of
+these minors is `fakeWorkflows/ready.ts`, `checks.ts` and `live.ts`; it never says that anything is live.
 
 From 2.34 Home has the **Alarm**, a rehearsal that is never connected to anything, and the owner's Settings **Alarm
 setup** (`alarm` and its requests, `alarm.setup` and its preview, save and operation; web `HomeAlarm.tsx` and

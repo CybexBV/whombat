@@ -705,6 +705,18 @@ whole.
 |---|---|---|
 | HOM-327 | **The energy setup goes by what equipment does, never by its brand, and advice never looks like control (Home API 2.56).** Home finds the equipment and suggests a role; the owner says what it may use. No limit has a default and nothing is filled in beforehand: what Home thinks stands beside the field. A reading counts after its direction was checked, a device after a try the owner started at home. The page says on top what Home does by itself, what it only gives advice about and the one next thing. Equipment Home doesn't steer yet gets “would” words, a dashed edge and switches that aren't green, and its try isn't offered. Admins may switch what Home does, except the weekly heating; the rest is the owner's. A first setup goes part by part, later everything shows at once and the page opens at the summary, whose next thing leads to its own field. | Someone knows their fuse box, not what a discharge limit is. A wrong fuse or a meter that counts the other way can overload a home, so Home asks instead of assuming. Someone who thinks Home steers a charger that it only advises on leaves with an empty car. |
 
+## Climate for any home with floor heating or cooling (Home API 2.57)
+
+| # | Decision | Why |
+|---|---|---|
+| HOM-328 | **Climate starts with rooms, a rehearsal never reads like control, and real use has no way round its release (Home API 2.57).** The page opens with how warm each room is and what Home would do; circuits, dew points and interlocks sit under Details. One floor may heat and cool, and a changeover shows its one order in six steps. Everyone may make a room warmer or cooler for at most a day; a room with a thermostat is set there. While climate rehearses beside what moves a valve today that is shown as fine; two others that both move it is a problem now. The owner sets up by choosing rooms, valves and sensors Home found, never by typing an id. For a check a person moves the equipment by hand, and Home only watches and keeps the result. What this home still needs is listed by who can clear it; the missing release stands apart, as nobody's to clear, and no switch to real equipment is drawn until it is there. | Someone knows “too cold in the bedroom”, not a circuit. A person who thinks Home heats while it only rehearses finds a cold house. A list with something nobody can do on it reads as a fault of theirs. |
+
+## Watering for any garden (Home API 2.58)
+
+| # | Decision | Why |
+|---|---|---|
+| HOM-329 | **Stopping the water is always one press, and every place says whether it closes without Home (Home API 2.58).** Stop all watering is first on the page for everyone, by any route, also when nothing else could be read or another control hangs; without a session the page says to close the valve by hand. Each place shows today's water against its limit and, in the warning colour, that it stays open when Home or the network fails. A program shows its next start or why it would skip. On a released box the owner accepts each valve without a limit of its own by name before going live. Pausing Home while real water runs first offers to stop it, since a pause holds back that stop; when Home doesn't answer, it pauses at once. | A valve left open floods a garden while nobody looks. A stop that waits for another answer comes too late, and a pause is the stop for when something goes wrong. |
+
 ## Safety sensors, and the alarm up to its release (Home API 2.59)
 
 | # | Decision | Why |

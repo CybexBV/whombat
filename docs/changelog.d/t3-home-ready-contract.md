@@ -11,3 +11,7 @@
   which room and what to do. Keep your certified detectors: Home doesn't replace them.
 - [Home] The alarm still only rehearses. You can now take the steps towards a real one, set a personal code and see what
   happened.
+- [Home] Climate shows each room, how warm it is and what Home would do, also for a floor that heats and cools. Choose
+  rooms and valves from what Home found, and check them by hand. It still only rehearses.
+- [Home] Water shows each place in the garden and the next watering, with a season, rain and a main valve. It still only
+  rehearses, and stopping all watering is always one press.

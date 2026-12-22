@@ -416,6 +416,9 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   webhook works on the home network only and shows its key once; lost means Make a new key. Nothing may start with a new
   one until the owner chooses that under it. For a button or remote, use the button itself in the routine. On People the
   owner can let a router or keypad say when someone is home; it counts only after that person says yes in their own app.
+- Only when the price is below (from Home 2.60): in an automation, add a condition under Only if, choose A value and then
+  one of the electricity prices. The owner enters the limit in € per kWh, below zero too. It is only a condition, so give
+  the automation its own start, such as a time. It never holds until Use contract prices for control is on in Energy.
 - Teach Home (Home API 2.11). In the Connectors catalogue → Learning devices, only the home owner can turn on Let Home learn
   devices and sign in to Claude with their subscription or an Anthropic API key. The owner and home admins
   can then choose Teach Home beside a device in Found on your network. Before every attempt they agree to send
@@ -524,6 +527,17 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   From Home 2.43 the owner can choose what a watering zone's switch measures. Choose water flow for
   a flow switch and valve position for a switch that detects an open valve. On a pumped supply the
   rehearsal checks the valve before it starts the pump and looks for flow afterwards.
+- From Home 2.57 **Climate** opens with the rooms: how warm each is, what it goes to and what Home *would* do. It still only
+  rehearses, so the heating keeps working as it did; never tell someone that Home heats or cools a room. **Change** makes a
+  room warmer or cooler in the rehearsal for a while; a room with a thermostat is set there. **Heating or cooling** shows
+  which way a floor runs and, when it changes over, the step it is at and why it waits.
+- From Home 2.58 **Water** opens with **Stop all watering** (anyone, from anywhere, one press), then **Next watering** and
+  **Garden**. “Stays open if Home or the network fails” means that valve has no limit of its own.
+- **Checks on your equipment**: an owner or admin at home opens a valve or switches a pump by hand while Home watches and
+  keeps the result. Home moves nothing for it. **Real equipment** says what stands in the way. Whombat hasn't released real
+  use yet; nobody in a home can change that, so don't suggest that finishing the checks switches it on.
+- To set up either: Setup → **Start from what Home found**, check each room, valve and sensor, then **Check draft** and save.
+  Everything is chosen by name; **Fine settings** can stay as they are.
 - **Alarm** is a disconnected rehearsal. A lock or gate request is recorded and held back. No alarm request
   sounds a siren or alerts anyone. Ask the owner to open Settings → **Alarm setup** on the home network or
   the box's own Link to add zones, locks and gates. A gate needs a safety beam. Give each person release
