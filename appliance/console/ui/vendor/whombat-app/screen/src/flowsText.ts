@@ -176,7 +176,10 @@ export function needsOf(
       key: 'release',
       tone: 'bad',
       title: fw.need.stopped,
-      about: about(cand.label && releaseName(cand.label, fw, opts.locale), clock(cand.at)),
+      about: about(
+        cand.label.startsWith('whombat-') ? releaseName(cand.label, fw, opts.locale) : undefined,
+        clock(cand.at),
+      ),
       text: about(fw.release.stopped, cand.step),
     });
   for (const a of v.ship?.apps ?? [])
