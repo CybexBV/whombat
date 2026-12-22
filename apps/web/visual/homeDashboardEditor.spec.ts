@@ -53,7 +53,7 @@ for (const theme of THEMES) {
       await editor.getByRole('button', { name: w.edit.preview, exact: true }).click();
       await expect(page.locator('[data-dash-preview][inert] [data-room-dial]')).toBeVisible();
       await expect(page.locator('[data-dash-preview]').getByRole('switch')).toHaveCount(0);
-      await page.getByRole('button', { name: w.edit.resume }).click();
+      await page.getByRole('button', { name: w.edit.backToEdit, exact: true }).click();
       await expect(lights).toHaveCount(2);
     });
   }
