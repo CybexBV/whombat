@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 22 December 2026
 
+- [Home] On a phone, long device names under Needs a look no longer run into their warning.
 - [Home] The Whombat Home app has a bar at the bottom with Home, Rooms, Routines, Energy and Activity, also on your
   dashboard.
 - [Home] Room pages and the wall screen keep showing whether a KNX, Hue or Matter light is on, however long ago it last
