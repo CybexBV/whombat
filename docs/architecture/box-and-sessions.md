@@ -416,7 +416,8 @@ app build in memory (`session/route-counts.ts`), logs them once a day and answer
   journey from left to right (`flowsLayout.ts` works out every place and line): the models, whose rings show what is
   left of their week, stream their tokens into a lane for each piece of work (the threads by their model, then changes
   no thread here works on, then Whombat's own work); a ring under *Checking* or *Joining* fills as a change's parts pass,
-  a caught problem runs back amber, and joined work runs into the release, with Beta, the phone apps and Production at
+  a finished change that joining stopped runs back amber (*Problem caught*), a check that fails halfway through the work
+  or that the machine couldn't run (`cause`) only says so in its lane, and joined work runs into the release, with Beta, the phone apps and Production at
   the right. A council sits on its lead's lane as its elders' faces. On top the assistant says how things are, beside
   the most pressing thing that needs the person (`needsOf`: a thread's question, a stopped release, an app that didn't
   publish, last night's failed check). Under the ground each machine has a room with its hour, and a root from each check

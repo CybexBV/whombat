@@ -12,6 +12,7 @@ import {
   FIXTURE_FLOWS_VIEW,
   FIXTURE_FLOWS_VIEW_DOWN,
   FIXTURE_FLOWS_VIEW_EMPTY,
+  FIXTURE_FLOWS_VIEW_HALFWAY,
   FIXTURE_FLOWS_VIEW_LOCKED,
   FIXTURE_FLOWS_VIEW_NIGHT,
   FIXTURE_FLOWS_VIEW_OLDER,
@@ -825,7 +826,7 @@ describe('the Software page', () => {
       '2 of 3 parts',
       'Sorting receipts from mail',
       'keep the old image',
-      '46 today, 18 caught',
+      '46 today, 18 failed',
       'Next: 27 Oct · no. 4',
       'With “House wave 5: room list”',
       '3.235.0',
@@ -865,6 +866,12 @@ describe('the Software page', () => {
     expect(lane(html, 'row:th_notes')).toContain('data-tone="warn"');
     expect(html).toContain(words.lane.caught);
     expect(lane(html, 'row:th_installer')).toContain(words.thread.waiting);
+    // A check that fails while its agent still works on it is no problem caught, nor is one the machine couldn't run.
+    const halfway = page(FIXTURE_FLOWS_VIEW_HALFWAY);
+    expect(halfway).not.toContain(words.lane.caught);
+    expect(lane(halfway, 'row:th_notes')).toContain(words.lane.notYet);
+    expect(lane(halfway, 'row:th_notes')).not.toContain('data-tone="warn"');
+    expect(lane(halfway, 'change:c_portal0000')).toContain(words.change.machine);
     const writing = page({ ...FIXTURE_FLOWS_VIEW, ship: { ...SHIP, changes: [] } });
     expect(lane(writing, 'row:th_house6')).toContain(words.doing.editing);
     expect(lane(writing, 'row:th_notes')).toContain('Screen checks failed');

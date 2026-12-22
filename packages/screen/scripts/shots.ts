@@ -79,6 +79,9 @@ const SHOTS: Record<
   'f-software-pipeline': { width: 1440, height: 900 },
   'f-software-how': { width: 1440, height: 900, act: howItWorks },
   'f-software-how-light': { width: 1440, height: 900, act: howItWorks },
+  'f-software-halfway': { width: 1440, height: 900 },
+  'f-software-halfway-light': { width: 1440, height: 900 },
+  'f-software-halfway-dutch': { width: 1440, height: 900 },
   'f-software-stopped': { width: 1440, height: 900 },
   // What was tapped, told in the burrow's place.
   'f-software-thread': { width: 1440, height: 900, act: tap('[data-lane="row:th_finance"]') },

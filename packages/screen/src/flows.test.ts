@@ -249,6 +249,12 @@ describe('the Software page’s work lines', () => {
     ).toEqual(['app:android', 'app:ios']);
   });
 
+  it('run nothing back from a check that failed halfway through the work', () => {
+    const { streams } = lines(withWork([thread('t1')], [change({ thread: 't1', state: 'fixing' })]));
+    expect(of(streams, 'fix')).toEqual([]);
+    expect(of(streams, 'work')).toEqual([]);
+  });
+
   it('go down to the machine a check runs on, and nowhere from one that waits', () => {
     const v = withWork(
       [thread('t1'), thread('t2')],
@@ -342,7 +348,9 @@ describe('what the Software page says', () => {
     expect(say(FIXTURE_FLOWS_VIEW)).toBe('Seven at work, one waits for you');
     expect(say(FIXTURE_FLOWS_VIEW, nl)).toBe('Zeven aan het werk, één wacht op jou');
     const one = (c: Partial<DeskFlowChange>) => say(withWork([thread('t1')], [change(c)]));
-    expect(one({ state: 'fixing' })).toBe('One at work, one being fixed');
+    expect(one({ stop: 'join', state: 'fixing' })).toBe('One at work, one being fixed');
+    // A check that fails while the agent still works on it isn't news.
+    expect(one({ state: 'fixing' })).not.toContain('fixed');
     expect(one({ stop: 'join' })).toBe('One at work, one joining');
     expect(one({})).toBe('One at work, one being checked');
     expect(say({ ...FIXTURE_FLOWS_VIEW, more: 20 })).toContain('24 at work');
@@ -366,8 +374,8 @@ describe('what the Software page says', () => {
     expect(wrong.map((n) => n.key)).toEqual(['row:th_installer', 'release', 'app:ios', 'night']);
     expect(wrong[1]?.about).toContain('27 Oct · no. 4');
     expect(wrong[3]?.about).toContain('03:12');
-    // A problem a check caught is the safety net working: nobody has to come.
-    expect(needs(withWork([thread('t1')], [change({ state: 'fixing' })]))).toEqual([]);
+    // A caught problem is the safety net working: nobody has to come.
+    expect(needs(withWork([thread('t1')], [change({ stop: 'join', state: 'fixing' })]))).toEqual([]);
   });
 
   it('names what failed last night and for how long, asks for it once a night, and turns calm once someone is on it', () => {
