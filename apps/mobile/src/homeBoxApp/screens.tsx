@@ -60,6 +60,7 @@ export function HomeBoxSettingsScreen({ route }: ScreenProps<'HomeBoxSettings'>)
         addHomeDevice={route.params.addHomeDevice}
         addHomeMedia={route.params.addHomeMedia}
         addKnxButton={route.params.addKnxButton}
+        cameraAccess={route.params.cameraAccess}
         back={route.params.back}
         section={route.params.section}
       />

@@ -70,6 +70,7 @@ import {
   WhoPicker,
 } from './HomeRuleEditorInputs';
 import { MediaStepFields } from './HomeRuleEditorMedia';
+import { PriceFields } from './HomeRuleEditorPrice';
 import { SceneStepMediaHint } from './HomeSceneMedia';
 import styles from './HomeSection.module.css';
 import { useHomeRulesHere } from './homeRulesContext';
@@ -386,12 +387,17 @@ export function IfOneFields({
             label={w.part.value}
             w={w}
           />
-          <TestFields
-            value={v}
-            test={cond.test}
-            onChange={(test) => onChange({ ...cond, test })}
-            w={w}
-            locale={locale}
+          <PriceFields
+            cond={cond}
+            test={
+              <TestFields
+                value={v}
+                test={cond.test}
+                onChange={(test) => onChange({ ...cond, test })}
+                w={w}
+                locale={locale}
+              />
+            }
           />
           {note ? <span className={cx(e.hint, e.line)}>{note}</span> : null}
         </>

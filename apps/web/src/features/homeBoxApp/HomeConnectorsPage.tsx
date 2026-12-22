@@ -55,6 +55,8 @@ declare module '@tanstack/react-router' {
     addHomeDevice?: boolean;
     /** Home’s empty Cameras and Players go straight to what brings them. */
     addHomeMedia?: boolean;
+    /** Camera access opens its form with this camera filled in. */
+    homeCameraAccess?: string;
     /** A wall button Home heard but doesn’t know: KNX setup opens on its form. */
     addKnxButton?: KnxButtonStart;
   }
@@ -474,10 +476,14 @@ function Connect({
     screens: connectionScreens(devices.data?.rows ?? []),
     brokers: d.connections?.connections.filter((c) => c.family === 'mqtt') ?? [],
   };
-  const go = (to: string, search?: object) =>
-    void navigate({ to: `${here.base}${to}`, ...(search && { search }) } as never);
+  const go = (to: string, more?: { search?: object; state?: object }) =>
+    void navigate({ to: `${here.base}${to}`, ...more } as never);
   const next: ConnectionNext = {
-    access: () => go('/settings', { section: 'security' }),
+    access: (camera) =>
+      go('/settings', {
+        search: { section: 'security' },
+        ...(camera && { state: { homeCameraAccess: camera } }),
+      }),
     routine: () => go('/automations'),
     player: () => go(''),
     devices: (push) => choose({ kind: 'push', family: push, label: action.label }),

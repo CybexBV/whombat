@@ -37,6 +37,7 @@ import {
 } from '@whombat/client/home-box-app';
 import {
   type ConnectionGuideHook,
+  useConnectionCameras,
   useConnectionGuide,
   useConnectionsFound,
   useLoginFields,
@@ -61,7 +62,8 @@ import s from './HomeConnections.module.css';
 
 /** Where a person goes on after connecting something. */
 export interface ConnectionNext {
-  access(): void;
+  /** `camera`: the one to fill in, as camera access names it. */
+  access(camera: string | null): void;
   routine(): void;
   player(): void;
   devices(family: 'mqtt' | 'esphome'): void;
@@ -815,14 +817,20 @@ export function PreviewLines({
   );
 }
 
-function Done({ family, g, w, o, next, close }: StepProps) {
+function Done({ here, family, g, w, o, next, close }: StepProps) {
   const { change } = g;
+  const cameras = useConnectionCameras(
+    here,
+    isCameraFamily(family) && !change.undone ? (change.saved?.connection?.connection ?? null) : null,
+  );
+  const [picked, setPicked] = useState<string | null>(null);
+  const camera = picked ?? cameras[0]?.key ?? null;
   const problem = change.problem ? connectionChangeProblemText(change.problem, w) : null;
   const goes = change.undone
     ? []
     : isCameraFamily(family)
       ? [
-          { label: w.next.access, run: next.access },
+          { label: w.next.access, run: () => next.access(camera) },
           { label: w.next.routine, run: next.routine },
         ]
       : isPlayerFamily(family)
@@ -831,6 +839,19 @@ function Done({ family, g, w, o, next, close }: StepProps) {
   return (
     <>
       {isCameraFamily(family) && !change.undone ? <p>{w.choose.nobody}</p> : null}
+      {cameras.length > 1 ? (
+        <SelectField
+          label={w.next.camera}
+          value={camera ?? ''}
+          onChange={(event) => setPicked(event.currentTarget.value)}
+        >
+          {cameras.map((x) => (
+            <option key={x.key} value={x.key}>
+              {x.name}
+            </option>
+          ))}
+        </SelectField>
+      ) : null}
       <ChangeOutcome change={{ ...change, ...g.guide }} problem={problem} saved={w.changed} o={o} />
       <div className={s.actions}>
         {goes.map((x, i) => (

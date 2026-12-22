@@ -23,6 +23,7 @@ import {
   eventForm,
   eventFormProblemText,
   eventHeardText,
+  eventKindsRefused,
   eventNamed,
   eventNextText,
   eventProblemText,
@@ -424,6 +425,8 @@ function Form({
   useHidden(login.hide);
   const [problem, setProblem] = useState<string | null>(null);
   const done = !!change.saved;
+  // The apps can't know which kinds a camera reports. The box does, and says so at that field.
+  const wrongKinds = eventKindsRefused(form, change.problem);
   // biome-ignore lint/correctness/useExhaustiveDependencies: only once it is saved
   useEffect(() => {
     if (done) saved();
@@ -477,13 +480,15 @@ function Form({
         />
       ) : null}
       {form.kind === 'mqtt' ? <Mqtt here={here} form={form} edit={edit} w={w} o={o} /> : null}
-      {form.kind === 'camera' ? <CameraFields here={here} form={form} edit={edit} w={w} o={o} /> : null}
+      {form.kind === 'camera' ? (
+        <CameraFields here={here} form={form} edit={edit} w={w} o={o} wrong={wrongKinds} />
+      ) : null}
       {problem ? (
         <Quiet warn live>
           {problem}
         </Quiet>
       ) : null}
-      {change.preview || change.busy || change.problem ? (
+      {change.preview || change.busy || (change.problem && !wrongKinds) ? (
         <Asked change={change} w={w} o={o} />
       ) : (
         <>
@@ -659,7 +664,7 @@ function Mqtt({ here, form, edit, w, o }: Fields) {
   );
 }
 
-function CameraFields({ here, form, edit, w, o }: Fields) {
+function CameraFields({ here, form, edit, w, o, wrong }: Fields & { wrong: boolean }) {
   const c = connectionsWords(o.locale);
   const open = here.state.phase === 'open' ? here.state : null;
   const cameras = useHomeCameras(here.app, {
@@ -686,6 +691,7 @@ function CameraFields({ here, form, edit, w, o }: Fields) {
         <>
           <TickList
             label={w.cameraEvents}
+            error={wrong ? w.cameraKinds : null}
             all={EVENT_CAMERA_KINDS}
             names={(e) => kinds[e]}
             chosen={form.events}

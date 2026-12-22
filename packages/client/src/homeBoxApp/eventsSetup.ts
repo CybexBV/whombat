@@ -201,6 +201,12 @@ export function eventFormProblemText(
   return w[problem];
 }
 
+/** The box refused what this camera should report: said at the ticks, which the person can change at once. */
+export const eventKindsRefused = (
+  form: Pick<EventForm, 'kind'>,
+  problem: SetupProblem<SetupWhyOf<'events.setup'>> | null,
+) => form.kind === 'camera' && problem?.is === 'refused' && problem.why === 'unsupported';
+
 /* What a person reads ------------------------------------------------------------------------------------------------ */
 
 export function eventProblemText(

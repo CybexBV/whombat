@@ -78,6 +78,7 @@ import { automationGroup, createDemoOperations } from './fakeOperations';
 import { fakeRoomCopy } from './fakeRoomCopy';
 import { fakeRoomReuse } from './fakeRoomReuse';
 import { id16, sceneSeeds, seeds } from './fakeRuleSeeds';
+import { HOME_PRICE_DEVICE, homePriceWay } from './rulePrice';
 
 type RuleDraftInput = HomeCallInput<'rules.draft'>;
 type SceneDraftInput = HomeCallInput<'scenes.draft'>;
@@ -862,11 +863,13 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
     if (body.kind !== 'steps') return refuse({ code: 'invalid_input', paths: ['body.kind'] });
     // The workshop examples have their own small equipment catalogue. All other
     // references must still pass the normal device-page checks, even on a mixed rule.
-    const pages = await readPages(devicesOfBody(body).filter((id) => !exampleDevices.has(id)));
+    const pages = await readPages(
+      devicesOfBody(body).filter((id) => !exampleDevices.has(id) && id !== HOME_PRICE_DEVICE),
+    );
     if (!(pages instanceof Map)) return refuse(pages);
     const values: string[] = [];
     const ifValues = (i: RuleIf): void => {
-      if (i.if === 'value') values.push(i.value);
+      if (i.if === 'value' && !homePriceWay(i.value)) values.push(i.value);
       else if (i.if === 'any') i.of.forEach(ifValues);
     };
     for (const w of [...body.when, ...(body.until ? [body.until.when] : [])])

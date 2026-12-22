@@ -79,6 +79,7 @@ import {
   ValueChoice,
 } from './HomeRuleEditorInputs';
 import { MediaStepRows } from './HomeRuleEditorMedia';
+import { PriceRows } from './HomeRuleEditorPrice';
 import { HOME_SIDE, HomeCard, HomeCardHead, HomeSmallButton } from './parts';
 import { HomeEditorButton } from './rules';
 import { useHomeRulesHere } from './rulesHere';
@@ -499,12 +500,17 @@ export function IfOneRows({
             onPick={(nv) => onChange({ ...cond, value: nv.id, test: homeBlankTest(nv) })}
             w={w}
           />
-          <TestRows
-            value={v}
-            test={cond.test}
-            onChange={(test) => onChange({ ...cond, test })}
-            w={w}
-            locale={locale}
+          <PriceRows
+            cond={cond}
+            test={
+              <TestRows
+                value={v}
+                test={cond.test}
+                onChange={(test) => onChange({ ...cond, test })}
+                w={w}
+                locale={locale}
+              />
+            }
           />
           {note ? <Hint text={note} /> : null}
         </>

@@ -163,6 +163,9 @@ export function createFakeEventsSetup(
         if (sources.filter((s) => s.kind === spec.kind).length >= EVENT_SOURCES_PER_KIND_MAX)
           return 'full' as const;
       } else if (!sources.some((s) => s.source === change.source)) return 'unknown_ref' as const;
+      // Only the front door rings, and an area is nothing this home's cameras draw.
+      if (spec.kind === 'camera' && spec.events.includes('doorbell') && spec.camera !== 'front-door')
+        return 'unsupported' as const;
       if (spec.kind === 'mqtt') {
         if (!options.brokers().some((b) => b.connection === spec.broker)) return 'broker_not_ready' as const;
         const own = change.kind === 'edit' ? change.source : null;

@@ -63,6 +63,8 @@ import {
   useHomeSceneDelete,
   useHomeSceneSave,
   useRoutineRequest,
+  useRulePrice,
+  useRulePriceChoices,
 } from '@whombat/client/home-box-app/react';
 import { ChevronLeft, Plus, TriangleAlert, X } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -103,6 +105,7 @@ import {
   WhenFields,
 } from './HomeRuleEditorFields';
 import { EditorChoiceWrapper } from './HomeRuleEditorInputs';
+import { PriceNotSaved, RulePriceHere } from './HomeRuleEditorPrice';
 import x from './HomeRules.module.css';
 import { SceneMediaNotes, SceneMediaStepsEditor } from './HomeSceneMediaEditor';
 import styles from './HomeSection.module.css';
@@ -124,10 +127,12 @@ export function RuleEditorPage({
   const r = useHomeRulesHere();
   const w = useLocaleWords(homeRuleEditorWords);
   const detail = useHomeRule(r?.app ?? null, rule, !!r && rule !== null);
-  const { choices, values } = useRuleEditorChoices(useEditorChoices(), w);
+  const { choices: own, values } = useRuleEditorChoices(useEditorChoices(), w);
   const notes = useRuleEventNotes(values, rule, w);
   // Steps a group handed over for a new automation, taken once for this Home box and this owner.
   const here = useHomeBoxHere();
+  // The electricity price as a condition, with the owner's limit (2.60).
+  const { choices, setup: prices } = useRulePriceChoices(here, own, r?.o.locale ?? null);
   const you = here?.state.phase === 'open' ? (here.state.you as { person?: string } | null) : null;
   const fromGroup = useHomeGroupStepsTaken({ box: here?.box, person: you?.person }, rule === null);
   // The button a button's page starts a new automation with.
@@ -209,6 +214,7 @@ export function RuleEditorPage({
               initial={form}
               rule={rule}
               choices={choices}
+              prices={prices}
               back={back}
               w={w}
             />
@@ -229,12 +235,14 @@ function RuleEditor({
   initial,
   rule,
   choices,
+  prices,
   back,
   w,
 }: {
   initial: HomeRuleForm;
   rule: string | null;
   choices: HomeEditorChoices;
+  prices: ReturnType<typeof useRulePriceChoices>['setup'];
   back: string;
   w: EW;
 }) {
@@ -252,6 +260,8 @@ function RuleEditor({
   const result = homeRuleInput(form, { rule, choices, minor, lights });
   const draft = useHomeDraft(r?.app ?? null, 'rules.draft', result.ok ? result.input : null);
   const save = useHomeRuleSave(r?.app ?? null);
+  const price = useRulePrice(useHomeBoxHere(), prices, rule, form, locale);
+  const openRule = (saved: string) => void navigate({ to: homeRulePath(r?.base ?? '', saved) } as never);
   const ask = useRoutineRequest(
     !rule && r?.may ? r.app : null,
     r?.minor ?? 0,
@@ -496,19 +506,30 @@ function RuleEditor({
           w={w}
         />
         {ops.spoken ? <DraftOperationsCard r={r} state={ops.review} again={ops.again} /> : null}
+        <PriceNotSaved price={price} open={openRule} />
         <div className={e.saveBar}>
           <button
             type="button"
             className={cx(styles.btn, x.pri)}
-            disabled={!ready || save.isPending || ask.blocked || ops.blocked}
+            disabled={
+              !ready ||
+              save.isPending ||
+              ask.blocked ||
+              ops.blocked ||
+              price.blocked ||
+              price.busy ||
+              !!price.waiting
+            }
             aria-busy={save.isPending || undefined}
             onClick={() => {
               if (!ready) return;
               void ask.save(() =>
                 save.mutate(ops.spoken ? { draft: ready.draft, reviewed: ops.reviewed } : ready.draft, {
-                  onSuccess: (saved) => {
+                  onSuccess: async (saved) => {
+                    // Its price limit goes right after it. Without that the page stays, to try only the limit again.
+                    if (!(await price.save(saved.rule))) return;
                     toast.show(rule ? w.save.savedChange : w.save.savedNew);
-                    void navigate({ to: homeRulePath(r.base, saved.rule) } as never);
+                    openRule(saved.rule);
                   },
                   onError: (err) => {
                     ask.failed();
@@ -534,11 +555,13 @@ function RuleEditor({
   );
   // The alerts of a message and the starts on their answers read the whole automation.
   return (
-    <RuleAlerts.Provider value={alerts}>
-      <RuleLighting.Provider value={lighting}>
-        <RuleSelf.Provider value={rule}>{page}</RuleSelf.Provider>
-      </RuleLighting.Provider>
-    </RuleAlerts.Provider>
+    <RulePriceHere.Provider value={price}>
+      <RuleAlerts.Provider value={alerts}>
+        <RuleLighting.Provider value={lighting}>
+          <RuleSelf.Provider value={rule}>{page}</RuleSelf.Provider>
+        </RuleLighting.Provider>
+      </RuleAlerts.Provider>
+    </RulePriceHere.Provider>
   );
 }
 

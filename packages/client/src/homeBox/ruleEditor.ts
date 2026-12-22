@@ -32,6 +32,7 @@ export * from './buttons';
 export * from './lightSteps';
 export * from './mediaSteps';
 export * from './ruleForm';
+export * from './rulePrice';
 export * from './ruleWorkshopChoices';
 
 /** The editors' words, in the page's language. */

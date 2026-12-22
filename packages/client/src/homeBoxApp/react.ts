@@ -71,6 +71,7 @@ export * from './reactBase';
 export * from './roomPilotReact';
 export * from './routineRequestReact';
 export * from './rulePlacesReact';
+export * from './rulePriceReact';
 export * from './ruleReuseReact';
 export * from './rulesReact';
 export * from './safetyReact';

@@ -105,9 +105,11 @@ export function Ticks<T extends string>({
   all,
   names,
   chosen,
+  error,
   onChange,
 }: {
   label: string;
+  error?: string | null | undefined;
   all: readonly T[];
   names: (one: T) => string;
   chosen: readonly T[];
@@ -127,6 +129,11 @@ export function Ticks<T extends string>({
           />
         ))}
       </div>
+      {error ? (
+        <span role="alert" className={s.error}>
+          {error}
+        </span>
+      ) : null}
     </fieldset>
   );
 }

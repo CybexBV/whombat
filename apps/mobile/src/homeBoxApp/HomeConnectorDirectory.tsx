@@ -468,9 +468,14 @@ function Connect({
   const tab = (tab?: string) =>
     navigation.navigate({ name: 'HomeBox', params: { box: here.box, ...(tab && { tab }) }, merge: true });
   const next: ConnectionNext = {
-    access: () =>
+    access: (camera) =>
       navigation.dispatch(
-        StackActions.push('HomeBoxSettings', { box: here.box, section: 'security', back: action.label }),
+        StackActions.push('HomeBoxSettings', {
+          box: here.box,
+          section: 'security',
+          back: action.label,
+          ...(camera && { cameraAccess: camera }),
+        }),
       ),
     routine: () => tab('automations'),
     player: () => tab(),

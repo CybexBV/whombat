@@ -66,6 +66,7 @@ export function HomeBoxSettingsPage({
   addHomeDevice,
   addHomeMedia,
   addKnxButton,
+  cameraAccess,
   back,
   section,
 }: {
@@ -74,6 +75,7 @@ export function HomeBoxSettingsPage({
   addHomeDevice?: boolean | undefined;
   addHomeMedia?: boolean | undefined;
   addKnxButton?: KnxButtonStart | undefined;
+  cameraAccess?: string | undefined;
 }) {
   const here = useHomeBoxScope();
   useKeepHomeName(here);
@@ -197,7 +199,7 @@ export function HomeBoxSettingsPage({
           {setup && homeSafetySpoken(version) ? <HomeSafetySetupPart here={here} /> : null}
           {owner && homeCamerasSpoken(version) ? (
             <>
-              <HomeCameraAccessPart here={here} />
+              <HomeCameraAccessPart here={here} camera={cameraAccess ?? null} />
               <HomeAccessSetupPart here={here} />
               <HomeAlarmSetupPart here={here} scroll={scroll} />
             </>

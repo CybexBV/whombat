@@ -146,9 +146,11 @@ export function TickList<T extends string>({
   all,
   names,
   chosen,
+  error,
   onChange,
 }: {
   label: string;
+  error?: string | null | undefined;
   all: readonly T[];
   names: (one: T) => string;
   chosen: readonly T[];
@@ -163,6 +165,11 @@ export function TickList<T extends string>({
           <TickRow label={names(one)} checked={chosen.includes(one)} onChange={(on) => onChange(one, on)} />
         </View>
       ))}
+      {error ? (
+        <Quiet warn live>
+          {error}
+        </Quiet>
+      ) : null}
     </View>
   );
 }

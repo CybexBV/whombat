@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { QUERY_ROOT } from '../query/keys';
 import type { HomeAppApi } from './api';
+import { homeCameraKey } from './cameras';
 import type { HomeConnection } from './connection';
 import {
   type ConnectionGuideStart,
@@ -142,6 +143,14 @@ export function useConnection(here: SourcesHere | null, connection: string | nul
       };
     },
   });
+}
+
+/** A saved connection's cameras as camera access names them, to go on there with one filled in. */
+export function useConnectionCameras(here: SourcesHere | null, connection: string | null) {
+  const { data } = useConnection(here, connection, !!connection);
+  return (data?.items ?? []).flatMap((i) =>
+    i.kind === 'camera' ? [{ key: homeCameraKey(i), name: i.name }] : [],
+  );
 }
 
 /** What Home already heard of this family. It starts no scan. */

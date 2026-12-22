@@ -59,6 +59,21 @@ export const HOME_EVENTS_SETUP_WORDS = treeCatalogs(
       below: 'Only when the price is below',
       import: 'Price for power you use',
       export: 'Price for power you feed back',
+      group: 'Electricity price',
+      states: {
+        below: 'below the limit',
+        equal: 'exactly the limit',
+        above: 'above the limit',
+      },
+      limit: 'Limit',
+      unit: '€ per kWh, such as 0.18',
+      bad: 'Enter a price from −10 to 10, such as 0.18.',
+      owner: 'Only the owner can set the price limit, on the home network or Home’s own Link.',
+      contract:
+        'Home may not use your contract prices yet, so this never holds. Turn on “Use contract prices for control” in Energy.',
+      notSaved:
+        'The automation is saved, but its price limit isn’t. Until it is, the automation doesn’t run.',
+      open: 'Open the automation',
     },
     lead: 'A calendar, or a message from another device.',
     add: 'Add',
@@ -136,6 +151,7 @@ export const HOME_EVENTS_SETUP_WORDS = treeCatalogs(
     yes: 'Yes',
     no: 'No',
     skipped: 'Some repeats in this file are too unusual to read, so those are left out.',
+    cameraKinds: 'This camera can’t report one of these. Untick what it can’t see and check again.',
   },
   {
     title: 'Wat een routine kan starten',
@@ -192,6 +208,22 @@ export const HOME_EVENTS_SETUP_WORDS = treeCatalogs(
       below: 'Alleen als de prijs lager is dan',
       import: 'Prijs voor stroom die je gebruikt',
       export: 'Prijs voor stroom die je teruglevert',
+      group: 'Stroomprijs',
+      states: {
+        below: 'lager dan de grens',
+        equal: 'precies de grens',
+        above: 'hoger dan de grens',
+      },
+      limit: 'Grens',
+      unit: '€ per kWh, zoals 0,18',
+      bad: 'Vul een prijs in van −10 tot 10, zoals 0,18.',
+      owner:
+        'Alleen de eigenaar kan de prijsgrens instellen, op het thuisnetwerk of via de eigen Link van Home.',
+      contract:
+        'Home mag je contractprijzen nog niet gebruiken, dus dit klopt nooit. Zet bij Energie “Contractprijzen gebruiken voor aansturing” aan.',
+      notSaved:
+        'De automatisering is opgeslagen, maar de prijsgrens niet. Tot die er is, werkt de automatisering niet.',
+      open: 'Automatisering openen',
     },
     lead: 'Een agenda, of een bericht van een ander apparaat.',
     add: 'Toevoegen',
@@ -271,5 +303,7 @@ export const HOME_EVENTS_SETUP_WORDS = treeCatalogs(
     yes: 'Ja',
     no: 'Nee',
     skipped: 'Sommige herhalingen in dit bestand zijn te ongewoon om te lezen, dus die ontbreken.',
+    cameraKinds:
+      'Deze camera kan een van deze niet melden. Haal het vinkje weg bij wat hij niet ziet en controleer opnieuw.',
   },
 );
