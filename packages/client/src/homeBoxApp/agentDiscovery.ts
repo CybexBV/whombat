@@ -15,6 +15,7 @@
  *
  * Pure apart from `checkHomeAgent`, which reads the Whombat over the session the app already holds.
  */
+import type { PersonalSignInList } from '@whombat/control-contracts';
 import { PeerIdString, type PersonalPasskeyList } from '@whombat/protocol/session';
 import type { HaWhombatSource } from '../homeBox/v2/whombat';
 import type { ApplianceSummary, LinkedBox } from '../managed/control';
@@ -169,7 +170,7 @@ export interface HomeAgentSeen {
    */
   directory?: readonly ApplianceSummary[] | 'reading' | 'failed' | null;
   /** The signed passkey list this device keeps. */
-  passkey?: PersonalPasskeyList | null;
+  passkey?: PersonalSignInList | null;
   /** Home boxes this device keeps itself: never offered as an assistant. */
   homes?: readonly string[];
   /** The reads done so far, by device id. */
@@ -219,6 +220,11 @@ const SOURCE_RANK: Record<HomeAgentAvailability, number> = {
  */
 export function homeAgentDiscovery(seen: HomeAgentSeen): HomeAgentDiscovery {
   const homes = new Set([...(seen.homes ?? []), ...(seen.passkey?.homeBoxes ?? [])]);
+  const names = new Map(
+    seen.passkey?.names
+      ?.filter((n) => seen.passkey?.record.appliances.includes(n.appliance))
+      .map((n) => [n.appliance, n.name]),
+  );
   const listed = Array.isArray(seen.directory) ? seen.directory : [];
   const directoryState: HomeAgentDirectoryState = Array.isArray(seen.directory)
     ? 'read'
@@ -272,7 +278,7 @@ export function homeAgentDiscovery(seen: HomeAgentSeen): HomeAgentDiscovery {
       id: a.device,
       device: a.device,
       appliance: a.contentPeerId,
-      name: a.name ?? nameOf(a.contentPeerId),
+      name: a.name ?? names.get(a.contentPeerId) ?? nameOf(a.contentPeerId),
       assistantName: null,
       availability: 'closed',
       lastSeenAt: a.lastSeenAt,
@@ -287,7 +293,7 @@ export function homeAgentDiscovery(seen: HomeAgentSeen): HomeAgentDiscovery {
       id: peerKey(peer),
       device: null,
       appliance: peer,
-      name: nameOf(peer),
+      name: names.get(peer) ?? nameOf(peer),
       assistantName: null,
       availability: 'closed',
       lastSeenAt: null,

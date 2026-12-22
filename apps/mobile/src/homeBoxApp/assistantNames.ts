@@ -1,8 +1,8 @@
-/** Passkeys identify peers, but the list doesn't carry the names people gave their Whombats. */
+/** Passkey sign-in can supply a name. Older lists and unnamed Whombats need a check. */
 import type { HomeAgentCandidate, HomeAgentPin } from '@whombat/client/home-box-app';
 import type { HomeAgentLinkProps } from '@whombat/client/home-box-app/react';
 import { fingerprintOf, PasskeyCancelled } from '@whombat/client/managed';
-import { useContext, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { PhoneAssistantConnect } from './agentLinks';
 
 /** Discovery falls back to the full fingerprint for a missing directory name. Never present it as a name. */
@@ -17,7 +17,7 @@ export function whombatName(peer: string | null, name: string): string | null {
 }
 
 export function listedName(candidate: HomeAgentCandidate): string | null {
-  return candidate.device ? whombatName(candidate.appliance, candidate.name) : null;
+  return whombatName(candidate.appliance, candidate.name);
 }
 
 type Review = { pin: HomeAgentPin; finish: (use: boolean) => void };
@@ -51,4 +51,26 @@ export function useAssistantNames() {
       }
     : undefined;
   return { names, review, connectForPick };
+}
+
+/** A refresh belongs to this page and person. An old prompt cannot replace the next person’s list. */
+export function useRefreshNames(refresh?: (signal: AbortSignal) => Promise<void>) {
+  const run = useRef<AbortController | null>(null);
+  const [state, setState] = useState<'idle' | 'busy' | 'failed' | 'done'>('idle');
+  useEffect(() => () => run.current?.abort(), []);
+  const start = async () => {
+    if (!refresh || run.current) return;
+    const controller = new AbortController();
+    run.current = controller;
+    setState('busy');
+    try {
+      await refresh(controller.signal);
+      if (!controller.signal.aborted) setState('done');
+    } catch (error) {
+      if (!controller.signal.aborted) setState(error instanceof PasskeyCancelled ? 'idle' : 'failed');
+    } finally {
+      run.current = null;
+    }
+  };
+  return { start, state };
 }

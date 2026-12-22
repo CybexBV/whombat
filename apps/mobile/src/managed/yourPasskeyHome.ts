@@ -79,6 +79,49 @@ export async function signInHomesWithPasskeyAt(
   return { ...result, outcomes: homeOutcomes(result.outcomes) };
 }
 
+/** One touch updates a list saved before sign-in supplied names. An empty scope never enrols a device. */
+export async function refreshWhombatNames(input: HomePasskeySignInInput, signal: AbortSignal) {
+  const { device } = input;
+  const passkeys = device.passkeys;
+  const before = passkeys?.list.get()?.record;
+  if (!passkeys || !before) throw new PasskeyError('unsupported');
+  const identity = await device.identity.get();
+  const { result } = await withHomePasskeyRp((rpId) =>
+    signInWithPersonalPasskey(
+      {
+        control: input.control,
+        platform: passkeys.platform,
+        endpoint: {
+          peerId: identity.peerId,
+          label: device.phoneName(input.locale),
+          platform: input.platform,
+        },
+        scope: { app: 'home', only: [] },
+        openEnroll: noWhombat,
+      },
+      { rpId, allowCredentialIds: [before.credentialId], signal },
+    ),
+  );
+  const current = passkeys.list.get()?.record;
+  if (
+    signal.aborted ||
+    !current ||
+    current.credentialId !== before.credentialId ||
+    current.userHandle !== before.userHandle
+  )
+    throw new PasskeyCancelled();
+  const { record, names } = result.list;
+  if (
+    record.credentialId !== before.credentialId ||
+    record.userHandle !== before.userHandle ||
+    record.revision < current.revision ||
+    !names
+  )
+    throw new PasskeyError('options_mismatch');
+  passkeys.list.put(result.list);
+  if (!passkeys.list.get()?.names) throw new PasskeyError('unreachable');
+}
+
 /**
  * The sign-in the Home app's button runs: `app.whombat.com` first, and `whombat.app` once only when this phone has no
  * passkey of the person's there (one made before the move). A dismissed prompt stays dismissed.

@@ -545,10 +545,13 @@ A Home owner or admin who also has their own Whombat can choose **Ask my Whombat
 **New with my Whombat** in Automations. Home works without any of this. In the Whombat Home app these continue on
 app.whombat.com, where the person is signed in to both, and the whole review happens in that one browser tab.
 In Settings → Your assistant, the Home app lists Whombats from the signed-in Link account and the saved
-passkey list. Tap **Use** beside the Whombat you want and confirm with your passkey. Home checks that you
+passkey list. Passkey sign-in shows available names automatically. On a phone that already had a list, tap
+**Show names with my passkey** once to refresh the names without opening any Whombat or signing out.
+Tap **Use** beside the Whombat you want and confirm with your passkey. Home checks that you
 own it and have a private Chat there. If you see an address or a number, tap **Check** and connect with your
 passkey to see the name. Then tap **Use** or **Choose another**. Checking alone leaves your choice unchanged.
-You can also tap **Sign in to see names** and use email or a QR code to see the names on your Link account. Where the app offers **Connect in the browser**, you can also connect
+You can also tap **Sign in to see names** and use email or a QR code to see the names on your Link account.
+Where the app offers **Connect in the browser**, you can also connect
 there and choose **Use** when it’s online. A new browser may ask for your passkey to open this home first.
 Signing in to your account alone doesn’t give that browser access to the home.
 

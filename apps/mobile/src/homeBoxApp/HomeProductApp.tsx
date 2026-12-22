@@ -29,7 +29,7 @@ import { AppUpdatePrompt } from '../managed/AppUpdatePrompt';
 import { awaitSession, type CloudSessionStore, cloudSessionStore } from '../managed/cloudSession';
 import { CONTROL_URL, UI_ORIGINS } from '../managed/config';
 import { managedCopy } from '../managed/copy';
-import { createMobileEnvironment, type ManagedEnvironment } from '../managed/env';
+import { createMobileEnvironment, type ManagedEnvironment, PHONE_PLATFORM } from '../managed/env';
 import { documentTextFile } from '../managed/expoStores';
 import { HomeOnlyPages } from '../managed/HomeOnlyPages';
 import { lastHomeStart, useOnlyHomesStart } from '../managed/homeStart';
@@ -45,6 +45,7 @@ import { requestProductSignInLink, verifyProductSignIn } from '../managed/signIn
 import { preloadedStorage } from '../managed/stores';
 import { watchAppUpdates } from '../managed/watchAppUpdates';
 import { useHomePasskeySignIn } from '../managed/YourPasskeySignInHome';
+import { refreshWhombatNames } from '../managed/yourPasskeyHome';
 import { phoneNotifications } from '../push/phoneNotifications';
 import { initialNotificationUrl, onNotificationTap } from '../push/taps';
 import { pushAddress } from '../push/useElsewhere';
@@ -388,8 +389,13 @@ export function HomeProductApp() {
           }
         : null,
       onSignIn: () => setSignIn({ email: false }),
+      refreshWhombatNames: (signal) =>
+        refreshWhombatNames(
+          { control: env.control, device: nativeHomeDevice(), locale: rawLocale, platform: PHONE_PLATFORM },
+          signal,
+        ),
     }),
-    [signedIn, cloud, env, signOut],
+    [signedIn, cloud, env, signOut, rawLocale],
   );
 
   // Android's back from the account's sign-in goes back to where it was asked from.

@@ -77,8 +77,25 @@ it('takes a passkey-only Whombat’s name from its owner membership', async () =
   const box = whombat({ device: 'dev_office', peer: OFFICE });
   open.mockResolvedValueOnce({}).mockResolvedValueOnce({ ...box.session, close: vi.fn() });
   expect(
-    await connect(scope, { ...candidate, device: null, name: 'fingerprint' }, new AbortController().signal),
+    await connect(
+      scope,
+      { ...candidate, device: null, name: OFFICE.slice(-8) },
+      new AbortController().signal,
+    ),
   ).toMatchObject({ kind: 'ready', pin: { name: 'Home', appliance: OFFICE, device: OFFICE } });
+});
+
+it('refreshes a renamed Whombat before allowing the old name to be saved', async () => {
+  const updated = { ...list, names: [{ appliance: OFFICE, name: 'Workshop' }] };
+  signIn.mockResolvedValueOnce({
+    list: updated,
+    outcomes: [{ kind: 'open', appliance: OFFICE, host: null }],
+  });
+  expect(await connect(scope, { ...candidate, device: null }, new AbortController().signal)).toEqual({
+    kind: 'changed',
+  });
+  expect(put).toHaveBeenCalledWith(updated);
+  expect(open).not.toHaveBeenCalled();
 });
 
 it('refuses broad scope, a different peer and a Home box before touching a key', async () => {
