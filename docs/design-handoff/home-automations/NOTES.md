@@ -1,5 +1,10 @@
 # Whombat Home · automations and scenes · design mocks
 
+> Since HOM-340 (22 December 2026) the list is the Routines page, first by room, then the household's goals and what makes
+> routines. What the Home box runs by itself is called a routine; “automation” is Home Assistant's own. More than 20
+> routines start folded by room, and a Home Assistant line that three or more share stands once above them. A Home box
+> below Home API 2.13 keeps the tab as drawn here.
+
 `index.html` is the visual and copy reference for Whombat Home's stage three in Whombat (Home API 2.1,
 `docs/decisions/home.md` HOM-96…HOM-102): the Automations tab in the Home section on the web and the phone app, an
 automation's own page, the chat with Dusty that changes an automation, scene buttons

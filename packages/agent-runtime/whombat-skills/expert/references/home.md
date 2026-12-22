@@ -47,7 +47,7 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   linked to or carried by a Whombat appliance.
 - On the phone, open **Settings → Switch home** to choose or add a home. **Manage your homes** there opens the
   full list, including homes linked to your account. Back stops at the current home’s dashboard.
-- On the web, each home has a row with a house under Your homes in the name menu and on Manage your boxes. Opening it shows Home (rooms, devices, energy, Compare), People and Settings; at the bottom is the person as
+- On the web, each home has a row with a house under Your homes in the name menu and on Manage your boxes. Opening it shows its places (Home, Rooms, Routines, Energy, Activity), People and Settings; at the bottom is the person as
   the Home box knows them, their name and role there, which opens a menu with People, theme, language, the account and
   Sign out (on the phone: the home's Settings → Account & appearance). Owners and admins rename it in its Settings or on Manage your
   boxes. On the web its problems (devices that need a look, joins waiting, control paused) also show in All Whombats' Inbox; the Whombat phone app shows a summary only when the owner turns that on. The owner sees a red count on People while someone
@@ -55,14 +55,20 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
 - On the web, open **Your homes** in the sidebar or Inbox of one or all Whombats. The Inbox shows the last
   reading from each home you have open in that browser, including lights, doors, rooms and power when measured.
   Look at the time beside it. Open the home for current details. On a phone, turn on **At home** to check for
-  problems with your passkey. From either Inbox you can open Rooms, Energy, Devices or New automation in Home,
+  problems with your passkey. From either Inbox you can open Rooms, Energy, Devices or New routine in Home,
   or choose Ask a question to open your assistant on the web. The links never send these readings to Chat.
 - Home shows your rooms by floor and how many lights are on. Search for a room, fold a floor or switch between a
-  grid and a list. A bulb opens the room’s lights. Turn all off asks first and covers the whole home, even if you
-  filtered the rooms. If the home is offline or control is paused, you can still see the readings.
+  grid and a list. In a room with one lamp, the bulb on its card switches that lamp. With more lights it opens them.
+  Turn all off asks first and covers the whole home, even if you filtered the rooms. If the home is offline or control is paused, you can still see the readings.
 - Open a room to see its scenes and controls. While the room loads, you can see readings the dashboard
   already has. Wait for the room’s controls to appear before changing anything.
   Tap the room name to change rooms or a device name for details.
+- A dashboard says in one line under its title when something needs someone: control is paused, someone waits to join
+  (the owner sees it), devices don’t respond or batteries are low. Tap the line to go where you solve it. The lines
+  about devices and batteries can be hidden on that device. They come back when there are more. When the app can’t reach
+  the home, the top of the page says from when it is.
+- A dashboard’s Lights page lists what is on, with each light’s room and dimmer. A light that goes off stays in the list
+  as Off until the person leaves the page, so it can be switched back on.
   The dial shows the measured temperature. Use minus and plus to change the target. A blind’s window shows how
   far it’s closed. Use the slider for a position or Stop to halt it where supported. All off in Lights asks first
   and covers just this room. Arrange cards at the bottom moves a card up, down or to the top for every room on
@@ -76,10 +82,11 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   countdowns in the app. Everyone who can see that dashboard can use its household widgets. Changing sharing
   starts an empty board and adding entries then replaces the old board. Make a separate shared dashboard to
   keep personal entries.
-- On Home API 2.38, choose Manage dashboards → Create from widget layout for a personal Overview, Living room,
-  Outside and Insights. The app picks available sensors and a lamp. Check those choices in Edit. Your start stays
+- On Home API 2.38, choose Manage dashboards → Create from widget layout for a personal Overview, a page about one
+  room (the living room, else the room with the most to show), Outside and Insights. The room's page has only what is in
+  that room, and a date line shows only a temperature that is really outside. The app picks available sensors and a lamp. Check those choices in Edit. Your start stays
   the same. Add widgets there for favourites, open contacts, device health, comparisons, gauges, air and fan,
-  light colour, media, camera, temporary changes, automation activity, energy use, forecast, alarm and watering.
+  light colour, media, camera, temporary changes, routine activity, energy use, forecast, alarm and watering.
   Show when hides a widget until a condition applies. Edit still shows it. Unknown contacts stay visible.
   A shared dashboard shows each person's own favourites. A camera picture takes a tap and camera access.
   Forecast requires an operator-provided feed. Alarm and watering rehearse only. Resume and Extend depend on
@@ -158,13 +165,19 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   a change, check the device before doing anything else. The change may already have taken effect.
   A favourite shows “Not confirmed” on its tile. A dashboard shows a brief message about the missing reply.
 - From Home 2.13 the Home box opens on Home, with Rooms, Routines, Energy and Activity beside it (the sidebar on a
-  computer, tabs on a phone or a narrow window); an older Home box keeps Rooms, Devices, Energy and the rest. Home says
+  computer, a bar at the bottom on a phone, in the Whombat Home app too, also under a start dashboard); an older Home box
+  keeps Rooms, Devices, Energy and the rest as tabs. In the app, Android’s Back goes to Home before it leaves the app.
+  Rooms has the tabs Rooms and Devices, with the home mode and Who’s home after the rooms. In a home with more than 12
+  rooms the floors start folded except the first: tap a floor’s name to open it. Rooms without devices don’t show, except
+  as one line at the end of a floor for owners and admins, who can open, rename or remove them there. Home says
   what needs the person (a goal Home can't reach and why, a device offline, something else in control, an old reading)
-  and Up next (when a pause ends, Home's next planned steps). Routines shows the household's goals (comfort, charging,
-  a power limit) before the advanced rules; changing a goal only previews it, with a note that this Home can't save it
-  yet. Energy says why comfort, charging and cost came out as they did, from what Home reported; a missing price, charge
+  and Up next (when a pause ends, Home's next planned steps). Routines is the one page for everything Home runs by
+  itself: every routine by room, then the household's goals (comfort, charging, a power limit), what Home plans, and
+  templates, helpers, groups and flows. With more than 20 routines each room starts folded; Find, or On, opens the rooms
+  with a match. Changing a goal only previews it, with a note that this Home can't save it yet. Energy says why comfort, charging and cost came out as they did, from what Home reported; a missing price, charge
   or reading says unknown. Activity lists what Home decided with its original reason and what replied later (confirmed,
-  still waiting, not confirmed); a private reason says so instead of guessing. On the web, search Settings or open a section.
+  still waiting, not confirmed, or no answer at first with since when Home reads it so); a private reason says so instead
+  of guessing. On the web, search Settings or open a section.
   Home details holds the name and location. Rooms & devices includes placement and diagnostics.
   Connectors shows what works with Home and what needs setup. Privacy & presence includes Stop sharing. Under Your devices, This browser
   sets its start page and alerts. Android and iOS explain phone setup and list registered apps. Safari
@@ -221,43 +234,45 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   in that app; the card says how many assistants and devices are shared and which kinds are shared by default
   (lights, blinds, heating, plugs). Owners and admins share or stop sharing one device with its Voice assistants
   switch on the device page.
-- From Home 2.1 the Home box runs automations itself: Home → Automations lists each as a plain sentence, grouped by
+- From Home 2.1 the Home box runs routines itself (“automation” is Home Assistant's word; a Home box below 2.13 has them
+  on a tab called Automations): Home → Routines lists each as a plain sentence, grouped by
   whole home, several rooms and room, with its switch (owners and admins), when it last ran and why, and where it
-  stands with Home Assistant. Home asks Home Assistant to switch its own version off when Home takes over.
+  stands with Home Assistant. When three or more share the same line about Home Assistant, it stands once above the list.
+  Home asks Home Assistant to switch its own version off when Home takes over.
   Switching it off hands it back. Deleting one (its page, the only thing that asks first) hands it back too.
-  An automation's page lists what each run sent and how each went. A scene that came from Home Assistant never opens
-  or closes a door, gate, lock or valve, so when an automation runs one, Home leaves that step out: from Home 2.17 the
+  A routine's page lists what each run sent and how each went. A scene that came from Home Assistant never opens
+  or closes a door, gate, lock or valve, so when a routine runs one, Home leaves that step out: from Home 2.17 the
   page says “left out” beside it with that reason, and the run reads “Partly done: Home left out the gate.”
-- From Home 2.30, owners and admins can make a message an alert and start the same automation on an answer.
+- From Home 2.30, owners and admins can make a message an alert and start the same routine on an answer.
   Open the alert on the phone that received it and answer before the time shown. A sent message does not tell
   you whether someone opened it. If you lose the connection while answering, use Send again on that phone.
   In Home settings you can set quiet hours and choose which outside inputs can count towards your presence.
   Turning sharing back on after stopping it requires a fresh yes for each input.
-- From Home 2.28, switching an automation on (owners and admins) first shows every step it sends, in order and under
+- From Home 2.28, switching a routine on (owners and admins) first shows every step it sends, in order and under
   the choices it depends on, what Home checks for each, and why a step can't run as written; it also shows each
-  automation that switches on with it. Switch on approves exactly what was shown. If something changed meanwhile, Home
+  routine that switches on with it. Switch on approves exactly what was shown. If something changed meanwhile, Home
   refuses, nothing changes, and the review reads it again. Switching off still acts at once. The editors show what a
-  draft would send above Save, and Save waits until Home would accept it. An automation's page shows its approval and
-  offers Approve again when its terms changed. On Automations, open **What Bring in left with Home Assistant**
+  draft would send above Save, and Save waits until Home would accept it. A routine's page shows its approval and
+  offers Approve again when its terms changed. On Routines, open **What Bring in left with Home Assistant**
   to see which calls still need Home Assistant and which motion lights need attention.
-- On Home 2.21, owners and admins can open Automations to make reusable templates and helpers, including
-  timers and weekly schedules; Templates and helpers, beside New automation, goes straight to them. Check a routine to see what would change and who could get a message.
+- On Home 2.21, owners and admins can open Routines to make reusable templates and helpers, including
+  timers and weekly schedules; Templates and helpers, beside New routine, goes straight to them. Check a routine to see what would change and who could get a message.
   A check sends nothing. A routine made from a template starts off. Review the devices before switching
   it on. An undo is available for 30 minutes while the saved change still stands. Only the owner can
   choose which routines hear an event and which fields they can read.
 - From Home 2.29 a helper can also be a counter (a whole number counted up, down, reset or set by hand, between its
-  own lowest and highest) or a number without a unit, and automations can test and set both. Under the helpers,
+  own lowest and highest) or a number without a unit, and routines can test and set both. Under the helpers,
   **Helpers from Bring in** says what the last Bring in did with each helper it found, those that need someone first:
-  why one wasn't made or can't be used, and what keeps its automations on Home Assistant. Change opens the helper to
+  why one wasn't made or can't be used, and what keeps its routines on Home Assistant. Change opens the helper to
   fix it. Owners and admins see it; it never shows what a text helper holds or a Home Assistant id.
-- Owners and admins make and change automations themselves: New automation on Automations, or Edit on one (its row or
+- Owners and admins make and change routines themselves: New routine on Routines, or Edit on one (its row or
   its page). The editor has When, Only if, Do and an optional Undo later; values are picked by room, and the Home box's
   own sentence shows as they change. Save keeps it; a new one starts off until they switch it on. The Home box's own
   programs (the energy manager, floor heating) can't be changed there.
-  On a Home box from Home 2.8 an automation can also start when the home mode changes or someone arrives or leaves,
+  On a Home box from Home 2.8 a routine can also start when the home mode changes or someone arrives or leaves,
   check the home mode or who is home, switch the home mode and send a message to everyone or chosen people; its page
   says whether each message reached a phone and why not.
-- From Home 2.13, try a sentence on a blank New automation page, for example “When the last person leaves, turn off
+- From Home 2.13, try a sentence on a blank New routine page, for example “When the last person leaves, turn off
   the hall lights and switch to Away, unless we have guests.” Use the room's exact name. Preview lists the switches
   and what happens with Guests on. Use draft opens the ordinary fields. Review, save, then switch it on separately.
   Only people who share presence can trigger arrivals. To know everyone has left, Home needs everyone on the box
@@ -268,24 +283,26 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   its room, a switch the lamp itself confirmed and a routine that sets that lamp and is on. Another device in a room,
   another device's switch or a routine about something else ticks nothing. A routine for the lamp that is saved but
   off keeps the step open with Open routine, to switch it on. A lamp Home only watches says it can't be switched here.
-- Copy to another room (an automation's page, owners and admins, from Home 2.20) saves the copy switched off, then reads
+- Copy to another room (a routine's page, owners and admins, from Home 2.20) saves the copy switched off, then reads
   it back from the Home box and says what it controls in the new room. If Home holds something other than the review
   (another control, the original room, or switched on), it says so: Undo it and check the choices again.
-- Home modes and who's home (from Home 2.8), at the top of Rooms: the mode (Home, Away, Night or Holiday) with since
+- Home modes and who's home (from Home 2.8), on Rooms after the rooms: the mode (Home, Away, Night or Holiday) with since
   when and who or what set it, changed with one tap by anyone in the home, and a Guests staying switch that tells
-  automations someone is there. Who's home lists the people who share it (Home, Away or Not known yet, and since when).
+  routines someone is there. Who's home lists the people who share it (Home, Away or Not known yet, and since when).
   Nobody shares until they turn on “Share whether I'm home” themselves; nobody can turn it on for someone else, and
   turning it off forgets it at once. This only reports Home or Away. Once sharing, the person can
   tap “I'm home” or “I'm away”, and in the Whombat Home app turn on “Use this phone's location”: the phone watches a circle around
   the home (150 m unless they pick 100 m to 1 km) and tells the home only Home or Away when they arrive or leave. It needs
   location “Always” and the home's location in Settings (an admin sets it).
+- The Who's home card on a dashboard first says who is home, with a small portrait each, then one row for everybody else
+  with where they are. Since when someone is home is in their details.
 - In People, tap a portrait for details. If a live location is available, choose Show map once on this device for this
   home. The map follows the latest pin and shows its age and accuracy. Hide map stops loading map images without
   changing who can see the location. Places lets an admin add a shared place by address, map or current position.
   The settings button on the card (What your household sees) lets each resident choose The place I'm at, Only home or
   away, or Nothing. Only one phone reports named places. Photo, phone and visits holds the photo and the phone's name.
   Only you can see your optional visits for up to seven days or a box restart.
-  Automations can watch arrivals and departures at these places. Missing reports never count as a last departure.
+  Routines can watch arrivals and departures at these places. Missing reports never count as a last departure.
 - Almost home (from Home 2.51): with “When I'm almost home” on, the card shows which saved place someone left and, from
   halfway, about when they'll be home. The phone works it out from the first half and earlier trips and sends only the
   minutes. Nobody types anything in. It works from about 1.5 to 100 km. No time shows until halfway, without location
@@ -295,7 +312,7 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
 - Scenes: buttons on a room's page and, for the whole home, on Rooms; pressing one sets its devices, not while control
   is paused. When it couldn't set everything (Home refused some of it, such as a door or gate a scene from Home
   Assistant never opens, or some of it didn't report back) the line under the buttons, or on a dashboard a note, names
-  what Home didn't set and what didn't report back. A value an automation set says so (“The automation “…” set …”); the Home box's own doing says “Home”.
+  what Home didn't set and what didn't report back. A value a routine set says so, with its name; the Home box's own doing says “Home”.
   Owners and admins make one with New scene on the Scenes card (pick values, or “Use how the room is now”), and change
   or delete one after pressing Edit scenes.
 - Favourites (from Home 2.8): each person keeps their own, up to 24 lights, switches, blinds, thermostats and scenes,
@@ -338,11 +355,11 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   Restoring a Home backup pauses control even when the backup was made with control on. Check that the
   previous box has stopped controlling the devices before the owner turns Control back on.
 - Phone messages (from Home 2.8, everyone's own, in the Home box's Settings): turn them on for this phone or browser,
-  see your phones and browsers there with Remove, and choose what you hear about (automation messages, device
+  see your phones and browsers there with Remove, and choose what you hear about (routines' messages, device
   problems, problems with the Home box, urgent ones right away). The phone turns them on by itself where it is allowed
   to notify; a browser only when you switch it on. An owner can still get security alerts after a Link subscription ends.
   Turning Link off on the Home box stops all phone messages. Tapping
-  one opens the automation, the device or Settings it is about. Join requests, remote help and Link Backup
+  one opens the routine, the device or Settings it is about. Join requests, remote help and Link Backup
   warnings go only to registered owners with box alerts on. Open the box to read the details.
 - Remote help (from Home 2.7, the owner's, in the Home box's Settings): as on a Whombat, the owner lets the Whombat
   Team in for an hour, a day or a week, to Look or to Look and fix, and confirms with their passkey (or in a dialog
@@ -420,18 +437,18 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
 - From Home 2.25 the owner opens **Channels and local devices** from Devices (or from Find devices for MQTT and
   ESPHome). **Channels** shows what stands behind each value: its protocol, who switches it and how fresh it is. When
   two devices claim the same output, such as one lamp found twice, the owner chooses which one switches it, or revokes
-  that choice; automations that depend on it wait until then, with a next step. **MQTT and ESPHome** adds devices from
+  that choice; routines that depend on it wait until then, with a next step. **MQTT and ESPHome** adds devices from
   the home's own broker or encrypted ESPHome nodes: each shows what Home can't use, and an addition only reads unless
   the owner ticks Ask me. It also removes devices, changes or revokes a node's key by name, and revokes a broker
   connection. Every change shows a preview with what it touches and the room it leaves; one over the limit can't be
   confirmed. Only the owner sees this, on the home network or the Home box's own Link, never through a Whombat. Keys,
   addresses and topics never show. If Home didn't answer, Try again won't save it twice.
-- From Home 2.26 the owner sees **Groups** on Automations, beside Templates and helpers: Home Assistant's groups,
+- From Home 2.26 the owner sees **Groups** on Routines, beside Templates and helpers: Home Assistant's groups,
   sensor groups and the areas Bring in used, and groups the owner made from lights, switches and other outputs. Each
   says what changed since the owner last looked, what Home writes through it and what waits for a review. A member
   that joined is never written through the group until the owner reviews the change. An unknown or missing reading
   stays unknown. Each change (approve, make, change, remove) shows a preview first: every member before and after,
-  the writes gained or lost, and every automation it holds. A held automation writes nothing new until someone checks
+  the writes gained or lost, and every routine it holds. A held routine writes nothing new until someone checks
   it. Only the owner can see or change groups, on the home network or the Home box's own Link, with a list read in
   the last two minutes. An admin, a member, a shared screen and the assistant can't see or change them, so send the
   person to Groups instead of answering about them. If Home didn't answer, Try again won't save it twice.
@@ -447,12 +464,12 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
 - From Home 2.29 an opened group also has **Send a command**: the owner picks one of its actions and the exact
   value (on or off, a brightness, a temperature), sees what each member gets and which members are left out and why,
   and only then sends it. Home sends it once and shows how each member went; Check again shows members that report
-  later. If Home didn't answer, Try again sends the same command, so nothing goes twice. **Make automation steps**
-  turns the command into one ordinary step per member in a new automation; a member that joins the group later isn't
-  in those steps. **Compare an automation** says whether an automation's steps still match the group; comparing
+  later. If Home didn't answer, Try again sends the same command, so nothing goes twice. **Make routine steps**
+  turns the command into one ordinary step per member in a new routine; a member that joins the group later isn't
+  in those steps. **Compare a routine** says whether a routine's steps still match the group; comparing
   changes nothing. Only the owner sees these, on the home network or the Home box's own Link.
 
-- In an automation, review the actions in order before saving or switching on. Check every possible branch and
+- In a routine, review the actions in order before saving or switching on. Check every possible branch and
   linked scene, even if the preview didn't take that path. An owner or admin can compare lighting routines and
   review a replacement for a missing light or sensor. When copying a routine, check the room and its new targets.
 - In Settings, a person can choose quiet hours for alerts and decide whether a presence input may count them
@@ -481,10 +498,10 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   From Home 2.40, a scene can have player actions too. Review and grant those for the scene itself. A
   room scene can use only players in that room. A shared screen can still set the lights, but it skips
   player actions. Check each result before trying again.
-- From Home 2.37 **Automations** shows when a routine would send too many commands together.
+- From Home 2.37 **Routines** shows when a routine would send too many commands together.
   Home refuses that run before sending anything. An owner or admin can switch the routine off,
   remove steps or add a wait, then review the change before switching it on.
-- On Home 2.36, owners and admins can open **Flows** and **Scripts** on Automations. Try a flow to see
+- On Home 2.36, owners and admins can open **Flows** and **Scripts** on Routines. Try a flow to see
   what would happen without sending anything. Review its effects, save it switched off and turn it on
   separately. Changing a script leaves saved flows on the copy they used. Edit each flow to use the new
   version and review its effects again. Only the person who saved can undo, for up to 30 minutes.
@@ -544,7 +561,7 @@ new key of its own; the apps never pass keys or sign-ins to each other.
 ## Asking a Whombat about Home
 
 A Home owner or admin who also has their own Whombat can choose **Ask my Whombat** on Energy or a device, or
-**New with my Whombat** in Automations. Home works without any of this. In the Whombat Home app these continue on
+**New with my Whombat** on Routines. Home works without any of this. In the Whombat Home app these continue on
 app.whombat.com, where the person is signed in to both, and the whole review happens in that one browser tab.
 In Settings → Your assistant, the Home app lists Whombats from the signed-in Link account and the saved
 passkey list. Passkey sign-in shows available names automatically. On a phone that already had a list, tap
@@ -558,7 +575,7 @@ there and choose **Use** when it’s online. A new browser may ask for your pass
 Signing in to your account alone doesn’t give that browser access to the home.
 
 The person can pick one Whombat for this home, choose each time or turn assistance off. A new choice allows
-questions and automation drafts. Suggesting an immediate setting needs a separate opt-in. A switch of assistant
+questions and routine drafts. Suggesting an immediate setting needs a separate opt-in. A switch of assistant
 turns that option off again. Check the destination and the whole message before **Share and ask**. The private Chat keeps the message
 and its AI provider receives it. Only the preview goes there. Never ask for a password, token or device address.
 
@@ -567,14 +584,14 @@ and its AI provider receives it. Only the preview goes there. Never ask for a pa
   review the optional recent readings and decisions. Compare their times, distinguish commands from confirmed
   changes and say when the records do not explain why. These are snapshots. You have no live access.
 - For a change the person picks one control in the app. Clarify what they want in this thread. You can suggest an
-  on/off, open/closed or numeric value. An automation can set it at a local time, sunrise or sunset on chosen days.
+  on/off, open/closed or numeric value. A routine can set it at a local time, sunrise or sunset on chosen days.
 - For a routine, use only the numbered controls the person shared. If they ask to switch off lights, lower the
   heating and arm the alarm when everyone leaves, check the last-person-out trigger and the desired temperature.
   Explain which steps are missing. The alarm is a rehearsal and cannot be armed here. Never claim full coverage
   when part of a home or a control is missing.
 - **Review in Home** checks the suggestion in the same browser tab. Only the person can confirm a change.
-  For an automation they read Home’s own description and choose **Save switched off**, then turn it on separately
-  in Automations. You cannot see the outcome. Never say you operated a device or saved an automation.
+  For a routine they read Home’s own description and choose **Save switched off**, then turn it on separately
+  on Routines. You cannot see the outcome. Never say you operated a device or saved a routine.
 - Review is good for one use for ten minutes. Closing the tab or reloading, losing access, pausing control or a
   change to the device can prevent review. Check Home before asking again if a response was lost.
 
@@ -586,9 +603,9 @@ and its AI provider receives it. Only the preview goes there. Never ask for a pa
   name, key, own Link, updates, Home Assistant migration and remote help.
 - The move: Home's Rooms card, or the Home box's Settings (owners and admins): the Migrate from Home Assistant row
   (where the move stands, Open goes back in). While Home Assistant still runs automations Home brought in, Home →
-  Automations shows how many, with Open into the move.
-- Dashboards: Home's dashboard name opens the others and Manage dashboards; ⋯ has Rooms and devices, Manage dashboards
-  and Settings; the pencil edits the dashboard when the person may change it. Manage dashboards has New dashboard, and
+  Routines shows how many, with Open into the move.
+- Dashboards: Home's dashboard name opens the others and Manage dashboards; ⋯ in the app has Manage dashboards
+  and Settings; the pencil edits the dashboard when the person may change it. Rooms and devices are under Rooms in the menu. Manage dashboards has New dashboard, and
   per row Make it my start, Open and ⋯ (Rename, Share with everyone or Only me, Delete).
 - People: Waiting to join first (check the code, then “Yes, as member”, “Yes, as admin” or “No”), then You (your name,
   Rename, your ways in), Everyone (the owner changes a role from the menu beside a person), then Invites (Make an
@@ -611,22 +628,25 @@ and its AI provider receives it. Only the preview goes there. Never ask for a pa
   again.
 - “I don't see the Home box in my menu” → the person hasn't claimed or joined it from this device, or their join is still
   waiting.
-- “An automation didn't run” → its row's line says why: what didn't hold (“the window was open”), that control was
+- “A routine didn't run” → its row's line on Routines says why (open its room first when the list is folded): what didn't hold (“the window was open”), that control was
   paused, or that a device didn't answer. A note under it says what keeps it from working (a device gone, Home doesn't
   know where the home is for the sun, Home Assistant didn't take its version back).
 - “Home Assistant may still run this routine” → check the matching automation in Home Assistant and the
   connection, then try again. Home leaves its own copy off until the switch succeeds or the owner explicitly
   accepts the risk of both running.
-- “It says it waits to take over” → Home's AI has a suggestion for that automation nobody accepted (accept or decline it
-  on What still needs Home Assistant), or an automation made from the same Home Assistant automation was deleted. The owner can take it
-  over anyway from the automation's page.
+- “It says it waits to take over” → Home's AI has a suggestion for that routine nobody accepted (accept or decline it
+  on What still needs Home Assistant), or a routine made from the same Home Assistant automation was deleted. The owner can take it
+  over anyway from the routine's page.
 - “I get no messages from the Home box” → its own Link is off (Settings says so; the owner turns it on), the phone or
   browser is off in Phone messages, the kind of message is switched off there, or the phone's own settings block
   Whombat Home's notifications (Open settings).
 - “I get the home's alerts twice” or “in the Whombat app” → the Whombat app's old entry in Phone messages still gets
   them. Once an alert arrives in Whombat Home, remove only the entry that shows Whombat app and this phone's name. It
   takes away no way in.
-- “I don't see Automations” → the Home box is older than Home 2.1; update it.
+- “Where are my automations?” → on Home → Routines, by room. A Home box older than Home 2.13 has them on a tab called
+  Automations, and one older than 2.1 has none; update it.
+- “A light keeps saying unknown” → its bridge, stick or connection was lost, or it hasn't reported since. A light that
+  only reports changes stays known for as long as its connection holds, however long ago it changed.
 - “I don't see Favourites, All lights off or Wall screen” → the Home box is older than Home 2.8; update it.
 - “All lights off says some didn't answer” → those lights didn't report back in time; they may still go off. Hovering
   the line on the web names them. While control is paused, nothing is switched off and the line says who paused it.

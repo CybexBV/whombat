@@ -529,6 +529,10 @@ decision gets a row in the section it belongs to.
 | HOM-319 | People shows portraits and optional named places. One phone matches circles locally. Visits are private and precise pins have separate consent. (`home.md`) |
 | HOM-321 | The phone works out when someone is almost home and sends only minutes. The apps no longer offer check-ins. (`home.md`) |
 | HOM-322 | Anyone at home chooses how the car charges. The home's Energy Manager carries it out, for the charger an owner put under it. Elsewhere the card only shows. (`home.md`) |
+| HOM-340 | Home, Rooms, Routines, Energy and Activity each have one place on the web and the phone. What Home runs by itself is called a routine. (`home.md`) |
+| HOM-341 | A dashboard says in one line what needs someone. A ready-made one fills its room page from one room. (`home.md`) |
+| HOM-342 | A light that goes off stays on the Lights page until you leave it. The bulb of a room with one lamp switches that lamp. (`home.md`) |
+| HOM-343 | In a big home floors and routines start folded, empty rooms are hidden and a fact many rows share is said once. (`home.md`) |
 
 ## Conversations and behaviour
 
