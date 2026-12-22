@@ -324,5 +324,10 @@ export {
  * forecast worked out on the box (`weather.setup`), and calendars, webhooks, MQTT messages and presence inputs for
  * routines (`events.setup`). Secrets are only ever inputs, except a webhook's key, shown once when it is made. Older apps
  * see what was set up, and can't change it.
+ *
+ * 2.61 lets an owner or admin add a device of a ready-made connector by its address (`connectors.address`): Home looks
+ * who answers there, shows it, and adds it on a yes. It also moves a saved one to another address, port or unit id. The
+ * directory says which families can be added this way (`byAddress`), before they are on the box. Older apps don't see
+ * those until one is added.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 60 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 61 };

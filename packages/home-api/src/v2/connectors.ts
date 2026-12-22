@@ -118,6 +118,8 @@ export const ConnectorsList = z.object({
       connections: z.literal(true).optional(),
       weather: z.literal(true).optional(),
       events: z.literal(true).optional(),
+      /** 2.61: `connectors.address`. */
+      address: z.literal(true).optional(),
     })
     .optional(),
   connectors: z.array(ConnectorRow).max(CONNECTORS_MAX),

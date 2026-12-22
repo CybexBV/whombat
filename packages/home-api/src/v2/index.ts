@@ -94,6 +94,7 @@ export * from './cameras.js';
 export * from './charger.js';
 export * from './clear-import.js';
 export * from './connections-setup.js';
+export * from './connector-address.js';
 export * from './connector-directory.js';
 export * from './connector-guide.js';
 export * from './connector-repair.js';

@@ -21,6 +21,7 @@ import {
   Timestamp,
 } from '../common.js';
 import { HomeNetworkAddress } from '../setup.js';
+import { ConnectorByAddress, DevicePort, DeviceUnit } from './connector-address.js';
 import {
   ConnectorOrigin,
   ConnectorProblem,
@@ -74,6 +75,8 @@ export const ConnectorFamily = z.strictObject({
         'connectors.install',
         'push.setup',
         'connections.setup',
+        /* From 2.61. */
+        'connectors.address',
       ]),
     )
     .max(6),
@@ -99,6 +102,8 @@ export const ConnectorFamily = z.strictObject({
         'local_api_key',
         'local_account',
         'home_address',
+        /* From 2.61: a box between the device and the network (a MODBUS 40 with its gateway, an Airios bridge). */
+        'network_gateway',
       ]),
     )
     .max(8),
@@ -124,6 +129,8 @@ export const ConnectorFamily = z.strictObject({
       ]),
     )
     .max(8),
+  /** From 2.61: its devices can be added by address (`connectors.address`). Absent for the others and below 2.61. */
+  byAddress: ConnectorByAddress.optional(),
 });
 export type ConnectorFamily = z.infer<typeof ConnectorFamily>;
 
@@ -142,6 +149,9 @@ export const ConnectorConnection = z.strictObject({
   lastAt: Timestamp.nullable(),
   devices: Count,
   deviceIds: z.array(DeviceId).max(256),
+  /** From 2.61, for a device `connectors.address` can move: where it is now. `unit` is null when it has none. */
+  port: DevicePort.optional(),
+  unit: DeviceUnit.nullable().optional(),
 });
 export type ConnectorConnection = z.infer<typeof ConnectorConnection>;
 

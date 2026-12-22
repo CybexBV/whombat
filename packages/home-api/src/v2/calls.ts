@@ -87,6 +87,7 @@ import { CAMERA_CALL_SPECS } from './cameras.js';
 import { CHARGER_CALL_SPECS } from './charger.js';
 import { ClearImportInput, ClearImportResult, HOME_CLEAR_IMPORT_MINOR } from './clear-import.js';
 import { CONNECTIONS_SETUP_CALL_SPECS } from './connections-setup.js';
+import { CONNECTOR_ADDRESS_CALL_SPECS } from './connector-address.js';
 import { CONNECTOR_CALL_SPECS, CONNECTOR_SETUP_CALL_SPECS } from './connector-calls.js';
 import {
   DashboardPlanner,
@@ -1418,6 +1419,8 @@ const callsFrom231 = {
   ...BUTTON_CALL_SPECS,
   /** 2.60. What an operator used to place on the box, set up by the owner in the app. */
   ...CONNECTIONS_SETUP_CALL_SPECS,
+  /* From 2.61, a device of a ready-made connector added by its address (`connector-address.ts`). */
+  ...CONNECTOR_ADDRESS_CALL_SPECS,
   ...WEATHER_SETUP_CALL_SPECS,
   ...EVENTS_SETUP_CALL_SPECS,
   ...CONNECTOR_SETUP_CALL_SPECS,

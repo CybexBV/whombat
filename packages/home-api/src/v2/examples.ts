@@ -24,6 +24,7 @@ import type { HomeCallName } from './calls.js';
 import { CAMERA_LIVE_CALL_EXAMPLES, CAMERA_LIVE_REFUSED } from './camera-live-examples.js';
 import { CAMERA_CALL_EXAMPLES, CAMERAS_REFUSED } from './cameras-examples.js';
 import { CHANNEL_SETUP_CALL_EXAMPLES, CHANNEL_SETUP_REFUSED } from './channel-setup-examples.js';
+import { CONNECTOR_ADDRESS_EXAMPLES } from './connector-address-examples.js';
 import { CONNECTOR_DIRECTORY_EXAMPLES } from './connector-directory-examples.js';
 import { CONNECTOR_REPAIR_CALL_EXAMPLES, CONNECTOR_REPAIR_REFUSED } from './connector-repair-examples.js';
 import {
@@ -127,6 +128,7 @@ export {
   SETUP_TOKENS,
 } from './channel-setup-examples.js';
 export * from './charger-examples.js';
+export * from './connector-address-examples.js';
 export * from './connector-directory-examples.js';
 export {
   CONNECTOR_REPAIR_CALL_EXAMPLES,
@@ -832,6 +834,7 @@ export const CALL_EXAMPLES = {
   ...KNX_MAPPING_CALL_EXAMPLES,
   ...KNX_DEVICES_CALL_EXAMPLES,
   ...BUTTONS_EXAMPLES,
+  'connectors.address': CONNECTOR_ADDRESS_EXAMPLES.look,
   'connections.setup': CONNECTIONS_SETUP_EXAMPLES.summary,
   'weather.setup': WEATHER_SETUP_EXAMPLES.status,
   'events.setup': EVENTS_SETUP_EXAMPLES.list,
