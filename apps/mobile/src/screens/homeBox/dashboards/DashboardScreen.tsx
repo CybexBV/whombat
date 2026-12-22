@@ -441,7 +441,7 @@ function Dashboard({
                     <DashboardName here={here} view={view} o={o} navigation={navigation} />
                     {!greeting ? (
                       <Text size={13} color={theme.colors.mut}>
-                        {clock ? here.name : `${w.top.home} · ${dashboardDateLine(o)}`}
+                        {clock ? here.name : `${here.name} · ${dashboardDateLine(o)}`}
                       </Text>
                     ) : null}
                   </View>

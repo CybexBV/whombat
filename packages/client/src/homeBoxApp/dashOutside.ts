@@ -15,7 +15,7 @@ const SURELY_OUTSIDE =
 
 /** An indoor or technical space, which a home may well mark as outside. Dutch glues words before it too. */
 const INDOOR_SPACE =
-  /(?<!\p{L})(?:indoors?|inside|technical|tech|plant\s+room|utility|storage|garage|stables?|shed|barn|workshop|boiler|mechanical|pump|laundry|cellar|basement|attic|greenhouse|conservatory|(?:pool|garden|summer)\s*house|garden\s+(?:room|office)|cabin|studio|office|server|binnen|technische?|bijgebouw|bijkeuken|serre|kas|\p{L}*(?:schuur|stal|stallen|berging|opslag|loods|kelder|zolder|kast|kamer|huis|verblijf|kantoor|werkplaats|techniek|(?:techniek|stook|pomp|was|machine|installatie)ruimte)(?:tje|je)?)(?!\p{L})/iu;
+  /(?<!\p{L})(?:indoors?|inside|technical|tech|plant\s+room|utility|storage|garage|stables?|shed|barn|workshop|boiler|mechanical|pump|laundry|cellar|basement|attic|greenhouse|conservatory|(?:pool|garden|summer)\s*house|garden\s+(?:room|office)|cabin|studio|office|server|binnen|technische?|bijgebouw|bijkeuken|serre|kas|\p{L}*(?:schuur|stal|stallen|berging|opslag|loods|kelder|zolder|kast|kamer|verblijf|kantoor|werkplaats|techniek|(?:techniek|stook|pomp|was|machine|installatie)ruimte)(?:tje|je)?|\p{L}+huis(?:je)?)(?!\p{L})/iu;
 
 /** A temperature that isn't the air's. */
 const NOT_THE_AIR =
@@ -33,6 +33,8 @@ function outsideRank(v: DashPickValue, marked: ReadonlySet<string> | null): numb
   if (unitOf(v) !== '°C' || v.writable || NOT_THE_AIR.test(word)) return null;
   const sensor = v.deviceKind === 'sensor';
   const says = (words: RegExp) => words.test(ownName(v)) || (sensor && words.test(v.deviceName));
+  // “Garden shed” names a building, wherever it stands.
+  if (says(INDOOR_SPACE)) return null;
   // Before the rooms are read, a room's own name stands in for the home's mark.
   const out = !v.room || (marked ? marked.has(v.room) : SAYS_OUTSIDE.test(v.roomName ?? ''));
   if (!out) return says(SURELY_OUTSIDE) ? 3 : null;

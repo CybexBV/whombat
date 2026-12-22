@@ -64,6 +64,13 @@ describe('the outside temperature of a new date line', () => {
     expect(pick([barn, station], ['barn', 'garden'])).toBe(station.value);
   });
 
+  it('skips a sensor named after a heated building in the garden, and takes a place beside the house', () => {
+    const shed = value('Garden shed', 'Garden');
+    expect(pick([shed], ['garden'])).toBeUndefined();
+    const back = value('Air', 'Achter het huis');
+    expect(pick([shed, back], ['garden', back.room ?? ''])).toBe(back.value);
+  });
+
   it('never takes a set point, the ground or a device’s own warmth for the air', () => {
     const rest = ['set-to', 'soil-temperature', 'battery-temperature'].map((word) =>
       value('Garden sensor', 'Garden', { word }),

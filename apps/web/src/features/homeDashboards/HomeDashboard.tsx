@@ -414,7 +414,7 @@ export function Dashboard({
                 </h1>
                 {illustrated && !greeting ? (
                   <p className={s.widgetWhen}>
-                    {clock ? homeBoxName(here.entry) : `${w.top.home} · ${dashboardDateLine(o)}`}
+                    {clock ? homeBoxName(here.entry) : `${homeBoxName(here.entry)} · ${dashboardDateLine(o)}`}
                   </p>
                 ) : null}
               </div>
