@@ -3,12 +3,13 @@
  * message or a camera, and a device that says a person is home. Forms and words, pure, for the web and the phone.
  *
  * A webhook's key comes in one answer and is shown once; `eventsSetupReact.ts` holds it only while its card is open.
- * A calendar server's login goes into one preview and isn't kept in the form that is sent.
+ * A calendar server's login stays in its own field until the owner agreed to who answers there. The form never has it.
  */
 
 import { formatLocaleOf } from '@whombat/core/i18n';
 import {
   CAMERA_EVENT_KINDS,
+  type ConnectionIdentity,
   type EventSetupRow,
   EventSourceSpec,
   type EventsChange,
@@ -23,7 +24,7 @@ import { clientTree } from '../i18n/catalog';
 import { HOME_EVENTS_SETUP_WORDS } from '../i18n/messages/homeEventsSetup';
 import { homeCamerasWords } from './cameras';
 import { type CameraEventKind, connectionDay, connectionsWords } from './connectionsSetup';
-import type { SetupProblem, SetupWhyOf } from './connectionsSetupChange';
+import type { SetupAnswers, SetupProblem, SetupWhyOf } from './connectionsSetupChange';
 import type { IcsTimes } from './icsTimes';
 import { fillWords } from './words';
 
@@ -112,12 +113,17 @@ type FormProblem =
   | 'badFile'
   | 'noDashboard'
   | 'noBroker'
-  | 'noCamera';
+  | 'noCamera'
+  | 'badLogin';
 
-/** The change to preview, or what is missing. `login` is what was typed for a calendar server, for this one call. */
+/**
+ * The change to preview, or what is missing. `login` is what was typed for a calendar server, for this one call.
+ * `identity` is who the owner agreed it may go to; without it the box sends no login and says who answers.
+ */
 export function eventChangeOf(
   form: EventForm,
   login: { username: string; secret: string } | null = null,
+  identity: ConnectionIdentity | null = null,
 ): { change: EventsChange } | { problem: FormProblem | 'badAddress' | 'badPort' } {
   const name = form.name.trim();
   if (!name) return { problem: 'badName' };
@@ -167,6 +173,7 @@ export function eventChangeOf(
         problem = 'badFile';
       } else {
         const typed = login?.username || login?.secret;
+        if (typed && !(login?.username && login.secret)) return { problem: 'badLogin' };
         spec = {
           kind: 'calendar',
           calendar: {
@@ -175,6 +182,7 @@ export function eventChangeOf(
             port: Number(form.port),
             path: form.path.trim(),
             login: typed ? { username: login?.username, password: login?.secret } : null,
+            ...(typed && identity && { identity }),
           },
         };
         problem = 'badPath';
@@ -198,7 +206,46 @@ export function eventFormProblemText(
   locale?: string | null,
 ): string {
   if (problem === 'badAddress' || problem === 'badPort') return connectionsWords(locale).where[problem];
+  if (problem === 'badLogin') return connectionsWords(locale).login.both;
   return w[problem];
+}
+
+export interface EventAnswersView {
+  /** Somebody else than the owner checked, or why nobody can be. */
+  warning: string | null;
+  /** Null when there is nobody to agree to. */
+  who: {
+    lead: string;
+    sides: { key: 'old' | 'new'; label: string | null; identity: ConnectionIdentity }[];
+    /** The login would go unencrypted. */
+    plain: string | null;
+  } | null;
+}
+
+/** Who answers at a calendar's address, for the owner to agree to before the login goes there. */
+export function eventAnswersView(
+  answers: SetupAnswers,
+  address: string,
+  w: EventsSetupWords,
+  locale?: string | null,
+): EventAnswersView {
+  const c = connectionsWords(locale);
+  const { identity, problem, before } = answers;
+  const changed = problem === 'changed';
+  return {
+    warning: changed ? w.who.changed : problem ? fillWords(c.problem[problem], { family: w.calendar }) : null,
+    who:
+      identity && (!problem || changed)
+        ? {
+            lead: fillWords(w.who.lead, { address }),
+            sides: [
+              ...(before ? [{ key: 'old' as const, label: c.identity.old, identity: before }] : []),
+              { key: 'new', label: before ? c.identity.new : null, identity },
+            ],
+            plain: identity.kind === 'plain' ? w.who.plain : null,
+          }
+        : null,
+  };
 }
 
 /** The box refused what this camera should report: said at the ticks, which the person can change at once. */

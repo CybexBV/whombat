@@ -1,7 +1,16 @@
 /** The fields, choices and outcomes that connecting something, Weather and routine triggers share on the web. */
 
 import type { HomeViewOptions } from '@whombat/client/home-box';
-import { type ConnectionsWords, connectionsWords, connectionUndoText } from '@whombat/client/home-box-app';
+import {
+  type ConnectionRow,
+  type ConnectionsWords,
+  connectionDay,
+  connectionIdentityText,
+  connectionsWords,
+  connectionUndoText,
+  fillWords,
+  fingerprintGroups,
+} from '@whombat/client/home-box-app';
 import type { LoginFieldsHook } from '@whombat/client/home-box-app/react';
 import { CircleAlert, CircleCheck, Undo2 } from 'lucide-react';
 import {
@@ -11,6 +20,7 @@ import {
   useId,
   useLayoutEffect,
   useRef,
+  useState,
 } from 'react';
 import { cx } from '../../components/cx';
 import { Input } from '../../components/Input';
@@ -248,6 +258,48 @@ export function AccessNotice({
     <Notice icon={CircleAlert} role="status" data={`setup-${access}`}>
       {w.access[access]}
     </Notice>
+  );
+}
+
+/** Who answered, for the owner to check before a login goes there; old and new side by side when they differ. */
+export function Identities({
+  sides,
+  w,
+  o,
+}: {
+  sides: readonly { key: string; label: string | null; identity: NonNullable<ConnectionRow['identity']> }[];
+  w: ConnectionsWords;
+  o: HomeViewOptions;
+}) {
+  // Two certificates often carry the same name and date: only their fingerprints tell them apart.
+  const [shown, show] = useState(sides.length > 1);
+  return (
+    <>
+      <div className={s.identities}>
+        {sides.map((side) => (
+          <div key={side.key} className={s.identity} data-home-identity={side.key}>
+            {side.label ? <span className={s.hint}>{side.label}</span> : null}
+            <b>{connectionIdentityText(side.identity, w)}</b>
+            {side.identity.kind === 'certificate' ? (
+              <>
+                <span className={s.hint}>
+                  {fillWords(w.identity.until, { date: connectionDay(side.identity.until, o) })}
+                </span>
+                {shown ? (
+                  <p className={s.fingerprint}>{fingerprintGroups(side.identity.fingerprint).join(' ')}</p>
+                ) : null}
+              </>
+            ) : null}
+          </div>
+        ))}
+      </div>
+      {sides.some((x) => x.identity.kind === 'certificate') ? (
+        <div>
+          <Button onClick={() => show(!shown)}>{shown ? w.identity.hide : w.identity.show}</Button>
+          {shown ? <p className={s.hint}>{w.identity.compare}</p> : null}
+        </div>
+      ) : null}
+    </>
   );
 }
 

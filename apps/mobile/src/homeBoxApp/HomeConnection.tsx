@@ -129,6 +129,8 @@ function Saved({
   const busy = !setup.ready || !!change.busy;
   const tested = tried.state;
   const trouble = tested.is === 'tested' ? tested.problem : null;
+  // Test can say so before the page has read the connection again.
+  const changed = row.state === 'changed' || trouble === 'changed';
   const push = row.via?.push;
   const facts = [
     [w.page.address, view.address],
@@ -139,9 +141,11 @@ function Saved({
     <View style={{ gap: 16 }} testID={`connection-page-${row.state}`}>
       <SetupCard title={row.name} sub={view.state}>
         <AccessNote access={setup.access} w={w} />
-        {row.state === 'changed' ? (
+        {changed ? (
           <>
-            <Note warn>{w.identity.changed}</Note>
+            <Note warn live testID="connection-changed">
+              {w.identity.changed}
+            </Note>
             <Button label={w.page.check} disabled={busy} onPress={() => open('identity')} />
           </>
         ) : null}
@@ -155,7 +159,7 @@ function Saved({
           </View>
         ))}
         {tested.is === 'busy' ? <Quiet live>{w.page.testing}</Quiet> : null}
-        {tested.is === 'tested' || tested.is === 'failed' ? (
+        {(tested.is === 'tested' && !changed) || tested.is === 'failed' ? (
           <Note live warn={tested.is === 'failed' || !!trouble} testID="connection-test">
             {tested.is === 'failed'
               ? w.access.failed

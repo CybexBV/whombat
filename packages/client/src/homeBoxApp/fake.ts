@@ -133,6 +133,7 @@ export {
 } from './assistantHostFake';
 export { FAKE_ADDRESSES } from './fakeConnectorAddress';
 export { FAKE_TWO_CHANNEL_DASHBOARD, FAKE_TWO_CHANNEL_DASHBOARD_2_15 } from './fakeDashboardChannels';
+export { FAKE_CALENDARS } from './fakeEventsSetup';
 export { FAKE_MOVE_AI_SAFETY_NOW } from './fakeMoveAi';
 
 /** Who the made-up Home box sees: its owner Mara, its admin Ines, or its member Teo. */

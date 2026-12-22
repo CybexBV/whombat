@@ -128,6 +128,8 @@ function Saved({
   const busy = !ready || !!change.busy;
   const tested = tried.state;
   const trouble = tested.is === 'tested' ? tested.problem : null;
+  // Test can say so before the page has read the connection again.
+  const changed = row.state === 'changed' || trouble === 'changed';
   const push = row.via?.push;
   const facts = [
     [w.page.address, view.address],
@@ -142,10 +144,12 @@ function Saved({
       >
         <div className={s.body}>
           <AccessNotice access={access} w={w} />
-          {row.state === 'changed' ? (
+          {changed ? (
             <Notice
               icon={CircleAlert}
               tone="warn"
+              role="status"
+              data="connection-changed"
               action={
                 <Button primary disabled={busy} onClick={() => open('identity')}>
                   {w.page.check}
@@ -165,7 +169,7 @@ function Saved({
             ))}
           </dl>
           {tested.is === 'busy' ? <p role="status">{w.page.testing}</p> : null}
-          {tested.is === 'tested' || tested.is === 'failed' ? (
+          {(tested.is === 'tested' && !changed) || tested.is === 'failed' ? (
             <Notice
               icon={tested.is === 'failed' || trouble ? CircleAlert : CircleCheck}
               tone={tested.is === 'failed' || trouble ? 'warn' : 'plain'}

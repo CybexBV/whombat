@@ -13,7 +13,7 @@ import {
   homeSessionApi,
   weatherWords,
 } from '@whombat/client/home-box-app';
-import { createFakeHomeApp } from '@whombat/client/home-box-app/fake';
+import { createFakeHomeApp, FAKE_CALENDARS } from '@whombat/client/home-box-app/fake';
 import { useRulePrice, useRulePriceChoices } from '@whombat/client/home-box-app/react';
 import type { ReactNode } from 'react';
 import { AppState } from 'react-native';
@@ -264,7 +264,81 @@ it('saves Weather exactly as it was previewed', async () => {
   expect(previews.at(-1)).toMatchObject({ change: { settings: { panels: [{ kWp: 8.4 }, {}] } } });
 });
 
+it('says when a certificate changed as soon as Test hears it, and leads to a new look', async () => {
+  const { here, fake } = home({ sources: { connections: 'seeded' } });
+  const out = await fake.session.call('connections.setup', { action: 'summary' });
+  const row = out.status === 'summary' && out.summary.connections.find((c) => c.name === 'Porch cameras');
+  if (!row) throw new Error('no cameras');
+  // The page still has the older read, which says connected.
+  const app = here.app as NonNullable<typeof here.app>;
+  const answering = {
+    ...here,
+    app: {
+      ...app,
+      call: (async (name: string, input: { action?: string }) => {
+        const answer = await app.call(name as never, input as never);
+        return name === 'connections.setup' && input.action === 'test'
+          ? { ...(answer as object), problem: 'changed' }
+          : answer;
+      }) as typeof app.call,
+    },
+  };
+  const { screen } = await draw(
+    answering,
+    <HomeConnection
+      here={answering}
+      connection={row.connection}
+      choices={choices}
+      next={next}
+      o={o}
+      close={vi.fn()}
+    />,
+  );
+  await press(screen, w.page.test);
+  await until(screen, () => said(screen).includes(w.identity.changed));
+  expect(said(screen)).not.toContain(w.problem.changed);
+  expect(said(screen)).not.toContain(w.state.unreachable);
+  expect(button(screen, w.page.check)?.disabled).toBe(false);
+});
+
 describe('what can start a routine', () => {
+  it('sends a calendar’s login only to who the owner agreed to, and says it when somebody else answers', async () => {
+    const { here, sent } = home();
+    const { screen } = await draw(here, <HomeEventsSetup here={here} o={o} />);
+    const PASSWORD = 'made-up-password';
+    await press(screen, e.add);
+    await choose(screen, e.calendar);
+    await choose(screen, e.server);
+    await type(screen, e.name, 'Holidays');
+    await type(screen, w.where.address, FAKE_CALENDARS.changes);
+    await type(screen, e.path, '/holidays.ics');
+    await type(screen, w.login.username, 'home');
+    await type(screen, w.login.password, PASSWORD);
+    await press(screen, e.check);
+    await until(screen, () =>
+      said(screen).includes(fillWords(e.who.lead, { address: FAKE_CALENDARS.changes })),
+    );
+    expect(button(screen, e.save)).toBeUndefined();
+    expect(JSON.stringify(sent('events.setup'))).not.toContain('"identity"');
+    await press(screen, w.identity.show);
+    expect(said(screen)).toContain('B2:B2:B2:B2');
+    await press(screen, e.who.agree);
+    await until(screen, () => said(screen).includes(e.who.changed));
+    expect(said(screen)).toContain(w.identity.old);
+    expect(said(screen)).toContain('D4:D4:D4:D4');
+    expect(field(screen, w.login.password)?.props.value).toBe('');
+    expect(button(screen, e.who.agree)?.disabled).toBe(true);
+    // The other one, without encryption, says so.
+    await type(screen, w.where.address, FAKE_CALENDARS.plain);
+    await type(screen, w.login.password, PASSWORD);
+    await press(screen, e.check);
+    await until(screen, () => said(screen).includes(e.who.plain));
+    await press(screen, e.who.agree);
+    await press(screen, e.save);
+    await until(screen, () => said(screen).includes(e.savedDone));
+    expect(said(screen)).not.toContain(PASSWORD);
+  });
+
   it('shows a webhook’s key once, to copy', async () => {
     const { here } = home();
     const { screen } = await draw(here, <HomeEventsSetup here={here} o={o} />);

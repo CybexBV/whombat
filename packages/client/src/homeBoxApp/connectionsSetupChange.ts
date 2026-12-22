@@ -7,6 +7,7 @@
  */
 import type {
   ConnectionChange,
+  ConnectionIdentity,
   ConnectionsSetupOutput,
   EventsChange,
   EventsSetupOutput,
@@ -36,9 +37,18 @@ export type SetupWhyOf<C extends SourcesCall> = Extract<Calls[C]['out'], { statu
 /** `lost`: a confirmation went and no answer came. `failed`: nothing was asked, or the box didn't answer a read. */
 export type SetupProblem<W extends string> = { is: 'lost' | 'failed' } | { is: 'refused'; why: W };
 
+/** Who answers where a login would go, before it goes there. Only `events.setup` asks this way, for a calendar server. */
+export type SetupAnswers = Omit<Extract<EventsSetupOutput, { status: 'answers' }>, 'status' | 'revision'> & {
+  /** Who the owner agreed to before, when somebody else answers now. */
+  before: ConnectionIdentity | null;
+};
+
 export interface SetupChangeState<C extends SourcesCall> {
   busy: 'preview' | 'confirm' | 'undo' | null;
+  /** What was asked, to say what it is. A login in it went into the call only. */
   change: SetupChangeOf<C> | null;
+  /** No login went out yet: the owner looks at who answers, then the same change is asked again with that identity. */
+  answers: SetupAnswers | null;
   preview: SetupPreviewOf<C> | null;
   problem: SetupProblem<SetupWhyOf<C>> | null;
   saved: SetupSavedOf<C> | null;
@@ -63,6 +73,19 @@ export function sourcesSetupAccess({ state, role, version }: SourcesAsker): Sour
   return channelSetupRouteAllowed(state.route as HomeRoute) ? 'ready' : 'route';
 }
 
+/** The one place a change carries a login. */
+function serverCalendar(change: SetupChangeOf<SourcesCall>) {
+  const spec = 'spec' in change ? change.spec : null;
+  return spec?.kind === 'calendar' && spec.calendar.from === 'server'
+    ? { spec, calendar: spec.calendar }
+    : null;
+}
+function withoutLogin<Change extends SetupChangeOf<SourcesCall>>(change: Change): Change {
+  const server = serverCalendar(change);
+  if (!server?.calendar.login) return change;
+  return { ...change, spec: { ...server.spec, calendar: { ...server.calendar, login: null } } };
+}
+
 /* The change ------------------------------------------------------------------------------------------------------- */
 
 export function createSetupChange<C extends SourcesCall>(
@@ -79,6 +102,7 @@ export function createSetupChange<C extends SourcesCall>(
   const empty: SetupChangeState<C> = {
     busy: null,
     change: null,
+    answers: null,
     preview: null,
     problem: null,
     saved: null,
@@ -107,14 +131,19 @@ export function createSetupChange<C extends SourcesCall>(
     if (state.busy === 'confirm' || state.busy === 'undo') return;
     const mine = ++turn;
     request = null;
-    put({ ...empty, busy: 'preview', change });
+    put({ ...empty, busy: 'preview', change: withoutLogin(change) });
     try {
       // The page's own read may be older than the last answer here, and the other way round.
       const revision = Math.max(known ?? 0, await options.revision());
       const out = await send({ action: 'preview', revision, change });
       if (mine !== turn) return;
       if (out.status === 'refused') refused(out as never);
-      else if (out.status === 'preview') {
+      else if (out.status === 'answers') {
+        known = out.revision;
+        const { identity, problem } = out;
+        const before = problem === 'changed' ? (serverCalendar(change)?.calendar.identity ?? null) : null;
+        put({ busy: null, answers: { identity, problem, before } });
+      } else if (out.status === 'preview') {
         known = out.revision;
         put({ busy: null, preview: out as SetupPreviewOf<C> });
       } else put({ busy: null, problem: { is: 'failed' } });

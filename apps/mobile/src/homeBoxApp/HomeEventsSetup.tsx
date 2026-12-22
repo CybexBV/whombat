@@ -18,6 +18,7 @@ import {
   type EventOnce,
   type EventSetupRow,
   type EventsSetupWords,
+  eventAnswersView,
   eventCameraWords,
   eventChangeOf,
   eventForm,
@@ -59,6 +60,7 @@ import { Button } from '../ui/primitives';
 import {
   AccessNote,
   ChangeOutcome,
+  Identities,
   localInput,
   Options,
   Pick,
@@ -433,14 +435,16 @@ function Form({
   }, [done]);
   const edit = (patch: Partial<EventForm>) => {
     setProblem(null);
-    if (change.preview || change.problem) change.clear();
+    if (change.preview || change.problem || change.answers) change.clear();
     set({ ...form, ...patch });
   };
-  const submit = () => {
-    const made = eventChangeOf(form, form.calendar === 'server' ? login : null);
+  /** `agreed`: who the owner said the login may go to. Without it the box only says who answers. */
+  const submit = (agreed: AgreedTo = null) => {
+    const made = eventChangeOf(form, form.calendar === 'server' ? login : null, agreed);
     if ('problem' in made) return setProblem(eventFormProblemText(made.problem, w, o.locale));
-    // The login goes into this one preview, which the box keeps until Save.
-    login.take();
+    setProblem(null);
+    // It leaves its field as it goes out. Until the owner agreed it goes nowhere, so it stays in there.
+    if (agreed) login.take();
     change.ask(made.change);
   };
   return (
@@ -488,14 +492,86 @@ function Form({
           {problem}
         </Quiet>
       ) : null}
-      {change.preview || change.busy || (change.problem && !wrongKinds) ? (
+      {change.answers ? (
+        <Answers
+          answers={change.answers}
+          address={form.address.trim()}
+          typed={!!login.username && !!login.secret}
+          cleared={login.cleared}
+          ready={setup.ready}
+          w={w}
+          o={o}
+          agree={submit}
+          stop={change.clear}
+          again={() => submit()}
+        />
+      ) : change.preview || change.busy || (change.problem && !wrongKinds) ? (
         <Asked change={change} w={w} o={o} />
       ) : (
         <>
-          <Button label={w.check} disabled={!setup.ready} onPress={submit} />
+          <Button label={w.check} disabled={!setup.ready} onPress={() => submit()} />
           <Button variant="secondary" label={c.cancel} onPress={close} />
         </>
       )}
+    </View>
+  );
+}
+
+type AgreedTo = Parameters<typeof eventChangeOf>[2];
+
+/** Who answers at the calendar's address. The login goes there only after the owner says so. */
+function Answers({
+  answers,
+  address,
+  typed,
+  cleared,
+  ready,
+  w,
+  o,
+  agree,
+  stop,
+  again,
+}: {
+  answers: NonNullable<Change['answers']>;
+  address: string;
+  /** The login is in its field. It isn't after it was sent, or after the app left the front. */
+  typed: boolean;
+  cleared: boolean;
+  ready: boolean;
+  w: EventsSetupWords;
+  o: HomeViewOptions;
+  agree: (identity: AgreedTo) => void;
+  stop: () => void;
+  again: () => void;
+}) {
+  const c = connectionsWords(o.locale);
+  const { warning, who } = eventAnswersView(answers, address, w, o.locale);
+  return (
+    <View style={{ gap: 14 }} testID="events-answers">
+      {warning ? (
+        <Note warn live>
+          {warning}
+        </Note>
+      ) : null}
+      {who ? (
+        <>
+          <View accessibilityLiveRegion="polite" style={{ gap: 6 }}>
+            <Plain bold>{c.identity.title}</Plain>
+            <Plain>{who.lead}</Plain>
+          </View>
+          <Identities sides={who.sides} w={c} o={o} />
+          {who.plain ? <Note warn>{who.plain}</Note> : null}
+          {typed ? null : (
+            <Quiet warn live>
+              {cleared ? c.login.cleared : w.loginAgain}
+            </Quiet>
+          )}
+          <Button label={w.who.agree} disabled={!typed || !ready} onPress={() => agree(answers.identity)} />
+        </>
+      ) : (
+        <Button label={c.access.retry} disabled={!ready} onPress={again} />
+      )}
+      <Button variant="secondary" label={who ? c.identity.no : c.cancel} onPress={stop} />
     </View>
   );
 }

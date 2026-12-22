@@ -387,7 +387,9 @@ device Home already knows at another address leads there. A box below 2.61 shows
 **Settings → Weather** (`weather.setup`, `homeBoxApp/weatherSetup*.ts`) previews each edit after a moment and confirms
 exactly that preview. Its map is a drawing of the square the box names: the app asks no map service. **What can start a
 routine** (`events.setup`, `homeBoxApp/eventsSetup*.ts`) sits in the automation workshop above who may hear a source. An
-`.ics` file is read on the person's device (`icsTimes.ts`) and only times go to the box. A webhook's key stays in the
+`.ics` file is read on the person's device (`icsTimes.ts`) and only times go to the box. A calendar server's login goes out
+only after the owner saw who answers: the first preview comes back as `answers`, and the same change with that `identity`
+sends the login. The login waits in its own field meanwhile, and `createSetupChange` never keeps it. A webhook's key stays in the
 open card's memory and goes when the owner says they saved it. A price limit in the automation editor
 (`homeBox/rulePrice.ts`, `homeBoxApp/rulePriceReact.ts`) is saved through the same call, right after the automation. When
 only the limit doesn't arrive, the editor keeps Save shut and tries the limit alone again. All three share preview, confirm once and undo

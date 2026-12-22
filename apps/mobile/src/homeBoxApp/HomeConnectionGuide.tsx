@@ -14,10 +14,8 @@ import {
   connectionAsksName,
   connectionChangeProblemText,
   connectionChoiceProblem,
-  connectionDay,
   connectionGuideProblemText,
   connectionHasPort,
-  connectionIdentityText,
   connectionLoginHint,
   connectionLoginOf,
   connectionNeedsUnderstood,
@@ -29,7 +27,6 @@ import {
   connectionWithTls,
   type FoundItem,
   fillWords,
-  fingerprintGroups,
   type ItemChoice,
   isCameraFamily,
   isPlayerFamily,
@@ -52,6 +49,7 @@ import { Button } from '../ui/primitives';
 import {
   AccessNote,
   ChangeOutcome,
+  Identities,
   localInput,
   Pick,
   Plain,
@@ -270,8 +268,6 @@ function Where({ here, family, start, choices, g, w, busy }: Step) {
 }
 
 function Identity({ g, w, o, busy }: Step) {
-  const theme = useTheme();
-  const [shown, show] = useState(false);
   const { draft, saved } = g;
   if (!draft) return null;
   const { identity } = draft;
@@ -286,35 +282,7 @@ function Identity({ g, w, o, busy }: Step) {
       {identity.kind === 'certificate' && !draft.identityChanged ? (
         <Plain>{fillWords(w.identity.certificate, { address: draft.address ?? '' })}</Plain>
       ) : null}
-      {sides.map((side) => (
-        <View
-          key={side.key}
-          style={{ gap: 4, padding: 14, borderRadius: 12, borderWidth: 1, borderColor: theme.colors.line2 }}
-        >
-          {side.label ? <Quiet>{side.label}</Quiet> : null}
-          <Plain bold>{connectionIdentityText(side.identity, w)}</Plain>
-          {side.identity.kind === 'certificate' ? (
-            <>
-              <Quiet>{fillWords(w.identity.until, { date: connectionDay(side.identity.until, o) })}</Quiet>
-              {shown ? (
-                <Text size={12.5} lh={1.7} mono selectable>
-                  {fingerprintGroups(side.identity.fingerprint).join(' ')}
-                </Text>
-              ) : null}
-            </>
-          ) : null}
-        </View>
-      ))}
-      {sides.some((x) => x.identity.kind === 'certificate') ? (
-        <>
-          <Button
-            variant="secondary"
-            label={shown ? w.identity.hide : w.identity.show}
-            onPress={() => show(!shown)}
-          />
-          {shown ? <Quiet>{w.identity.compare}</Quiet> : null}
-        </>
-      ) : null}
+      <Identities sides={sides} w={w} o={o} />
       <Button label={w.identity.yes} disabled={busy} onPress={() => void g.guide.accept()} />
       <Button variant="secondary" label={w.identity.no} disabled={busy} onPress={g.guide.reject} />
     </>

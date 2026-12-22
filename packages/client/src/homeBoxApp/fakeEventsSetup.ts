@@ -1,5 +1,6 @@
 /** What can start a routine in the made-up home (Home API 2.60, `events.setup`). A webhook's key is made up each time. */
 import {
+  type ConnectionIdentity,
   EVENT_SOURCES_PER_KIND_MAX,
   type EventSetupRow,
   type EventsChange,
@@ -11,11 +12,33 @@ import {
 import type { z } from 'zod';
 import type { PresenceSetupRow } from './eventsSetup';
 import { randomBase32 } from './fakeBoxIds';
+import { FAKE_SOURCE_SECRETS } from './fakeConnections';
 import { createFakeChanges, fakeRef } from './fakeSourcesChange';
 
 type Once = z.infer<typeof WebhookOnce> | null;
 const HOOK = 'http://192.168.4.10:4792/api/webhook';
 const DAY = 86_400_000;
+
+/** The calendar servers of the made-up network. With a login, any other address says that nothing responds. */
+export const FAKE_CALENDARS = {
+  /** Encrypted, with a certificate of its own. */
+  server: '192.168.4.60',
+  /** Without encryption. */
+  plain: '192.168.4.61',
+  /** Another certificate answers once the owner agreed to the first. */
+  changes: '192.168.4.62',
+} as const;
+const certificate = (pair: string): ConnectionIdentity => ({
+  kind: 'certificate',
+  fingerprint: Array.from({ length: 32 }, () => pair).join(':'),
+  name: 'Calendar server',
+  until: '2028-01-01T00:00:00Z',
+});
+function whoAnswers(address: string, agreed: boolean): ConnectionIdentity | null {
+  if (address === FAKE_CALENDARS.server) return certificate('A7');
+  if (address === FAKE_CALENDARS.plain) return { kind: 'plain' };
+  return address === FAKE_CALENDARS.changes ? certificate(agreed ? 'D4' : 'B2') : null;
+}
 
 export function createFakeEventsSetup(
   now: () => Date,
@@ -193,15 +216,38 @@ export function createFakeEventsSetup(
         const spec = change.kind === 'add' || change.kind === 'edit' ? change.spec : null;
         const broker =
           spec?.kind === 'mqtt' ? options.brokers().find((b) => b.connection === spec.broker) : null;
+        const server = spec?.kind === 'calendar' && spec.calendar.from === 'server' ? spec.calendar : null;
+        // No login goes out before the owner agreed to exactly who answers now.
+        if (server?.login) {
+          if (input.revision !== changes.revision()) return changes.refuse('stale');
+          const identity = whoAnswers(server.address, !!server.identity);
+          const agreed = !!server.identity && JSON.stringify(server.identity) === JSON.stringify(identity);
+          if (!agreed)
+            return {
+              status: 'answers',
+              revision: changes.revision(),
+              identity,
+              problem: !identity ? 'unreachable' : server.identity ? 'changed' : null,
+            };
+        }
+        // A wrong login reads no times, as at a real server.
+        const refused =
+          !!server?.login &&
+          (server.login.username !== FAKE_SOURCE_SECRETS.username ||
+            server.login.password !== FAKE_SOURCE_SECRETS.password);
         const lost = change.kind === 'remove' && sources.find((s) => s.source === change.source)?.rules;
-        return changes.preview(person, input.revision, change, {
+        const kept: EventsChange =
+          server?.login && spec?.kind === 'calendar'
+            ? ({ ...change, spec: { ...spec, calendar: { ...server, login: null } } } as EventsChange)
+            : change;
+        return changes.preview(person, input.revision, kept, {
           rules: lost ? [{ rule: 'bins-out', name: 'Bins out', effect: 'loses' as const }] : [],
           rulesMore: 0,
           anyone:
             (spec?.kind === 'webhook' && spec.auth === 'address') ||
             (!!broker && broker.protection !== 'pinned'),
           next:
-            spec?.kind === 'calendar'
+            spec?.kind === 'calendar' && !refused
               ? spec.calendar.from === 'file'
                 ? spec.calendar.times.slice(0, 3).map(({ start, end }) => ({ start, end }))
                 : [{ start: iso(DAY), end: iso(DAY + 3_600_000) }]

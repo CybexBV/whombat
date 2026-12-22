@@ -423,7 +423,8 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   sensors only.
 - What can start a routine (from Home 2.60, the owner): Automations → What can start a routine. Add a calendar (one on a
   dashboard, an .ics file, or a file on a server at home), a message from another device (a webhook), an MQTT message or
-  a camera. Of a calendar file Home gets the times only, and the file has to be added again before it runs out. A
+  a camera. For a calendar with a login, Home first says who answers there, and warns when the login would go without
+  encryption; the login goes out only after the owner agrees. Of a calendar file Home gets the times only, and the file has to be added again before it runs out. A
   webhook works on the home network only and shows its key once; lost means Make a new key. Nothing may start with a new
   one until the owner chooses that under it. For a button or remote, use the button itself in the routine. On People the
   owner can let a router or keypad say when someone is home; it counts only after that person says yes in their own app.

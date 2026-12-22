@@ -1,6 +1,15 @@
 /** The fields, choices and outcomes that connecting something, Weather and routine triggers share on the phone. */
 import type { HomeViewOptions } from '@whombat/client/home-box';
-import { type ConnectionsWords, connectionsWords, connectionUndoText } from '@whombat/client/home-box-app';
+import {
+  type ConnectionRow,
+  type ConnectionsWords,
+  connectionDay,
+  connectionIdentityText,
+  connectionsWords,
+  connectionUndoText,
+  fillWords,
+  fingerprintGroups,
+} from '@whombat/client/home-box-app';
 import type { LoginFieldsHook } from '@whombat/client/home-box-app/react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, AppState, findNodeHandle, View } from 'react-native';
@@ -370,6 +379,54 @@ export function ChangeOutcome({
         <Button variant="secondary" label={w.undo} busy={!!change.busy} onPress={() => void change.undo()} />
       ) : null}
     </View>
+  );
+}
+
+/** Who answered, for the owner to check before a login goes there; old and new under each other when they differ. */
+export function Identities({
+  sides,
+  w,
+  o,
+}: {
+  sides: readonly { key: string; label: string | null; identity: NonNullable<ConnectionRow['identity']> }[];
+  w: ConnectionsWords;
+  o: HomeViewOptions;
+}) {
+  const theme = useTheme();
+  // Two certificates often carry the same name and date: only their fingerprints tell them apart.
+  const [shown, show] = useState(sides.length > 1);
+  return (
+    <>
+      {sides.map((side) => (
+        <View
+          key={side.key}
+          style={{ gap: 4, padding: 14, borderRadius: 12, borderWidth: 1, borderColor: theme.colors.line2 }}
+        >
+          {side.label ? <Quiet>{side.label}</Quiet> : null}
+          <Plain bold>{connectionIdentityText(side.identity, w)}</Plain>
+          {side.identity.kind === 'certificate' ? (
+            <>
+              <Quiet>{fillWords(w.identity.until, { date: connectionDay(side.identity.until, o) })}</Quiet>
+              {shown ? (
+                <Text size={12.5} lh={1.7} mono selectable>
+                  {fingerprintGroups(side.identity.fingerprint).join(' ')}
+                </Text>
+              ) : null}
+            </>
+          ) : null}
+        </View>
+      ))}
+      {sides.some((x) => x.identity.kind === 'certificate') ? (
+        <>
+          <Button
+            variant="secondary"
+            label={shown ? w.identity.hide : w.identity.show}
+            onPress={() => show(!shown)}
+          />
+          {shown ? <Quiet>{w.identity.compare}</Quiet> : null}
+        </>
+      ) : null}
+    </>
   );
 }
 

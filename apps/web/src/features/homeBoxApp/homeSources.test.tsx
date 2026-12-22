@@ -14,7 +14,7 @@ import {
   homeBoxPath,
   weatherWords,
 } from '@whombat/client/home-box-app';
-import { FAKE_HOME_BOX } from '@whombat/client/home-box-app/fake';
+import { FAKE_CALENDARS, FAKE_HOME_BOX } from '@whombat/client/home-box-app/fake';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { fixtureHomeBoxHub } from '../../app/homeBoxAppFixtures';
 import { fixtureServices, renderApp } from '../../test/renderApp';
@@ -25,6 +25,7 @@ const d = connectorDirectoryWords('en');
 const e = eventsSetupWords('en');
 const weather = weatherWords('en');
 const KEY = 'made-up-key-for-examples';
+const PASSWORD = 'made-up-password';
 const story = 'whombat:fixture-home-sources';
 afterEach(() => {
   localStorage.clear();
@@ -226,6 +227,49 @@ describe('Connectors', () => {
   });
 });
 
+describe('a certificate that changed', () => {
+  // The second one still reads as connected when Test hears that another certificate answers.
+  it.each([
+    ['Holiday cameras', false],
+    ['Porch cameras', true],
+  ] as const)('says so for %s, never “doesn’t respond”, and leads to a new look', async (title, test) => {
+    const { services, app, calls } = home('seeded');
+    calls.mockRestore();
+    const real = app.session.call.bind(app.session);
+    vi.spyOn(app.session, 'call').mockImplementation((async (name: string, input: { action?: string }) => {
+      const out = await real(name as never, input as never);
+      return name === 'connections.setup' && input.action === 'test'
+        ? { ...(out as object), problem: 'changed' }
+        : out;
+    }) as never);
+    renderApp(`${path}/connectors`, services);
+    await press(d.inventory.addConnector);
+    await type(d.search, w.family.unifi_protect);
+    fireEvent.click(await inBrowse(w.family.unifi_protect));
+    const row = await waitFor(() => {
+      const rows = document.querySelectorAll<HTMLElement>(
+        '[data-home-connector-detail] [data-home-connector-row="connection"]',
+      );
+      const mine = [...rows].find((r) => r.textContent?.includes(title));
+      if (!mine) throw new Error(title);
+      return mine;
+    });
+    expect(row.textContent).toContain(test ? d.status.reading : d.status.changed);
+    fireEvent.click(within(row).getByRole('button', { name: new RegExp(`^${w.page.title}`) }));
+    if (test) await press(w.page.test);
+    const notice = await at('[data-household-notice="connection-changed"]');
+    expect(notice.textContent).toContain(w.identity.changed);
+    expect(document.querySelector('[data-household-notice="connection-test"]')).toBeNull();
+    expect(document.body.textContent).not.toContain(w.state.unreachable);
+    fireEvent.click(within(notice).getByRole('button', { name: w.page.check }));
+    expect(await at('[data-home-connection-guide]')).toBeTruthy();
+    if (!test) {
+      await waitFor(() => expect(document.querySelectorAll('[data-home-identity]')).toHaveLength(2));
+      expect(await button(w.identity.yes)).toBeTruthy();
+    }
+  });
+});
+
 describe('Weather', () => {
   it('shows what the panels would make while they are edited, and saves exactly that', async () => {
     const { services, sent } = home('seeded');
@@ -315,6 +359,89 @@ describe('What can start a routine', () => {
     const inputs = JSON.stringify(sent('events.setup'));
     expect(inputs).toContain('"from":"file"');
     expect(inputs).not.toMatch(/Paper bin|x@example/);
+  });
+
+  it('sends a calendar’s login only to who the owner agreed to, and says who answers instead', async () => {
+    const { services, sent } = home();
+    renderApp(`${path}/automations`, services);
+    const setup = within(await at('[data-home-events-setup]'));
+    const fill = (label: string, value: string) =>
+      fireEvent.change(setup.getByLabelText(label), { target: { value } });
+    const previews = () =>
+      sent('events.setup').filter((i) => (i as { action: string }).action === 'preview') as {
+        change: { spec: { calendar: { identity?: unknown } } };
+      }[];
+    fireEvent.click(await setup.findByRole('button', { name: e.add }));
+    fireEvent.click(await setup.findByLabelText(e.calendar));
+    fireEvent.click(await setup.findByLabelText(e.server));
+    fill(e.name, 'Holidays');
+    fill(w.where.address, FAKE_CALENDARS.changes);
+    fill(e.path, '/holidays.ics');
+    fill(w.login.username, 'home');
+    fireEvent.click(setup.getByRole('button', { name: e.check }));
+    expect(await setup.findByText(w.login.both)).toBeTruthy();
+    fill(w.login.password, PASSWORD);
+    fireEvent.click(setup.getByRole('button', { name: e.check }));
+
+    expect(await setup.findByText(fillWords(e.who.lead, { address: FAKE_CALENDARS.changes }))).toBeTruthy();
+    expect(setup.queryByRole('button', { name: e.save })).toBeNull();
+    fireEvent.click(setup.getByRole('button', { name: w.identity.show }));
+    expect(setup.getByText(/^B2:B2/)).toBeTruthy();
+    const agree = () => setup.getByRole('button', { name: e.who.agree }) as HTMLButtonElement;
+    // Out of sight the login goes, and with it the way to send it.
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    fireEvent(document, new Event('visibilitychange'));
+    hidden.mockRestore();
+    expect(await setup.findByText(w.login.cleared)).toBeTruthy();
+    expect(agree().disabled).toBe(true);
+    fill(w.login.password, PASSWORD);
+    fireEvent.click(agree());
+
+    // Somebody else answers by now: nothing was sent, and both are there to compare.
+    expect(await setup.findByText(e.who.changed)).toBeTruthy();
+    expect(document.querySelectorAll('[data-home-identity]')).toHaveLength(2);
+    expect(setup.getByText(/^D4:D4/)).toBeTruthy();
+    expect((setup.getByLabelText(w.login.password) as HTMLInputElement).value).toBe('');
+    expect(agree().disabled).toBe(true);
+    fill(w.login.password, PASSWORD);
+    fireEvent.click(agree());
+    fireEvent.click(await setup.findByRole('button', { name: e.save }));
+    await setup.findByText(e.savedDone);
+    expect(previews().map((p) => !!p.change.spec.calendar.identity)).toEqual([false, true, true]);
+    expect(document.documentElement.outerHTML).not.toContain(PASSWORD);
+    expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href])).not.toContain(
+      PASSWORD,
+    );
+  });
+
+  it('warns that a login goes unencrypted, and takes no for an answer', async () => {
+    const { services, sent } = home();
+    renderApp(`${path}/automations`, services);
+    const setup = within(await at('[data-home-events-setup]'));
+    const fill = (label: string, value: string) =>
+      fireEvent.change(setup.getByLabelText(label), { target: { value } });
+    fireEvent.click(await setup.findByRole('button', { name: e.add }));
+    fireEvent.click(await setup.findByLabelText(e.calendar));
+    fireEvent.click(await setup.findByLabelText(e.server));
+    fill(e.name, 'Holidays');
+    fill(w.where.address, FAKE_CALENDARS.plain);
+    fill(e.path, '/holidays.ics');
+    fill(w.login.username, 'home');
+    fill(w.login.password, PASSWORD);
+    fireEvent.click(setup.getByRole('button', { name: e.check }));
+    expect(await setup.findByText(e.who.plain)).toBeTruthy();
+    fireEvent.click(setup.getByRole('button', { name: w.identity.no }));
+    expect(setup.queryByText(e.who.plain)).toBeNull();
+    expect((setup.getByLabelText(w.where.address) as HTMLInputElement).value).toBe(FAKE_CALENDARS.plain);
+    // Another address is another question.
+    fireEvent.click(setup.getByRole('button', { name: e.check }));
+    await setup.findByText(e.who.plain);
+    fill(w.where.address, '192.168.4.99');
+    expect(setup.queryByText(e.who.plain)).toBeNull();
+    fireEvent.click(setup.getByRole('button', { name: e.check }));
+    expect(await setup.findByText(w.problem.unreachable)).toBeTruthy();
+    expect(setup.queryByRole('button', { name: e.who.agree })).toBeNull();
+    expect(JSON.stringify(sent('events.setup'))).not.toContain('"identity"');
   });
 
   it('listens for a message without starting anything', async () => {

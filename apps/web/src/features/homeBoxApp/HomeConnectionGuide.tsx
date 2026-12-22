@@ -14,10 +14,8 @@ import {
   connectionAsksName,
   connectionChangeProblemText,
   connectionChoiceProblem,
-  connectionDay,
   connectionGuideProblemText,
   connectionHasPort,
-  connectionIdentityText,
   connectionLoginHint,
   connectionLoginOf,
   connectionNeedsUnderstood,
@@ -29,7 +27,6 @@ import {
   connectionWithTls,
   type FoundItem,
   fillWords,
-  fingerprintGroups,
   type ItemChoice,
   isCameraFamily,
   isPlayerFamily,
@@ -50,6 +47,7 @@ import type { HomeBoxHere } from './context';
 import {
   AccessNotice,
   ChangeOutcome,
+  Identities,
   SecretField,
   SelectField,
   TextField,
@@ -285,7 +283,6 @@ function Where({ here, family, start, choices, g, w, busy }: StepProps) {
 }
 
 function Identity({ g, w, o, busy }: StepProps) {
-  const [shown, show] = useState(false);
   const { draft, saved } = g;
   if (!draft) return null;
   const { identity } = draft;
@@ -294,37 +291,13 @@ function Identity({ g, w, o, busy }: StepProps) {
     ...(before ? [{ key: 'old', label: w.identity.old, identity: before }] : []),
     { key: 'new', label: before ? w.identity.new : null, identity },
   ];
-  const certificate = sides.some((x) => x.identity.kind === 'certificate');
   return (
     <>
       {draft.identityChanged ? <p>{w.identity.changed}</p> : null}
       {identity.kind === 'certificate' && !draft.identityChanged ? (
         <p>{fillWords(w.identity.certificate, { address: draft.address ?? '' })}</p>
       ) : null}
-      <div className={s.identities}>
-        {sides.map((side) => (
-          <div key={side.key} className={s.identity} data-home-identity={side.key}>
-            {side.label ? <span className={s.hint}>{side.label}</span> : null}
-            <b>{connectionIdentityText(side.identity, w)}</b>
-            {side.identity.kind === 'certificate' ? (
-              <>
-                <span className={s.hint}>
-                  {fillWords(w.identity.until, { date: connectionDay(side.identity.until, o) })}
-                </span>
-                {shown ? (
-                  <p className={s.fingerprint}>{fingerprintGroups(side.identity.fingerprint).join(' ')}</p>
-                ) : null}
-              </>
-            ) : null}
-          </div>
-        ))}
-      </div>
-      {certificate ? (
-        <div>
-          <Button onClick={() => show(!shown)}>{shown ? w.identity.hide : w.identity.show}</Button>
-          {shown ? <p className={s.hint}>{w.identity.compare}</p> : null}
-        </div>
-      ) : null}
+      <Identities sides={sides} w={w} o={o} />
       <div className={s.actions}>
         <Button disabled={busy} onClick={g.guide.reject}>
           {w.identity.no}

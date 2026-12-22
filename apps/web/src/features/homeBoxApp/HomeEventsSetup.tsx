@@ -19,6 +19,7 @@ import {
   type EventOnce,
   type EventSetupRow,
   type EventsSetupWords,
+  eventAnswersView,
   eventCameraWords,
   eventChangeOf,
   eventForm,
@@ -62,7 +63,7 @@ import {
   RadioTower,
   Webhook,
 } from 'lucide-react';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { CopyButton } from '../../components/CopyButton';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -72,6 +73,7 @@ import type { HomeBoxHere } from './context';
 import {
   AccessNotice,
   ChangeOutcome,
+  Identities,
   Options,
   SecretField,
   SelectField,
@@ -456,15 +458,17 @@ function Form({
   }, [done]);
   const edit = (patch: Partial<EventForm>) => {
     setProblem(null);
-    if (change.preview || change.problem) change.clear();
+    if (change.preview || change.problem || change.answers) change.clear();
     set({ ...form, ...patch });
   };
-  const submit = (event?: FormEvent) => {
+  /** `agreed`: who the owner said the login may go to. Without it the box only says who answers. */
+  const submit = (event?: FormEvent, agreed: AgreedTo = null) => {
     event?.preventDefault();
-    const made = eventChangeOf(form, form.calendar === 'server' ? login : null);
+    const made = eventChangeOf(form, form.calendar === 'server' ? login : null, agreed);
     if ('problem' in made) return setProblem(eventFormProblemText(made.problem, w, o.locale));
-    // The login goes into this one preview, which the box keeps until Save.
-    login.take();
+    setProblem(null);
+    // It leaves its field as it goes out. Until the owner agreed it goes nowhere, so it stays in there.
+    if (agreed) login.take();
     change.ask(made.change);
   };
   return (
@@ -512,7 +516,20 @@ function Form({
           {problem}
         </p>
       ) : null}
-      {change.preview || change.busy || (change.problem && !wrongKinds) ? (
+      {change.answers ? (
+        <Answers
+          answers={change.answers}
+          address={form.address.trim()}
+          typed={!!login.username && !!login.secret}
+          cleared={login.cleared}
+          ready={setup.ready}
+          w={w}
+          o={o}
+          agree={(identity) => submit(undefined, identity)}
+          stop={change.clear}
+          again={() => submit()}
+        />
+      ) : change.preview || change.busy || (change.problem && !wrongKinds) ? (
         <Asked change={change} w={w} o={o} />
       ) : (
         <div className={s.actions}>
@@ -524,6 +541,77 @@ function Form({
         </div>
       )}
     </form>
+  );
+}
+
+type AgreedTo = Parameters<typeof eventChangeOf>[2];
+
+/** Who answers at the calendar's address. The login goes there only after the owner says so. */
+function Answers({
+  answers,
+  address,
+  typed,
+  cleared,
+  ready,
+  w,
+  o,
+  agree,
+  stop,
+  again,
+}: {
+  answers: NonNullable<Change['answers']>;
+  address: string;
+  /** The login is in its field. It isn't after it was sent, or after this page was out of sight. */
+  typed: boolean;
+  cleared: boolean;
+  ready: boolean;
+  w: EventsSetupWords;
+  o: HomeViewOptions;
+  agree: (identity: AgreedTo) => void;
+  stop: () => void;
+  again: () => void;
+}) {
+  const c = connectionsWords(o.locale);
+  const { warning, who } = eventAnswersView(answers, address, w, o.locale);
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => title.current?.focus(), []);
+  return (
+    <div className={s.body} data-home-events-answers={answers.problem ?? answers.identity?.kind}>
+      {who ? (
+        <h3 ref={title} tabIndex={-1} className={s.title}>
+          {c.identity.title}
+        </h3>
+      ) : null}
+      {warning ? (
+        <Notice icon={CircleAlert} tone="warn" role="alert" data="events-answers">
+          {warning}
+        </Notice>
+      ) : null}
+      {who ? (
+        <>
+          <p>{who.lead}</p>
+          <Identities sides={who.sides} w={c} o={o} />
+          {who.plain ? <p className={s.warn}>{who.plain}</p> : null}
+          {typed ? null : (
+            <p role="status" className={s.warn}>
+              {cleared ? c.login.cleared : w.loginAgain}
+            </p>
+          )}
+        </>
+      ) : null}
+      <div className={s.actions}>
+        <Button onClick={stop}>{who ? c.identity.no : c.cancel}</Button>
+        {who ? (
+          <Button primary disabled={!typed || !ready} onClick={() => agree(answers.identity)}>
+            {w.who.agree}
+          </Button>
+        ) : (
+          <Button primary disabled={!ready} onClick={again}>
+            {c.access.retry}
+          </Button>
+        )}
+      </div>
+    </div>
   );
 }
 

@@ -13,7 +13,7 @@ import {
   homeBoxPath,
   weatherWords,
 } from '@whombat/client/home-box-app';
-import { FAKE_HOME_BOX } from '@whombat/client/home-box-app/fake';
+import { FAKE_CALENDARS, FAKE_HOME_BOX } from '@whombat/client/home-box-app/fake';
 import { expect, OUT, openApp, settle, THEMES, type Theme, test } from './support/harness';
 
 const HOME = homeBoxPath(FAKE_HOME_BOX.key);
@@ -138,6 +138,16 @@ for (const lang of ['en', 'nl'] as const)
             .last()
             .click();
           await shot(page, '11-changed', '[data-home-connection]');
+          await press(page, w.page.check);
+          await page.locator('[data-home-identity="old"]').waitFor();
+          await shot(page, '11b-changed-look', GUIDE);
+          await press(page, w.identity.no);
+          await page.locator('[data-home-connector-back]').click();
+          await page
+            .locator('[data-home-connector-row="connection"]', { hasText: 'Holiday' })
+            .getByRole('button')
+            .last()
+            .click();
           await press(page, w.page.remove);
           await page.locator('[data-home-connection-preview]').waitFor();
           await shot(page, '12-remove', '[data-home-connection]');
@@ -184,6 +194,34 @@ for (const lang of ['en', 'nl'] as const)
             .selectOption(homePriceValue('import'));
           await page.locator('[data-home-rule-price]').fill(lang === 'nl' ? '0,18' : '0.18');
           await shot(page, '22-price', '[data-home-rule-editor]');
+        });
+
+        test('who gets a calendar’s login', async ({ page }) => {
+          await open(page, '/automations', null, theme, lang, width);
+          const setup = page.locator('[data-home-events-setup]');
+          await setup.getByRole('button', { name: e.add, exact: true }).click();
+          await page.locator('[data-home-option="calendar"]').click();
+          await page.locator('[data-home-option="server"]').click();
+          await page.getByLabel(e.name, { exact: true }).fill('Holidays');
+          await page.getByLabel(e.path).fill('/holidays.ics');
+          await page.getByLabel(w.login.username).fill('home');
+          const ask = async (address: string) => {
+            await page.getByLabel(w.where.address).fill(address);
+            await page.getByLabel(w.login.password, { exact: true }).fill('made-up-password');
+            await press(page, e.check);
+            await page.locator('[data-home-events-answers]').waitFor();
+          };
+          await ask(FAKE_CALENDARS.server);
+          await shot(page, '23-calendar-who', '[data-home-events-setup]');
+          await press(page, w.identity.no);
+          await ask(FAKE_CALENDARS.plain);
+          await shot(page, '24-calendar-plain', '[data-home-events-setup]');
+          await press(page, w.identity.no);
+          await ask(FAKE_CALENDARS.changes);
+          await press(page, e.who.agree);
+          await page.locator('[data-home-events-answers="changed"]').waitFor();
+          await shot(page, '25-calendar-changed', '[data-home-events-setup]');
+          expect(await page.locator('body').innerText()).not.toContain('made-up-password');
         });
 
         test('what can start a routine', async ({ page }) => {
