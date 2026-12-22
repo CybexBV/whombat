@@ -188,10 +188,16 @@ for (const theme of THEMES)
       // A dashboard of one page with only the doors, saved the way the editor saves it.
       const id = await page.evaluate(async () => {
         const hub = window.__WHOMBAT__?.services.homeBoxes as unknown as {
-          app: { session: { call: (call: string, input: unknown) => Promise<{ dashboard: { id: string } }> } };
+          app: {
+            session: { call: (call: string, input: unknown) => Promise<{ dashboard: { id: string } }> };
+          };
         };
         const page = { key: 'home', title: 'Doors', icon: 'home', accent: 'blue', room: null, bar: true };
-        const dashboard = { name: 'Doors', shared: false, pages: [{ ...page, sections: [{ kind: 'access' }] }] };
+        const dashboard = {
+          name: 'Doors',
+          shared: false,
+          pages: [{ ...page, sections: [{ kind: 'access' }] }],
+        };
         const saved = await hub.app.session.call('dashboards.save', { dashboard });
         return (saved as unknown as { id?: string }).id ?? saved.dashboard.id;
       });

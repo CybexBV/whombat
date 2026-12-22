@@ -13,7 +13,7 @@
  * more Show when choices; a Home box below it is offered none of them either.
  */
 
-import type { DeviceRow, Reading } from '@whombat/home-api';
+import type { DeviceRow } from '@whombat/home-api';
 import {
   DASHBOARD_BAR_MAX,
   DASHBOARD_PAGE_LIGHTS_MAX,
@@ -37,6 +37,13 @@ import {
   type HomeApiVersion,
 } from '@whombat/home-api/v2';
 import { homeAccessSpoken, isAccessKind } from './accessKinds';
+import {
+  type DashPickValue,
+  dashAirSlot,
+  dashGaugeRange,
+  dashPickUnit,
+  dashValueWord,
+} from './dashboardPicks';
 import {
   DASH_LAYOUT_KINDS,
   DASH_WIDGET_KINDS,
@@ -1052,71 +1059,12 @@ export function dashCanAddItems(s: DashboardSection): boolean {
 
 /* What the person picks ------------------------------------------------------------------------------------------ */
 
-/** A value the picker offers: from the home's devices, with its room and reading now. */
-export interface DashPickValue {
-  value: string;
-  /** What the editor's chip calls it. */
-  name: string;
-  device: string;
-  deviceName: string;
-  deviceKind: string;
-  room: string | null;
-  roomName: string | null;
-  reading: Reading | null;
-  writable: boolean;
-  range: { kind: string; unit?: string; states?: readonly string[]; min?: number; max?: number } | null;
-}
-
-/** The word of a value after its device's id (`humidity` of `bath-fan.humidity`). */
-const wordOf = (v: Pick<DashPickValue, 'value' | 'device'>) =>
-  v.value.startsWith(`${v.device}.`) ? v.value.slice(v.device.length + 1) : v.value;
-
-/** What a value is to an air widget: its temperature, its humidity or its fan; null for anything else. */
-export function dashAirSlot(v: DashPickValue): 'temperature' | 'humidity' | 'fan' | null {
-  const r = v.reading;
-  const word = wordOf(v).toLowerCase();
-  const unit = r?.kind === 'number' ? r.unit : v.range?.unit;
-  if (unit === '°C' && !v.writable) return 'temperature';
-  if (/humid/.test(word) && unit === '%' && !v.writable) return 'humidity';
-  if (
-    v.deviceKind === 'ventilation' &&
-    !/battery|filter|humid/.test(word) &&
-    (r?.kind === 'on' ||
-      r?.kind === 'state' ||
-      unit === '%' ||
-      (!r && (v.range?.kind === 'on' || v.range?.kind === 'state')))
-  )
-    return 'fan';
-  return null;
-}
-
-/** The unit of a number a value reads, or would read; null for anything else. */
-export function dashPickUnit(v: DashPickValue): string | null {
-  return v.reading?.kind === 'number' ? v.reading.unit : v.reading === null ? (v.range?.unit ?? null) : null;
-}
-
-/** A round number at or above `x`: 1, 2 or 5 times a power of ten. */
-function roundUp(x: number): number {
-  if (x <= 0) return 0;
-  const p = 10 ** Math.floor(Math.log10(x));
-  return ([1, 2, 5, 10].find((m) => m * p >= x) ?? 10) * p;
-}
-
-/**
- * A gauge's first range for a reading: its own range where it has one, 0 to 100 for a percentage, 0 to 40 °C, else 0
- * to a round number past twice its reading now. The person sets it after.
- */
-export function dashGaugeRange(v: DashPickValue): { min: number; max: number } {
-  const range = v.range;
-  if (range?.min !== undefined && range.max !== undefined && range.min < range.max)
-    return { min: range.min, max: range.max };
-  const unit = dashPickUnit(v);
-  if (unit === '%') return { min: 0, max: 100 };
-  if (unit === '°C') return { min: 0, max: 40 };
-  const now = v.reading?.kind === 'number' ? v.reading.value : 0;
-  if (now < 0) return { min: -roundUp(-now * 2), max: roundUp(Math.max(1, -now)) };
-  return { min: 0, max: roundUp(Math.max(1, now * 2)) };
-}
+export {
+  type DashPickValue,
+  dashAirSlot,
+  dashGaugeRange,
+  dashPickUnit,
+} from './dashboardPicks';
 
 /** Whether a value suits a kind's picker. */
 export function dashPickFits(kind: DashboardSectionKind, v: DashPickValue): boolean {
@@ -1147,7 +1095,7 @@ export function dashPickFits(kind: DashboardSectionKind, v: DashPickValue): bool
       return r?.kind === 'on' || r?.kind === 'open' || r?.kind === 'state' || r?.kind === 'presence';
     // One row for each gate, garage door or lock: the value that tells its state.
     case 'access':
-      return isAccessKind(v.deviceKind) && wordOf(v) === 'state';
+      return isAccessKind(v.deviceKind) && dashValueWord(v) === 'state';
     // Contacts that say open or closed themselves; a gate's command can't say whether it closed.
     case 'open_now':
       return !v.writable && (r?.kind === 'open' || (r === null && v.deviceKind === 'contact'));
@@ -1444,7 +1392,7 @@ export function dashSectionOf(
 
 /** The icon a new tile starts with, from what its device is; the person changes it after. */
 export function dashTileIconOf(v: Pick<DashPickValue, 'deviceKind' | 'value' | 'device'>): DashTileIcon {
-  const word = wordOf(v).toLowerCase();
+  const word = dashValueWord(v).toLowerCase();
   if (v.deviceKind === 'light') return 'lamp';
   if (v.deviceKind === 'blind') return 'blinds';
   if (v.deviceKind === 'ventilation' || /fan/.test(word)) return 'fan';
