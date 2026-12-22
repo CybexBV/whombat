@@ -855,7 +855,7 @@ export function HomePresenceSetup({
         </>
       ) : once ? null : (
         <Button
-          variant="secondary"
+          variant="quiet"
           wrap
           label={fillWords(w.presence.add, { name })}
           disabled={!!change.busy}

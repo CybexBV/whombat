@@ -67,7 +67,7 @@ import { CopyButton } from '../../components/CopyButton';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import hs from '../homeBox/Household.module.css';
-import { Button, Card, Notice, useHouseholdOptions } from '../homeBox/householdParts';
+import { Button, Card, MoreButton, Notice, useHouseholdOptions } from '../homeBox/householdParts';
 import type { HomeBoxHere } from './context';
 import {
   AccessNotice,
@@ -905,7 +905,7 @@ export function HomePresenceSetup({
         </form>
       ) : once ? null : (
         <div>
-          <Button
+          <MoreButton
             disabled={!!change.busy}
             onClick={() => {
               change.clear();
@@ -913,7 +913,7 @@ export function HomePresenceSetup({
             }}
           >
             {fillWords(w.presence.add, { name })}
-          </Button>
+          </MoreButton>
         </div>
       )}
       {mine ? <Asked change={change} w={w} o={o} /> : null}

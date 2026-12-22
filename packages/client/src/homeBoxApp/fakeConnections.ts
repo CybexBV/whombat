@@ -29,6 +29,7 @@ import {
   type OlderFile,
 } from '@whombat/home-api/v2';
 import type { z } from 'zod';
+import { eventWord } from './eventsSetup';
 import { createFakeChanges, fakeRef } from './fakeSourcesChange';
 
 /** The only logins that work here. */
@@ -644,7 +645,8 @@ export function createFakeConnections(
           items: chosen.map(
             (c): ConnectionItem =>
               c.kind === 'camera'
-                ? { ...c, source: 'porch', camera: key(c.item, 'camera') }
+                ? // Named as its picture is, so the front door is the one the home's cameras list too.
+                  { ...c, source: 'porch', camera: eventWord(c.name) || 'camera' }
                 : { ...c, player: key(c.item, 'player'), device: key(c.item, 'player') },
           ),
           next: null,

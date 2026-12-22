@@ -5,6 +5,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import * as query from '@tanstack/react-query';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { homePriceValue, homeRuleEditorWords } from '@whombat/client/home-box';
 import {
   connectionsWords,
   connectorDirectoryWords,
@@ -374,5 +375,100 @@ describe('from the places that show it', () => {
       await new Promise((done) => setTimeout(done, 50));
       expect(document.querySelector('[data-home-add-media]')).toBeNull();
     }
+  });
+});
+
+describe('going on from there', () => {
+  it('opens camera access with the camera just connected filled in', async () => {
+    const { services } = home();
+    renderApp(`${path}/connectors`, services);
+    await openFamily(w.family.unifi_protect);
+    await type(w.where.address, '192.168.4.2');
+    fireEvent.click((await screen.findAllByRole('button', { name: w.where.look })).at(-1) as HTMLElement);
+    await press(w.identity.yes);
+    await type(w.login.apiKey, KEY);
+    await press(w.login.send);
+    const items = await at('[data-home-connection-items]');
+    const ticks = within(items).getAllByRole('checkbox');
+    fireEvent.click(ticks[0] as HTMLElement);
+    fireEvent.click(ticks[1] as HTMLElement);
+    await press(w.check.review);
+    await waitFor(async () => expect(((await button(w.save)) as HTMLButtonElement).disabled).toBe(false));
+    await press(w.save);
+    // Two cameras came along, so the owner says which one first.
+    const which = (await screen.findByLabelText(w.next.camera)) as HTMLSelectElement;
+    expect([...which.options].map((o) => o.text)).toEqual(['Front door', 'Drive']);
+    await press(w.next.access);
+    const sheet = within(await at('[data-household-sheet="camera-grant"]'));
+    expect((await sheet.findByRole('radio', { checked: true })).closest('label')?.textContent).toBe(
+      'Front door',
+    );
+  });
+
+  it('says at the field that a camera can’t report something', async () => {
+    const { services, sent } = home();
+    renderApp(`${path}/automations`, services);
+    const setup = within(await at('[data-home-events-setup]'));
+    fireEvent.click(await setup.findByRole('button', { name: e.add }));
+    fireEvent.click(await setup.findByLabelText(e.camera));
+    fireEvent.change(await setup.findByLabelText(e.name), { target: { value: 'Someone there' } });
+    const camera = (await setup.findByLabelText(e.camera, { selector: 'select' })) as HTMLSelectElement;
+    const other = [...camera.options].find((o) => o.value && !o.value.endsWith('front-door'));
+    if (!other) throw new Error('one camera');
+    fireEvent.change(camera, { target: { value: other.value } });
+    const ring = await setup.findByRole('checkbox', { name: 'Doorbell' });
+    fireEvent.click(ring);
+    fireEvent.click(setup.getByRole('button', { name: e.check }));
+    const said = await setup.findByRole('alert');
+    expect(said.textContent).toBe(e.cameraKinds);
+    expect(said.closest('fieldset')?.contains(ring)).toBe(true);
+    // The form stays as it was, ready to put right.
+    fireEvent.click(ring);
+    await waitFor(() => expect(setup.queryByRole('alert')).toBeNull());
+    fireEvent.click(setup.getByRole('button', { name: e.check }));
+    expect(await setup.findByRole('button', { name: e.save })).toBeTruthy();
+    expect(sent('events.setup').filter((i) => (i as { action: string }).action === 'preview')).toHaveLength(
+      2,
+    );
+  });
+
+  it('adds “only when the price is below” to an automation, and saves its limit after it', async () => {
+    const { services, app, sent, calls } = home();
+    const rule = app.rules.rows().find((r) => r.name === 'Good night');
+    if (!rule) throw new Error('no rule');
+    renderApp(`${path}/automations/${rule.rule}/edit`, services);
+    const editor = within(await at('[data-home-rule-editor]'));
+    const words = homeRuleEditorWords('en');
+    await waitFor(() => expect(sent('events.setup').length).toBeGreaterThan(0));
+    fireEvent.click(editor.getByRole('button', { name: words.rule.addIf }));
+    const value = homePriceValue('import');
+    const pick = await waitFor(() => {
+      const found = [...document.querySelectorAll('select')]
+        .reverse()
+        .find((x) => [...x.options].some((o) => o.value === value));
+      if (!found) throw new Error('no price to pick');
+      return found;
+    });
+    fireEvent.change(pick, { target: { value } });
+    const limit = await editor.findByLabelText(e.price.below);
+    const save = editor.getByRole('button', { name: words.save.save }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.change(limit, { target: { value: 'cheap' } });
+    expect(editor.getByText(e.price.bad)).toBeTruthy();
+    fireEvent.change(limit, { target: { value: '0,18' } });
+    await waitFor(() => expect(save.disabled).toBe(false), { timeout: 4000 });
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(sent('events.setup')).toContainEqual(
+        expect.objectContaining({
+          change: { kind: 'price', limit: { rule: rule.rule, import: 0.18, export: null } },
+        }),
+      ),
+    );
+    const order = calls.mock.calls.map(([call, input]) =>
+      call === 'events.setup' ? (input as { action: string }).action : call,
+    );
+    expect(order.indexOf('rules.save')).toBeLessThan(order.lastIndexOf('confirm'));
+    await waitFor(() => expect(document.querySelector('[data-home-rule-editor]')).toBeNull());
   });
 });

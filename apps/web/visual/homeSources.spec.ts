@@ -5,6 +5,7 @@
  */
 import { resolve } from 'node:path';
 import type { Page } from '@playwright/test';
+import { homePriceValue, homeRuleEditorWords } from '@whombat/client/home-box';
 import {
   connectionsWords,
   connectorDirectoryWords,
@@ -92,6 +93,9 @@ for (const lang of ['en', 'nl'] as const)
           await press(page, w.save);
           await page.locator(`${GUIDE}[data-step="done"]`).waitFor();
           await shot(page, '6-done', GUIDE);
+          await press(page, w.next.access);
+          await page.locator('[data-household-sheet="camera-grant"] input:checked').waitFor();
+          await shot(page, '6b-access', '[data-household-sheet="camera-grant"]');
         });
 
         test('a broker without encryption, and a receiver', async ({ page }) => {
@@ -152,6 +156,34 @@ for (const lang of ['en', 'nl'] as const)
             .and(page.locator(':enabled'))
             .waitFor();
           await shot(page, '14-weather', '[data-home-weather]');
+        });
+
+        test('who says someone is home', async ({ page }) => {
+          await open(page, '/people', 'seeded', theme, lang, width);
+          const part = page.locator('[data-home-presence-setup]').last();
+          await part.waitFor();
+          await shot(page, '18-people', '[data-home-everyone]');
+          await part.getByRole('button').first().click();
+          await part.getByLabel(e.name, { exact: true }).fill('Hall keypad');
+          await shot(page, '19-people-form', '[data-home-everyone]');
+          await part.getByRole('button', { name: e.check, exact: true }).click();
+          await part.getByRole('button', { name: e.save, exact: true }).click();
+          await page.locator('[data-home-event-once]').waitFor();
+          await shot(page, '20-people-key', '[data-home-everyone]');
+          await part.getByRole('button', { name: e.copied, exact: true }).click();
+          await shot(page, '21-people-pending', '[data-home-everyone]');
+        });
+
+        test('a price in an automation', async ({ page }) => {
+          await open(page, '/automations/new', 'seeded', theme, lang, width);
+          await page.getByRole('button', { name: homeRuleEditorWords(lang).rule.addIf, exact: true }).click();
+          await page
+            .locator('select')
+            .filter({ has: page.locator(`option[value="${homePriceValue('import')}"]`) })
+            .last()
+            .selectOption(homePriceValue('import'));
+          await page.locator('[data-home-rule-price]').fill(lang === 'nl' ? '0,18' : '0.18');
+          await shot(page, '22-price', '[data-home-rule-editor]');
         });
 
         test('what can start a routine', async ({ page }) => {

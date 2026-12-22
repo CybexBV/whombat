@@ -147,10 +147,14 @@ export function useConnection(here: SourcesHere | null, connection: string | nul
 
 /** A saved connection's cameras as camera access names them, to go on there with one filled in. */
 export function useConnectionCameras(here: SourcesHere | null, connection: string | null) {
-  const { data } = useConnection(here, connection, !!connection);
-  return (data?.items ?? []).flatMap((i) =>
-    i.kind === 'camera' ? [{ key: homeCameraKey(i), name: i.name }] : [],
-  );
+  const read = useConnection(here, connection, !!connection);
+  return {
+    /** Still being read: going on now would lose which camera it was. */
+    reading: !!connection && read.isPending && read.fetchStatus !== 'idle',
+    cameras: (read.data?.items ?? []).flatMap((i) =>
+      i.kind === 'camera' ? [{ key: homeCameraKey(i), name: i.name }] : [],
+    ),
+  };
 }
 
 /** What Home already heard of this family. It starts no scan. */

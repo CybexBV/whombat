@@ -782,7 +782,7 @@ export function PreviewLines({
 
 function Done({ here, family, g, w, o, next, close }: Step) {
   const { change } = g;
-  const cameras = useConnectionCameras(
+  const { cameras, reading } = useConnectionCameras(
     here,
     isCameraFamily(family) && !change.undone ? (change.saved?.connection?.connection ?? null) : null,
   );
@@ -793,12 +793,18 @@ function Done({ here, family, g, w, o, next, close }: Step) {
     ? []
     : isCameraFamily(family)
       ? [
-          { label: w.next.access, run: () => next.access(camera) },
-          { label: w.next.routine, run: next.routine },
+          { label: w.next.access, run: () => next.access(camera), wait: reading },
+          { label: w.next.routine, run: next.routine, wait: false },
         ]
       : isPlayerFamily(family)
-        ? [{ label: w.next.player, run: next.player }]
-        : [{ label: w.next.devices, run: () => next.devices(family === 'mqtt' ? 'mqtt' : 'esphome') }];
+        ? [{ label: w.next.player, run: next.player, wait: false }]
+        : [
+            {
+              label: w.next.devices,
+              run: () => next.devices(family === 'mqtt' ? 'mqtt' : 'esphome'),
+              wait: false,
+            },
+          ];
   return (
     <>
       {isCameraFamily(family) && !change.undone ? <Plain>{w.choose.nobody}</Plain> : null}
@@ -817,7 +823,13 @@ function Done({ here, family, g, w, o, next, close }: Step) {
         o={o}
       />
       {goes.map((x, i) => (
-        <Button key={x.label} label={x.label} variant={i === 0 ? 'primary' : 'secondary'} onPress={x.run} />
+        <Button
+          key={x.label}
+          label={x.label}
+          variant={i === 0 ? 'primary' : 'secondary'}
+          disabled={x.wait}
+          onPress={x.run}
+        />
       ))}
       <Button variant="secondary" label={w.next.done} onPress={close} />
     </>

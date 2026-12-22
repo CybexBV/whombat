@@ -1,4 +1,6 @@
 /** Connecting things, Weather and routine triggers on the phone (Home API 2.60), over the made-up home. */
+
+import { type HomeIfForm, homePriceValue } from '@whombat/client/home-box';
 import {
   connectionsWords,
   eventsSetupWords,
@@ -12,13 +14,17 @@ import {
   weatherWords,
 } from '@whombat/client/home-box-app';
 import { createFakeHomeApp } from '@whombat/client/home-box-app/fake';
+import { useRulePrice, useRulePriceChoices } from '@whombat/client/home-box-app/react';
 import type { ReactNode } from 'react';
 import { AppState } from 'react-native';
 import { act } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { memoryStore } from '../lib/kv';
+import { PriceRows, RulePriceHere } from '../screens/homeBox/HomeRuleEditorPrice';
 import { renderOnPhone } from '../test/render';
 import { ThemeProvider } from '../theme/theme';
+import { Button } from '../ui/primitives';
+import { HomeCameraAccessPart } from './CameraAccessPart';
 import { HomeConnection, HomeConnectionsAttention } from './HomeConnection';
 import { HomeConnectionGuide } from './HomeConnectionGuide';
 import { HomeEventsSetup } from './HomeEventsSetup';
@@ -26,7 +32,10 @@ import { HomeWeatherPart } from './HomeWeatherPart';
 import { type HomeBoxHere, HomeBoxHereProvider } from './here';
 
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
-vi.mock('../managed/ui', () => ({ ErrorLine: () => null }));
+vi.mock('../managed/ui', () => ({
+  ErrorLine: () => null,
+  Card: ({ children }: { children: ReactNode }) => children,
+}));
 vi.mock('./moveParts', () => ({ MoveChip: () => null }));
 vi.mock('../ui/WhombatLogo', () => ({ WhombatLogo: () => null }));
 const copied = vi.hoisted(() => [] as string[]);
@@ -168,7 +177,7 @@ describe('connecting something', () => {
     );
     await press(screen, w.save);
     await press(screen, w.next.access);
-    expect(next.access).toHaveBeenCalled();
+    expect(next.access).toHaveBeenCalledWith('porch/front-door');
     expect(sent('connections.setup').filter((i) => JSON.stringify(i).includes(KEY))).toMatchObject([
       { action: 'signIn' },
     ]);
@@ -280,5 +289,67 @@ describe('what can start a routine', () => {
       expect(said(screen)).not.toContain(e.title);
       expect(sent('events.setup')).toEqual([]);
     }
+  });
+});
+
+it('opens camera access with a camera filled in', async () => {
+  const { here, fake } = home();
+  const { cameras } = await fake.session.call('cameras', {});
+  const camera = cameras[1];
+  if (!camera) throw new Error('no camera');
+  const { screen } = await draw(
+    here,
+    <HomeCameraAccessPart here={here} camera={`${camera.source}/${camera.camera}`} />,
+  );
+  const chosen = () =>
+    screen
+      .all('Pressable')
+      .filter((n) => n.props.accessibilityState?.selected || n.props.accessibilityState?.checked)
+      .map((n) => n.props.accessibilityLabel);
+  await until(screen, () => chosen().includes(camera.name));
+});
+
+describe('the electricity price in an automation', () => {
+  const cond = {
+    if: 'value',
+    value: homePriceValue('import'),
+    test: { is: 'state', states: ['below'] },
+  } as const satisfies HomeIfForm;
+  function Condition({ here, saved }: { here: HomeBoxHere; saved: (done: boolean) => void }) {
+    const { setup } = useRulePriceChoices(here, null, 'en');
+    const price = useRulePrice(here, setup, null, { onlyIf: [cond] }, 'en');
+    return (
+      <RulePriceHere.Provider value={price}>
+        <PriceRows cond={cond} test={null} />
+        <Button
+          label="Save"
+          disabled={price.blocked || !price.may}
+          onPress={() => void price.save('hr_aaaaaaaaaaaaaaaa').then(saved)}
+        />
+      </RulePriceHere.Provider>
+    );
+  }
+
+  it('asks the owner for the limit and saves it', async () => {
+    const { here, sent } = home();
+    const saved = vi.fn();
+    const { screen } = await draw(here, <Condition here={here} saved={saved} />);
+    await type(screen, e.price.below, 'cheap');
+    expect(said(screen)).toContain(e.price.bad);
+    expect(button(screen, 'Save')?.disabled).toBe(true);
+    await type(screen, e.price.below, '0,18');
+    await press(screen, 'Save');
+    await until(screen, () => saved.mock.calls.length > 0);
+    expect(saved).toHaveBeenCalledWith(true);
+    expect(sent('events.setup')).toContainEqual(
+      expect.objectContaining({ change: expect.objectContaining({ kind: 'price' }) }),
+    );
+  });
+
+  it('tells an admin who can set it', async () => {
+    const { here } = home({ as: 'admin' });
+    const { screen } = await draw(here, <Condition here={here} saved={vi.fn()} />);
+    expect(said(screen)).toContain(e.price.owner);
+    expect(field(screen, e.price.below)).toBeUndefined();
   });
 });
