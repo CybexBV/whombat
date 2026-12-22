@@ -20,6 +20,7 @@ import { HOSTED_APP_RP_ID, passkeyEnrollChallengeBase64url } from '@whombat/prot
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { homeKept, keepForHome } from '../features/homeBoxApp/homeKept';
 import { OWN_HOME_BOXES_KEY } from '../features/homeBoxApp/stores';
+import { acquireWarmWebHomeQueryClient } from '../features/homeBoxApp/warmPool';
 import { MOBILE_TEXT } from '../features/mobile/copy';
 import { whombatIdentities } from '../features/unified/whombatIdentity';
 import { HOME_TEXT, WHOMBAT_LINK_TEXT as T } from '../i18n/clientWords/managed';
@@ -634,6 +635,9 @@ describe('a Whombat Home without a Whombat', () => {
     keep([own({ ownLink: false, host: null })]);
     keepForHome('floors', FAKE_HOME_BOX.key, '{"ground-floor":true}');
     keepForHome('notice', FAKE_HOME_BOX.key, '{"devices":2}');
+    const warm = acquireWarmWebHomeQueryClient(FAKE_HOME_BOX.key);
+    warm.client.setQueryData(['presence'], { people: ['Mara'] });
+    warm.release();
     flow(undefined);
     const section = await screen.findByRole('region', { name: homesTitle });
     expect(within(section).queryByRole('link', { name: HOME_TEXT.openName('Linden Lane') })).toBeNull();
@@ -647,6 +651,8 @@ describe('a Whombat Home without a Whombat', () => {
     // What was folded or hidden on its pages goes with it, as when it is forgotten there.
     expect(homeKept('floors', FAKE_HOME_BOX.key)).toBeNull();
     expect(homeKept('notice', FAKE_HOME_BOX.key)).toBeNull();
+    // And what it answered before.
+    await waitFor(() => expect(warm.client.getQueryData(['presence'])).toBeUndefined());
   });
 
   it('an unclaimed Whombat Home with a claimUrl shows Claim and opens /add?claim=<device>', async () => {

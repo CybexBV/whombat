@@ -46,6 +46,7 @@ import { StatusDot } from '../components/StatusDot';
 import { forgetHomeKept } from '../features/homeBoxApp/homeKept';
 import { disableHomeWebPush } from '../features/homeBoxApp/homeNotify';
 import { HOME_LIST_PATH } from '../features/homeBoxApp/homeOnlyPath';
+import { dropWarmWebHome } from '../features/homeBoxApp/warmPool';
 import unifiedStyles from '../features/unified/unified.module.css';
 import { HOME_TEXT, WHOMBAT_LINK_TEXT as T } from '../i18n/clientWords/managed';
 import { liveT } from '../i18n/live';
@@ -964,7 +965,8 @@ export function HomeFlow({
                 own.store.remove(box);
                 forgetHomeKept(box);
               },
-              tidy: (api) => disableHomeWebPush(api, box),
+              // Its answers in memory, the saved start page and a session held for its pages go last: the messages stop over it.
+              tidy: (api) => disableHomeWebPush(api, box).finally(() => dropWarmWebHome(box)),
             });
         }}
         onClaimHome={(device) => onOpenHomePage(`/add?claim=${encodeURIComponent(device)}`)}

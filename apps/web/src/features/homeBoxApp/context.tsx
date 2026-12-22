@@ -178,8 +178,8 @@ export function HomeBoxProvider({
   }
 
   // Seed fresh fast-start data (`app_welcome.start`) synchronously when the session opens. A session that was open before
-  // this page came says there what the home was like when it opened: only for what the cache doesn't have yet, and dated
-  // before now, so it is read again below.
+  // this page came says there what the home was like when it opened: an old copy, drawn until everything is read again
+  // below, and never over what the cache knows better.
   const seededStartRef = useRef<unknown>(null);
   const openNowRef = useRef<number | null>(null);
   const wasOpenRenderRef = useRef(state.phase === 'open');
@@ -190,8 +190,7 @@ export function HomeBoxProvider({
     }
     if (state.start && seededStartRef.current !== state.start) {
       seededStartRef.current = state.start;
-      const nowMs = openNowRef.current;
-      seedHomeStartCache(qc, state.start, openedHere ? { nowMs } : { nowMs: nowMs - 1, keepLive: true });
+      seedHomeStartCache(qc, state.start, openedHere ? { nowMs: openNowRef.current } : { stale: true });
     }
   }
   wasOpenRenderRef.current = state.phase === 'open';
