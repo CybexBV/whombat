@@ -39,6 +39,12 @@ import {
 } from './workflows.js';
 import { CHARGING_SETUP_LIMITS, ChargerRow, ChargingSupplyRow } from './workflows-charging.js';
 import { CLIMATE_SETUP_LIMITS, ClimateEquipmentRow, ClimateZoneRow } from './workflows-climate.js';
+import {
+  ClimateCircuitRow,
+  ClimateComfortRow,
+  ClimateCompareRow,
+  ClimateOwnerRow,
+} from './workflows-climate-ready.js';
 import { WORKFLOW_GRANT_MAX_DAYS, WORKFLOW_GRANT_OPS, WorkflowGrantOp } from './workflows-controls.js';
 import { WorkflowCommand } from './workflows-setup.js';
 import {
@@ -48,6 +54,7 @@ import {
   WaterQueueRow,
   WaterRunRow,
 } from './workflows-water.js';
+import { WaterPlanRow, WaterZoneRow } from './workflows-water-ready.js';
 
 /** The most rows one page holds; every page also stops before the answer limit and says where to go on. */
 export const WORKFLOW_STATUS_PAGE_MAX = 64;
@@ -56,8 +63,9 @@ export const WORKFLOW_SUMMARY_GAPS_MAX = 8;
 
 const COMMON_PARTS = ['summary', 'gaps', 'inputs', 'interlocks', 'holds', 'rehearsal'] as const;
 export const WORKFLOW_STATUS_PARTS = {
-  climate: [...COMMON_PARTS, 'zones', 'equipment'],
-  water: [...COMMON_PARTS, 'queue', 'runs', 'faults', 'history'],
+  // `circuits` to `compare` from 2.57, `garden` and `plan` from 2.58.
+  climate: [...COMMON_PARTS, 'zones', 'equipment', 'circuits', 'comfort', 'owners', 'compare'],
+  water: [...COMMON_PARTS, 'queue', 'runs', 'faults', 'history', 'garden', 'plan'],
   charging: [...COMMON_PARTS, 'chargers', 'supplies'],
 } as const;
 
@@ -100,6 +108,10 @@ export const WORKFLOW_INPUT_ROLES = [
   'meter_power',
   'weather',
   'tariff',
+  // From 2.57: a circuit's mode and supply water, a room's setting. Only for setups that name them.
+  'mode',
+  'supply_temperature',
+  'setpoint',
 ] as const;
 export const WorkflowInputRole = z.enum(WORKFLOW_INPUT_ROLES);
 
@@ -167,13 +179,15 @@ export const WorkflowRehearsalRow = z
     command: WorkflowCommand,
     reason: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/),
     protective: z.boolean(),
-    outcome: z.enum(['recorded', 'refused']),
+    /** `sent` only on a box that went live. */
+    outcome: z.enum(['recorded', 'refused', 'sent']),
     refusal: z
       .string()
       .regex(/^[a-z][a-z0-9_]{0,39}$/)
       .nullable(),
-    simulated: z.literal(true),
+    simulated: z.boolean(),
   })
+  .refine((r) => r.outcome !== 'sent' || !r.simulated, 'sent only for real')
   .refine((r) => (r.refusal !== null) === (r.outcome === 'refused'), 'a refusal says why');
 export type WorkflowRehearsalRow = z.infer<typeof WorkflowRehearsalRow>;
 
@@ -291,7 +305,10 @@ export const WorkflowsSummary = z
   .refine((s) => s.gaps.length <= s.counts.gaps, 'counted gaps')
   .refine((s) => (s.setup === 'none') === (s.digest === null), 'a digest exactly when something is saved')
   .refine(
-    (s) => s.gaps.some((g) => g.gap === 'live_blocked') || s.counts.gaps > s.gaps.length,
+    (s) =>
+      s.live.outstanding.length === 0 ||
+      s.gaps.some((g) => g.gap === 'live_blocked') ||
+      s.counts.gaps > s.gaps.length,
     'live effects are always a gap',
   )
   .refine(
@@ -328,10 +345,16 @@ export const WorkflowsOutput = z.discriminatedUnion('part', [
   page('rehearsal', 'records', WorkflowRehearsalRow),
   page('zones', 'zones', ClimateZoneRow, ['climate']),
   page('equipment', 'equipment', ClimateEquipmentRow, ['climate']),
+  page('circuits', 'circuits', ClimateCircuitRow, ['climate']),
+  page('comfort', 'comfort', ClimateComfortRow, ['climate']),
+  page('owners', 'owners', ClimateOwnerRow, ['climate']),
+  page('compare', 'compare', ClimateCompareRow, ['climate']),
   page('queue', 'queue', WaterQueueRow, ['water']),
   page('runs', 'runs', WaterRunRow, ['water']),
   page('faults', 'faults', WaterFaultRow, ['water']),
   page('history', 'history', WaterHistoryRow, ['water']),
+  page('garden', 'garden', WaterZoneRow, ['water']),
+  page('plan', 'plan', WaterPlanRow, ['water']),
   page('chargers', 'chargers', ChargerRow, ['charging']),
   page('supplies', 'supplies', ChargingSupplyRow, ['charging']),
 ]);

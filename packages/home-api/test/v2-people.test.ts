@@ -126,6 +126,7 @@ describe('people and roles', () => {
         'updates.internet.set',
         'voice.set',
         'weather.setup',
+        'workflows.candidates',
         'workflows.grants',
         'workflows.payments',
         'workflows.setup',

@@ -304,6 +304,14 @@ export {
  * that a reading and a device are right, and `energy.now` says what Home does now and why. Below 2.56 the five calls are
  * unknown; the car charger's card and the energy manager's rule keep working as before.
  *
+ * 2.57 readies climate for any home that heats and cools with water (`workflows-climate-ready.ts`): one floor for both with
+ * a changeover, room thermostats and times, found equipment to choose from (`workflows.candidates`), checks a person makes
+ * on their own equipment while Home only watches (`workflows.checks`), and the owner's own step to real use
+ * (`workflows.live`), which a release must allow first.
+ *
+ * 2.58 does the same for watering (`workflows-water-ready.ts`): a limit kept by the valve itself, a main valve, a season
+ * and rain by amount.
+ *
  * 2.59 lets the local alarm run for real once its steps are done (`alarm-live.ts`: `alarm.checks`, `alarm.evidence`,
  * `alarm.live`), adds personal codes, passkey proof, panic and its log (`alarm.codes`, `alarm.proof`, `alarm.panic`,
  * `alarm.log`), sensor quality, sounds and the home's own locks and gates in its setup, an alarm trigger, condition and

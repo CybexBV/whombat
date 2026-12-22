@@ -24,6 +24,7 @@ import {
 import {
   WORKFLOW_CONTROL_ACTIONS,
   WORKFLOW_CONTROL_NEED,
+  WORKFLOW_CONTROL_SINCE,
   type WorkflowControlAction,
   WorkflowsControlInput,
   WorkflowsControlOutput,
@@ -86,6 +87,7 @@ export function workflowsView(
   const controls = WORKFLOW_CONTROL_ACTIONS.filter(
     (a) =>
       workflowControlKind(a) === kind &&
+      minor >= (WORKFLOW_CONTROL_SINCE[a] ?? HOME_WORKFLOWS_MINOR) &&
       workflowControlRouteAllowed(a, asker.route) &&
       mayRole(WORKFLOW_CONTROL_NEED[a]),
   );

@@ -90,6 +90,7 @@ import {
 import { TARGET_CALL_EXAMPLES, TARGET_FIXTURES } from './target-examples.js';
 import { VOICE_CALL_EXAMPLES, VOICE_REFUSED } from './voice-examples.js';
 import { WORKFLOW_CALL_EXAMPLES, WORKFLOWS_REFUSED } from './workflows-examples.js';
+import { WORKFLOW_READY_CALL_EXAMPLES } from './workflows-ready-examples.js';
 
 export { HA_SUMMARY_EXAMPLE, RECOVERY_CODE, WIDGET_EXAMPLES } from '../examples.js';
 export * from './access-examples.js';
@@ -833,6 +834,7 @@ export const CALL_EXAMPLES = {
   ...CAMERA_LIVE_CALL_EXAMPLES,
   ...LIGHTING_CALL_EXAMPLES,
   ...WORKFLOW_CALL_EXAMPLES,
+  ...WORKFLOW_READY_CALL_EXAMPLES,
   ...ALARM_CALL_EXAMPLES,
   ...ALARM_LIVE_CALL_EXAMPLES,
   ...SAFETY_CALL_EXAMPLES,

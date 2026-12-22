@@ -388,6 +388,7 @@ import { HomeRoute, OwnLinkHost, SealedData, SealedSeq, TunnelId } from './tunne
 import { HOME_VOICE_MINOR, VoiceSetInput, VoiceState } from './voice.js';
 import { WEATHER_SETUP_CALL_SPECS } from './weather-setup.js';
 import { WORKFLOW_CALL_SPECS } from './workflows-calls.js';
+import { WORKFLOW_READY_CALL_SPECS } from './workflows-ready-calls.js';
 
 const Nothing = z.object({});
 
@@ -1425,6 +1426,8 @@ const callsFrom231 = {
   ...ACCESS_CALL_SPECS,
   /** 2.56. Which equipment does what for the energy manager, the home's limits and what Home does now. */
   ...ENERGY_SETUP_CALL_SPECS,
+  /** 2.57. Checks on the real equipment, rehearsal or real, and what a value could be in a setup. */
+  ...WORKFLOW_READY_CALL_SPECS,
 } as const satisfies Record<string, HomeCallSpec>;
 
 export const HOME_CALLS: typeof earlierCalls & typeof callsFrom231 = { ...earlierCalls, ...callsFrom231 };
