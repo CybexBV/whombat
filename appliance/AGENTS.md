@@ -33,6 +33,9 @@ this folder.
 - The Go programs build against the contracts' Go module in this repository's `contracts/go` (`go.mod`'s
   `replace`). The harness and the console page still use a contracts release, vendored in `harness/vendor/` and
   `console/ui/vendor/`: never edit those copies here.
+- The box's own screen draws with a copy of `packages/screen`, `avatars`, `brand` and the tokens
+  (`console/ui/vendor/whombat-app/`). A change there reaches the box only when the copy is taken again, in the same
+  branch: commit the change, then `console/ui/scripts/vendor-app.sh HEAD "$(git rev-parse --show-toplevel)"`.
 - No secrets, keys or real addresses in the repository. Fixtures and docs use the example ranges and names
   (`10.100.0.0/16`, `203.0.113.0/24`, `2001:db8::/32`, `example.com`).
 - Code comments say why in plain words.
