@@ -289,4 +289,4 @@ export {
  * charges took (`charger.history`) and the household's choice of how Home charges the car (`charger.set`). Below 2.52
  * the four calls are unknown and `energy` still tells the charger's state, power and last charge.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 52 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 54 };

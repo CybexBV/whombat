@@ -11,6 +11,8 @@ import { Lang } from '../common.js';
 import { HomeCallNameText } from '../envelope.js';
 import { HomeApiVersion } from '../version.js';
 import { HOME_BUILD_REFERENCE_MINOR } from './build-reference.js';
+import { HOME_BUTTONS_MINOR } from './button-steps.js';
+import { buttonPartAt } from './buttons-for-minor.js';
 import {
   HOME_CALLS,
   type HomeCallName,
@@ -203,6 +205,11 @@ export function readCall(
   // Below 2.32 nobody saw a season, a whole day, a light's fade or floor or a template's hold, so none may come in.
   if (agreedMinor < HOME_LIGHTING_MINOR) {
     const at = lightingInputAt(call, parsed.data);
+    if (at !== null) return { ok: false, error: { code: 'invalid_input', paths: [at.slice(0, 120)] } };
+  }
+  // Below 2.54 nobody saw a button start or a room-off step, so none may come in.
+  if (agreedMinor < HOME_BUTTONS_MINOR) {
+    const at = buttonPartAt(parsed.data);
     if (at !== null) return { ok: false, error: { code: 'invalid_input', paths: [at.slice(0, 120)] } };
   }
   // Below 2.35 nobody saw a rule's media step, so none may come in.

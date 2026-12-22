@@ -78,6 +78,7 @@ import { AppSensorsInput, AppSensorsOutput, HOME_APP_SENSORS_MINOR } from './app
 import { HOME_PASSKEY_RP_IDS, PasskeyRegistration } from './app-session.js';
 import { ASSISTANT_CHOICE_CALL_SPECS } from './assistant-choice.js';
 import { ASSISTANT_HOST_CALL_SPECS } from './assistant-host.js';
+import { BUTTON_CALL_SPECS } from './buttons.js';
 import { type HomeCallSpec, read, whombat } from './call-spec.js';
 import { CAMERA_LIVE_CALL_SPECS } from './camera-live.js';
 import { CAMERA_CALL_SPECS } from './cameras.js';
@@ -178,6 +179,7 @@ import {
   NotifyAlertReplyOutput,
 } from './incident-alerts.js';
 import { JoinApproval } from './join.js';
+import { KNX_DEVICES_CALL_SPECS } from './knx-devices.js';
 import { KNX_MAPPING_CALL_SPECS } from './knx-mapping.js';
 import { LIGHTING_CALL_SPECS } from './lighting.js';
 import {
@@ -1395,6 +1397,8 @@ const callsFrom231 = {
   ...ASSISTANT_HOST_CALL_SPECS,
   ...ASSISTANT_CHOICE_CALL_SPECS,
   ...KNX_MAPPING_CALL_SPECS,
+  ...KNX_DEVICES_CALL_SPECS,
+  ...BUTTON_CALL_SPECS,
   ...CONNECTOR_SETUP_CALL_SPECS,
   /** 2.48. Dutch electricity prices for members and the dynamic contract for admins. */
   ...ENERGY_PRICE_CALL_SPECS,

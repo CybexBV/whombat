@@ -67,6 +67,13 @@ import {
 import { ControlValue, LastSet, RequestId, SetBy, ValueRange, ValueWord } from '../control.js';
 import type { HomeApiVersion } from '../version.js';
 import {
+  HOME_BUTTONS_MINOR,
+  RULE_ROOM_OFF_STEP,
+  RuleButtonWhen,
+  ruleDoUses254,
+  ruleWhenUses254,
+} from './button-steps.js';
+import {
   alertAnswerProblems,
   HOME_INCIDENT_ALERTS_MINOR,
   notifyIncidentProblems,
@@ -261,6 +268,8 @@ export const RuleWhen = z.discriminatedUnion('on', [
     ),
   /* From 2.30: an authorised answer to one of the rule's own incident alerts. */
   RuleAlertAnswerWhen,
+  /* From 2.54: a push on any button Home knows (`button-steps.ts`). */
+  RuleButtonWhen,
 ]);
 export type RuleWhen = z.infer<typeof RuleWhen>;
 
@@ -342,6 +351,8 @@ export const RuleDo = z.discriminatedUnion('do', [
     }),
   /* From 2.35: an action on a local media player or display, with the rule's media grant (`media-steps.ts`). */
   z.strictObject(RULE_MEDIA_STEP),
+  /* From 2.54: a room's lights off, and the devices let go off with it (`button-steps.ts`). */
+  z.strictObject(RULE_ROOM_OFF_STEP),
 ]);
 export type RuleDo = z.infer<typeof RuleDo>;
 
@@ -443,9 +454,19 @@ function stepsUse235(body: Extract<RuleBody, { kind: 'steps' }>): boolean {
   return body.do.some(ruleDoUses235) || (body.until?.do.some(ruleDoUses235) ?? false);
 }
 
+/** Whether a rule starts or undoes on a button, or switches a room off (2.54). */
+function stepsUse254(body: Extract<RuleBody, { kind: 'steps' }>): boolean {
+  return (
+    body.when.some(ruleWhenUses254) ||
+    body.do.some(ruleDoUses254) ||
+    (body.until !== null && (ruleWhenUses254(body.until.when) || body.until.do.some(ruleDoUses254)))
+  );
+}
+
 /** The lowest Home API 2 minor that understands every trigger, condition and step in `body`. */
 export function ruleBodyMinMinor(body: RuleBody): number {
   if (body.kind !== 'steps') return HOME_RULES_MINOR;
+  if (stepsUse254(body)) return HOME_BUTTONS_MINOR;
   if (
     [...body.when, ...(body.until ? [body.until.when] : [])].some(
       (t) => t.on === 'presence' && (t.place || t.first),
@@ -647,6 +668,9 @@ export const RuleProblem = z.discriminatedUnion('problem', [
   }),
   /* From 2.8: a person named by a `presence` or `notify` step was removed from the Home box. */
   z.object({ problem: z.literal('person_gone'), person: PersonId }),
+  /* From 2.54: a room a `room_off` step names was removed, or a key a rule starts on. */
+  z.object({ problem: z.literal('room_gone'), room: RoomId }),
+  z.object({ problem: z.literal('button_gone'), value: ValueId }),
 ]);
 
 /* Rules ---------------------------------------------------------------------------------------------------------- */

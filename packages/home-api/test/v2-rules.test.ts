@@ -245,6 +245,7 @@ describe('an asker at 2.0 is unaffected', () => {
       'connector_build',
       'connector_setup',
       'move_ai',
+      'button_heard',
     ]);
     for (const message of Object.values(LIVE_EXAMPLES)) {
       const heard = liveForMinor(message as unknown as HomeLiveMessage, 0);

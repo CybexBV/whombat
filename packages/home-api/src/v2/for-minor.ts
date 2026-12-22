@@ -63,6 +63,8 @@ import { MAKERS_BEFORE_2_8, UNITS_BEFORE_2_8 } from '../common.js';
 import type { HomeApiVersion } from '../version.js';
 import { HOME_ASSISTANT_CHOICE_MINOR } from './assistant-choice.js';
 import { HOME_BUILD_CANCEL_MINOR, HOME_CLIENT_CHECK_MINOR } from './builder.js';
+import { HOME_BUTTONS_MINOR } from './button-steps.js';
+import { liveWithoutButtonParts, withoutButtonParts } from './buttons-for-minor.js';
 import type { HomeCallName, HomeCallOutput } from './calls.js';
 import { HOME_CAMERA_LIVE_MINOR, withoutCameraLive } from './camera-live.js';
 import { HOME_CAMERAS_MINOR } from './cameras.js';
@@ -1097,6 +1099,7 @@ export function answerForMinor<N extends HomeCallName>(
   given: HomeCallOutput<N>,
   minor: number,
 ): HomeCallOutput<N> {
+  if (minor < HOME_BUTTONS_MINOR) given = withoutButtonParts(call, given);
   if (call === 'energy.prices')
     return energyPricesForMinor(given as HomeCallOutput<'energy.prices'>, minor) as HomeCallOutput<N>;
   if (call === 'targets')
@@ -1296,6 +1299,11 @@ function withoutOperation(error: HomeError): HomeError {
 
 /** A live message as an asker at `minor` of major 2 may hear it; null when it shouldn't hear it at all. */
 export function liveForMinor(message: HomeLiveMessage, minor: number): HomeLiveMessage | null {
+  if (minor < HOME_BUTTONS_MINOR) {
+    const older = liveWithoutButtonParts(message);
+    if (older === null) return null;
+    message = older;
+  }
   if (minor < HOME_LIGHTING_MINOR) message = liveWithoutLightingParts(message);
   if (minor < HOME_INCIDENT_ALERTS_MINOR) message = liveWithoutIncidentParts(message);
   if (minor < HOME_MOVE_AI_MINOR && message.kind === 'move_ai') return null;

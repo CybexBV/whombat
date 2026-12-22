@@ -21,6 +21,7 @@ import { ALARM_CALL_EXAMPLES, ALARM_REFUSED } from './alarm-examples.js';
 import { APP_SENSOR_CALL_EXAMPLES, APP_SENSOR_REFUSED } from './app-sensors-examples.js';
 import { ASSISTANT_CHOICE_CALL_EXAMPLES, ASSISTANT_CHOICE_REFUSED } from './assistant-choice-examples.js';
 import { ASSISTANT_HOST_CALL_EXAMPLES, ASSISTANT_HOST_REFUSED } from './assistant-host-examples.js';
+import { BUTTON_LIVE_EXAMPLES, BUTTONS_EXAMPLES, BUTTONS_REFUSED } from './buttons-examples.js';
 import type { HomeCallName } from './calls.js';
 import { CAMERA_LIVE_CALL_EXAMPLES, CAMERA_LIVE_REFUSED } from './camera-live-examples.js';
 import { CAMERA_CALL_EXAMPLES, CAMERAS_REFUSED } from './cameras-examples.js';
@@ -51,6 +52,7 @@ import { GROUP_ACTION_CALL_EXAMPLES, GROUP_ACTIONS_REFUSED } from './group-actio
 import { GROUP_CALL_EXAMPLES, GROUPS_REFUSED } from './groups-examples.js';
 import { HEALTH_CALL_EXAMPLES, HEALTH_REFUSED } from './health-examples.js';
 import { INCIDENT_ALERT_CALL_EXAMPLES, INCIDENT_ALERTS_REFUSED } from './incident-alerts-examples.js';
+import { KNX_DEVICES_CALL_EXAMPLES, KNX_DEVICES_REFUSED } from './knx-devices-examples.js';
 import { KNX_MAPPING_CALL_EXAMPLES, KNX_MAPPING_REFUSED } from './knx-mapping-examples.js';
 import { LIGHTING_CALL_EXAMPLES, LIGHTING_REFUSED } from './lighting-examples.js';
 import type { HomeLiveKind } from './live.js';
@@ -827,6 +829,8 @@ export const CALL_EXAMPLES = {
   ...ASSISTANT_HOST_CALL_EXAMPLES,
   ...ASSISTANT_CHOICE_CALL_EXAMPLES,
   ...KNX_MAPPING_CALL_EXAMPLES,
+  ...KNX_DEVICES_CALL_EXAMPLES,
+  ...BUTTONS_EXAMPLES,
   ...CONNECTOR_DIRECTORY_EXAMPLES,
   'migration.clearImport': {
     input: {},
@@ -930,6 +934,7 @@ export const LIVE_EXAMPLES = {
   ...DEVICE_SETUP_LIVE_EXAMPLES,
   ...CONNECTOR_LIVE_EXAMPLES,
   ...MOVE_AI_LIVE_EXAMPLES,
+  ...BUTTON_LIVE_EXAMPLES,
 } as const satisfies { [K in HomeLiveKind]: { kind: K; [field: string]: unknown } };
 
 /** One frame of each kind on the link, from Teo's Whombat at home. */
@@ -1444,6 +1449,8 @@ export const REFUSED = [
   ...ASSISTANT_HOST_REFUSED,
   ...ASSISTANT_CHOICE_REFUSED,
   ...KNX_MAPPING_REFUSED,
+  ...KNX_DEVICES_REFUSED,
+  ...BUTTONS_REFUSED,
 ] as const satisfies readonly { call: HomeCallName; input: unknown; why: string }[];
 
 /** 1.x's link `hello`, `ask` from a person and pairing start, which a 2.x side refuses. */
