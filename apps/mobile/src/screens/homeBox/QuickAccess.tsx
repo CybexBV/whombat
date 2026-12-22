@@ -616,7 +616,8 @@ export function HomeLightsOff({
         }}
       >
         <LightbulbOff size={16} color={theme.colors.ink2} strokeWidth={1.9} />
-        <Text size={13.5} weight={600}>
+        {/* One line: Android measures “All off” a hair too narrow, and would put “off” on a line nobody sees. */}
+        <Text size={13.5} weight={600} numberOfLines={1}>
           {'home' in where ? words.home : words.short}
         </Text>
       </Touchable>

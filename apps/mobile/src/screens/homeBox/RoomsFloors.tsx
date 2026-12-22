@@ -176,16 +176,15 @@ function EmptyRooms({
         style={{
           flexDirection: 'row',
           alignItems: 'center',
-          alignSelf: 'flex-start',
-          gap: 6,
+          gap: 10,
           minHeight: 44,
           paddingHorizontal: 2,
         }}
       >
-        <Text size={14} color={theme.colors.mut}>
+        <Text size={14} color={theme.colors.mut} style={{ flex: 1 }}>
           {empty.label}
         </Text>
-        <Chevron size={16} color={theme.colors.mut} strokeWidth={1.75} />
+        <Chevron size={20} color={theme.colors.mut} strokeWidth={1.75} />
       </Touchable>
       {open ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -199,6 +198,7 @@ function EmptyRooms({
               onPress={() => openRoom(room.id)}
               style={{
                 minHeight: 44,
+                maxWidth: '100%',
                 paddingHorizontal: 14,
                 justifyContent: 'center',
                 borderRadius: theme.radii.button,
@@ -206,7 +206,9 @@ function EmptyRooms({
                 borderColor: theme.colors.line2,
               }}
             >
-              <Text size={14}>{room.name}</Text>
+              <Text size={14} numberOfLines={1}>
+                {room.name}
+              </Text>
             </Touchable>
           ))}
         </View>
