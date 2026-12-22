@@ -8,8 +8,8 @@ import { CouncilRoom } from './FlowsCouncil';
 import { colourOf, HourLine } from './FlowsParts';
 import f from './flows.module.css';
 import { councilStateOf, type Lane, ROOMS } from './flowsLayout';
-import { elapsed, type FlowWords, type Need, shortCount, type Words, whole } from './flowsText';
-import { keyed, useEnv } from './parts';
+import { elapsed, type FlowWords, helpersText, type Need, shortCount, type Words, whole } from './flowsText';
+import { keyed, useEnv, useScreenWords } from './parts';
 import type { DeskFlowMaker, DeskFlowTrailPart } from './types';
 import { fillWords, screenNumberText } from './words';
 
@@ -18,16 +18,21 @@ export type Story =
   | { kind: 'maker'; maker: DeskFlowMaker }
   | { kind: 'needs'; needs: readonly Need[] };
 
+/** What asks the assistant to fix a need, where the page can. */
+export type FixOf = (need: Need) => (() => void) | undefined;
+
 export function StoryPanel({
   story,
   words,
   now,
   onClose,
+  fixOf,
 }: {
   story: Story;
   words: Words;
   now: number;
   onClose: () => void;
+  fixOf: FixOf;
 }) {
   const fw = words.flows;
   return (
@@ -41,7 +46,7 @@ export function StoryPanel({
       ) : story.kind === 'maker' ? (
         <MakerStory maker={story.maker} fw={fw} />
       ) : (
-        <Needs needs={story.needs} />
+        <Needs needs={story.needs} fixOf={fixOf} />
       )}
       <button type="button" className={f.close} onClick={onClose}>
         {fw.story.close}
@@ -58,7 +63,7 @@ function LaneStory({ lane, words, now }: { lane: Lane; words: Words; now: number
   const facts = [
     t?.project ?? lane.change?.project ?? council?.project,
     t?.model,
-    t?.helpers ? fillWords(fw.helpers, { n: t.helpers }) : undefined,
+    t?.helpers ? helpersText(t.helpers, fw) : undefined,
     rate >= 0.5 ? fillWords(fw.story.rate, { n: whole(rate, env.locale) }) : undefined,
   ].filter(Boolean);
   const title = t?.title ?? council?.topic ?? lane.change?.title ?? fw.change.hidden;
@@ -167,7 +172,7 @@ function MakerStory({ maker: m, fw }: { maker: DeskFlowMaker; fw: FlowWords }) {
       </svg>
       <div className={f.key}>
         {keyed(m.limits ?? [], (l) => l.label).map(([key, l]) => (
-          <span key={key}>
+          <span key={key} className={l.tone === 'warn' || l.tone === 'bad' ? f.warnText : undefined}>
             {l.label}:{' '}
             {fillWords(fw.weekLeft, {
               pct: screenNumberText(Math.max(0, 100 - Math.round(l.pct)), env.locale),
@@ -180,16 +185,26 @@ function MakerStory({ maker: m, fw }: { maker: DeskFlowMaker; fw: FlowWords }) {
   );
 }
 
-function Needs({ needs }: { needs: readonly Need[] }) {
+function Needs({ needs, fixOf }: { needs: readonly Need[]; fixOf: FixOf }) {
+  const env = useEnv();
+  const fw = useScreenWords().flows;
   return (
     <ul className={f.needs}>
-      {needs.slice(0, 3).map((n) => (
-        <li key={n.key} data-tone={n.tone}>
-          <b>{n.title}</b>
-          <span>{n.about}</span>
-          <p>{n.text}</p>
-        </li>
-      ))}
+      {needs.slice(0, 3).map((n) => {
+        const fix = fixOf(n);
+        return (
+          <li key={n.key} data-tone={n.tone}>
+            <b>{n.title}</b>
+            <span>{n.about}</span>
+            <p>{n.text}</p>
+            {fix && (
+              <button type="button" onClick={fix}>
+                {fillWords(fw.need.fix, { assistant: env.assistant })}
+              </button>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }

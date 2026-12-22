@@ -8,14 +8,26 @@ import { ORBIT_R } from './FlowsCanvas';
 import { SeatFaces } from './FlowsCouncil';
 import { colourOf, LiveEta } from './FlowsParts';
 import f from './flows.module.css';
-import { councilStateOf, END_X, FLOWS_STAGE, gateX, type Lane, WORDS_X, WRITE_X } from './flowsLayout';
+import {
+  councilStateOf,
+  END_X,
+  FLOWS_STAGE,
+  gateX,
+  LANES,
+  type Lane,
+  STOP_X,
+  WORDS_X,
+  WRITE_X,
+} from './flowsLayout';
 import { elapsed, parse, type Words } from './flowsText';
 import { cx, Face, useEnv } from './parts';
 import type { DeskFlowsView } from './types';
-import { beingFixed, changeSay, PARTS_MAX } from './wayText';
+import { beingFixed, changeSay, changesInOrder, PARTS_MAX } from './wayText';
 import { clockText, fillWords } from './words';
 
-const WORDS_W = 430;
+const WORDS_W = 454;
+/** A thread that waits this long for a command it left running may be stuck. */
+const LONG_WAIT_MS = 30 * 60_000;
 
 export function LaneWords({
   lane,
@@ -61,6 +73,7 @@ export function LaneWords({
   const say = c && lane.stop !== 'write' ? changeSay(c, fw, env) : fixing && c ? changeSay(c, fw, env) : '';
   const parts: (string | undefined)[] = [];
   let lead: string;
+  let more: string | undefined;
   if (council) {
     const state = councilStateOf(council);
     const round = council.round
@@ -73,8 +86,18 @@ export function LaneWords({
     parts.push(t?.project ?? council.project);
   } else if (t) {
     const doing = t.state === 'working' ? t.doing : undefined;
-    lead = t.state === 'waiting' ? fw.thread.waiting : say || (doing ? fw.doing[doing] : fw.thread[t.state]);
-    if (t.state === 'working' && !say) parts.push(t.step);
+    // A command in its own words says more than that one runs; one it waits for says so.
+    const own = doing === 'command' ? t.step : undefined;
+    lead =
+      t.state === 'waiting'
+        ? fw.thread.waiting
+        : say ||
+          (t.held
+            ? t.step
+              ? fillWords(fw.lane.waitsFor, { what: t.step })
+              : fw.lane.waitsPlain
+            : (own ?? (doing ? fw.doing[doing] : fw.thread[t.state])));
+    if (t.state === 'working' && !say && !own && !t.held) more = t.step;
     parts.push(t.project);
   } else if (c) {
     lead = say || fw.change.checking;
@@ -87,17 +110,31 @@ export function LaneWords({
   } else {
     lead = v.whombat?.what ?? fw.whombat.line;
   }
-  if (t && parse(t.since) <= now - 60_000) parts.push(elapsed(t.since, now, words, env.locale));
+  // How long it has been at it; one that waits says how long it waits, in amber once that is long.
+  const since = t?.held && t.state === 'working' ? t.doingSince : t?.since;
+  const waited = t?.held ? now - parse(t.doingSince) : 0;
+  const time = parse(since) <= now - 60_000 ? elapsed(since, now, words, env.locale) : undefined;
 
   const body = (
     <>
       <span className={f.laneTitle}>{title}</span>
       <span className={f.laneMeta}>
         {council && <SeatFaces council={council} />}
-        <b>{lead}</b>
-        {parts.filter(Boolean).map((p) => (
-          <Fragment key={p}> · {p}</Fragment>
-        ))}
+        <span className={f.laneSay}>
+          <b>{lead}</b>
+          {more && ` · ${more}`}
+        </span>
+        <span className={f.laneFacts}>
+          {parts.filter(Boolean).map((p) => (
+            <Fragment key={p}> · {p}</Fragment>
+          ))}
+          {time && (
+            <>
+              {' · '}
+              <span className={waited >= LONG_WAIT_MS ? f.warnText : undefined}>{time}</span>
+            </>
+          )}
+        </span>
       </span>
     </>
   );
@@ -301,3 +338,55 @@ export function WhombatDot({ y, dim }: { y: number; dim: boolean }) {
     </span>
   );
 }
+
+/** The most of what joined today that has room under Joining. */
+const JOINED_MAX = 5;
+const JOINED_PITCH = 66;
+
+/**
+ * What joined today by name, the newest first, under *Joining*, while nothing is on its way there: a day's work keeps
+ * the middle of the page company when everything is still being written.
+ */
+export function JoinedToday({
+  v,
+  lanes,
+  words,
+  now,
+}: {
+  v: DeskFlowsView;
+  lanes: readonly Lane[];
+  words: Words;
+  now: number;
+}) {
+  const env = useEnv();
+  if (lanes.some((l) => l.ringX !== undefined || l.stop === 'release')) return null;
+  const today = dayText(now, env.timeZone);
+  const joined = changesInOrder(v.ship?.changes ?? []).filter(
+    (c) =>
+      c.stop === 'out' &&
+      c.title &&
+      Number.isFinite(parse(c.at)) &&
+      dayText(parse(c.at), env.timeZone) === today,
+  );
+  if (!joined.length) return null;
+  return (
+    <ul
+      className={f.joined}
+      aria-label={words.flows.zone.joined}
+      style={{ left: STOP_X.join, top: LANES.y + 6, width: STOP_X.out - STOP_X.join - 26 }}
+    >
+      {joined.slice(0, JOINED_MAX).map((c) => (
+        <li key={c.id} style={{ height: JOINED_PITCH }}>
+          <b>{c.title}</b>
+          <span>
+            {[clockText(parse(c.at), env.timeZone, env.locale), c.project].filter(Boolean).join(' · ')}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** A moment's day where the screen is, to compare. */
+const dayText = (ms: number, timeZone: string | undefined) =>
+  new Date(ms).toLocaleDateString('en-CA', timeZone ? { timeZone } : undefined);

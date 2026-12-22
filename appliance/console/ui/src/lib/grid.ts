@@ -481,6 +481,7 @@ function parseFlowThread(v: unknown): DeskFlowThread | null {
     inflow: parseInflow(v.inflow),
     doing: oneOf(v.doing, DESK_FLOW_DOINGS),
     doingSince: time(v.doingSince),
+    held: typeof v.held === 'boolean' ? v.held : undefined,
     trail: parseTrail(v.trail),
   });
 }
@@ -649,7 +650,17 @@ function parseFlowToday(v: unknown): DeskFlowShip['today'] {
 function parseFlowNight(v: unknown): DeskFlowShip['night'] {
   if (!isObj(v)) return undefined;
   const state = oneOf(v.state, ['running', 'passed', 'failed'] as const);
-  return state ? defined({ state, at: time(v.at), others: count(v.others) }) : undefined;
+  return state
+    ? defined({
+        state,
+        at: time(v.at),
+        others: count(v.others),
+        nights: count(v.nights),
+        failed: count(v.failed),
+        what: Array.isArray(v.what) ? some(v.what, 3, (x) => text(x, 120) ?? null) : undefined,
+        fix: oneOf(v.fix, ['working', 'done'] as const),
+      })
+    : undefined;
 }
 
 function parseMachineWork(v: unknown): DeskFlowMachineWork | null {
@@ -709,6 +720,7 @@ function parseFlowMachine(v: unknown): DeskFlowMachine | null {
     cpuLine: hour(v.cpuLine),
     memoryLine: hour(v.memoryLine),
     work: Array.isArray(v.work) ? some(v.work, 3, parseMachineWork) : undefined,
+    busyWith: Array.isArray(v.busyWith) ? some(v.busyWith, 2, (x) => text(x, 60) ?? null) : undefined,
   });
 }
 

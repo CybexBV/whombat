@@ -35,7 +35,7 @@ export const DeskFlowTrailPart = z.object({
 export type DeskFlowTrailPart = z.infer<typeof DeskFlowTrailPart>;
 
 /**
- * A thread's `doing` since `doingSince`, and its `trail`: what it did over the last half hour, oldest first, ending at
+ * A thread's `doing` since `doingSince` (`held`: its turn waits for a command it left running), and its `trail`: what it did over the last half hour, oldest first, ending at
  * the view's time.
  */
 export const DeskFlowThreadDoing = z.object({
@@ -45,5 +45,6 @@ export const DeskFlowThreadDoing = z.object({
     .max(40)
     .regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$/)
     .optional(),
+  held: z.boolean().optional(),
   trail: z.array(DeskFlowTrailPart).max(DESK_FLOW_TRAIL_MAX).optional(),
 });

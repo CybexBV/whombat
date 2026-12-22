@@ -408,7 +408,8 @@ app build in memory (`session/route-counts.ts`), logs them once a day and answer
   (threads, their helpers into the lead's card, the council's thinking seats) and puts the rest in two sinks, Whombat
   and Elsewhere (`inflow` per card, `sinks`), reads Whombat's own active run or automation (`whombat`), carries recent
   finished threads for quiet periods (`doneList`) and estimates remaining seconds (`etaS`) for running build steps from
-  their start time and progress. It also picks up to two machines from the servers the hosts hub watches
+  their start time and progress. A thread whose change is on its way always has a place on the page
+  (`threadsOnTheWay`), and a machine that is busy without the page's work names its busiest containers and VMs. It also picks up to two machines from the servers the hosts hub watches
   (the widget's choice, else those the build feed's jobs name and the one T3 Code runs on; `software-machines.ts`)
   with their processor, memory, disk and 1-hour history, and compares each read with the one before for the newest
   event (`software-news.ts`). The screen (`@whombat/screen` `FlowsView`) draws it on a stage of 1240 × 724 as one
@@ -423,7 +424,9 @@ app build in memory (`session/route-counts.ts`), logs them once a day and answer
   its table, a model's hour, the needs. The moving lines are one HiDPI `<canvas>` (`FlowsCanvas`) with a display-paced
   loop of up to 60 frames a second that stops while nothing flows; each line keeps its motion between views
   (`flowsMotion.ts`), so a new view never makes it jump. Everything still is SVG, which is also what shows under reduced
-  motion and while editing. A feed without `changes` is read as changes from its tests and its land (`withChanges`).
+  motion and while editing. *Let {assistant} fix it* on a need asks the assistant in the desk's Talk in the person's
+  words (`onAskAssistant`, after the PIN when locked; the apps have no such button); the runtime then knows a thread at
+  work on last night's check by its title (`nightFix`) and the card turns calm. A feed without `changes` is read as changes from its tests and its land (`withChanges`).
 
 The web and phone share recovery orchestration in `packages/client/src/managed/recovery-ceremony.ts`: identity
 checks before secrets, enrollment over the pinned session, record creation, error mapping and session cleanup.

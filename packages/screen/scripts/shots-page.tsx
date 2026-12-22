@@ -19,6 +19,7 @@ import {
   FIXTURE_FLOWS_VIEW_EMPTY,
   FIXTURE_FLOWS_VIEW_HELPER,
   FIXTURE_FLOWS_VIEW_LOCKED,
+  FIXTURE_FLOWS_VIEW_NIGHT,
   FIXTURE_FLOWS_VIEW_OLDER,
   FIXTURE_FLOWS_VIEW_PIPELINE,
   FIXTURE_FLOWS_VIEW_QUIET,
@@ -433,6 +434,18 @@ function software(view: DeskFlowsView, theme: 'dark' | 'light' = 'dark') {
   );
 }
 
+/** The night's view on the box, where the assistant can be asked to fix it. */
+function night(more: Partial<ScreenProps> = {}, fix?: 'working') {
+  const view = FIXTURE_FLOWS_VIEW_NIGHT;
+  const ship = view.ship as NonNullable<DeskFlowsView['ship']>;
+  const shown = fix && ship.night ? { ...view, ship: { ...ship, night: { ...ship.night, fix } } } : view;
+  return box(
+    { ...FIXTURE_SOFTWARE_GRID, views: [shown] },
+    { ...art, onAskAssistant: () => {}, ...more },
+    { width: 1440, height: 900 },
+  );
+}
+
 const locked = (grid: DeskGrid): DeskGrid => ({
   ...grid,
   views: grid.views.map((v) => (v.id === 'w_door' || v.id === 'w_today' ? { ...v, locked: true } : v)),
@@ -527,6 +540,14 @@ export const SHOTS: Record<string, () => ReactNode> = {
   'f-software-seats-light': () => software(FIXTURE_FLOWS_VIEW, 'light'),
   'f-software-maker': () => software(FIXTURE_FLOWS_VIEW),
   'f-software-needs': () => software(FIXTURE_FLOWS_VIEW),
+  /** Last night's check failed again, everything is being written: what joined today, a command waited for long. */
+  'f-software-night': () => night(),
+  'f-software-night-light': () => software(FIXTURE_FLOWS_VIEW_NIGHT, 'light'),
+  'f-software-night-dutch': () => night({ locale: 'nl-NL' }),
+  /** Pressed: the assistant is on it. Then: what the press opens, and a thread at work on it. */
+  'f-software-night-asked': () => night(),
+  'f-software-night-needs': () => night(),
+  'f-software-night-fixing': () => night({}, 'working'),
   'f-software-dutch': () =>
     box(FIXTURE_SOFTWARE_GRID, { ...art, locale: 'nl-NL' }, { width: 1440, height: 900 }),
   /** What needs people: the release stopped and last night's check failed; changes wait for their turn. */

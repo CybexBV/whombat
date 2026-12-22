@@ -153,6 +153,8 @@ function screenCatalog(word: Word) {
       threadsMany: word('flows.threadsMany'),
       noThreads: word('flows.noThreads'),
       helpers: word('flows.helpers'),
+      helpersOne: word('flows.helpersOne'),
+      nearlyOut: word('flows.maker.nearly'),
       thread: {
         working: word('flows.thread.working'),
         waiting: word('flows.thread.waiting'),
@@ -242,6 +244,9 @@ function screenCatalog(word: Word) {
         processor: word('flows.machine.processor'),
         memoryShort: word('flows.machine.memoryShort'),
         nothing: word('flows.machine.nothing'),
+        busyWith: word('flows.machine.busyWith'),
+        busyOther: word('flows.machine.busyOther'),
+        busyBoth: word('flows.machine.busyBoth'),
         off: word('flows.machine.off'),
         chart: word('flows.machine.chart'),
         work: {
@@ -368,6 +373,7 @@ function screenCatalog(word: Word) {
         joining: word('flows.zone.joining'),
         out: word('flows.zone.out'),
         finished: word('flows.zone.finished'),
+        joined: word('flows.zone.joined'),
         finishedToday: word('flows.zone.finishedToday'),
         today: word('flows.zone.today'),
         caught: word('flows.zone.caught'),
@@ -376,6 +382,13 @@ function screenCatalog(word: Word) {
       /** What needs the person. */
       need: {
         show: word('flows.need.show'),
+        fix: word('flows.need.fix'),
+        asked: word('flows.need.asked'),
+        nights: word('flows.need.nights'),
+        fixing: word('flows.need.fixing'),
+        fixingText: word('flows.need.fixingText'),
+        failedTests: word('flows.need.failedTests'),
+        failedMore: word('flows.need.failedMore'),
         more: word('flows.need.more'),
         answer: word('flows.need.answer'),
         stopped: word('flows.need.stopped'),
@@ -397,12 +410,22 @@ function screenCatalog(word: Word) {
         stopped: word('flows.out.stopped'),
         waiting: word('flows.out.waiting'),
       },
+      /** What the assistant is asked, in the person's words; the thread's title is what the page later knows it by. */
+      ask: {
+        night: word('flows.ask.night'),
+        nights: word('flows.ask.nights'),
+        tests: word('flows.ask.tests'),
+        release: word('flows.ask.release'),
+        app: word('flows.ask.app'),
+      },
       /** A lane’s own words. */
       lane: {
         caught: word('flows.lane.caught'),
         onward: word('flows.lane.onward'),
         finishedAt: word('flows.lane.finishedAt'),
         finished: word('flows.lane.finished'),
+        waitsFor: word('flows.lane.waitsFor'),
+        waitsPlain: word('flows.lane.waitsPlain'),
       },
       /** What a tapped thing did. */
       story: {

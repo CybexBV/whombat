@@ -322,6 +322,8 @@ export interface DeskFlowThread {
   /** What it is busy with now, and since when. */
   doing?: DeskFlowDoing | undefined;
   doingSince?: string | undefined;
+  /** Its turn waits for a command it left running. */
+  held?: boolean | undefined;
   /** What it did over the last half hour, oldest first, ending at the view's time. */
   trail?: DeskFlowTrailPart[] | undefined;
 }
@@ -387,7 +389,16 @@ export interface DeskFlowShip {
   changes?: DeskFlowChange[] | undefined;
   today?: { checked: number; caught: number; joined: number; released: number } | undefined;
   night?:
-    | { state: 'running' | 'passed' | 'failed'; at?: string | undefined; others?: number | undefined }
+    | {
+        state: 'running' | 'passed' | 'failed';
+        at?: string | undefined;
+        others?: number | undefined;
+        /** One that failed: how many nights in a row, how many tests, the first of them, and whether it is being fixed. */
+        nights?: number | undefined;
+        failed?: number | undefined;
+        what?: string[] | undefined;
+        fix?: 'working' | 'done' | undefined;
+      }
     | undefined;
 }
 
@@ -448,6 +459,8 @@ export interface DeskFlowMachine {
   cpuLine?: number[] | undefined;
   memoryLine?: number[] | undefined;
   work?: DeskFlowMachineWork[] | undefined;
+  /** What keeps it busy when nothing of the page does. */
+  busyWith?: string[] | undefined;
 }
 
 /** What Whombat's own assistant is doing right now; `what` is absent on a locked screen. */

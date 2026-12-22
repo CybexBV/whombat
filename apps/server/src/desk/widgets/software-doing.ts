@@ -50,6 +50,8 @@ export interface Step {
   /** What it says the thread does; null for what says nothing (a message, a note, a wait on a background task). */
   doing: DeskFlowDoing | null;
   what: DoingWhat | null;
+  /** A command's own words for what it does, where its agent gave it some. */
+  say?: string | undefined;
   failed: boolean;
   running: boolean;
   /** When it started, where the page saw it running; else unknown. */
@@ -423,6 +425,17 @@ export function itemKind(item: Record<string, unknown>): Kind | null {
   }
 }
 
+/**
+ * A command's description as a line people can read (“Compare the two readings”): one short line that isn't itself a
+ * command; nothing otherwise. Agents describe most of the commands they run, and the ones they leave running.
+ */
+export function saidOf(description: unknown): string | undefined {
+  const said = (str(description) ?? '').trim();
+  if (said.length < 4 || said.length > 120 || !/^\p{L}[^\n]*\s/u.test(said)) return undefined;
+  if (/[`$|;<>{}\\=]|&&|\s--?[a-z]|(?:^|\s)[~.]?\//i.test(said)) return undefined;
+  return said.charAt(0).toUpperCase() + said.slice(1).replace(/[.…]+$/, '');
+}
+
 /** One item as the page keeps it; null without a place in the thread or a time. */
 export function stepOf(item: Record<string, unknown>): Step | null {
   const position = item.position;
@@ -430,11 +443,13 @@ export function stepOf(item: Record<string, unknown>): Step | null {
   if (typeof position !== 'number' || !Number.isFinite(position) || !Number.isFinite(at)) return null;
   const kind = itemKind(item);
   const status = str(item.status) ?? '';
+  const say = saidOf(item.commandDescription);
   return {
     position,
     run: str(item.runId),
     doing: kind?.doing ?? null,
     what: kind?.what ?? null,
+    ...(say ? { say } : {}),
     failed: FAILED.has(status),
     running: status === 'running' && ACTIONS.has(str(item.type) ?? ''),
     start: null,
@@ -485,6 +500,10 @@ export interface Doing {
   doing: DeskFlowDoing;
   since: number;
   what: DoingWhat | null;
+  /** The command's own words for it. */
+  say?: string | undefined;
+  /** Its turn waits for a command it left running. */
+  held?: boolean | undefined;
 }
 
 /** An action older than this, with nothing but thinking after it, no longer says what the thread does. */
@@ -517,7 +536,8 @@ export function doingNow(steps: readonly Step[], live: Live, now: number): Doing
     const command = live.commands[0];
     if (command !== undefined) {
       const kind = commandKind(command);
-      return { doing: kind.doing, what: kind.what ?? null, since: last };
+      const say = saidOf(command);
+      return { doing: kind.doing, what: kind.what ?? null, since: last, held: true, ...(say ? { say } : {}) };
     }
     if (live.helpers > 0) return { doing: 'helpers', what: null, since: last };
   }
@@ -542,11 +562,17 @@ export function doingNow(steps: readonly Step[], live: Live, now: number): Doing
           ? latest
           : -1;
   const step = steps[pick];
-  if (step?.doing) return { doing: step.doing, what: step.what, since: sinceOf(steps, pick) };
+  const told = (s: Step, i: number): Doing => ({
+    doing: s.doing ?? 'command',
+    what: s.what,
+    since: sinceOf(steps, i),
+    ...(s.say ? { say: s.say } : {}),
+  });
+  if (step?.doing) return told(step, pick);
   // A long answer being written leaves no item until it is done.
   if (live.status === 'running') return { doing: 'thinking', what: null, since: last };
   const stale = steps[action];
-  return stale?.doing ? { doing: stale.doing, what: stale.what, since: sinceOf(steps, action) } : null;
+  return stale?.doing ? told(stale, action) : null;
 }
 
 const TRAIL_MS = DESK_FLOW_TRAIL_S * 1000;
@@ -729,16 +755,20 @@ export interface CodeThread extends ListedThread {
 
 /**
  * What each top-level thread at work does now and did lately, by its card's key, through `read` (T3 Code's
- * `t3_thread_read` with these arguments). The newest first, as many as the page shows and two more.
+ * `t3_thread_read` with these arguments). Those in `first` (the page keeps a
+ * place for them) and then the newest, as many as the page shows and two more.
  */
 export async function readDoings(
   code: { connectionId: string; threads: readonly CodeThread[] },
   read: (args: Record<string, unknown>) => Promise<unknown>,
   now: Date,
+  first: ReadonlySet<string> = new Set(),
 ): Promise<Map<string, ThreadDoing>> {
   const top = code.threads
     .filter((t) => !t.parent && (AT_WORK as readonly string[]).includes(t.status))
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .sort(
+      (a, b) => Number(first.has(b.id)) - Number(first.has(a.id)) || b.updatedAt.localeCompare(a.updatedAt),
+    )
     .slice(0, DESK_FLOW_THREADS_MAX + 2);
   const found = await threadDoings(
     code.connectionId,
@@ -750,9 +780,12 @@ export async function readDoings(
   return new Map([...found].map(([id, d]) => [flowKey(code.connectionId, id), d]));
 }
 
-/** The words on a thread's card for the test, build or step of shipping it runs, or the test it fixes. */
+/**
+ * The words on a thread's card for the test, build or step of shipping it runs, or the test it fixes; else the words the
+ * command it runs came with.
+ */
 export function doingStep(locale: string | null | undefined, d: Doing | null): string | undefined {
-  if (!d?.what) return undefined;
+  if (!d?.what) return d?.say;
   const what = tServer(locale, `desk.software.what.${d.what}`);
   return d.doing === 'fixing' ? tServer(locale, 'desk.software.failed', { what }) : what;
 }
@@ -769,6 +802,7 @@ export function withDoing(
     ...t,
     ...(step ? { step: step.slice(0, 120) } : {}),
     ...(d.doing ? { doing: d.doing.doing, doingSince: new Date(d.doing.since).toISOString() } : {}),
+    ...(d.doing?.held && t.state === 'working' ? { held: true } : {}),
     ...(d.trail?.length ? { trail: d.trail } : {}),
   };
 }

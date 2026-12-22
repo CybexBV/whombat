@@ -45,6 +45,10 @@ export const ADDRESS_RETRY_MS = 60_000;
 export const MACHINE_KEEP_MS = 60 * 60_000;
 /** How long the page waits for a server's addresses or its line before it goes on with what it has. */
 export const MACHINE_WAIT_MS = 3_000;
+/** A machine this busy (%) with nothing of the page at work on it says what else keeps it busy. */
+export const BUSY_PCT = 20;
+/** A container or a VM that uses at least this many of the server's processor threads counts as keeping it busy. */
+const GUEST_BUSY_THREADS = 0.5;
 /** The most servers whose addresses are read to find the one T3 Code runs on. */
 const ADDRESS_SERVERS_MAX = 16;
 /** The pages whose order of machines is remembered; past it the oldest is forgotten. */
@@ -236,6 +240,28 @@ export function t3MachineOf(
   return servers.find((s) => s.addresses.some((a) => wanted.has(a)))?.id ?? null;
 }
 
+/**
+ * What else keeps a server busy, from the hub's page of it: its running containers and VMs that use the most of its
+ * processor, by name, at most two. The hub gives a container's use in percent of one thread, a VM's in percent of its
+ * own.
+ */
+export function busiestGuests(detail: unknown, threads: number): string[] {
+  const guests = Object.values(obj(obj(detail).workloads))
+    .flatMap((w) => arr(obj(w).guests))
+    .map(obj);
+  return guests
+    .flatMap((g) => {
+      const name = typeof g.name === 'string' ? screenText(g.name, 60) : '';
+      const share = (typeof g.cpu_pct === 'number' ? g.cpu_pct : 0) / 100;
+      const own = typeof g.vcpu === 'number' && g.vcpu > 0 ? g.vcpu : threads;
+      const used = g.platform === 'docker' ? share : share * own;
+      return name && g.state === 'running' && used >= GUEST_BUSY_THREADS ? [{ name, used }] : [];
+    })
+    .sort((a, b) => b.used - a.used)
+    .slice(0, 2)
+    .map((g) => g.name);
+}
+
 /* A machine ---------------------------------------------------------------------------------------------------------- */
 
 /** A machine's processor and memory over the last hour, whole percents, oldest first. */
@@ -373,6 +399,7 @@ export interface MachineCaches {
   addresses: Map<string, Held<string[]>>;
   hosts: Map<string, Held<string[]>>;
   lines: Map<string, Held<HourLines>>;
+  busy: Map<string, Held<string[]>>;
 }
 export const machineCaches = (): MachineCaches => ({
   fleets: new Map(),
@@ -380,6 +407,7 @@ export const machineCaches = (): MachineCaches => ({
   addresses: new Map(),
   hosts: new Map(),
   lines: new Map(),
+  busy: new Map(),
 });
 /** Kept while the runtime runs. */
 const CACHES = machineCaches();
@@ -552,13 +580,26 @@ export async function readMachines(
       return held.got !== null && now - held.got <= LINE_STALE_MS ? held.value : undefined;
     }),
   );
+  const busy = await Promise.all(
+    shown.map(async (s) => {
+      if (s.card.state === 'off' || (s.row.cpuPct ?? 0) < BUSY_PCT) return undefined;
+      const held = await heldRead(
+        caches.busy,
+        s.id,
+        now,
+        { ok: LINE_EVERY_MS, failed: LINE_EVERY_MS },
+        waitMs,
+        async () => busiestGuests(await reads.detail(s.id), s.row.cpu?.threads ?? 1),
+      );
+      return held.got !== null && now - held.got <= LINE_STALE_MS ? held.value : undefined;
+    }),
+  );
   return {
     machines: shown.map((s, i) => ({
-      machine: machineOf(
-        { ...s.card, id: s.id, name: order.names.get(s.id) ?? s.card.name },
-        s.row,
-        lines[i],
-      ),
+      machine: {
+        ...(busy[i]?.length ? { busyWith: busy[i] } : {}),
+        ...machineOf({ ...s.card, id: s.id, name: order.names.get(s.id) ?? s.card.name }, s.row, lines[i]),
+      },
       t3: s.id === t3,
     })),
   };
