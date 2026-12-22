@@ -6,13 +6,24 @@
  * loop and opens nothing; a phone without the in-app browser opens nothing either, rather than ask the phone.
  */
 
+import { Platform } from 'react-native';
+
 /** The in-app browser, so a test can stand in for it. */
 export type HomeWebBrowser = (url: string) => Promise<unknown>;
 
-const inAppBrowser: HomeWebBrowser = async (url) => {
+export async function inAppBrowser(url: string) {
   const WebBrowser = await import('expo-web-browser');
-  return WebBrowser.openBrowserAsync(url, { showTitle: true, enableBarCollapsing: true });
-};
+  const options = { showTitle: true, enableBarCollapsing: true };
+  if (Platform.OS !== 'android') return WebBrowser.openBrowserAsync(url, options);
+  // An implicit VIEW for /homebox can resolve to Home itself, even from a Custom Tab.
+  const tabs = await WebBrowser.getCustomTabsSupportingBrowsersAsync();
+  const browserPackage =
+    tabs.preferredBrowserPackage ||
+    tabs.defaultBrowserPackage ||
+    tabs.browserPackages.find((pkg) => tabs.servicePackages.includes(pkg));
+  if (!browserPackage) throw new Error('No browser');
+  return WebBrowser.openBrowserAsync(url, { ...options, browserPackage });
+}
 
 /** The same address back within this time came straight back from the browser. */
 const BACK_AGAIN_MS = 10_000;

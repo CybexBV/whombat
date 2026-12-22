@@ -43,7 +43,9 @@ only. The phone offers that check and links to Home. Only Home delivers househol
 
 Home's optional assistant uses two independent app sessions (PAPP-18 and PAPP-19). At
 `/homebox/<key>/assistant`, `homeBoxApp/agentDiscovery.ts` combines known sessions with the account directory
-and signed passkey list. A directory entry cannot establish ownership. Connecting a single candidate restricts
+and signed passkey list. The Home phone app lists Whombats from the signed-in Link account and the local
+passkey list. It opens no Whombat sessions. Android opens the assistant page directly in an explicit browser
+tab so the verified Home link cannot return to the app. A directory entry cannot establish ownership. Connecting a single candidate restricts
 the passkey touch to that Whombat. Without a cached list, an account entry can prompt for a passkey.
 Only the freshly verified list can authorize opening a Whombat. Its session must establish the owner and
 private Chat. Reloading after sign-in never changes a choice. A separate tap to choose it pins the

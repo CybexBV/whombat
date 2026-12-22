@@ -4,11 +4,37 @@
  */
 import { Linking } from 'react-native';
 import { describe, expect, it, vi } from 'vitest';
-import { openHomeWebPage } from './homeWebPage';
+import { inAppBrowser, openHomeWebPage } from './homeWebPage';
+
+const tabs = vi.hoisted(() => ({
+  getCustomTabsSupportingBrowsersAsync: vi.fn(),
+  openBrowserAsync: vi.fn(async () => ({ type: 'opened' })),
+}));
+vi.mock('expo-web-browser', () => tabs);
 
 const WALL = 'https://app.example.com/homebox/12D3KooWHomeBoxKey1/wall';
 
 describe('a page only the hosted app has', () => {
+  it('targets a browser explicitly so Android cannot send a verified Home link back to the app', async () => {
+    const url = WALL.replace('/wall', '/assistant');
+    tabs.getCustomTabsSupportingBrowsersAsync.mockResolvedValueOnce({
+      preferredBrowserPackage: 'example.browser',
+      browserPackages: ['example.browser'],
+      servicePackages: ['example.browser'],
+    });
+    await inAppBrowser(url);
+    expect(tabs.openBrowserAsync).toHaveBeenCalledExactlyOnceWith(
+      url,
+      expect.objectContaining({ browserPackage: 'example.browser' }),
+    );
+    tabs.getCustomTabsSupportingBrowsersAsync.mockResolvedValueOnce({
+      browserPackages: [],
+      servicePackages: [],
+    });
+    await expect(inAppBrowser(url)).rejects.toThrow('No browser');
+    expect(tabs.openBrowserAsync).toHaveBeenCalledOnce();
+  });
+
   it('opens in the app’s own browser, and the same address straight back opens nothing', () => {
     const open = vi.spyOn(Linking, 'openURL').mockResolvedValue(true);
     const browser = vi.fn(async () => ({ type: 'opened' }));
