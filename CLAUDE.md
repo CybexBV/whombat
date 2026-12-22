@@ -138,7 +138,8 @@ pnpm dev:web                    # the web app :5180 (WEB_PORT) and the widget, a
   (`appliance/scripts/ci/fixed-hashes.sh --check` says which). The agents of the hosts service are signed: a change
   to their code (`hosts/cmd/whombat-agent`, `hosts/internal/agent` and what they import) reaches every monitored
   server as a new agent, so make one only when it is meant.
-- Versions: the app's is `apps/web/package.json`'s (`app-vX.Y.Z`), bumped when an APK or the hosted app is published
+- Versions: the Whombat app's is `apps/web/package.json`'s (`app-vX.Y.Z`) and the Whombat Home app's is
+  `apps/mobile/home-version.json`'s, each bumped when its APK is published, Whombat's also with the hosted app
   (a phone installs only a higher `versionCode`); the contracts' is their packages' own (`contracts-vX.Y.Z`), bumped
   with a release other repositories need (`pnpm contracts:release`); the root `package.json` is the runtime's, which
   the appliance numbers its releases from: leave it.
