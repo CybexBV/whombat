@@ -1,0 +1,1 @@
+- [Home] Any button in the house can start an automation: push it and Home finds it. One step switches a whole room off.

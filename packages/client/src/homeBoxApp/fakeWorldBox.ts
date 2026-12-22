@@ -349,12 +349,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     home: made.homeState,
     minor: HOME_API.minor,
     emit: (message) => live(() => true, message),
-    rules: () =>
-      rules.rows().flatMap((r) => {
-        const body = rules.workshop.get(r.rule)?.body;
-        return body ? [{ rule: r.rule, body }] : [];
-      }),
-    pressed: (button, press) => rules.pressed(button, press),
+    rules,
   });
   const media = createDemoMedia({
     now: () => now().toISOString(),

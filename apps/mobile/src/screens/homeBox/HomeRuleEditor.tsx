@@ -72,7 +72,7 @@ import { useTheme } from '../../theme/theme';
 import { FormField } from '../../ui/formField';
 import { Plus, X } from '../../ui/icons';
 import { Touchable } from '../../ui/Touchable';
-import { RuleSelf } from './HomeRuleEditorButtons';
+import { OpenConnectors, RuleSelf } from './HomeRuleEditorButtons';
 import { RuleEventNote, useRuleEditorChoices, useRuleEventNotes } from './HomeRuleEditorChoices';
 import {
   EditorPage,
@@ -128,6 +128,10 @@ export function HomeRuleEditScreen({ navigation, route }: RuleProps) {
   // The button a button's page starts a new automation with.
   const fromButton = useHomeButtonStartTaken(scope?.box, rule === null);
   const d = rule ? (detail.data ?? null) : null;
+  const box = scope?.box;
+  const openConnectors = box
+    ? () => navigation.push('HomeBoxSettings', { box, section: 'connectors', back: w.rule.newTitle })
+    : null;
   const back = route.params?.back ?? (d ? d.name : w.rule.back);
   const title = d ? homeFill(w.rule.editTitle, { name: d.name }) : w.rule.newTitle;
   const page = (children: ReactNode) => (
@@ -153,24 +157,26 @@ export function HomeRuleEditScreen({ navigation, route }: RuleProps) {
     <RuleEventNote.Provider value={notes}>
       {!d && fromGroup ? <Notice text={homeGroupStepsNote(fromGroup, { locale: rawLocale })} /> : null}
       <RuleSelf.Provider value={rule}>
-        <RuleForm
-          key={d?.changed.at ?? 'new'}
-          initial={form}
-          rule={rule}
-          choices={choices}
-          locale={rawLocale}
-          w={w}
-          onCancel={goBack}
-          onSaved={(saved) =>
-            rule
-              ? goBack()
-              : navigation.replace('HomeRule', {
-                  rule: saved,
-                  ...(route.params?.back !== undefined && { back: route.params.back }),
-                  ...(route.params?.homeBox !== undefined && { homeBox: route.params.homeBox }),
-                })
-          }
-        />
+        <OpenConnectors.Provider value={openConnectors}>
+          <RuleForm
+            key={d?.changed.at ?? 'new'}
+            initial={form}
+            rule={rule}
+            choices={choices}
+            locale={rawLocale}
+            w={w}
+            onCancel={goBack}
+            onSaved={(saved) =>
+              rule
+                ? goBack()
+                : navigation.replace('HomeRule', {
+                    rule: saved,
+                    ...(route.params?.back !== undefined && { back: route.params.back }),
+                    ...(route.params?.homeBox !== undefined && { homeBox: route.params.homeBox }),
+                  })
+            }
+          />
+        </OpenConnectors.Provider>
       </RuleSelf.Provider>
     </RuleEventNote.Provider>,
   );

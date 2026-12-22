@@ -139,6 +139,12 @@ export const HOME_TAKEOVER_FIXTURE_KEY = 'whombat:fixture-home-takeover';
 export const HOME_CHARGER_FIXTURE_KEY = 'whombat:fixture-home-charger';
 
 /**
+ * `on`: the fixture home has a keypad in the kitchen, a remote in the study and two plugs there (Home API 2.54). Without
+ * it no button is in the home, and its counts stay as they are.
+ */
+export const HOME_BUTTONS_FIXTURE_KEY = 'whombat:fixture-home-buttons';
+
+/**
  * The made-up home's gate, garage door and lock (Home API 2.55), in the words of `fakeAccessSetup`: a story and what
  * differs from it (`closed`, `openLong hold`, `noRight away`). Without it the home has none, and its counts stay.
  */
@@ -237,6 +243,15 @@ function homeEnergySetupFixture(): FakeEnergySetupSetup | undefined {
     return stored ? fakeEnergySetupSetup(stored) : undefined;
   } catch {
     return undefined;
+  }
+}
+
+/** Whether the fixture home has buttons to push. */
+function homeButtonsFixture(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(HOME_BUTTONS_FIXTURE_KEY) === 'on';
+  } catch {
+    return false;
   }
 }
 
@@ -455,6 +470,7 @@ export function fixtureHomeBoxHub(
     ...(held !== undefined && { held }),
     ...(clock !== undefined && { clock }),
     ...(charger !== undefined && { charger }),
+    ...(homeButtonsFixture() && { buttons: true }),
     ...(access !== undefined && { access }),
     ...(homeButtonsFixture() && { buttons: true }),
     ...(energySetup !== undefined && { energySetup }),

@@ -29,7 +29,7 @@ import {
   type RuleBody,
 } from '@whombat/home-api/v2';
 import type { FakeDeviceSpec, FakeHomeState } from './fakeHome';
-import type { FakeRulesAnswer } from './fakeRules';
+import type { FakeHomeRules, FakeRulesAnswer } from './fakeRules';
 
 export const FAKE_KEYPAD = 'kitchen-keypad';
 export const FAKE_REMOTE = 'study-remote';
@@ -147,17 +147,14 @@ export function addFakeButtonDevices(state: FakeHomeState): void {
 }
 
 type Caller = { role: string; person?: string; screen?: boolean };
-type Rule = { rule: string; body: RuleBody };
 
 export interface FakeButtonsOptions {
   now: () => Date;
   home: FakeHomeState | undefined;
   minor: number;
   emit: (message: HomeLiveMessage) => void;
-  /** The automations, to say which ones each button starts. */
-  rules: () => readonly Rule[];
-  /** Runs the automations a push starts. */
-  pressed: (button: ButtonRef, press: ButtonPress) => Promise<void>;
+  /** The automations: which ones each button starts, and running them on a push. */
+  rules: Pick<FakeHomeRules, 'rows' | 'pressed' | 'workshop'>;
   /** How long until the study's remote is heard while someone looks for a button; null: it is never pushed. */
   heardMs?: number | null;
 }
@@ -211,16 +208,18 @@ export function createFakeButtons(options: FakeButtonsOptions): FakeButtons {
         : null,
       others: k.others,
       switches: k.switches,
-      rules: options
-        .rules()
-        .filter(
-          ({ body }) =>
-            body.kind === 'steps' &&
+      rules: options.rules
+        .rows()
+        .map((r) => r.rule)
+        .filter((rule) => {
+          const body = options.rules.workshop.get(rule)?.body;
+          return (
+            body?.kind === 'steps' &&
             [...body.when, ...(body.until ? [body.until.when] : [])].some(
               (w) => w.on === 'button' && refKey(w.button) === refKey(button),
-            ),
-        )
-        .map((r) => r.rule)
+            )
+          );
+        })
         .slice(0, 32),
       last: last.get(refKey(button)) ?? null,
     });
@@ -273,7 +272,7 @@ export function createFakeButtons(options: FakeButtonsOptions): FakeButtons {
     last.set(refKey(button), { at: iso(), press: how });
     const found = rowOf(button);
     if (found) hear({ what: 'button', at: iso(), button: found, press: how });
-    await options.pressed(button, how);
+    await options.rules.pressed(button, how);
   };
 
   const refuse = (error: HomeError): FakeRulesAnswer => ({ ok: false, error });

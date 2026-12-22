@@ -760,12 +760,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     home: home.homeState,
     minor: reportedApi.minor,
     emit,
-    rules: () =>
-      rules.rows().flatMap((r) => {
-        const body = rules.workshop.get(r.rule)?.body;
-        return body ? [{ rule: r.rule, body }] : [];
-      }),
-    pressed: (button, press) => rules.pressed(button, press),
+    rules,
     ...(options.buttonHeardMs !== undefined && { heardMs: options.buttonHeardMs }),
   });
   const media = createDemoMedia({

@@ -529,6 +529,7 @@ decision gets a row in the section it belongs to.
 | HOM-319 | People shows portraits and optional named places. One phone matches circles locally. Visits are private and precise pins have separate consent. (`home.md`) |
 | HOM-321 | The phone works out when someone is almost home and sends only minutes. The apps no longer offer check-ins. (`home.md`) |
 | HOM-322 | Anyone at home chooses how the car charges. The home's Energy Manager carries it out, for the charger an owner put under it. Elsewhere the card only shows. (`home.md`) |
+| HOM-325 | Any button starts an automation. Room off means the room's lights, now and later, and only the plugs someone let go with it. (`home.md`) |
 
 ## Conversations and behaviour
 

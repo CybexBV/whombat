@@ -5,8 +5,6 @@
  * page opens it too). A button or a room the Home box doesn't list any more shows as such and stays as it is. Words and
  * checks are `@whombat/client/home-box`'s, shared with the web.
  */
-import { useNavigation } from '@react-navigation/native';
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
   type HomeButtonRow,
   type HomeDoForm,
@@ -34,7 +32,6 @@ import { formatLocaleList } from '@whombat/core/i18n';
 import { createContext, useContext, useRef, useState } from 'react';
 import { Switch, View } from 'react-native';
 import { useI18n } from '../../i18n';
-import type { RootStackParamList } from '../../navigation/routes';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { ListChecks, Radio } from '../../ui/icons';
@@ -51,6 +48,9 @@ type ButtonWhen = Extract<HomeWhenForm, { on: 'button' }>;
 
 /** The automation being changed, or null for a new one: a button may start others besides it. */
 export const RuleSelf = createContext<string | null>(null);
+
+/** Opens the Home box's Connectors, where a KNX button Home doesn't know is added; null where the page can't. */
+export const OpenConnectors = createContext<(() => void) | null>(null);
 
 /* The start ------------------------------------------------------------------------------------------------------ */
 
@@ -181,7 +181,7 @@ function ButtonFind({
   onClose: () => void;
 }) {
   const theme = useTheme();
-  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const connectors = useContext(OpenConnectors);
   const find = useHomeButtonFind(rules.app, rules.scope.connection, true);
   const rows = homeHeardRows(find.heard, choices.allRooms ?? [], w);
   const over = find.phase === 'ended' || find.phase === 'failed';
@@ -232,15 +232,15 @@ function ButtonFind({
                   accessibilityLabel={row.useLabel}
                   onPress={() => onUse(homeWhenFromHeard(start, before))}
                 />
-              ) : (
+              ) : connectors ? (
                 <HomeSmallButton
                   label={w.find.add}
                   onPress={() => {
                     onClose();
-                    navigation.push('HomeBoxSettings', { box: rules.scope.box, section: 'connectors' });
+                    connectors();
                   }}
                 />
-              )}
+              ) : null}
             </View>
           );
         })}

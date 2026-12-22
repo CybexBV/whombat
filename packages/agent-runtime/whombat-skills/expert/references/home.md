@@ -257,6 +257,12 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   On a Home box from Home 2.8 an automation can also start when the home mode changes or someone arrives or leaves,
   check the home mode or who is home, switch the home mode and send a message to everyone or chosen people; its page
   says whether each message reached a phone and why not.
+- From Home 2.54, owners and admins can start an automation with any button Home knows: choose **Someone uses a button**,
+  then pick it by room or tap **Push the button now** and push it. Home listens for a minute, and the button still does
+  what it always does. The step **Switch a room off** turns off the room's lights, also ones added later, or the lights
+  and chosen devices. **What goes off with this room**, on the room's page or in that step, leaves a light out or lets a
+  plug go too; heating, doors and essential devices never go. A button's own page shows what it does, makes an
+  automation with it and renames it.
 - From Home 2.13, try a sentence on a blank New automation page, for example “When the last person leaves, turn off
   the hall lights and switch to Away, unless we have guests.” Use the room's exact name. Preview lists the switches
   and what happens with Guests on. Use draft opens the ordinary fields. Review, save, then switch it on separately.

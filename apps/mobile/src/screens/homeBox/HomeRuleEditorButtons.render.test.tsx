@@ -21,7 +21,7 @@ import { act } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderOnPhone } from '../../test/render';
 import { HomeButtonCard } from './HomeButtonCard';
-import { RoomOffHere } from './HomeRuleEditorButtons';
+import { OpenConnectors, RoomOffHere } from './HomeRuleEditorButtons';
 import { DoRows, WhenRows } from './HomeRuleEditorParts';
 
 vi.mock('../../ui/haptics', () => ({ haptic: vi.fn() }));
@@ -31,8 +31,7 @@ vi.mock('../../ui/headers', () => ({
   Screen: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock('../../ui/screenBottom', () => ({ useBottomRoom: () => 0 }));
-const go = vi.hoisted(() => ({ push: vi.fn() }));
-vi.mock('@react-navigation/native', () => ({ useNavigation: () => go }));
+const go = { push: vi.fn() };
 const rules = vi.hoisted(() => ({ now: null as unknown }));
 vi.mock('./rulesHere', () => ({ useHomeRulesHere: () => rules.now }));
 
@@ -101,7 +100,17 @@ describe('the start on a button', () => {
         />
       );
     }
-    const screen = await draw(<When />);
+    const connectors = vi.fn();
+    const screen = await draw(
+      <OpenConnectors.Provider value={connectors}>
+        <When />
+      </OpenConnectors.Provider>,
+    );
+    await press(screen, E.find.open);
+    await answered();
+    await act(async () => fake.buttons.pressUnknown());
+    await press(screen, E.find.add);
+    expect(connectors).toHaveBeenCalledOnce();
     await press(screen, E.find.open);
     await answered();
     await act(async () => fake.buttons.press(REMOTE, { is: 'long' }));

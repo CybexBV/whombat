@@ -1063,6 +1063,17 @@ The web and phone editors share `homeBoxApp/alarmSetupParts.ts` for lock and gat
 beams, tamper inputs, zone supervision, siren assignments and notification settings. Adding an output gives
 nobody permission to release it.
 
+From Home API 2.54 an automation may start on any button Home knows and switch a room off
+([HOM-325](../decisions/home.md)), for owners and admins. The form's `button` start and `room_off` step are in
+`homeBox/ruleForm.ts`; everything else about buttons is pure in `homeBox/buttons.ts` (the picker by room, a press in
+words, a push that counts twice, what was heard, what goes off) and its reads in `homeBoxApp/buttonsReact.ts`
+(`buttons` whole, `buttons.find` while a dialog is open, `buttons.name`, `rooms.off`). The fields, **Push the button
+now** and **What goes off with this room** are `HomeRuleEditorButtons.tsx` on the web and the phone; a room's page opens
+the last one too, and `HomeButtonCard.tsx` is a button's own page. A button, press or room the Home box doesn't list
+stays in the form as it was: a missing button or room must be chosen again before saving, and `replies` goes back
+unchanged. The made-up homes have buttons with their `buttons` option (`homeBox/fakeButtons.ts`; in fixture mode
+`whombat:fixture-home-buttons` = `on`).
+
 From 2.35 Home has **Players and screens** under Around the house, an automation's page a **Players and screens**
 review for owners and admins, and the editors a **Use a player or screen** step (`media`, `media.act`, `media.review`,
 `media.grant`, `media.revoke`; web `PlannerMedia.tsx`, `HomeMediaGrant.tsx` and `HomeRuleEditorMedia.tsx`, phone

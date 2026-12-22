@@ -680,3 +680,9 @@ whole.
 | # | Decision | Why |
 |---|---|---|
 | HOM-322 | **Anyone in the household chooses how the car charges, and only the home's Energy Manager carries it out (Home API 2.52).** The choices are Off, Sun, Cheapest and Now. `charger.set` saves one in the Energy Manager's own settings and sends nothing itself. It works only for the charger an owner commissioned, while that Energy Manager is on. Elsewhere the card shows the charger, its charges and its prices, says why there is nothing to choose, and `control` keeps refusing the charger (HOM-311). The charging workflows stay unreleased. A choice ends the same person's earlier one made by hand, never somebody else's. Charges, sources and costs are worked out from the home's own readings when asked. Nothing extra is stored, and what wasn't measured or has no price stays unknown. | One control from least to most from the grid, without a second way to drive a charger. Off stops in one tap. Cheapest takes spare sun first, and the rest in the cheapest hours before the car must be ready. |
+
+## Buttons
+
+| # | Decision | Why |
+|---|---|---|
+| HOM-325 | **Any button starts an automation, and a room can be switched off in one step (Home API 2.54).** A push on a button is that person's choice at the wall, so it ends an earlier choice on ordinary lights, blinds and plugs, and nothing else. Room off means the room's lights, now and later, and only those plugs someone let go with it. Owners and admins pick the button from a list or push it while Home listens for a minute, which changes nothing: the button still does what it always does. Both apps keep a button, press or room they don't know exactly as it was. An app or Home box below 2.54 can't change an automation that has either, so neither gets lost. | A start on a changed value misses the same press twice in a row, and nobody knows a key by its address. A lamp added later should go off with its room, while Home can't know that a plug is a fridge. |
