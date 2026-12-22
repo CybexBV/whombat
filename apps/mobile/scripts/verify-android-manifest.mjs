@@ -116,3 +116,18 @@ export function verifyAndroidManifest(tree, product) {
   }
   if (home && picker.size) throw new Error(`home APK lacks ${[...picker.keys()].join(', ')}`);
 }
+
+/**
+ * Expo's app loader starts the app's code without a screen (a location event after an update). Only the manifest names
+ * its class, so R8 can remove it from the code: `dex` is the APK's classes, which must still hold it by that name.
+ */
+export function verifyAppLoader(tree, dex) {
+  const loaders = elements(tree).filter(
+    (n) => n.tag === 'meta-data' && n.name?.startsWith('org.unimodules.core.AppLoader#'),
+  );
+  if (!loaders.length) throw new Error('The APK names no app loader');
+  for (const { value } of loaders) {
+    if (!value || !dex.includes(`L${value.replaceAll('.', '/')};`))
+      throw new Error(`The APK lacks its app loader ${value}`);
+  }
+}

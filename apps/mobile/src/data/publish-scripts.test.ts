@@ -9,6 +9,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 let root: string;
 const mobile = 'apps/mobile';
 const fingerprint = 'ab'.repeat(32);
+const loader = 'expo.modules.adapters.react.apploader.RNHeadlessAppLoader';
 const read = (file: string) => readFileSync(join(root, file), 'utf8');
 function write(file: string, value: string) {
   const path = join(root, file);
@@ -90,6 +91,9 @@ ${permissions
       E: meta-data (line=4)
         A: android:name(0x01010003)="com.whombat.live.product"
         A: android:value(0x01010024)="${product}" (Raw: "${product}")
+      E: meta-data (line=4)
+        A: android:name(0x01010003)="org.unimodules.core.AppLoader#react-native-headless"
+        A: android:value(0x01010024)="${loader}" (Raw: "${loader}")
       E: activity (line=4)
         A: android:name(0x01010003)="expo.modules.imagepicker.ExpoCropImageActivity"
         A: android:exported(0x01010010)=(type 0x12)0x0
@@ -142,6 +146,12 @@ function android() {
   write('apps/mobile/app.config.cjs', '');
   write('whombat.tree', manifest('whombat'));
   write('home.tree', manifest('home'));
+  // The APK's classes, as R8 leaves them: the app loader under its own name.
+  write('dex', `L${loader.replaceAll('.', '/')};`);
+  write(
+    'bin/unzip',
+    '#!/bin/sh\ntest "$1" = -p && test -f "$2" && test "$3" = "classes*.dex" && cat "$HOME/dex"',
+  );
   // The fake APK is its own manifest. Keep the existing Gradle project between builds
   // so switching products must regenerate it, just as on a developer's machine.
   write(
@@ -286,6 +296,14 @@ it.each(['home', 'whombat'] as const)('checks the merged %s manifest on --skip-b
     expect(result.stderr).toContain(error);
     expect(existsSync(join(root, 'out/android/latest.json'))).toBe(false);
   }
+  // R8 removed or renamed the class only the manifest names (AP-9412).
+  const publish = () => run('publish-apk.mjs', ['--dir', 'out', '--skip-build'], product);
+  write(`apps/mobile/build/${slug}-release.apk`, `${header}\n${tree}`);
+  write('dex', 'LB9/a;');
+  expect(publish().stderr).toContain(`lacks its app loader ${loader}`);
+  expect(existsSync(join(root, 'out/android/latest.json'))).toBe(false);
+  write('dex', `L${loader.replaceAll('.', '/')};`);
+  expect(publish().status).toBe(0);
 });
 
 it.each([

@@ -86,6 +86,9 @@ const pages = home
       ...BURROW_PAGES,
     ];
 
+/** Starts the app's code for a location event while no screen is open (expo-modules-core's manifest names it). */
+const HEADLESS_LOADER = 'expo.modules.adapters.react.apploader.RNHeadlessAppLoader';
+
 module.exports = {
   name: home ? 'Whombat Home' : 'Whombat',
   slug: scheme,
@@ -184,6 +187,9 @@ module.exports = {
           enableMinifyInReleaseBuilds: true,
           enableShrinkResourcesInReleaseBuilds: true,
           useLegacyPackaging: true,
+          // Expo names the class that starts the app without a screen only in its manifest, where R8 doesn't look, so
+          // R8 removed it: the first location event after an update then ended Home (phone-resilience.md AP-9412).
+          extraProguardRules: `-keep class ${HEADLESS_LOADER} { <init>(); }`,
         },
         ios: { enableSceneSupport: true },
       },
