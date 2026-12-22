@@ -170,6 +170,7 @@ function LivePeople({
     data,
     enabled,
     phone,
+    centre: m.centre,
     w,
     open: panel === 'live',
     available: panel === 'live' && !!canLive,

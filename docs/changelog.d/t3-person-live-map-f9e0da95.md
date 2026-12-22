@@ -1,0 +1,1 @@
+- [Home] The map in a person’s details follows their live location and shows when it was updated and how accurate it is.

@@ -274,7 +274,7 @@ describe('live phone location', () => {
     const tiles = () => document.querySelectorAll<HTMLImageElement>('[data-people-map] img');
     expect(screen.queryByText(w.mapConsent)).toBeNull();
     await user.click(button(/Mara/));
-    await user.click(button(/My live location/));
+    expect(screen.queryByRole('checkbox')).toBeNull();
     expect(await screen.findByText(w.mapConsent)).toBeTruthy();
     expect(tiles()).toHaveLength(0);
     await user.click(button(w.mapShow));
@@ -282,6 +282,8 @@ describe('live phone location', () => {
     expect(tiles()[0]?.src).toMatch(/^https:\/\/tile\.openstreetmap\.org\/15\/\d+\/\d+\.png$/);
     expect(document.body.innerHTML).not.toContain(String(point.latitude));
     const map = within(screen.getByRole('region', { name: w.mapTitle }));
+    await user.click(button(/My live location/));
+    expect(screen.getAllByRole('region', { name: w.mapTitle })).toHaveLength(1);
     expect(map.queryByText('+1')).toBeNull();
     expect(map.queryByText(/Ines/)).toBeNull();
     await user.click(map.getByRole('button', { name: w.mapIn }));
@@ -318,13 +320,13 @@ describe('live phone location', () => {
     expect(button(/My live location/).textContent).toContain(w.livePrivate);
     await user.click(button(/My live location/));
     expect(screen.getByText(w.liveInvite)).toBeTruthy();
-    expect(screen.getByText(w.mapNote)).toBeTruthy();
+    expect(await screen.findByText(w.liveLabel)).toBeTruthy();
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(document.body.innerHTML).not.toContain(String(point.latitude));
     expect(fix).not.toHaveBeenCalled();
     update({ live: { locations: [], recipients: [] } });
     again(view);
-    expect(screen.queryByText(w.mapNote)).toBeNull();
+    expect(screen.queryByText(w.liveLabel)).toBeNull();
     expect(screen.getByText(w.liveWeb)).toBeTruthy();
   });
   it('replaces the one-off dead end with phone setup in a one-person home', () => {
@@ -361,19 +363,25 @@ describe('live phone location', () => {
     const view = render(card);
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     await user.click(button(/Ines/));
-    expect(screen.getByText(w.mapNote)).toBeTruthy();
+    expect(await screen.findByText(w.liveLabel)).toBeTruthy();
     expect(screen.queryByText(w.liveAudience)).toBeNull();
     expect(document.body.innerHTML).not.toContain(String(point.latitude));
     expect(open).not.toHaveBeenCalled();
-    await user.click(button(w.map));
-    expect(open).toHaveBeenCalledWith(
-      expect.stringMatching(/^https:\/\/www\.openstreetmap\.org\/\?mlat=52\.125&mlon=5\.125/),
-      '_blank',
-      'noopener,noreferrer',
-    );
+    await user.click(button(w.mapShow));
+    const map = screen.getByRole('region', { name: w.mapTitle });
+    expect(within(map).getByText(w.liveLabel)).toBeTruthy();
+    expect(map.textContent).toContain('3 min ago');
+    expect(map.textContent).toContain('9 m');
+    expect(screen.queryByRole('button', { name: 'Open map' })).toBeNull();
+    update({
+      live: { locations: [{ ...liveFix, person: other.person, ageMinutes: 0 }], recipients: [] },
+    });
+    again(view);
+    expect(map.textContent).toContain(w.liveNow);
+    expect(open).not.toHaveBeenCalled();
     update({ liveError: true, live: null });
     again(view);
-    expect(screen.queryByText(w.mapNote)).toBeNull();
+    expect(screen.queryByText(w.liveLabel)).toBeNull();
     expect(screen.getByText(w.liveError)).toBeTruthy();
   });
 });

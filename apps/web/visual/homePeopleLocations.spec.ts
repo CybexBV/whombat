@@ -62,9 +62,10 @@ for (const theme of THEMES) {
       await settings.click();
       await expect(live).toContainText('Only you');
       await page.keyboard.press('Escape');
-      // Your own row opens the same settings.
+      // Your own row shows the pin without opening the sharing controls.
       await mine.click();
-      await live.click();
+      await expect(dialog.getByText('Live location', { exact: true })).toBeVisible();
+      await expect(live).toHaveAttribute('aria-expanded', 'false');
       expect(maps).toEqual([]);
       // The family fixture contains a synthetic pin. CI never contacts a map provider.
       if (!process.env.WHOMBAT_VISUAL_TILES)
@@ -77,6 +78,9 @@ for (const theme of THEMES) {
         );
       await page.getByRole('button', { name: 'Show map' }).click();
       const map = page.getByRole('region', { name: 'Live map' });
+      await expect(map).toContainText('Live location');
+      await expect(map).toContainText('Accurate to about');
+      await expect(dialog.getByRole('button', { name: 'Open map' })).toHaveCount(0);
       await expect(map.getByRole('link', { name: /OpenStreetMap/ })).toBeVisible();
       await expect
         .poll(() =>

@@ -524,7 +524,7 @@ decision gets a row in the section it belongs to.
 | HOM-315 | People can check in for 15 or 60 minutes with selected residents. Check-ins are separate from automatic presence. (`home.md`) |
 | HOM-316 | Home can download signed Dutch electricity prices and apply the household’s contract locally. Using those prices for control is a separate choice. (`home.md`) |
 | HOM-317 | A phone can update its latest location privately and share it with selected people. (`home.md`) |
-| HOM-318 | Home can show live locations together on a map after the viewer chooses to load it. (`home.md`) |
+| HOM-318 | After Show map, a person’s map follows their latest live location and shows its age and accuracy. (`home.md`) |
 | HOM-319 | People shows portraits and optional named places. One phone matches circles locally. Visits are private and precise pins have separate consent. (`home.md`) |
 | HOM-321 | The phone works out when someone is almost home and sends only minutes. The apps no longer offer check-ins. (`home.md`) |
 | HOM-322 | Anyone at home chooses how the car charges. The home's Energy Manager carries it out, for the charger an owner put under it. Elsewhere the card only shows. (`home.md`) |

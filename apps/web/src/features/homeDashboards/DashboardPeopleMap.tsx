@@ -1,6 +1,8 @@
 import { initialsFor, toneFor } from '@whombat/avatars';
 import { HumanAvatar } from '@whombat/avatars/react';
 import {
+  fillWords,
+  homeAlarmClock,
   MAP_CREDIT,
   MAP_HEIGHT,
   MAP_LICENSE,
@@ -11,14 +13,15 @@ import {
   peopleMapPins,
   peopleMapRadius,
 } from '@whombat/client/home-box-app';
-import { type DashPeople, usePeopleMap } from '@whombat/client/home-box-app/react';
-import { Map as MapIcon, MapPin, Minus, Plus } from 'lucide-react';
-import { useId, useLayoutEffect, useRef } from 'react';
+import { usePeopleMap } from '@whombat/client/home-box-app/react';
+import { Map as MapIcon, MapPin, Minus, Plus, Radio } from 'lucide-react';
+import { type ReactNode, useId, useLayoutEffect, useRef } from 'react';
 import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { useWebI18n } from '../../i18n/provider';
 import s from './DashboardPeopleMap.module.css';
 import type { DashCtx } from './dashboardSections';
+import type { PeopleProps } from './peopleParts';
 
 type Words = DashCtx['w']['people'];
 type Coordinates = { latitude: number; longitude: number };
@@ -27,23 +30,28 @@ const preference = {
   set: async (key: string, value: string) => localStorage.setItem(key, value),
 };
 
-export function PeopleMap({
+export function LivePin({
   box,
-  data,
-  w,
+  read,
+  ctx,
   person,
   photo,
-}: {
-  box: string;
-  data: DashPeople;
-  w: Words;
-  person: string;
-  photo?: string | null | undefined;
-}) {
-  const pin = peopleMapPins(data, w.you).find((p) => p.person === person);
-  if (!data.person || !pin) return null;
-  const scope = peopleMapKey(box, data.person);
-  return <MapPanel key={scope} scope={scope} pin={pin} w={w} photo={photo} />;
+}: PeopleProps & { person: string; photo?: string | undefined }) {
+  const w = ctx.w.people;
+  const pin = peopleMapPins(read, w.you).find((p) => p.person === person);
+  if (!read.person || !pin) return null;
+  const scope = peopleMapKey(box, read.person);
+  const age = pin.ageMinutes ? fillWords(w.liveAge, { n: String(pin.ageMinutes) }) : w.liveNow;
+  const caption = (
+    <div className={s.caption}>
+      <div>
+        <Icon icon={Radio} size={16} />
+        <strong>{w.liveLabel}</strong> · {homeAlarmClock(pin.at, ctx.o)}
+      </div>
+      {age} · {fillWords(w.accuracy, { n: String(Math.ceil(pin.point.accuracyM)) })}
+    </div>
+  );
+  return <MapPanel key={scope} scope={scope} pin={pin} w={w} photo={photo} caption={caption} />;
 }
 
 export function PlaceMap({
@@ -79,10 +87,12 @@ function MapPanel({
   pin,
   w,
   photo,
+  caption,
   move,
 }: {
   scope: string;
   pin: PeopleMapPin;
+  caption?: ReactNode;
   w: Words;
   photo?: string | null | undefined;
   move?: ((p: Coordinates) => void) | undefined;
@@ -105,6 +115,7 @@ function MapPanel({
   if (!shown)
     return (
       <div className={s.invite}>
+        {caption}
         <Icon icon={MapIcon} size={19} />
         <p id={note}>{w.mapConsent}</p>
         <Button aria-describedby={note} onClick={() => map.display(true)}>
@@ -212,6 +223,7 @@ function MapPanel({
         </a>
       </div>
       <div className={s.bar}>
+        {caption}
         {move ? <span>{t('peopleWeb.move')}</span> : null}
         <button className={s.hide} type="button" onClick={() => map.display(false)}>
           {w.mapHide}
