@@ -1,4 +1,4 @@
-import type { KnxHeard, KnxMappedDevice } from '@whombat/home-api/v2';
+import type { KnxHeard, KnxMappedDevice, KnxMappedPoint } from '@whombat/home-api/v2';
 import { describe, expect, it } from 'vitest';
 import {
   type KnxDevicesDraft,
@@ -223,7 +223,7 @@ describe('what the list says', () => {
   it('shows what needs a person first, and never lets a plain reading hide it', () => {
     const [on] = lamp.points;
     if (!on) throw new Error('Missing point');
-    const device = (...controls: (typeof on.control)[]) =>
+    const device = (...controls: KnxMappedPoint['control'][]) =>
       ({ ...lamp, points: controls.map((control) => ({ ...on, control })) }) as KnxMappedDevice;
     expect(knxDeviceState(device('read_only', 'enabled'))).toBe('enabled');
     expect(knxDeviceState(device('enabled', 'verified', 'waiting'))).toBe('waiting');

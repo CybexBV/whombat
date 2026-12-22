@@ -1,0 +1,544 @@
+/* The list, form and reviews of KNX devices. What both KNX screens share is in HomeKnxSetup.module.css. */
+.form,
+.row,
+.part,
+.body,
+.prove,
+.start,
+.project,
+.finder,
+.scenes,
+.kinds,
+.more {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+}
+
+.start {
+  justify-items: start;
+  padding-bottom: 14px;
+}
+
+.project {
+  gap: 6px;
+  width: 100%;
+  justify-items: start;
+}
+
+.bar,
+.actions,
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bar {
+  width: 100%;
+  justify-content: space-between;
+}
+
+/* The list ---------------------------------------------------------------------------------------------------- */
+
+.group {
+  margin-top: 14px;
+}
+
+.room {
+  margin: 0;
+  font: var(--type-name);
+}
+
+.room:focus {
+  outline: 0;
+}
+
+.device {
+  border-top: 1px solid var(--line);
+  scroll-margin-block: 5rem;
+}
+
+.room + .device {
+  margin-top: 6px;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 10px 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.words {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.state {
+  max-width: 45%;
+  color: var(--mut);
+  font: var(--type-small);
+  text-align: right;
+}
+
+.state[data-state="enabled"] {
+  color: var(--ok-text);
+}
+
+.state[data-state="waiting"],
+.state[data-state="verified"] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.state[data-state="blocked"] {
+  color: var(--bad);
+  font-weight: 600;
+}
+
+.fold {
+  flex: none;
+  color: var(--mut);
+}
+
+.unfold {
+  transform: rotate(180deg);
+}
+
+.body {
+  padding: 4px 0 18px;
+}
+
+.body p,
+.prove p,
+.finder p {
+  margin: 0;
+}
+
+.prove {
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-card);
+  background: var(--sf2);
+}
+
+.readings,
+.facts {
+  display: grid;
+  margin: 0;
+}
+
+.readings > div,
+.facts > div {
+  display: grid;
+  grid-template-columns: minmax(7rem, 1fr) minmax(0, 2.4fr);
+  gap: 4px 12px;
+  padding: 7px 0;
+}
+
+.facts > div + div {
+  border-top: 1px solid var(--line);
+}
+
+.readings dt,
+.facts dt {
+  overflow-wrap: anywhere;
+}
+
+.readings dd,
+.facts dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  margin: 0;
+  color: var(--ink2);
+}
+
+.readings dd {
+  align-items: center;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.ok {
+  color: var(--ok-text);
+}
+
+.now {
+  color: var(--ink);
+}
+
+/* The form ---------------------------------------------------------------------------------------------------- */
+
+.form {
+  padding-bottom: 4px;
+}
+
+.form p {
+  margin: 0;
+}
+
+.row {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.row + .row {
+  padding-top: 18px;
+  border-top: 1px solid var(--line2);
+}
+
+.row > legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 0 10px;
+  font: var(--type-name);
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+  align-items: start;
+}
+
+.part {
+  padding: 12px 14px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+
+.partTitle {
+  margin: 0;
+  font: var(--type-name);
+}
+
+.quiet {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -6px -8px -6px 0;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: none;
+  color: var(--mut);
+  cursor: pointer;
+}
+
+.quiet:hover {
+  background: var(--sel);
+  color: var(--ink);
+}
+
+.address {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.address > input {
+  flex: 1 1 8rem;
+  max-width: 20rem;
+}
+
+.address > button {
+  padding-inline: 12px;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+.problem {
+  color: var(--bad);
+  font: var(--type-small);
+  line-height: 1.5;
+}
+
+.settings > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  min-height: 44px;
+  color: var(--ink2);
+  font: var(--type-small);
+  cursor: pointer;
+}
+
+.settings > summary::before {
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid currentcolor;
+  border-bottom: 2px solid currentcolor;
+  content: "";
+  transform: rotate(-45deg);
+}
+
+.settings[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.tick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font: 400 1rem / 1.35 var(--font-sans);
+  cursor: pointer;
+}
+
+.tick > input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--ok);
+}
+
+.settings .tick {
+  align-self: end;
+}
+
+.more {
+  gap: 8px;
+}
+
+.moreLabel {
+  font: var(--type-small);
+  font-weight: 600;
+}
+
+.chips {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.scenes {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  justify-items: start;
+}
+
+.scenes > legend {
+  padding: 0 0 6px;
+  font: var(--type-small);
+  font-weight: 600;
+}
+
+.scene {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr) 44px;
+  gap: 8px;
+  width: 100%;
+}
+
+.scene .quiet {
+  margin: 0;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 10px;
+}
+
+.tile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 68px;
+  padding: 12px 14px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-card);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tile:hover,
+.option:not(:disabled):hover {
+  background: var(--sel);
+}
+
+.tile > svg {
+  flex: none;
+}
+
+.left {
+  margin-right: auto;
+}
+
+/* Finding an address ------------------------------------------------------------------------------------------ */
+
+.listening {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.listening::before {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--mut);
+  content: "";
+}
+
+.listening[data-on]::before {
+  background: var(--ok);
+}
+
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.options {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.options > li + li {
+  border-top: 1px solid var(--line);
+}
+
+.option {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 8px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.option small {
+  color: var(--mut);
+}
+
+.option:disabled {
+  color: var(--mut);
+  cursor: default;
+}
+
+.finder input {
+  min-height: 44px;
+}
+
+/* Reviews ----------------------------------------------------------------------------------------------------- */
+
+.reviewHead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.line {
+  display: block;
+}
+
+.ticks {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ticks > legend {
+  padding: 0;
+  font: var(--type-small);
+  font-weight: 600;
+}
+
+.tickRow {
+  padding: 4px 0 8px;
+}
+
+.tickRow + .tickRow {
+  border-top: 1px solid var(--line);
+}
+
+.head:focus-visible,
+.tile:focus-visible,
+.option:focus-visible,
+.quiet:focus-visible,
+.tick > input:focus-visible,
+.settings > summary:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 2px;
+  border-radius: var(--radius-small);
+}
+
+@container household (max-width: 620px) {
+  .head {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .state {
+    order: 1;
+    flex-basis: 100%;
+    max-width: none;
+    padding-left: 52px;
+    text-align: left;
+  }
+
+  .pair,
+  .tiles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .readings > div,
+  .facts > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .readings > div {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .address > input {
+    flex-basis: 100%;
+    max-width: none;
+  }
+
+  .left {
+    margin-right: 0;
+  }
+}

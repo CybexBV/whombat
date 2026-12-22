@@ -6,7 +6,9 @@ import {
   type KnxLightDraft,
   type KnxMappedLight,
   type KnxSetupReview,
+  type KnxSetupStatus,
   type KnxSetupWords,
+  knxDevicesSupported,
   knxFeedbackText,
   knxSetupWords,
 } from '@whombat/client/home-box-app';
@@ -20,6 +22,7 @@ import { FormField } from '../ui/formField';
 import { Cable, FileText, Layers, Lightbulb, Plus, RefreshCw, Search } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Sheet, SheetScrollView } from '../ui/sheet';
+import { HomeKnxDevices } from './HomeKnxSetupDevices';
 import { HomeKnxSetupDraft, knxDataType, knxRoomName } from './HomeKnxSetupDraft';
 import { chooseKnxProject } from './HomeKnxSetupFile';
 import type { HomeBoxHere } from './here';
@@ -30,6 +33,8 @@ interface Props {
   here: HomeBoxHere;
   discovery?: string | null | undefined;
   openDevice: (device: string) => void;
+  /** Another page of this screen starts at its top. */
+  toTop?: (() => void) | undefined;
 }
 
 interface Form {
@@ -37,9 +42,41 @@ interface Form {
   w: KnxSetupWords;
 }
 
+/** What both KNX screens know of the interface. */
+interface InterfaceForm {
+  k: Pick<
+    KnxSetup,
+    | 'busy'
+    | 'canMap'
+    | 'found'
+    | 'lastScanAt'
+    | 'address'
+    | 'refresh'
+    | 'scan'
+    | 'setAddress'
+    | 'previewInterface'
+  > & {
+    status: Pick<KnxSetupStatus, 'interface' | 'tunnel'> | null;
+    notice: string | null;
+    review: unknown;
+  };
+  w: KnxSetupWords;
+}
+
 const body = { padding: 16, paddingTop: 4, gap: 10 };
 
-export function HomeKnxSetup({ here, discovery, openDevice }: Props) {
+/** A box from 2.53 sets up any KNX device; one before it keeps the screen for lights. */
+export function HomeKnxSetup(props: Props) {
+  const { here } = props;
+  const version = here.state?.phase === 'open' ? here.state.api : here.version;
+  return knxDevicesSupported(version, here.role) ? (
+    <HomeKnxDevices {...props} />
+  ) : (
+    <HomeKnxLights {...props} />
+  );
+}
+
+function HomeKnxLights({ here, discovery, openDevice }: Props) {
   const { rawLocale } = useI18n();
   const k = useKnxSetup(here);
   const w = knxSetupWords(rawLocale);
@@ -121,7 +158,7 @@ function SetupOptions({ k, w, discovery, openDevice }: Form & Pick<Props, 'disco
   );
 }
 
-function Interface({ k, w }: Form) {
+export function Interface({ k, w }: InterfaceForm) {
   const theme = useTheme();
   const status = k.status;
   if (!status) return null;
@@ -148,7 +185,7 @@ function Interface({ k, w }: Form) {
   );
 }
 
-function Gateways({ k, w, discovery }: Form & Pick<Props, 'discovery'>) {
+export function Gateways({ k, w, discovery }: InterfaceForm & Pick<Props, 'discovery'>) {
   const { rawLocale } = useI18n();
   const theme = useTheme();
   const disabled = !!k.busy;

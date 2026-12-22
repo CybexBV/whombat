@@ -335,7 +335,12 @@ function DirectoryVisit({
       ) : (action?.kind === 'hue' || action?.kind === 'resume') && form?.family ? (
         <HomeHueGuide key={choice} here={here} action={action} family={form.family} close={close} />
       ) : action?.kind === 'knx' ? (
-        <HomeKnxSetup here={here} discovery={action.discovery} openDevice={openDevice} />
+        <HomeKnxSetup
+          here={here}
+          discovery={action.discovery}
+          openDevice={openDevice}
+          toTop={() => scroll.view.current?.scrollTo({ y: 0, animated: false })}
+        />
       ) : action?.kind === 'device' ? (
         <DeviceSetup here={here} action={action} o={o} close={close} />
       ) : action?.kind === 'sources' ? (

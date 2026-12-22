@@ -331,6 +331,29 @@ export function pickKnxAddress(
   return editKnxKey(draft, index, at, patch);
 }
 
+/** What to do at the wall for this field. */
+export function knxFindAdvice({ at, field }: KnxAddressField, w: KnxDevicesWords): string {
+  if (typeof at === 'number') return w.find.key;
+  if (field === 'feedback') return w.find.feedback;
+  return at === 'move' || at === 'stop' ? w.find[at] : w.find.command;
+}
+
+/** “Position · Reports on” */
+export function knxFieldName(
+  draft: KnxDevicesDraft | null,
+  { index, at, field }: KnxAddressField,
+  w: KnxDevicesWords,
+): string {
+  const key = typeof at === 'number' && draft?.rows[index]?.keys.find((k) => k.key === at)?.name;
+  const part = typeof at === 'string' ? w.point[at] : key;
+  return [part, field === 'address' ? w.form.address : w.form[field]].filter(Boolean).join(' · ');
+}
+
+/** The DPTs a key of this sort can say; empty when there is no choice. */
+export function knxKeyTypes(sends: KnxSends): readonly string[] {
+  return sends === 'blind' || sends === 'scene' ? KEY_TYPES[sends] : [];
+}
+
 /* The check ------------------------------------------------------------------------------------------------------- */
 
 /** What else uses an address, as far as this app can see. The box also knows patterns and checks again. */

@@ -22,6 +22,7 @@ import type { KnxSetupWords } from './knxSetup';
 import { fillWords } from './words';
 
 export type {
+  KnxDeviceDraft,
   KnxHeard,
   KnxKeyDraft,
   KnxMappedDevice,

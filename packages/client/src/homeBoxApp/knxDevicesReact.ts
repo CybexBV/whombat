@@ -8,7 +8,7 @@ import {
   type KnxHeard,
   type KnxPoint,
 } from '@whombat/home-api/v2';
-import { useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { QUERY_ROOT } from '../query/keys';
 import { type HomeAppApi, homeAppError } from './api';
 import type { HomeConnection, HomeConnectionState } from './connection';
@@ -639,3 +639,15 @@ export function useKnxDevices(here: KnxSetupHome | null) {
 }
 
 export type KnxDevices = ReturnType<typeof useKnxDevices>;
+
+/** Seconds left on this device's clock; ticks only while something counts down. */
+export function useKnxSecondsLeft(until: number | null): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (until === null) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [until]);
+  return until === null ? 0 : Math.max(0, Math.ceil((until - now) / 1000));
+}

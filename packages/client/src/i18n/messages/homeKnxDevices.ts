@@ -70,8 +70,8 @@ export const HOME_KNX_DEVICES_WORDS = treeCatalogs(
       change: 'Change {name}',
       guide:
         'Every part has one or two addresses, like 1/2/3. Copy them from ETS, or press “Use it now” and use the device.',
-      setBy: 'Set by is the address your wall button sends to. Leave it empty and Home only listens.',
-      reportsOn: 'Reports on is the address the device answers on. ETS often calls it status or feedback.',
+      setBy: '“Set by” is the address your wall button sends to.',
+      reportsOn: '“Reports on” is the address the device answers on; ETS often calls it status or feedback.',
       name: 'Name',
       room: 'Room',
       more: 'Add another part',
@@ -195,11 +195,12 @@ export const HOME_KNX_DEVICES_WORDS = treeCatalogs(
     prove: {
       title: 'Next: let Home see it move',
       titleOther: 'Next: let Home see it change',
+      titleDone: 'Next: turn on control',
       feedback: 'Change it by hand, twice. Home must see two different states within five minutes.',
       position: 'Move the blind with its wall button until its position changes.',
       wall: 'Press up, then down, on the wall button. Watch that this blind moves.',
       waiting: 'Home hasn’t seen {points} change yet.',
-      done: 'Home saw it. You can turn on control now.',
+      done: 'Home saw it change.',
       refresh: 'Check again',
       review: 'Review control',
     },
@@ -349,10 +350,9 @@ export const HOME_KNX_DEVICES_WORDS = treeCatalogs(
       change: '{name} wijzigen',
       guide:
         'Elk onderdeel heeft een of twee adressen, zoals 1/2/3. Neem ze over uit ETS, of druk op “Gebruik het nu” en gebruik het apparaat.',
-      setBy:
-        'Wordt bediend via is het adres waar je wandknop naar stuurt. Laat je het leeg, dan luistert Home alleen.',
+      setBy: '“Wordt bediend via” is het adres waar je wandknop naar stuurt.',
       reportsOn:
-        'Meldt op is het adres waarop het apparaat antwoordt. ETS noemt dat vaak status of terugmelding.',
+        '“Meldt op” is het adres waarop het apparaat antwoordt; ETS noemt dat vaak status of terugmelding.',
       name: 'Naam',
       room: 'Kamer',
       more: 'Nog een onderdeel toevoegen',
@@ -480,11 +480,12 @@ export const HOME_KNX_DEVICES_WORDS = treeCatalogs(
     prove: {
       title: 'Nu: laat Home zien dat het beweegt',
       titleOther: 'Nu: laat Home zien dat het verandert',
+      titleDone: 'Nu: zet de bediening aan',
       feedback: 'Verander het twee keer met de hand. Home moet binnen vijf minuten twee standen zien.',
       position: 'Beweeg de zonwering met de wandknop tot de stand verandert.',
       wall: 'Druk op de wandknop op omhoog en daarna op omlaag. Kijk of deze zonwering beweegt.',
       waiting: 'Home heeft {points} nog niet zien veranderen.',
-      done: 'Home heeft het gezien. Je kunt de bediening nu aanzetten.',
+      done: 'Home heeft het zien veranderen.',
       refresh: 'Opnieuw kijken',
       review: 'Bediening controleren',
     },
