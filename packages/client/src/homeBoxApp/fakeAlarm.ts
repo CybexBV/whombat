@@ -7,6 +7,7 @@ import {
   type AlarmAccessRow,
   type AlarmCallName,
   type AlarmLatchRow,
+  type AlarmLiveCallName,
   type AlarmPartitionRow,
   type AlarmRefusal,
   type AlarmRefusalItem,
@@ -39,6 +40,12 @@ type Ticket = {
   expires: number;
   review: string;
 };
+/** Who asks and, where a page has it, by which way in: a wrong code locks only the device it was typed on. */
+export type FakeAlarmViewer = AlarmViewer & { readonly way?: string | undefined };
+const CODE_TRIES = 5;
+const TRIES_WINDOW_MS = 10 * 60_000;
+const LOCK_MS = 5 * 60_000;
+const LOCK_MAX_MS = 60 * 60_000;
 const iso = (ms: number) => new Date(ms).toISOString();
 const hash = (setup: AlarmSetup) => sha256Hex(JSON.stringify(setup));
 const token = () => sha256Hex(randomBytes(32));
@@ -51,17 +58,21 @@ export function createDemoAlarm(
     /** The setup made ready for 2.59: the home's own doors, a buzzer, a shared tablet and duress contacts. */
     ready?: boolean;
     /** Whether the asker sits at a device more people use. */
-    shared?: (viewer: AlarmViewer) => boolean;
+    shared?: (viewer: FakeAlarmViewer) => boolean;
   } = {},
 ) {
-  const shared = options.shared ?? (() => false);
   let saved: Saved | null = null;
+  const shared =
+    options.shared ?? ((v: FakeAlarmViewer) => !!v.way && (saved?.setup.shared ?? []).includes(v.way));
   let previous: Saved | null | undefined;
   let state: AlarmStatusBase | null = null;
   let generation = 0;
   let lastRevision = 0;
   let latchId = 0;
+  /** Refused tries by partition, lock or gate: people hear of them, and nobody is locked out for them. */
   const attempts = new Map<string, number[]>();
+  /** Wrong codes by shared device. */
+  const codes = new Map<string, { wrong: number[]; until: number; locks: number }>();
   const tickets = new Map<string, Ticket>();
   const live = createDemoAlarmLive({
     now,
@@ -72,6 +83,7 @@ export function createDemoAlarm(
 
   function install(setup: AlarmSetup | null, at: string) {
     attempts.clear();
+    codes.clear();
     tickets.clear();
     lastRevision = (state?.revision ?? lastRevision) + 1;
     if (!setup) {
@@ -128,12 +140,6 @@ export function createDemoAlarm(
         s.revision++;
       }
     }
-    for (const target of [...s.partitions, ...s.access]) {
-      if (target.lockedUntil && Date.parse(target.lockedUntil) <= at) {
-        target.lockedUntil = null;
-        s.revision++;
-      }
-    }
     if (s.gaps && saved) {
       const left = s.operation === 'live' ? null : live.left();
       if (left) Object.assign(s.gaps, left);
@@ -161,7 +167,7 @@ export function createDemoAlarm(
       grants: alarmGrantChanges(before, setup),
       clears: {
         latches: state?.latches.length ?? 0,
-        lockouts: state ? [...state.partitions, ...state.access].filter((t) => t.lockedUntil).length : 0,
+        lockouts: lockedWays().length,
         evidence: false,
       },
       armed:
@@ -170,20 +176,16 @@ export function createDemoAlarm(
       expires: null,
     };
     // Counts alone cannot distinguish a new incident from the one the owner saw.
-    const lockouts =
-      state &&
-      [...state.partitions, ...state.access].filter((t) => t.lockedUntil).map((t) => [t.id, t.lockedUntil]);
-    const snapshot = JSON.stringify([preview, state?.latches, lockouts]);
+    const snapshot = JSON.stringify([preview, state?.latches, lockedWays()]);
     return { preview, setup, snapshot };
   }
 
   function denied(s: AlarmStatusBase, target: AlarmPartitionRow | AlarmAccessRow, at: number) {
-    const times = (attempts.get(target.id) ?? []).filter((t) => at - t < 600000);
+    const times = (attempts.get(target.id) ?? []).filter((t) => at - t < TRIES_WINDOW_MS);
     times.push(at);
     attempts.set(target.id, times);
     s.revision++;
-    if (times.length < 3) return;
-    target.lockedUntil = iso(at + 300000);
+    if (times.length !== 3) return;
     const partition = 'partition' in target ? (target.partition ?? s.partitions[0]?.id) : target.id;
     if (!partition) return;
     let latch = s.latches.find((l) => l.kind === 'denied' && l.partition === partition);
@@ -207,6 +209,34 @@ export function createDemoAlarm(
       latch.items.push({ kind: 'partition' in target ? 'access' : 'partition', id: target.id });
   }
 
+  const lockedWays = () => [...codes].filter(([, c]) => c.until > now()).map(([way, c]) => [way, c.until]);
+  const wayOf = (viewer: FakeAlarmViewer) => viewer.way ?? viewer.person;
+
+  /**
+   * Whose code this is, on a device more people use. Five wrong ones in ten minutes lock codes on that device for five
+   * minutes, longer each time, and lock out nothing and nobody else.
+   */
+  function byCode(
+    viewer: FakeAlarmViewer,
+    proof: HomeCallInput<'alarm.disarm'>['proof'],
+    at: number,
+  ): AlarmRefusal | { person: string; duress: boolean } {
+    if (proof?.by !== 'code') return 'code_needed';
+    const was = codes.get(wayOf(viewer)) ?? { wrong: [], until: 0, locks: 0 };
+    if (was.until > at) return 'locked_out';
+    const which = live.check(proof.person, proof.code);
+    if (which) return { person: proof.person, duress: which === 'duress' };
+    const wrong = [...was.wrong.filter((t) => at - t < TRIES_WINDOW_MS), at];
+    const lock = wrong.length >= CODE_TRIES;
+    codes.set(
+      wayOf(viewer),
+      lock
+        ? { wrong: [], until: at + Math.min(LOCK_MAX_MS, LOCK_MS * 2 ** was.locks), locks: was.locks + 1 }
+        : { ...was, wrong },
+    );
+    return 'code_wrong';
+  }
+
   /** Which of the people the alarm warns have a phone that can be reached. */
   function reachOf() {
     const people = (saved?.setup.grants ?? []).filter((g) => present(g.person)).length;
@@ -214,8 +244,9 @@ export function createDemoAlarm(
   }
 
   /** What 2.59 says besides: how each sensor is, what a disarm takes here, and whether a phone can be reached. */
-  function withLiveParts(s: AlarmStatusBase, setup: AlarmSetup, viewer: AlarmViewer, route: HomeRoute) {
+  function withLiveParts(s: AlarmStatusBase, setup: AlarmSetup, viewer: FakeAlarmViewer, route: HomeRoute) {
     const here = shared(viewer);
+    const until = here ? (codes.get(wayOf(viewer))?.until ?? 0) : 0;
     return {
       ...s,
       partitions: s.partitions.map((p) => {
@@ -226,6 +257,7 @@ export function createDemoAlarm(
           ...p,
           proof: here ? ('code' as const) : touch ? ('passkey' as const) : ('none' as const),
           panic: part?.panic ?? ('off' as const),
+          lockedUntil: until > now() ? iso(until) : null,
         };
       }),
       zones: s.zones.map((z) => {
@@ -249,25 +281,7 @@ export function createDemoAlarm(
   const zoneNow = new Map<string, Partial<AlarmStatusBase['zones'][number]>>();
   let reachNow: Partial<NonNullable<AlarmStatusBase['reach']>> = {};
 
-  /** Whether the proof given is what this partition asks here, or the word that refuses it. */
-  function proven(
-    part: { disarmProof?: 'session' | 'away' | 'always' },
-    proof: HomeCallInput<'alarm.disarm'>['proof'],
-    viewer: AlarmViewer,
-    route: HomeRoute,
-  ): AlarmRefusal | { person: string; duress: boolean } {
-    if (shared(viewer)) {
-      if (proof?.by !== 'code') return 'code_needed';
-      const which = live.check(proof.person, proof.code);
-      return which ? { person: proof.person, duress: which === 'duress' } : 'code_wrong';
-    }
-    const touch = part.disarmProof === 'always' || (part.disarmProof === 'away' && route !== 'home_network');
-    // Nobody in the made-up home has a passkey, so a touch never checks out.
-    if (touch) return proof ? 'passkey_failed' : 'passkey_needed';
-    return { person: viewer.person, duress: false };
-  }
-
-  function answer(name: AlarmCallName, data: unknown, viewer: AlarmViewer, route: HomeRoute) {
+  function answer(name: AlarmCallName, data: unknown, viewer: FakeAlarmViewer, route: HomeRoute) {
     const { call, input } = { call: name, input: data } as Request;
     const at = now();
     if (state) refresh(state, at);
@@ -365,7 +379,6 @@ export function createDemoAlarm(
       if (!a || !point) return refuse('unknown_target');
       const release = call === 'alarm.access.release';
       if (release) {
-        if (a.lockedUntil) return refuse('locked_out');
         if (!status.you.access.includes(a.id) || (!home && !a.remoteRelease)) {
           denied(state, a, at);
           return refuse(status.you.access.includes(a.id) ? 'remote_not_allowed' : 'not_granted');
@@ -382,7 +395,28 @@ export function createDemoAlarm(
     const p = state.partitions.find((row) => row.id === input.partition);
     const part = saved.setup.partitions.find((row) => row.id === input.partition);
     if (!p || !part) return refuse('unknown_target');
-    const canDisarm = status.you.disarm.includes(p.id);
+    // On a shared device the code says who it is; the device's own person needs no right.
+    const lowers = call === 'alarm.disarm' || (call === 'alarm.arm' && input.bypass.length > 0);
+    const asks = lowers || call === 'alarm.acknowledge' || call === 'alarm.reset';
+    let coded: { person: string; duress: boolean } | null = null;
+    if (asks && shared(viewer)) {
+      const who = byCode(viewer, input.proof, at);
+      if (typeof who === 'string') return refuse(who);
+      coded = who;
+    }
+    const grant = saved.setup.grants.find((g) => g.person === (coded?.person ?? viewer.person));
+    const canDisarm = !!grant?.disarm.includes(p.id);
+    const by = coded
+      ? { by: 'code' as const, person: coded.person }
+      : { by: 'person' as const, person: viewer.person };
+    // Someone's own phone: the touch the partition asks for. A code never stands in for it there.
+    const touch =
+      !coded && (part.disarmProof === 'always' || (part.disarmProof === 'away' && !home))
+        ? // Nobody in the made-up home has a passkey, so a touch never checks out.
+          input.proof
+          ? ('passkey_failed' as const)
+          : ('passkey_needed' as const)
+        : null;
     const mine = state.latches.filter((l) => l.partition === p.id);
     const open = mine.filter((l) => !l.acknowledgedAt);
     const unacknowledged = (latches: AlarmLatchRow[]) =>
@@ -390,11 +424,12 @@ export function createDemoAlarm(
         'unacknowledged',
         latches.map((l) => ({ kind: 'latch', id: l.id, latch: l.kind })),
       );
-    let by: { by: 'person' | 'code'; person: string } = { by: 'person', person: viewer.person };
     switch (call) {
       case 'alarm.arm': {
         const { mode, bypass } = input;
-        if (!status.you.arm.includes(p.id) || (bypass.length && !canDisarm)) return refuse('not_granted');
+        if (!grant?.arm.includes(p.id) || (lowers && !canDisarm)) return refuse('not_granted');
+        if (lowers && !home && !p.remoteDisarm) return refuse('remote_not_allowed');
+        if (lowers && touch) return refuse(touch);
         if (p.phase !== 'disarmed') return refuse('nothing_to_do');
         if (!p.modes.includes(mode)) return refuse('unknown_target');
         const held = open.filter((l) => l.kind !== 'trouble' && l.kind !== 'denied');
@@ -431,25 +466,15 @@ export function createDemoAlarm(
         break;
       }
       case 'alarm.disarm':
-        if (p.lockedUntil) return refuse('locked_out');
-        if (p.phase !== 'disarmed' && shared(viewer)) {
-          // On a shared device the code says who it is; the device's own person needs no right.
-          const who = proven(part, input.proof, viewer, route);
-          if (typeof who === 'string') return refuse(who);
-          if (!saved.setup.grants.some((g) => g.person === who.person && g.disarm.includes(p.id)))
-            return refuse('code_wrong');
-          by = { by: 'code', person: who.person };
-          // Told to others alone, and only in the log: nothing here or in `alarm` differs.
-          if (who.duress) live.note({ what: 'duress', partition: p.id, ...by });
-        } else if (!canDisarm || (!home && !p.remoteDisarm)) {
+        if (!canDisarm || (!home && !p.remoteDisarm)) {
           denied(state, p, at);
           return refuse(canDisarm ? 'remote_not_allowed' : 'not_granted');
-        } else if (p.phase !== 'disarmed') {
-          const who = proven(part, input.proof, viewer, route);
-          if (typeof who === 'string') return refuse(who);
         }
         if (p.phase === 'disarmed') return refuse('nothing_to_do');
         if (p.phase === 'fault' && viewer.role === 'member') return refuse('owner_only');
+        if (touch) return refuse(touch);
+        // Told to others alone, and only in the log: nothing here or in `alarm` differs.
+        if (coded?.duress) live.note({ what: 'duress', partition: p.id, ...by });
         p.phase = 'disarmed';
         p.since = state.checked;
         p.mode = null;
@@ -480,6 +505,8 @@ export function createDemoAlarm(
       'alarm.acknowledge': 'acknowledged',
       'alarm.reset': 'reset',
     } as const;
+    // Only a code that was right and had the right starts the device's count over.
+    if (coded) codes.delete(wayOf(viewer));
     live.note({ what: said[call], partition: p.id, ...by });
     return { status: 'done', revision: ++state.revision };
   }
@@ -487,6 +514,13 @@ export function createDemoAlarm(
     answer,
     /** The 2.59 calls (`fakeAlarmLive.ts`). */
     answerLive: live.answer,
+    /** Either of them. */
+    reply: (
+      call: AlarmCallName | AlarmLiveCallName,
+      data: unknown,
+      viewer: FakeAlarmViewer,
+      route: HomeRoute,
+    ) => (isAlarmCall(call) ? answer(call, data, viewer, route) : live.answer(call, data, viewer, route)),
     /** A code in place, so a shared tablet can be tried. */
     giveCode: live.giveCode,
     /**

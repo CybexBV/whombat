@@ -278,6 +278,8 @@ export interface HomeAlarmStepView {
 export interface HomeAlarmStepsView {
   /** Live since then; null while it rehearses. */
   live: string | null;
+  /** Live, but not as it was checked: which steps opened again shows in the list. */
+  drifted: string | null;
   /** “3 steps left”; null when none is. */
   left: string | null;
   steps: readonly HomeAlarmStepView[];
@@ -318,7 +320,8 @@ export interface HomeAlarmStepsView {
 export const HOME_ALARM_HANDBACK_MS = 60_000;
 
 /**
- * What the card says to the owner about a real alarm while it only rehearses, or null. While this version of Home can't
+ * What the card says to the owner about a real alarm while it only rehearses, or once it is live and no longer as it was
+ * checked; else null. While this version of Home can't
  * be one, it says so and never asks to turn it on; the steps can still be taken.
  */
 export function homeAlarmStepsNote(
@@ -327,9 +330,11 @@ export function homeAlarmStepsNote(
   o: HomeViewOptions,
 ): string | null {
   if (access.view !== 'shown' || !access.more || access.role !== 'owner') return null;
-  if (s.operation !== 'shadow' || !s.gaps) return null;
+  if (s.operation === 'off' || !s.gaps) return null;
   const w = homeAlarmLiveWords(o.locale);
   const need = s.needed.find((n) => n.need === 'steps');
+  // Live, a step opens again when something changed since: a replaced sensor, a phone that can't be reached.
+  if (s.operation === 'live') return need ? w.steps.drifted : null;
   const left = need?.need === 'steps' ? need.left : 0;
   const count = left ? w.steps.left(left, { count: String(left) }) : null;
   const shut = s.gaps.missing.some((g) => g === 'release_not_cleared' || g === 'outputs_disconnected');
@@ -375,6 +380,7 @@ export function homeAlarmStepsView(
   const from = c.handback.since ? Date.parse(c.handback.since) + HOME_ALARM_HANDBACK_MS : null;
   return {
     live: c.operation === 'live' && c.enable.at ? fillWords(w.isLive, { time: when(c.enable.at) }) : null,
+    drifted: c.operation === 'live' && left.length ? w.steps.drifted : null,
     left: left.length ? w.steps.left(left.length, { count: String(left.length) }) : null,
     steps,
     at: can?.id ?? steps.find((s) => s.state !== 'done')?.id ?? 'enable',
@@ -396,9 +402,9 @@ export function homeAlarmStepsView(
       sent: c.alerts.sentAt ? fillWords(w.alerts.sent, { time: when(c.alerts.sentAt) }) : null,
       people: c.alerts.people.map((p) => {
         const name = names.person(p.person) ?? alarmWords(o.locale).setup.rights.gone;
-        // Who opened it was reached, whatever Home says about their phone now.
-        const state = p.opened ? 'opened' : p.reach === 'yes' ? 'waiting' : 'cannot';
-        const text = p.opened ? w.alerts.opened : p.reach === 'yes' ? w.alerts.waiting : w.alerts[p.reach];
+        // Someone who muted the alarm or lost their phone since can't be warned now, whatever they opened before.
+        const state = p.reach !== 'yes' ? 'cannot' : p.opened ? 'opened' : 'waiting';
+        const text = p.reach !== 'yes' ? w.alerts[p.reach] : p.opened ? w.alerts.opened : w.alerts.waiting;
         return {
           person: p.person,
           state,
@@ -442,6 +448,17 @@ export function homeAlarmStepRefusal(
   o: HomeViewOptions,
 ): string {
   return homeAlarmLiveWords(o.locale).evidence[why];
+}
+
+/** The pad's button: what the code is for. A rehearsal is started and ended, never turned on or off. */
+export function homeAlarmPadText(
+  kind: 'arm' | 'disarm' | 'acknowledge' | 'reset',
+  live: boolean,
+  o: HomeViewOptions,
+): string {
+  const w = homeAlarmLiveWords(o.locale);
+  if (kind === 'acknowledge' || kind === 'reset') return alarmWords(o.locale).act[kind];
+  return live ? (kind === 'arm' ? w.proof.goArm : w.proof.go) : w.rehearse.act[kind];
 }
 
 /** What the owner agrees to, each on its own. */
@@ -499,7 +516,14 @@ export function homeAlarmLogLines(
       ];
     const item = r.item ? (names.item(r.item.kind, r.item.id) ?? r.item.id) : null;
     const partition = r.partition ? (names.item('partition', r.partition) ?? r.partition) : null;
-    const text = fillWords(w.logs[r.what], { name: item ?? partition ?? alarmWords(o.locale).title });
+    // What only a rehearsal did guarded nothing and warned nobody, and reads so.
+    const rehearsed: string | undefined =
+      r.why === 'rehearsal'
+        ? (w.rehearse.logs as Partial<Record<AlarmLogRow['what'], string>>)[r.what]
+        : undefined;
+    const text = fillWords(rehearsed ?? w.logs[r.what], {
+      name: item ?? partition ?? alarmWords(o.locale).title,
+    });
     const person = r.person ? names.person(r.person) : null;
     const by =
       r.by === 'alarm' || r.by === 'rule'
@@ -507,6 +531,6 @@ export function homeAlarmLogLines(
         : person
           ? fillWords(w.by[r.by], { name: person })
           : w.by.gone;
-    return [{ key, time, text, detail: by, loud: LOUD.has(r.what) }];
+    return [{ key, time, text, detail: by, loud: !rehearsed && LOUD.has(r.what) }];
   });
 }

@@ -424,6 +424,7 @@ export function HomeAlarm({
           <View testID="alarm-steps" style={{ paddingTop: 8 }}>
             <HouseholdNoticeView
               icon={ShieldAlert}
+              {...(held.operation === 'live' && { tone: 'warn' as const })}
               text={steps}
               action={
                 access.setup && onSetup ? { label: wl.steps.see, icon: Settings, onPress: onSetup } : null
@@ -530,7 +531,13 @@ export function HomeAlarm({
       />
       {more ? (
         <>
-          <CodePad place={place} acting={acting} sending={req.sending} o={o} />
+          <CodePad
+            place={place}
+            acting={acting}
+            live={held.operation === 'live'}
+            sending={req.sending}
+            o={o}
+          />
           <PanicSheet
             place={place}
             p={
@@ -589,6 +596,8 @@ function ArmSheet({
   const missing = tried && choice && !choice.ok ? choice.missing : [];
   const max = row?.maxBypass ?? 0;
   const wl = homeAlarmLiveWords(o.locale);
+  // From 2.59 (`mine` comes with it) a rehearsal is started, never armed.
+  const rehearse = status.operation !== 'live' && status.mine !== undefined ? wl.rehearse : null;
   const look = shown ? homeAlarmUnconfirmed(status, shown.id, draft.mode, draft.bypass) : [];
   const problem = (text: string, testID: string) => (
     <View accessibilityRole="alert" testID={testID}>
@@ -601,15 +610,15 @@ function ArmSheet({
     <HouseholdSheet
       visible={partition !== null}
       icon={Shield}
-      title={shown ? fillWords(w.arm.title, { name: shown.name }) : ''}
-      sub={status.operation === 'live' ? wl.arm.note : w.arm.rehearsal}
+      title={shown ? fillWords(rehearse?.title ?? w.arm.title, { name: shown.name }) : ''}
+      sub={status.operation === 'live' ? wl.arm.note : (rehearse?.note ?? w.arm.rehearsal)}
       close={w.arm.cancel}
       onClose={onClose}
       actions={
         <>
           <HouseholdButton label={w.arm.cancel} grow onPress={onClose} />
           <HouseholdButton
-            label={sending ? w.act.sending : w.arm.send}
+            label={sending ? w.act.sending : (rehearse?.act.arm ?? w.arm.send)}
             kind="primary"
             grow
             busy={sending}

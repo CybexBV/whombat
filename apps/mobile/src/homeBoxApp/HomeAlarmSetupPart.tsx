@@ -34,6 +34,7 @@ import {
   homeAlarmFitText,
   homeAlarmGrantRemove,
   homeAlarmGrantSet,
+  homeAlarmGuardsOn,
   homeAlarmLiveWords,
   homeAlarmPartitionSet,
   homeAlarmPreviewView,
@@ -217,7 +218,10 @@ function AlarmSetupPart({
   const names = useMemo(() => new Map(list.map((p) => [p.person, p.name])), [list]);
   const saved = read.setup?.setup ?? null;
   const current = draft ?? saved;
-  const view = useMemo(() => (current ? homeAlarmSetupView(current, list, o) : null), [current, list, o]);
+  const view = useMemo(
+    () => (current ? homeAlarmSetupView(current, list, o, more) : null),
+    [current, list, o, more],
+  );
   const held = change.state.status === 'preview' ? change.state : null;
   const spot = useAlarmFormPlace(scroll, held ? 'review' : open ? JSON.stringify(open) : null);
   if (!shown) return null;
@@ -230,7 +234,8 @@ function AlarmSetupPart({
   const busy = change.sending || !access.connected;
   const edit = (next: HomeAlarmDraft | null) => {
     change.dismiss();
-    setDraft(next);
+    // After the siren every partition guards on: no app sends anything else any more.
+    setDraft(next && more ? homeAlarmGuardsOn(next) : next);
   };
   const openForm = (next: Open) => {
     spot.from(backTo(next));
@@ -887,7 +892,7 @@ function PartitionForm({
         onChange={(on) => onEdit(homeAlarmPartitionSet(draft, p.id, { remoteDisarm: on }))}
       />
       {live ? <PartitionLive id={p.id} current={draft} onEdit={onEdit} locale={live.locale} /> : null}
-      <PartitionMore id={p.id} current={draft} w={w} onEdit={onEdit} />
+      <PartitionMore id={p.id} current={draft} w={w} guardsOn={live !== null} onEdit={onEdit} />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
         <Button label={ws.done} onPress={onClose} />
         <Button

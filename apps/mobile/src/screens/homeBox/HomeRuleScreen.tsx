@@ -51,6 +51,7 @@ import { HomePauseCard, useHomeControls, WaitMark } from './controls';
 import { HomeRuleLighting } from './HomeLightingRepair';
 import { HomeRuleMedia } from './HomeMediaGrant';
 import { HomeRuleBurstCard } from './HomeRuleBurst';
+import { AlarmRuleWaits } from './HomeRuleEditorAlarm';
 import { HomeRuleReuse } from './HomeRuleReuse';
 import { HomeRuleSkipped, HomeRuleWorkshop, HomeRunDeliveries, homeWorkshopHere } from './HomeWorkshop';
 import { HomeRuleOperationsCard, HomeSwitchReviewSheet } from './operationReview';
@@ -192,6 +193,7 @@ export function HomeRuleScreen({ navigation, route }: Props) {
                 />
               ) : null
             }
+            alarm={<AlarmRuleWaits app={app} minor={rules?.minor ?? 0} body={data.body} locale={rawLocale} />}
             lighting={
               <HomeRuleLighting
                 key={`lighting:${rules.scope.box}:${rules.scope.state.phase === 'open' ? rules.scope.state.you.person : ''}:${rule}`}
@@ -298,6 +300,7 @@ function RulePage({
   onShowAll,
   pauseCard,
   operations,
+  alarm,
   lighting,
   media,
   reuse,
@@ -327,6 +330,8 @@ function RulePage({
   pauseCard: ReactNode;
   /** What it sends and the approval it holds (Home API 2.28). */
   operations: (burstEffect: string | null) => ReactNode;
+  /** That it waits while the alarm it uses only rehearses (Home API 2.59). */
+  alarm?: ReactNode;
   /** What Home reads in a lighting routine, and its repair (Home API 2.32). */
   lighting?: ReactNode;
   /** Its player and screen steps as the Home box reviews them, and their grant (Home API 2.35). */
@@ -520,6 +525,7 @@ function RulePage({
         ) : null}
       </HomeCard>
       {asking.failed ? <HomeRuleNote text={w.agent.failed} /> : null}
+      {alarm}
       {checkLine ? (
         <Touchable
           accessibilityRole="link"

@@ -26,6 +26,28 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       triggered: 'Going off',
       fault: 'In fault',
     },
+    /** The alarm while it only rehearses: never that it is “on”, as nothing is guarded then. */
+    rehearse: {
+      title: 'Start the rehearsal · {name}',
+      note: 'The alarm works out what it would do. Nothing is guarded, nothing sounds and nobody is alerted.',
+      phases: {
+        disarmed: 'No rehearsal runs',
+        exit: 'Rehearsal starts',
+        armed: 'Rehearsal runs',
+        entry: 'Rehearsal: someone must end it',
+        triggered: 'Rehearsal: it would go off now',
+        fault: 'In fault',
+      },
+      act: { arm: 'Start the rehearsal', disarm: 'End the rehearsal' },
+      done: { arm: '{name}: the rehearsal started.', disarm: '{name}: the rehearsal ended.' },
+      logs: {
+        armed: 'Rehearsal started: {name}',
+        disarmed: 'Rehearsal ended: {name}',
+        entry: 'Rehearsal waited for someone to end it: {name}',
+        triggered: 'Rehearsal would have gone off: {name}',
+        panic: 'Help rehearsed: {name}',
+      },
+    },
     lead: {
       off: 'The alarm is switched off. It watches nothing.',
       live: 'This is a real alarm: sirens sound and people get messages. It isn’t a certified one.',
@@ -63,7 +85,7 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       code: 'Your alarm code',
       wrong: 'That didn’t work. Try again.',
       locked: 'Too many tries on this device. Use your own phone, or wait until {time}.',
-      lockedSoon: 'Too many tries on this device. Use your own phone, or wait five minutes.',
+      lockedSoon: 'Too many tries on this device. Use your own phone, or try again later.',
       noPasskey:
         'You have no passkey for this home yet. Add one in your account, or use a device that has one.',
       cancelled: 'The passkey wasn’t confirmed, so nothing changed.',
@@ -141,6 +163,7 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       open: 'Steps to a real alarm',
       see: 'See the steps',
       allDone: 'Every step is done. You can turn the alarm on for real.',
+      drifted: 'The alarm guards, but not as you checked it. Look at the steps.',
       rehearses:
         'Until the last step this alarm only rehearses: no siren sounds and nobody is alerted. It doesn’t protect your home.',
       states: { done: 'Done', todo: 'To do', failed: 'Didn’t work', blocked: 'Not yet' },
@@ -178,7 +201,7 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       opened: '{name} opened it at {time}',
       no_phone: '{name} has no phone set up for messages',
       muted: '{name} turned alarm messages off',
-      line: 'Everyone the alarm warns gets one message, marked as a test. It counts once they open it.',
+      line: 'Everyone the alarm warns gets one message, marked as a test. Each part needs two people who can be reached and opened it, or one and a siren.',
       again: 'Send another test',
       sent: 'Sent at {time}',
       nobody: 'The setup warns nobody yet. Choose who hears of incidents.',
@@ -304,6 +327,7 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       armNote:
         'Works only in modes the owner opened to automations in the alarm setup, and never from who is home. If a door is open the alarm stays off, and its people get a message.',
       neverOff: 'No automation turns the alarm off.',
+      waits: 'This routine waits until the alarm is real.',
       when: {
         disarmed: 'The alarm turns off',
         exit: 'The alarm is being turned on',
@@ -332,14 +356,18 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       other_writer: 'Something else switched the siren',
     },
     findings: {
-      only_extra: '{name} is watched by extra sensors only.',
+      only_extra: 'In at least one way of turning it on, only extra sensors watch {name}.',
       not_supervised: '{name} never says it is still there. Set how long it may be quiet.',
       silence_too_long: '{name} may be quiet for too long.',
       output_third_party: '{name} works through a connector or a cloud. A siren must work without them.',
       output_no_feedback: 'Home can’t tell whether {name} sounds.',
+      output_no_cutoff:
+        '{name} can’t stop by itself. If Home stops, it would sound on. Choose a switch with a timer of its own.',
       old_door: 'Pick {name} from your home’s locks and gates.',
       entry_too_short: '{name} gives you less than 15 seconds to turn the alarm off.',
       one_disarmer: 'Only {name} can turn the alarm off, on one phone. Add someone, or set a code.',
+      too_few_warned:
+        'Only one person of {name} can be warned by phone, and it has no siren. Add someone or a siren.',
       grants_gone: '{name} left or got another role. Review the rights.',
       control_paused: 'Control is paused.',
       moving_in: 'Home doesn’t control your house yet.',
@@ -366,6 +394,7 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       too_soon: 'Wait at least a minute before you answer.',
       unknown_target: 'That siren isn’t in the setup.',
       link_off: 'The Home box’s own Link is off, so no message can go out.',
+      not_confirmed: 'Home didn’t see the siren go on, so this test doesn’t count. Try again.',
       steps: 'Not every step is done yet.',
       passkey_needed: 'Confirm with your passkey.',
       passkey_failed: 'The passkey didn’t work. Try again.',
@@ -436,6 +465,27 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       triggered: 'Gaat af',
       fault: 'In storing',
     },
+    rehearse: {
+      title: 'Start de oefening · {name}',
+      note: 'Het alarm rekent uit wat het zou doen. Er wordt niets bewaakt, er klinkt niets en niemand krijgt bericht.',
+      phases: {
+        disarmed: 'Er loopt geen oefening',
+        exit: 'De oefening begint',
+        armed: 'De oefening loopt',
+        entry: 'Oefening: iemand moet hem stoppen',
+        triggered: 'Oefening: het zou nu afgaan',
+        fault: 'In storing',
+      },
+      act: { arm: 'Start de oefening', disarm: 'Stop de oefening' },
+      done: { arm: '{name}: de oefening is begonnen.', disarm: '{name}: de oefening is gestopt.' },
+      logs: {
+        armed: 'Oefening begonnen: {name}',
+        disarmed: 'Oefening gestopt: {name}',
+        entry: 'Oefening wachtte tot iemand hem stopte: {name}',
+        triggered: 'Oefening zou zijn afgegaan: {name}',
+        panic: 'Hulp geoefend: {name}',
+      },
+    },
     lead: {
       off: 'Het alarm staat uit. Het bewaakt niets.',
       live: 'Dit is een echt alarm: sirenes klinken en mensen krijgen bericht. Het is geen gecertificeerd alarm.',
@@ -473,7 +523,8 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       code: 'Je alarmcode',
       wrong: 'Dat klopte niet. Probeer het nog eens.',
       locked: 'Te vaak geprobeerd op dit apparaat. Gebruik je eigen telefoon of wacht tot {time}.',
-      lockedSoon: 'Te vaak geprobeerd op dit apparaat. Gebruik je eigen telefoon of wacht vijf minuten.',
+      lockedSoon:
+        'Te vaak geprobeerd op dit apparaat. Gebruik je eigen telefoon of probeer het later opnieuw.',
       noPasskey:
         'Je hebt nog geen passkey voor dit huis. Voeg er een toe in je account of gebruik een apparaat dat er een heeft.',
       cancelled: 'De passkey is niet bevestigd, dus er is niets veranderd.',
@@ -551,6 +602,7 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       open: 'Stappen naar een echt alarm',
       see: 'Bekijk de stappen',
       allDone: 'Elke stap is klaar. Je kunt het alarm echt aanzetten.',
+      drifted: 'Het alarm bewaakt, maar niet zoals je het controleerde. Bekijk de stappen.',
       rehearses:
         'Tot de laatste stap oefent dit alarm alleen: er klinkt geen sirene en niemand krijgt bericht. Het beschermt je huis niet.',
       states: { done: 'Klaar', todo: 'Te doen', failed: 'Lukte niet', blocked: 'Nog niet' },
@@ -588,7 +640,7 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       opened: '{name} opende hem om {time}',
       no_phone: '{name} heeft geen telefoon ingesteld voor berichten',
       muted: '{name} heeft alarmberichten uitgezet',
-      line: 'Iedereen die het alarm waarschuwt krijgt één bericht, gemarkeerd als test. Het telt zodra ze het openen.',
+      line: 'Iedereen die het alarm waarschuwt krijgt één bericht, gemarkeerd als test. Elk deel heeft twee mensen nodig die bereikbaar zijn en het openden, of één en een sirene.',
       again: 'Stuur nog een test',
       sent: 'Verstuurd om {time}',
       nobody: 'De instellingen waarschuwen nog niemand. Kies wie over incidenten hoort.',
@@ -715,6 +767,7 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       armNote:
         'Werkt alleen in standen die de eigenaar in de alarminstellingen voor automatiseringen openzette, en nooit door wie er thuis is. Staat er een deur open, dan blijft het alarm uit en krijgen de mensen ervan bericht.',
       neverOff: 'Geen enkele automatisering zet het alarm uit.',
+      waits: 'Deze routine wacht tot het alarm echt werkt.',
       when: {
         disarmed: 'Het alarm gaat uit',
         exit: 'Het alarm wordt aangezet',
@@ -743,15 +796,19 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       other_writer: 'Iets anders schakelde de sirene',
     },
     findings: {
-      only_extra: '{name} wordt alleen door extra sensoren bewaakt.',
+      only_extra: 'Bij minstens één manier van inschakelen bewaken alleen extra sensoren {name}.',
       not_supervised: '{name} laat nooit weten dat hij er nog is. Stel in hoe lang hij stil mag zijn.',
       silence_too_long: '{name} mag te lang stil zijn.',
       output_third_party: '{name} werkt via een koppeling of een cloud. Een sirene moet zonder die kunnen.',
       output_no_feedback: 'Home kan niet zien of {name} klinkt.',
+      output_no_cutoff:
+        '{name} kan niet zelf stoppen. Valt Home uit, dan blijft hij klinken. Kies een schakelaar met een eigen timer.',
       old_door: 'Kies {name} uit de sloten en poorten van je huis.',
       entry_too_short: '{name} geeft je minder dan 15 seconden om het alarm uit te zetten.',
       one_disarmer:
         'Alleen {name} kan het alarm uitzetten, op één telefoon. Voeg iemand toe of stel een code in.',
+      too_few_warned:
+        'Maar één persoon van {name} kan een melding krijgen, en er is geen sirene. Voeg iemand of een sirene toe.',
       grants_gone: '{name} is weg of heeft een andere rol. Kijk de rechten na.',
       control_paused: 'De bediening is gepauzeerd.',
       moving_in: 'Home bedient je huis nog niet.',
@@ -778,6 +835,7 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       too_soon: 'Wacht minstens een minuut voor je antwoordt.',
       unknown_target: 'Die sirene staat niet in de instellingen.',
       link_off: 'De eigen Link van de Home-box staat uit, dus er kan geen bericht uit.',
+      not_confirmed: 'Home zag de sirene niet aangaan, dus deze test telt niet. Probeer het opnieuw.',
       steps: 'Nog niet elke stap is klaar.',
       passkey_needed: 'Bevestig met je passkey.',
       passkey_failed: 'De passkey werkte niet. Probeer het nog eens.',

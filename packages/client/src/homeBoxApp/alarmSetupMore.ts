@@ -49,6 +49,15 @@ function tidy(d: HomeAlarmDraft): HomeAlarmDraft {
   return d;
 }
 
+/**
+ * The draft as it goes to a Home box from 2.59: after the siren every partition guards on, whatever an older setup said.
+ */
+export function homeAlarmGuardsOn(draft: HomeAlarmDraft): HomeAlarmDraft {
+  const d = homeAlarmDraftOf(draft);
+  for (const p of d.partitions) p.afterTrigger = 'rearm';
+  return d;
+}
+
 /* A partition ---------------------------------------------------------------------------------------------------- */
 
 export type HomeAlarmPartitionMoreChange =

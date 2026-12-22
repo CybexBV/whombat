@@ -479,6 +479,7 @@ export function HomeAlarm({
           <Notice
             icon={ShieldAlert}
             data="alarm-steps"
+            tone={held.operation === 'live' ? 'warn' : 'plain'}
             action={access.setup && setupHref ? <More href={setupHref}>{wl.steps.see}</More> : undefined}
           >
             {steps}
@@ -578,7 +579,14 @@ export function HomeAlarm({
       />
       {more ? (
         <>
-          <CodePad place={place} acting={acting} sending={req.sending} returnTo={opener} o={o} />
+          <CodePad
+            place={place}
+            acting={acting}
+            live={held.operation === 'live'}
+            sending={req.sending}
+            returnTo={opener}
+            o={o}
+          />
           <PanicSheet
             place={place}
             p={
@@ -648,12 +656,14 @@ function ArmSheet({
   const missing = tried && choice && !choice.ok ? choice.missing : [];
   const max = row?.maxBypass ?? 0;
   const wl = homeAlarmLiveWords(o.locale);
+  // From 2.59 (`mine` comes with it) a rehearsal is started, never armed.
+  const rehearse = status.operation !== 'live' && status.mine !== undefined ? wl.rehearse : null;
   const look = partition ? homeAlarmUnconfirmed(status, partition.id, draft.mode, draft.bypass) : [];
   return (
     <Sheet
       open={partition !== null}
       onClose={onClose}
-      title={partition ? fillWords(w.arm.title, { name: partition.name }) : ''}
+      title={partition ? fillWords(rehearse?.title ?? w.arm.title, { name: partition.name }) : ''}
       returnTo={returnTo}
       data="alarm-arm"
       actions={
@@ -667,12 +677,14 @@ function ArmSheet({
               if (choice?.ok) onSend(choice.request);
             }}
           >
-            {sending ? w.act.sending : w.arm.send}
+            {sending ? w.act.sending : (rehearse?.act.arm ?? w.arm.send)}
           </Button>
         </>
       }
     >
-      <p className={a.note}>{status.operation === 'live' ? wl.arm.note : w.arm.rehearsal}</p>
+      <p className={a.note}>
+        {status.operation === 'live' ? wl.arm.note : (rehearse?.note ?? w.arm.rehearsal)}
+      </p>
       <fieldset className={a.fields} aria-labelledby={legend}>
         <legend id={legend} className={a.legend}>
           {w.arm.mode}

@@ -8,6 +8,7 @@ import {
   ALARM_PHASES,
   type AlarmMode,
   type AlarmPhase,
+  type RuleBody,
   type RuleDo,
   type RuleIf,
   type RuleWhen,
@@ -48,6 +49,16 @@ export function homeAlarmRuleText(
     what: fill(w.arm, { mode: clientTree(locale, HOME_ALARM_WORDS).modes[part.arm] }),
     name: of,
   });
+}
+
+/**
+ * Whether a routine can't run while the alarm only rehearses: every start of it is on the alarm, or it looks at how the
+ * alarm stands. One that only turns the alarm on, or can start on something else too, still runs.
+ */
+export function homeAlarmRuleWaits(body: RuleBody): boolean {
+  if (body.kind !== 'steps') return false;
+  const looks = (i: RuleIf): boolean => (i.if === 'any' ? i.of.some(looks) : i.if === 'alarm');
+  return (body.when.length > 0 && body.when.every((w) => w.on === 'alarm')) || body.onlyIf.some(looks);
 }
 
 /** The phases a start or a condition may name, in the order an evening goes, with their words. */

@@ -15,6 +15,7 @@ import {
   homeAlarmCountdownText,
   homeAlarmDigits,
   homeAlarmLiveWords,
+  homeAlarmPadText,
   homeAlarmSecondsLeft,
   homeAlarmWords,
   homeAppErrorText,
@@ -170,12 +171,15 @@ const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
 export function CodePad({
   place,
   acting,
+  live,
   sending,
   returnTo,
   o,
 }: {
   place: HomeAlarmPlace;
   acting: ReturnType<typeof useHomeAlarmActing>;
+  /** Whether the alarm is real: a rehearsal is started and ended, never turned on or off. */
+  live: boolean;
   sending: boolean;
   returnTo: RefObject<HTMLElement | null>;
   o: HomeViewOptions;
@@ -197,7 +201,7 @@ export function CodePad({
     setCode('');
     await acting.submit(who.person, typed);
   };
-  const go = acting.pad?.kind === 'arm' ? w.proof.goArm : w.proof.go;
+  const go = acting.pad && 'partition' in acting.pad ? homeAlarmPadText(acting.pad.kind, live, o) : '';
   return (
     <Sheet
       open={open}

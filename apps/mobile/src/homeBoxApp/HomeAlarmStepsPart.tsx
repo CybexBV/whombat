@@ -104,6 +104,11 @@ export function HomeAlarmStepsPart({
           {w.steps.rehearses}
         </Note>
       )}
+      {view?.drifted ? (
+        <Note warn testID="alarm-steps-drifted">
+          {view.drifted}
+        </Note>
+      ) : null}
       {checks.state.status === 'problem' ? (
         <View accessibilityRole="alert" testID="alarm-steps-problem">
           <Note warn>{checks.state.text}</Note>

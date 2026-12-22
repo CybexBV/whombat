@@ -35,6 +35,7 @@ import {
   homeAlarmFitText,
   homeAlarmGrantRemove,
   homeAlarmGrantSet,
+  homeAlarmGuardsOn,
   homeAlarmLiveWords,
   homeAlarmPartitionSet,
   homeAlarmPreviewView,
@@ -168,7 +169,10 @@ export function HomeAlarmSetup({ place, o }: { place: HomeAlarmPlace; o: HomeVie
   const names = useMemo(() => new Map(list.map((p) => [p.person, p.name])), [list]);
   const saved = read.setup?.setup ?? null;
   const current = draft ?? saved;
-  const view = useMemo(() => (current ? homeAlarmSetupView(current, list, o) : null), [current, list, o]);
+  const view = useMemo(
+    () => (current ? homeAlarmSetupView(current, list, o, more) : null),
+    [current, list, o, more],
+  );
   if (!shown) return null;
 
   const changed = homeAlarmDraftChanged(saved, draft);
@@ -180,7 +184,8 @@ export function HomeAlarmSetup({ place, o }: { place: HomeAlarmPlace; o: HomeVie
   // Each edit sets aside what the last change said; a draft held back to the saved setup is no draft.
   const edit = (next: HomeAlarmDraft | null) => {
     change.dismiss();
-    setDraft(next);
+    // After the siren every partition guards on: no app sends anything else any more.
+    setDraft(next && more ? homeAlarmGuardsOn(next) : next);
   };
   const setup = read.setup;
   const operation = setup?.operation ?? 'off';
@@ -787,7 +792,7 @@ function PartitionSheet({
         {ws.remoteDisarm}
       </label>
       {live ? <PartitionLive id={p.id} current={draft} onEdit={onEdit} locale={live.locale} /> : null}
-      <PartitionMore id={p.id} current={draft} w={w} onEdit={onEdit} />
+      <PartitionMore id={p.id} current={draft} w={w} guardsOn={live !== null} onEdit={onEdit} />
     </Sheet>
   );
 }

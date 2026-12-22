@@ -856,8 +856,8 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     if (isMediaCall(call))
       return { ok: true, output: media.answer(call, input, person.person, person.role, who.route) };
     if (isWorkflowCall(call)) return workflows.reply(call, input, person, who, minor);
-    if (isAlarmCall(call)) return { ok: true, output: alarm.answer(call, input, person, who.route) };
-    if (isAlarmLiveCall(call)) return { ok: true, output: alarm.answerLive(call, input, person, who.route) };
+    if (isAlarmCall(call) || isAlarmLiveCall(call))
+      return { ok: true, output: alarm.reply(call, input, { ...person, way: who.way }, who.route) };
     if (isSafetyCall(call)) return { ok: true, output: safety.answer(call, input, person) };
     if (isCameraLiveCall(call))
       return {

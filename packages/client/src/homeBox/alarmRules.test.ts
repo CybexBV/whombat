@@ -1,6 +1,6 @@
 import { ALARM_PHASES, RuleBody } from '@whombat/home-api/v2';
 import { describe, expect, it } from 'vitest';
-import { homeAlarmRulePhases, homeAlarmRuleText } from './alarmRules';
+import { homeAlarmRulePhases, homeAlarmRuleText, homeAlarmRuleWaits } from './alarmRules';
 import {
   homeBlankDo,
   homeBlankIf,
@@ -30,6 +30,18 @@ const body = RuleBody.parse({
 });
 
 describe('the alarm in an automation', () => {
+  it('holds a routine back in a rehearsal only where the alarm is its one start or it looks at it', () => {
+    const rule = (over: Partial<Extract<RuleBody, { kind: 'steps' }>>) =>
+      homeAlarmRuleWaits({ ...body, onlyIf: [], ...over } as RuleBody);
+    const clock = { on: 'time', at: '22:30' } as never;
+    const looks = { if: 'alarm', partition: 'house', is: ['armed'] } as never;
+    expect(rule({})).toBe(true);
+    expect(rule({ when: [clock] })).toBe(false);
+    expect(rule({ when: [...(body as Extract<RuleBody, { kind: 'steps' }>).when, clock] })).toBe(false);
+    expect(rule({ when: [clock], onlyIf: [looks] })).toBe(true);
+    expect(rule({ when: [clock], onlyIf: [{ if: 'any', of: [looks, looks] } as never] })).toBe(true);
+  });
+
   it('is offered from 2.59 only, and never as a way to turn it off', () => {
     const old = homeRuleKinds(58);
     const now = homeRuleKinds(59);

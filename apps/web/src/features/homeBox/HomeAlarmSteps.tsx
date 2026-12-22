@@ -103,10 +103,10 @@ export function HomeAlarmSteps({
       title={view?.released ? w.steps.title : w.steps.open}
       data="alarm-steps"
       extra={
-        view?.live ? (
+        view?.live && !view.drifted ? (
           <Tag tone="sage">{w.tag.on}</Tag>
         ) : view?.left ? (
-          <Tag tone="lilac">{view.left}</Tag>
+          <Tag tone={view.live ? 'amber' : 'lilac'}>{view.left}</Tag>
         ) : undefined
       }
     >
@@ -120,6 +120,11 @@ export function HomeAlarmSteps({
           {w.steps.rehearses}
         </Notice>
       )}
+      {view?.drifted ? (
+        <Notice icon={ShieldAlert} tone="warn" data="alarm-steps-drifted">
+          {view.drifted}
+        </Notice>
+      ) : null}
       {checks.state.status === 'problem' ? (
         <Notice icon={CircleAlert} tone="bad" role="alert" data="alarm-steps-problem">
           {checks.state.text}

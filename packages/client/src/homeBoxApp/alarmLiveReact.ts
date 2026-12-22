@@ -139,7 +139,7 @@ export function useHomeAlarmActing(input: {
 
   const touch = useCallback(async (request: HomeAlarmRequest) => {
     const { api, platform, rpId, locale, status } = latest.current;
-    if (request.kind !== 'disarm' || !api || !status) return;
+    if ((request.kind !== 'disarm' && request.kind !== 'arm') || !api || !status) return;
     if (!platform) return setProblem(touchProblem('none', locale));
     const { revision } = status;
     setTouching(true);
@@ -170,10 +170,13 @@ export function useHomeAlarmActing(input: {
         const { status, send } = latest.current;
         const row =
           'partition' in request ? status?.partitions.find((p) => p.id === request.partition) : null;
-        const leavesOut =
-          request.kind === 'arm' && request.bypass.length > 0 && status?.mine?.shared === true;
-        if ((request.kind === 'disarm' && row?.proof === 'code') || leavesOut) return setPad(request);
-        if (request.kind === 'disarm' && row?.proof === 'passkey') return await touch(request);
+        // Leaving a zone out lowers the same protection as turning it off, so it asks the same: the touch for that.
+        const lowers = request.kind === 'disarm' || (request.kind === 'arm' && request.bypass.length > 0);
+        // A device more people use says nothing of who stands there; someone's own phone never takes a code.
+        const answers = request.kind === 'acknowledge' || request.kind === 'reset';
+        if ((lowers && row?.proof === 'code') || ((lowers || answers) && status?.mine?.shared === true))
+          return setPad(request);
+        if (lowers && row?.proof === 'passkey') return await touch(request);
         const next = await send(request);
         if (next.status !== 'refused') return;
         if (next.why === 'code_needed') setPad(request);
@@ -542,11 +545,14 @@ export function useHomeAlarmLog(
   };
 }
 
-/** The alarm's parts an automation may name (2.59): empty without an alarm, null while they are read or can't be. */
+/**
+ * The alarm's parts an automation may name (2.59), and whether that alarm is real: empty without an alarm, null while they are read or can't
+ * be.
+ */
 export function useHomeAlarmPartitions(
   api: HomeAppApi | null,
   minor: number | null | undefined,
-): readonly { id: string; name: string; modes: readonly AlarmMode[] }[] | null {
+): readonly { id: string; name: string; modes: readonly AlarmMode[]; real: boolean }[] | null {
   const spoken = (minor ?? 0) >= HOME_ALARM_LIVE_MINOR;
   const query = useQuery({
     queryKey: HOME_ALARM_KEY,
@@ -563,7 +569,12 @@ export function useHomeAlarmPartitions(
     () =>
       data
         ? data.status === 'alarm'
-          ? data.partitions.map((p) => ({ id: p.id, name: p.name, modes: p.modes }))
+          ? data.partitions.map((p) => ({
+              id: p.id,
+              name: p.name,
+              modes: p.modes,
+              real: data.operation === 'live',
+            }))
           : []
         : null,
     [data],

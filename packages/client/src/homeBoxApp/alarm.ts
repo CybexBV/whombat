@@ -321,7 +321,10 @@ export function homeAlarmRequestCall(
     case 'secure':
       return { call: 'alarm.access.secure', input: { revision, access: request.access } };
     default:
-      return { call: `alarm.${request.kind}`, input: { revision, partition: request.partition } };
+      return {
+        call: `alarm.${request.kind}`,
+        input: { revision, partition: request.partition, ...(proof && { proof }) },
+      };
   }
 }
 
@@ -487,9 +490,12 @@ function action(
   name: string,
   w: HomeAlarmWords,
   gate = false,
+  /** What it is called in a rehearsal. */
+  own?: string,
 ): HomeAlarmAction {
   const label =
-    kind === 'release'
+    own ??
+    (kind === 'release'
       ? gate
         ? w.act.open
         : w.act.unlock
@@ -497,7 +503,7 @@ function action(
         ? gate
           ? w.act.close
           : w.act.lock
-        : w.act[kind];
+        : w.act[kind]);
   return { kind, label, spoken: fillWords(w.act.of, { action: label, name }) };
 }
 
@@ -541,6 +547,9 @@ export function homeAlarmView(
   const w = homeAlarmWords(o.locale);
   const wl = homeAlarmLiveWords(o.locale);
   const live = s.operation === 'live';
+  const more = access.view === 'shown' && access.more;
+  // From 2.59 a rehearsal is called one in every phase, and in what starts and ends it.
+  const rehearses = more && s.operation === 'shadow' ? wl.rehearse : null;
   const controls = homeAlarmControls(s, access, now);
   const zones = new Map(s.zones.map((z) => [z.id, z]));
   const doors = new Map(s.access.map((a) => [a.id, a]));
@@ -557,7 +566,7 @@ export function homeAlarmView(
       acknowledge: false,
       reset: false,
     };
-    const phaseText = live ? wl.phases[p.phase] : w.phases[p.phase];
+    const phaseText = (live ? wl.phases : (rehearses?.phases ?? w.phases))[p.phase];
     const parts1: string[] = [phaseText];
     if (p.mode) parts1.push(w.modes[p.mode]);
     if (p.phase === 'exit' && p.deadline)
@@ -578,7 +587,7 @@ export function homeAlarmView(
         `${w.partition.bypassed(p.bypassed.length, { count: String(p.bypassed.length) })}: ${list(p.bypassed.map(name), o)}`,
       );
     if (p.lockedUntil && Date.parse(p.lockedUntil) > now)
-      notes.push(fillWords(w.partition.locked, { time: clock(p.lockedUntil, o) }));
+      notes.push(fillWords(more ? wl.proof.locked : w.partition.locked, { time: clock(p.lockedUntil, o) }));
     if (!p.remoteDisarm && s.you.disarm.includes(p.id)) notes.push(w.partition.homeOnly);
     const blockers = p.blocking.map((b): HomeAlarmBlockerView => {
       const door = b.kind === 'access' ? doors.get(b.id) : undefined;
@@ -617,8 +626,8 @@ export function homeAlarmView(
         };
       });
     const actions: HomeAlarmAction[] = [];
-    if (c.arm.length) actions.push(action('arm', p.name, w));
-    if (c.disarm) actions.push(action('disarm', p.name, w));
+    if (c.arm.length) actions.push(action('arm', p.name, w, false, rehearses?.act.arm));
+    if (c.disarm) actions.push(action('disarm', p.name, w, false, rehearses?.act.disarm));
     if (c.acknowledge) actions.push(action('acknowledge', p.name, w));
     if (c.reset) actions.push(action('reset', p.name, w));
     return {
@@ -626,7 +635,8 @@ export function homeAlarmView(
       name: p.name,
       phase: p.phase,
       phaseText,
-      tone: PHASE_TONE[p.phase],
+      // Never the green of a home on guard while it only rehearses.
+      tone: rehearses && p.phase === 'armed' ? 'lilac' : PHASE_TONE[p.phase],
       detail: parts1.join(' · '),
       notes,
       blockers,
@@ -649,7 +659,7 @@ export function homeAlarmView(
             }
           : null,
       proof: p.proof ?? 'none',
-      panic: access.view === 'shown' && access.more && live ? (p.panic ?? 'off') : 'off',
+      panic: more && live ? (p.panic ?? 'off') : 'off',
     };
   });
 
@@ -736,7 +746,6 @@ export function homeAlarmView(
   if (!rights.length) rights.push(w.you.none);
   if (s.access.length) rights.push(w.you.secure);
 
-  const more = access.view === 'shown' && access.more;
   // From 2.59 the steps say what is left, each with what to do about it.
   const gaps =
     s.gaps && !more
@@ -810,8 +819,11 @@ export function homeAlarmDoneText(
     return fillWords(w.done.withheld, { name });
   }
   const name = s?.partitions.find((p) => p.id === request.partition)?.name ?? request.partition;
-  if (s?.operation === 'live' && (request.kind === 'arm' || request.kind === 'disarm'))
-    return fillWords(homeAlarmLiveWords(o.locale).done[request.kind], { name });
+  const wl = homeAlarmLiveWords(o.locale);
+  // `mine` comes with 2.59: an older Home box keeps its own words for a rehearsal.
+  const own = s?.operation === 'live' ? wl.done : s?.mine !== undefined ? wl.rehearse.done : null;
+  if (own && (request.kind === 'arm' || request.kind === 'disarm'))
+    return fillWords(own[request.kind], { name });
   return fillWords(w.done[request.kind], { name });
 }
 
@@ -1208,6 +1220,8 @@ export function homeAlarmSetupView(
   setup: HomeAlarmDraft,
   people: readonly { readonly person: string; readonly name: string }[],
   o: HomeViewOptions,
+  /** From 2.59 a saved `disarm` guards on like the other: only a person turns the alarm off. */
+  guardsOn = false,
 ): HomeAlarmSetupView {
   const w = homeAlarmWords(o.locale);
   const ws = w.setup;
@@ -1225,12 +1239,13 @@ export function homeAlarmSetupView(
       );
     const settings = [
       [
-        p.afterTrigger === 'rearm' ? wm.rearms : wm.disarms,
+        p.afterTrigger === 'rearm' ? wm.rearms : guardsOn ? null : wm.disarms,
         wm.swingerLine(p.swingerLimit, { count: String(p.swingerLimit) }),
         p.notify.roles.length ? fillWords(wm.alerts, { list: roles(p.notify.roles) }) : null,
       ]
         .filter(Boolean)
         .join(' · '),
+      ...(guardsOn && p.afterTrigger === 'disarm' ? [wm.guardsOn] : []),
       ...(below.length ? [fillWords(wm.belowMin, { list: roles(below) })] : []),
     ];
     return {

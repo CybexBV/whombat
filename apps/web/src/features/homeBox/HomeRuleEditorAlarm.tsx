@@ -9,9 +9,15 @@ import {
   type HomeWhenForm,
   homeAlarmRuleModes,
   homeAlarmRulePhases,
+  homeAlarmRuleWaits,
   homeAlarmRuleWords,
 } from '@whombat/client/home-box';
+import type { HomeAppApi } from '@whombat/client/home-box-app';
+import { useHomeAlarmPartitions } from '@whombat/client/home-box-app/react';
+import { Clock } from 'lucide-react';
 import { cx } from '../../components/cx';
+import { Icon } from '../../components/Icon';
+import styles from './HomeBox.module.css';
 import e from './HomeRuleEditor.module.css';
 import { EditorSelect } from './HomeRuleEditorInputs';
 
@@ -51,6 +57,38 @@ function PartitionSelect({
   );
 }
 
+/** That a routine doesn't start from an alarm that only rehearses; nothing while that isn't known or the alarm is real. */
+function Waits({ choices, locale }: Common) {
+  return choices.alarm?.some((p) => p.real === false) ? (
+    <span className={e.hint} data-home-rule-alarm-waits="">
+      {homeAlarmRuleWords(locale).waits}
+    </span>
+  ) : null;
+}
+
+/** The same on the routine's own page. */
+export function AlarmRuleWaits({
+  app,
+  minor,
+  body,
+  locale,
+}: {
+  app: HomeAppApi | null;
+  minor: number;
+  body: Parameters<typeof homeAlarmRuleWaits>[0];
+  locale: string | null;
+}) {
+  const waits = homeAlarmRuleWaits(body);
+  const alarm = useHomeAlarmPartitions(app, waits ? minor : null);
+  if (!waits || !alarm?.some((p) => !p.real)) return null;
+  return (
+    <p className={styles.shadow} data-home-rule-alarm-waits="">
+      <Icon icon={Clock} size={18} />
+      <span>{homeAlarmRuleWords(locale).waits}</span>
+    </p>
+  );
+}
+
 export function AlarmWhenFields({
   when,
   onChange,
@@ -75,6 +113,7 @@ export function AlarmWhenFields({
           </option>
         ))}
       </EditorSelect>
+      <Waits {...common} />
     </>
   );
 }
@@ -110,6 +149,7 @@ export function AlarmIfFields({
           );
         })}
       </fieldset>
+      <Waits {...common} />
     </>
   );
 }

@@ -10,6 +10,7 @@ import {
   homeAlarmDraftProblems,
   homeAlarmDuressSet,
   homeAlarmGrantRemove,
+  homeAlarmGuardsOn,
   homeAlarmLikelyWords,
   homeAlarmPartitionMore,
   homeAlarmRemove,
@@ -57,6 +58,17 @@ const vibration = row('attic', 'sensor', [
 ]);
 
 describe('the setup’s 2.59 parts', () => {
+  it('guard on after the siren, whatever an older setup said, and say so', () => {
+    expect(OLD.partitions.map((p) => p.afterTrigger)).toContain('disarm');
+    const sent = homeAlarmGuardsOn(OLD);
+    expect(sent.partitions.every((p) => p.afterTrigger === 'rearm')).toBe(true);
+    expect(AlarmSetup.safeParse(sent).success).toBe(true);
+    const said = (guardsOn: boolean) => JSON.stringify(homeAlarmSetupView(OLD, [], o, guardsOn));
+    expect(said(true)).toContain('Only a person turns it off.');
+    expect(said(true)).not.toContain('disarms after');
+    expect(said(false)).toContain('disarms after');
+  });
+
   it('leave a setup without them exactly as it was, also after a change is taken back', () => {
     const way = 'hw_halltabletaaaaaa';
     const there = homeAlarmSharedSet(homeAlarmDuressSet(OLD, ALARM_PEOPLE.joris, true), way, true);

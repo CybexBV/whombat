@@ -193,9 +193,11 @@ it('sets up a fresh disconnected alarm over sealed sessions and keeps each perso
       bypass: ['living_window'],
     };
     expect(await member.call('alarm.arm', arm)).toMatchObject({ why: 'not_granted' });
-    const armed = await link.call('alarm.arm', arm);
+    // Leaving a zone out needs what turning the alarm off needs, so from away it needs the right to do that there.
+    expect(await link.call('alarm.arm', arm)).toMatchObject({ why: 'remote_not_allowed' });
+    const armed = await phone.call('alarm.arm', arm);
     expect(armed.status).toBe('done');
-    expect(await phone.call('alarm.arm', arm)).toMatchObject({ why: 'stale' });
+    expect(await link.call('alarm.arm', arm)).toMatchObject({ why: 'stale' });
     const disarm = { revision: armed.revision, partition: 'house' };
     const remote = await link.call('alarm.disarm', disarm);
     expect(remote).toMatchObject({ why: 'remote_not_allowed' });

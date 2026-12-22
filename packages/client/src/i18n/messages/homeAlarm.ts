@@ -318,6 +318,7 @@ export const HOME_ALARM_WORDS = treeCatalogs(
         roles: { owner: 'Owner', admin: 'Admins', member: 'Members' },
         rearms: 'arms again after the siren time',
         disarms: 'disarms after the siren time',
+        guardsOn: 'After the siren it guards on. Only a person turns it off.',
         swingerLine: { one: 'a zone sounds at most once', other: 'a zone sounds at most {count} times' },
         alerts: 'alerts {list}',
         belowMin: '{list}: below the lowest role, so they hear nothing.',
@@ -800,6 +801,7 @@ export const HOME_ALARM_WORDS = treeCatalogs(
         roles: { owner: 'Eigenaar', admin: 'Beheerders', member: 'Leden' },
         rearms: 'schakelt na de sirenetijd opnieuw in',
         disarms: 'schakelt na de sirenetijd uit',
+        guardsOn: 'Na de sirene bewaakt het verder. Alleen een mens zet het uit.',
         swingerLine: {
           one: 'een zone gaat hooguit één keer af',
           other: 'een zone gaat hooguit {count} keer af',

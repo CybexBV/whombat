@@ -4,6 +4,7 @@
  */
 import { sha256Hex } from '@whombat/core/audit';
 import {
+  ALARM_FINDINGS,
   ALARM_LIVE_CALL_SPECS,
   ALARM_SENSORS_MAX,
   ALARM_TRANSFER_GAPS,
@@ -16,12 +17,12 @@ import {
   type AlarmLogRow,
   type AlarmSetup,
   type AlarmStatusBase,
-  type AlarmViewer,
   alarmCodeWeak,
   type HomeCallInput,
   type HomeCallName,
   type HomeRoute,
 } from '@whombat/home-api/v2';
+import type { FakeAlarmViewer } from './fakeAlarm';
 import { DEMO_ALARM_SENSORS } from './fakeAlarmEquipment';
 
 export function isAlarmLiveCall(call: HomeCallName): call is AlarmLiveCallName {
@@ -52,7 +53,7 @@ export function createDemoAlarmLive(options: {
   now: () => number;
   held: () => { saved: FakeAlarmHeld | null; state: AlarmStatusBase | null };
   /** Whether this session's device is one more people use. */
-  shared: (viewer: AlarmViewer) => boolean;
+  shared: (viewer: FakeAlarmViewer) => boolean;
   /** How many people's phones a warning goes to now. */
   reached: () => number;
 }) {
@@ -71,14 +72,16 @@ export function createDemoAlarmLive(options: {
   let digest: string | null = null;
   const hash = (code: string) => sha256Hex(`made-up:${code}`);
 
+  const REHEARSED: readonly AlarmLogRow['what'][] = ['armed', 'disarmed', 'entry', 'triggered', 'panic'];
   function note(row: Partial<AlarmLogRow> & Pick<AlarmLogRow, 'what'>) {
+    const rehearsal = held().state?.operation === 'shadow' && REHEARSED.includes(row.what);
     log.unshift({
       at: iso(now()),
       partition: null,
       item: null,
       by: 'person',
       person: null,
-      why: null,
+      why: rehearsal ? 'rehearsal' : null,
       until: null,
       ...row,
     });
@@ -94,6 +97,15 @@ export function createDemoAlarmLive(options: {
     handback = null;
   }
 
+  const siren = (setup: AlarmSetup, partition: string) =>
+    setup.sirens.some((r) => r.partitions.includes(partition));
+  /** Everyone with a right hears of the made-up alarm; the third has no phone set up. */
+  const warned = (setup: AlarmSetup) =>
+    setup.grants.map((g, i) => ({
+      person: g.person,
+      reach: i === 2 ? ('no_phone' as const) : ('yes' as const),
+    }));
+
   function findings(setup: AlarmSetup): AlarmFinding[] {
     const out: AlarmFinding[] = [];
     for (const a of setup.access)
@@ -102,8 +114,11 @@ export function createDemoAlarmLive(options: {
     const only = disarmers.length === 1 ? disarmers[0] : null;
     if (only && !codes.has(only.person)) out.push({ code: 'one_disarmer', item: null, person: only.person });
     for (const p of setup.partitions) {
-      if (!setup.sirens.some((r) => r.partitions.includes(p.id)))
-        out.push({ code: 'no_siren', item: { kind: 'partition', id: p.id }, person: null });
+      if (siren(setup, p.id)) continue;
+      const item = { kind: 'partition' as const, id: p.id };
+      if (warned(setup).filter((w) => w.reach === 'yes').length < 2)
+        out.push({ code: 'too_few_warned', item, person: null });
+      out.push({ code: 'no_siren', item, person: null });
     }
     for (const z of setup.zones)
       if (!z.tamper && z.input.sense !== 'on')
@@ -128,21 +143,21 @@ export function createDemoAlarmLive(options: {
       if (at >= walk.until || steps > s.setup.zones.length) walk = null;
     }
     const found = findings(s.setup);
-    const stops = found.some((f) => ['old_door', 'one_disarmer'].includes(f.code));
+    const stops = found.some((f) => ALARM_FINDINGS[f.code] === 'stop');
     const zones = s.setup.zones.map((z) => ({
       id: z.id,
       active: walked.get(z.id)?.active ?? null,
       clear: walked.get(z.id)?.clear ?? null,
       tamper: z.tamper ? ('todo' as const) : ('none' as const),
     }));
-    const warned = s.setup.grants.map((g) => g.person);
     const opened = (i: number) =>
       alerts && i === 0 && at >= alerts.at + OPENED_MS ? iso(alerts.at + OPENED_MS) : null;
-    const people = warned.map((person, i) => ({
-      person,
-      opened: opened(i),
-      reach: i === 2 ? ('no_phone' as const) : ('yes' as const),
-    }));
+    const people = warned(s.setup).map((p, i) => ({ ...p, opened: opened(i) }));
+    const told = people.filter((p) => p.opened).length;
+    // Each of them can be reached now and opened it: two for every part, or one where a siren sounds too.
+    const enough =
+      people.every((p) => p.opened && p.reach === 'yes') &&
+      s.setup.partitions.every((p) => told >= 2 || (told === 1 && siren(s.setup, p.id)));
     return {
       status: 'checks',
       revision: s.revision,
@@ -156,7 +171,7 @@ export function createDemoAlarmLive(options: {
         zones,
       },
       alerts: {
-        state: people.length > 0 && people.every((p) => p.opened) ? 'done' : 'todo',
+        state: people.length > 0 && enough ? 'done' : 'todo',
         sentAt: alerts ? iso(alerts.at) : null,
         people,
       },
@@ -173,7 +188,7 @@ export function createDemoAlarmLive(options: {
     };
   }
 
-  function evidence(input: HomeCallInput<'alarm.evidence'>, viewer: AlarmViewer) {
+  function evidence(input: HomeCallInput<'alarm.evidence'>, viewer: FakeAlarmViewer) {
     const { saved, state } = held();
     const refuse = (why: string) => ({ status: 'refused', why, revision: saved?.revision ?? 0 });
     if (!saved || !state) return refuse('no_setup');
@@ -218,7 +233,7 @@ export function createDemoAlarmLive(options: {
     return { status: 'done', checks: checks(saved, state) };
   }
 
-  function setCode(input: HomeCallInput<'alarm.codes.set'>, viewer: AlarmViewer) {
+  function setCode(input: HomeCallInput<'alarm.codes.set'>, viewer: FakeAlarmViewer) {
     const refuse = (why: string) => ({ status: 'refused', why });
     const { saved } = held();
     if (!saved) return refuse('no_setup');
@@ -243,7 +258,12 @@ export function createDemoAlarmLive(options: {
     return { status: 'set' };
   }
 
-  function answer(call: AlarmLiveCallName, data: unknown, viewer: AlarmViewer, route: HomeRoute): unknown {
+  function answer(
+    call: AlarmLiveCallName,
+    data: unknown,
+    viewer: FakeAlarmViewer,
+    route: HomeRoute,
+  ): unknown {
     const { saved, state } = held();
     const local = route !== 'whombat';
     switch (call) {

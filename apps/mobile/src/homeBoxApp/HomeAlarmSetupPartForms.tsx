@@ -456,11 +456,14 @@ export function PartitionMore({
   id,
   current,
   w,
+  guardsOn,
   onEdit,
 }: {
   id: string;
   current: HomeAlarmDraft;
   w: HomeAlarmWords;
+  /** From 2.59 nothing to choose: after the siren it guards on, and only a person turns it off. */
+  guardsOn: boolean;
   onEdit: (draft: HomeAlarmDraft) => void;
 }) {
   const ws = w.setup;
@@ -472,19 +475,25 @@ export function PartitionMore({
   const below = homeAlarmRolesBelow(p.notify);
   return (
     <>
-      <Legend>{wm.afterTrigger}</Legend>
-      <Radios label={wm.afterTrigger}>
-        {(['rearm', 'disarm'] as const).map((t) => (
-          <Pill
-            key={t}
-            label={wm[t]}
-            role="radio"
-            chosen={p.afterTrigger === t}
-            onPress={() => edit({ afterTrigger: t })}
-            testID={`alarm-setup-after-${t}`}
-          />
-        ))}
-      </Radios>
+      {guardsOn ? (
+        <Line testID="alarm-setup-guards-on">{wm.guardsOn}</Line>
+      ) : (
+        <>
+          <Legend>{wm.afterTrigger}</Legend>
+          <Radios label={wm.afterTrigger}>
+            {(['rearm', 'disarm'] as const).map((t) => (
+              <Pill
+                key={t}
+                label={wm[t]}
+                role="radio"
+                chosen={p.afterTrigger === t}
+                onPress={() => edit({ afterTrigger: t })}
+                testID={`alarm-setup-after-${t}`}
+              />
+            ))}
+          </Radios>
+        </>
+      )}
       <WholeField
         label={wm.swinger}
         value={p.swingerLimit}

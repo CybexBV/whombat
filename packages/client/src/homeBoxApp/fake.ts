@@ -526,6 +526,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       member: PEOPLE.teo.person,
     },
   );
+  const alarmAsker = () => ({ person: youPerson, role: role(), way: youWays().find((w) => w.thisOne)?.way });
   const safety = createDemoSafety({
     now: () => now().getTime(),
     people: () => people,
@@ -1301,14 +1302,11 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       if (isAlarmCall(call))
         return answerForMinor(
           call,
-          homeAnswerOutput(call, alarm.answer(call, parsed.data, { person: youPerson, role: role() }, route)),
+          homeAnswerOutput(call, alarm.answer(call, parsed.data, alarmAsker(), route)),
           reportedApi.minor,
         ) as HomeCallOutput<N>;
       if (isAlarmLiveCall(call)) {
-        const told = homeAnswerOutput(
-          call,
-          alarm.answerLive(call, parsed.data, { person: youPerson, role: role() }, route),
-        );
+        const told = homeAnswerOutput(call, alarm.answerLive(call, parsed.data, alarmAsker(), route));
         if (spec.changes !== 'nothing') emit({ kind: 'changed', what: ['alarm'] });
         return told as HomeCallOutput<N>;
       }

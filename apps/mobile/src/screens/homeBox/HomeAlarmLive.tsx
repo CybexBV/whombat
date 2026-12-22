@@ -15,6 +15,7 @@ import {
   homeAlarmCountdownText,
   homeAlarmDigits,
   homeAlarmLiveWords,
+  homeAlarmPadText,
   homeAlarmSecondsLeft,
   homeAlarmWords,
   homeAppErrorText,
@@ -172,11 +173,14 @@ export function AlarmNow({
 export function CodePad({
   place,
   acting,
+  live,
   sending,
   o,
 }: {
   place: HomeAlarmPlace;
   acting: ReturnType<typeof useHomeAlarmActing>;
+  /** Whether the alarm is real: a rehearsal is started and ended, never turned on or off. */
+  live: boolean;
   sending: boolean;
   o: HomeViewOptions;
 }) {
@@ -216,7 +220,13 @@ export function CodePad({
           />
           {who ? (
             <HouseholdButton
-              label={sending ? w.codes.sending : acting.pad?.kind === 'arm' ? w.proof.goArm : w.proof.go}
+              label={
+                sending
+                  ? w.codes.sending
+                  : acting.pad && 'partition' in acting.pad
+                    ? homeAlarmPadText(acting.pad.kind, live, o)
+                    : ''
+              }
               kind="primary"
               grow
               busy={sending}

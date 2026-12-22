@@ -96,6 +96,8 @@ export interface HomeEditorPartition {
   id: string;
   name: string;
   modes: readonly AlarmMode[];
+  /** The alarm is live; false while it only rehearses, when no routine starts from it. */
+  real?: boolean;
 }
 
 /** Where a value is picked: a start reads it, a condition reads it, a step sets it. */
