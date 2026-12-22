@@ -407,6 +407,15 @@
 .on .bulb svg {
   fill: color-mix(in srgb, var(--avatar-ink) 24%, transparent);
 }
+/* A lamp that was asked and hasn't answered: the same dashed edge as a dimmer's waiting knob. */
+.bulb[aria-busy="true"] span {
+  border: 2px dashed var(--ink2);
+  background: var(--sf);
+  color: var(--ink2);
+}
+.lights small:empty {
+  display: none;
+}
 span.bulb {
   pointer-events: none;
 }

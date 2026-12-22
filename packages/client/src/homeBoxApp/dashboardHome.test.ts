@@ -1,6 +1,13 @@
-import type { Overview, RoomCard } from '@whombat/home-api';
+import type { DeviceRow, Overview, RoomCard, RoomPage } from '@whombat/home-api';
 import { describe, expect, it } from 'vitest';
-import { dashHomeGroups, dashLightSummary, dashRoomIcon, dashRoomReadings } from './dashboardHome';
+import {
+  dashHomeGroups,
+  dashLightSummary,
+  dashRoomIcon,
+  dashRoomLamp,
+  dashRoomPageLamp,
+  dashRoomReadings,
+} from './dashboardHome';
 
 const room = (id: string, on: number | null): RoomCard => ({
   id,
@@ -83,5 +90,80 @@ describe('Home’s default dashboard', () => {
         dashRoomIcon,
       ),
     ).toEqual(['kitchen', 'laundry', 'living', 'office', 'bedroom', 'entry', 'other']);
+  });
+});
+
+describe('a room card’s bulb', () => {
+  const value = (id: string, on: boolean, writable = true) => ({
+    id,
+    name: 'Power',
+    reading: { kind: 'on' as const, on },
+    since: null,
+    compare: 'matches' as const,
+    writable,
+    range: { kind: 'on' as const },
+  });
+  const lampRow = (id: string, more: Partial<DeviceRow> = {}): DeviceRow => ({
+    id,
+    name: 'Desk lamp',
+    room: 'study',
+    roomName: 'Study',
+    kind: 'light',
+    maker: 'knx',
+    where: '1/1/30',
+    main: value(`${id}.on`, true),
+    more: [],
+    compare: 'matches',
+    ...more,
+  });
+  const page = (devices: DeviceRow[]): RoomPage => ({
+    room: room('study', 1),
+    floorName: 'Ground floor',
+    tiles: {
+      temperature: null,
+      humidity: null,
+      lights: { on: 1, of: devices.length, since: null },
+      power: null,
+    },
+    groups: devices.length ? [{ group: 'lights', devices }] : [],
+  });
+  const o = { locale: 'en' };
+
+  it('switches the room’s one lamp, named after the lamp and the room', () => {
+    const lamp = dashRoomPageLamp(page([lampRow('desk')]), o);
+    expect(dashRoomLamp({ name: 'Study', lightsOn: 1, lamp })).toEqual({
+      key: 'desk.on',
+      on: true,
+      label: 'Desk lamp, Study',
+      set: { target: { device: 'desk', control: 'on', value: 'desk.on' }, value: false },
+    });
+    // It follows the card's own count, so the bulb and the card never disagree.
+    expect(dashRoomLamp({ name: 'Study', lightsOn: 0, lamp })).toMatchObject({
+      on: false,
+      set: { value: true },
+    });
+  });
+
+  it('switches a lamp that only has a level by that level', () => {
+    const level = {
+      ...value('desk.level', true),
+      reading: { kind: 'number' as const, value: 40, unit: '%' as const },
+      range: { kind: 'number' as const, min: 0, max: 100, step: 1, unit: '%' as const },
+    };
+    const lamp = dashRoomPageLamp(page([lampRow('desk', { main: level })]), o);
+    expect(lamp).toMatchObject({ on: true, level: 40, switch: null });
+    expect(dashRoomLamp({ name: 'Study', lightsOn: 1, lamp })?.set).toMatchObject({
+      target: { value: 'desk.level' },
+      value: 0,
+    });
+  });
+
+  it('is no switch for more lights, an unread room or a lamp that can’t be set from here', () => {
+    expect(dashRoomPageLamp(page([lampRow('desk'), lampRow('shelf')]), o)).toBeNull();
+    expect(dashRoomPageLamp(page([]), o)).toBeNull();
+    expect(dashRoomPageLamp(undefined, o)).toBeNull();
+    const read = dashRoomPageLamp(page([lampRow('desk', { main: value('desk.on', true, false) })]), o);
+    expect(dashRoomLamp({ name: 'Study', lightsOn: 1, lamp: read })).toBeNull();
+    expect(dashRoomLamp({ name: 'Study', lightsOn: 1 })).toBeNull();
   });
 });

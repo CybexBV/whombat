@@ -780,6 +780,7 @@ function LuminousRooms({
     prefetch: ctx.prefetch,
     open: (r) => (r.page ? ctx.open(r.page) : luminous.openRoom(r.room)),
     lights: (r) => luminous.openRoom(r.room),
+    ...(ctx.still ? {} : { taps: ctx }),
   };
   return (
     <RoomGroups

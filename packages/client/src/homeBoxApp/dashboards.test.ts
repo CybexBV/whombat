@@ -938,3 +938,37 @@ describe('managing dashboards', () => {
     expect(older.dashboards.length).toBeLessThanOrEqual(HOME_DASHBOARDS_MAX);
   });
 });
+
+describe('a room with one lamp', () => {
+  const page: DashboardPage = {
+    key: 'home',
+    title: 'Home',
+    icon: 'home',
+    accent: 'amber',
+    room: null,
+    bar: true,
+    sections: [{ kind: 'rooms', style: 'tiles', rooms: [{ room: 'study' }] }],
+  };
+  const card = (lights: DashboardView['lights'], lightsTotal = lights.length) => {
+    const dashboard = { ...view.dashboard, pages: [page] };
+    const study = { room: 'study', name: 'Study', floor: null, lightsOn: 1, lightsTotal };
+    const section = dashSections({
+      view: { ...view, dashboard, values: [], rooms: [study], lights },
+      page,
+      homeLights: null,
+      o,
+    })[0];
+    return section?.kind === 'rooms' ? section.rooms[0] : undefined;
+  };
+  const lamp = { value: 'study-desk-lamp.on', name: 'Desk lamp', room: 'study', on: true };
+
+  it('names its lamp from the answer’s own rows', () => {
+    expect(card([lamp])?.lamp).toMatchObject({ key: lamp.value, switch: { value: lamp.value } });
+  });
+
+  it('names none for a room with more lights, or one whose lamp the answer leaves out', () => {
+    expect(card([lamp, { ...lamp, value: 'study-shelf.on', name: 'Shelf' }])?.lamp).toBeNull();
+    expect(card([lamp], 2)?.lamp).toBeNull();
+    expect(card([], 1)?.lamp).toBeNull();
+  });
+});

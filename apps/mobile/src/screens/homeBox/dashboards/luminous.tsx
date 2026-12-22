@@ -1,8 +1,8 @@
 /**
  * Home's default dashboard on the phone, in the approved Pulse Luminous look: the lights hero (the house at dusk, lit by
  * how many lights are on, with the rooms they are on in and a confirmed Turn all off), then the rooms by floor as tiles
- * or a list, each group folding away, with Find a room. A tile opens its room; its bulb opens the room's own controls,
- * never guessing which lamp to switch. Everything drawn here comes from the overview the page already reads (one read
+ * or a list, each group folding away, with Find a room. A tile opens its room; its bulb switches the room's one lamp, or
+ * opens the room's own controls where there are more, never guessing which lamp to switch. Everything drawn here comes from the overview the page already reads (one read
  * for the whole home, none per room).
  */
 import type { HomeViewOptions } from '@whombat/client/home-box';
@@ -12,12 +12,18 @@ import {
   type DashRoomGroup,
   type DashRoomIcon,
   dashRoomIcon,
+  dashRoomLamp,
   dashRoomReadings,
   homeDashboardWords,
   lightsOffErrorText,
   lightsOffText,
 } from '@whombat/client/home-box-app';
-import { lightsWhereKey, useHomeLightsOff } from '@whombat/client/home-box-app/react';
+import {
+  type DashAct,
+  type DashPress,
+  lightsWhereKey,
+  useHomeLightsOff,
+} from '@whombat/client/home-box-app/react';
 import { homeDusk as DUSK, homeLights, type NativeTheme, roomTones as TONES } from '@whombat/tokens';
 import { Image as PictureView } from 'expo-image';
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -450,6 +456,8 @@ export interface RoomActions {
   open: (room: DashRoomCardView) => void;
   /** The bulb: the room's own light controls. */
   lights: (room: DashRoomCardView) => void;
+  /** The page's own taps, for the bulb of a room with one lamp; absent while nothing may be switched here. */
+  taps?: { act: (key: string, what: DashAct) => void; press: DashPress | null };
 }
 
 /** Groups of rooms (a floor each), with Find a room and grid or list at the top right of the first. */
@@ -869,7 +877,7 @@ function RoomList({
   );
 }
 
-/** A room's bulb: lit while any of its lights is on; it opens the room's own light controls. */
+/** A room's bulb: lit while any of its lights is on. The switch of a room's one lamp, else the way to its lights. */
 function RoomBulb({
   room: r,
   actions,
@@ -884,13 +892,25 @@ function RoomBulb({
   const w = homeDashboardWords(o.locale);
   const on = r.lightsOn ?? 0;
   const label = w.overview.lights.replace('{room}', r.name);
+  const { taps } = actions;
+  const lamp = taps ? dashRoomLamp(r) : null;
+  const waiting = !!lamp && taps?.press?.key === lamp.key && taps.press.state === 'sending';
   return (
     <Touchable
-      accessibilityRole="button"
-      accessibilityLabel={on > 0 ? `${label}, ${w.rooms.lightsOn(on, { count: on })}` : label}
+      {...(lamp
+        ? {
+            accessibilityRole: 'switch',
+            accessibilityLabel: lamp.label,
+            accessibilityState: { checked: lamp.on, busy: waiting },
+            onPress: () => taps?.act(lamp.key, { kind: 'control', ...lamp.set }),
+          }
+        : {
+            accessibilityRole: 'button',
+            accessibilityLabel: on > 0 ? `${label}, ${w.rooms.lightsOn(on, { count: on })}` : label,
+            onPress: () => actions.lights(r),
+          })}
       feedback="fade"
       ringRadius={22}
-      onPress={() => actions.lights(r)}
       style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
       testID={`dash-room-lights-${r.room}`}
     >
@@ -901,12 +921,13 @@ function RoomBulb({
           borderRadius: 16,
           alignItems: 'center',
           justifyContent: 'center',
-          backgroundColor: on > 0 ? c.lit : c.inset,
-          borderWidth: on > 0 ? 0 : 1,
-          borderColor: theme.colors.line,
+          backgroundColor: waiting ? theme.colors.sf : on > 0 ? c.lit : c.inset,
+          borderWidth: waiting ? 2 : on > 0 ? 0 : 1,
+          borderStyle: waiting ? 'dashed' : 'solid',
+          borderColor: waiting ? theme.colors.ink2 : theme.colors.line,
         }}
       >
-        {on > 0 ? (
+        {on > 0 && !waiting ? (
           <GlowBulb size={19} color={c.litInk} />
         ) : (
           <Lightbulb size={17} color={theme.colors.ink2} strokeWidth={1.85} />

@@ -252,6 +252,7 @@ export function DashSections({ sections, ctx }: { sections: readonly DashSection
       groups={sections.filter((s) => s.kind === 'rooms')}
       o={ctx.o}
       nav={ctx}
+      taps={ctx}
       active={!!ctx.canSwitch}
     >
       {dashboardUsesGrid(sections) ? (

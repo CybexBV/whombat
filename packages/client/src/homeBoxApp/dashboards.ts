@@ -521,6 +521,8 @@ export interface DashRoomCardView {
   temperature: string | null;
   facts: HomeFactView[];
   spoken: string;
+  /** The room's one light, where it has just one and the page's answer names it: its bulb switches that lamp. */
+  lamp?: DashLightView | null;
 }
 
 export interface DashPageRowView {
@@ -840,7 +842,19 @@ function roomCard(
     blindPosition: overviewRoom?.facts.find((f) => f.fact === 'blinds')?.closed,
     facts: shown,
     spoken: [room.name, temp, ...shown.map((f) => f.text)].filter(Boolean).join(', '),
+    lamp: roomLamp(view, room, o),
   };
+}
+
+/** The lamp of a room with one light, from the answer's own rows; null where they don't name exactly that one. */
+function roomLamp(
+  view: DashboardView,
+  room: DashboardView['rooms'][number],
+  o: HomeViewOptions,
+): DashLightView | null {
+  if (room.lightsTotal !== 1) return null;
+  const rows = view.lights.filter((l) => l.room === room.room);
+  return rows.length === 1 && rows[0] ? dashLight(view, rows[0].value, o) : null;
 }
 
 /** A page's sections, each with everything it draws; a section whose things are all gone is left out. */
