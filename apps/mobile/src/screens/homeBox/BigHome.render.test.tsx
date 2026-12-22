@@ -18,7 +18,6 @@ import {
 import { createFakeHomeApp, type FakeHomePerson } from '@whombat/client/home-box-app/fake';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import type { ReactNode } from 'react';
-import { Text } from 'react-native';
 import { act } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../../data/BurrowProvider';
@@ -26,6 +25,7 @@ import { FIXTURE_BURROW } from '../../data/config';
 import { type HomeBoxHere, HomeBoxHereProvider } from '../../homeBoxApp/here';
 import { memoryStore } from '../../lib/kv';
 import { renderOnPhone } from '../../test/render';
+import { Text } from '../../theme/Text';
 import { DevicesTab } from './DevicesTab';
 import { HouseholdEnergyPart } from './HouseholdEnergyCard';
 import type { HouseholdBase } from './householdHere';
