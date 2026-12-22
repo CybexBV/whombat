@@ -678,7 +678,11 @@ fuse, and for owners and admins the one thing that is missing. Lines about equip
 apart in a dashed inset, in “would” words and never in green, here and on the setup page. The page is
 `/homebox/<key>/energy/setup` on the web and `HomeEnergySetup` on the phone (`?unit=` opens one unit); its ways in are
 the card, the energy settings and the charger's page. It has a summary on top (does, advises, next) and four parts:
-equipment, limits, check, and what Home may do. With `revision` 0 the owner gets the parts one at a time. No field is
+equipment, limits, check, and what Home may do. A home where the box steers nothing (no unit with `steers: live`) reads
+the page in words of its own (`homeEnergySetupWords(locale, true)`, the catalog's `advice` and `adviceSub`): it says once
+that steering comes in a later version, promises nothing, and shows the advice of `energy.now` on top as soon as it is
+on. A device that is `changed` is used again only after its owner said so (`use: true`). At a problem `does_not_stop` the
+owner can say that they switched the device off (`stopped` in a save, after a confirmation). With `revision` 0 the owner gets the parts one at a time. No field is
 filled in beforehand; `suggested` is a tap beside it. A save carries the `revision` that was read, `expired` reads
 again and keeps what was typed. `energy.setup.check` is asked every three seconds for the open unit only, while the
 page is in sight; `energy.setup.test` starts only on a press, by the owner on the home network. Sentences, the next
@@ -686,7 +690,7 @@ thing and what counts as advice are `homeBoxApp/energySetup.ts`, the fields `ene
 `energySetupReact.ts`, the words `i18n/messages/homeEnergySetup.ts`; web `features/homeEnergy/`, phone
 `screens/homeBox/EnergyNowCard.tsx`, `EnergySetupScreen.tsx` and `energySetupSections.tsx`. The made-up setup is
 `homeBox/fakeEnergySetup.ts`; web fixture mode picks its story with `whombat:fixture-home-energy-setup` (`fresh`,
-`rehearsal`, `on refuse=expired`).
+`newowner`, `rehearsal`, `notstopping stillOn`, `on refuse=expired`). It steers only a charger from before 2.56.
 Every word and figure on the device controls comes from `homeBox/views.ts`, the reads are the Home request's hooks
 (`homeBox/react.ts`), kept only in the query cache and patched by live messages while Home is open (`query/homeBox.ts`,
 web `features/homeBox/HomeSection.tsx`, phone `screens/homeBox/HomeScreen.tsx`). In fixture mode and the phone's demo
