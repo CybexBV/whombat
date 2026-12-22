@@ -86,8 +86,8 @@ function Unit({ u, target, ...props }: EnergyPartProps & { u: EnergyUnitView; ta
           <small>{[u.room, u.used ? null : u.state].filter(Boolean).join(' · ')}</small>
           {u.problem ? <small className={s.warn}>{u.problem}</small> : null}
           {!open && first ? <small className={s.warn}>{first.text}</small> : null}
-          {u.used && u.steers?.tone === 'advice' ? <small>{u.steers.text}</small> : null}
-          {u.open && u.unit.role === 'hot_water' ? <small>{w.settings.shedSub}</small> : null}
+          {u.steers?.tone === 'advice' ? <small>{u.steers.text}</small> : null}
+          {u.open && u.sheds ? <small>{w.settings.shedSub}</small> : null}
         </span>
         <span className={s.unitActs}>
           {view.owner && u.open ? (

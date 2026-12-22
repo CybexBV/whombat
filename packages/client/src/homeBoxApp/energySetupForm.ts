@@ -125,7 +125,7 @@ export function energyUnitFields(
     }
     case 'hot_water':
       return [
-        number('heaterW', s.heaterW, 'W', 100, 100_000, s.shedSub),
+        number('heaterW', s.heaterW, 'W', 100, 100_000, unit.steers === 'live' ? s.shedSub : null),
         choice(
           'thermostat',
           s.thermostat,

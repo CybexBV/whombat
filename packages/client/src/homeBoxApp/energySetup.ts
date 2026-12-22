@@ -325,6 +325,8 @@ export interface EnergyUnitView {
   used: boolean;
   /** Someone still has to say yes or no. */
   open: boolean;
+  /** Using it lets Home switch it off when the fuse is full: said before someone says yes. */
+  sheds: boolean;
   /** What Home may do with it, under the name. */
   steers: { text: string; tone: EnergyTone } | null;
   problem: string | null;
@@ -390,6 +392,7 @@ export function energyUnitView(setup: EnergySetup, unit: EnergyUnit, o: HomeView
     state: used ? w.equipment.used : unit.state === 'left_out' ? w.equipment.leftOut : w.equipment.suggested,
     used,
     open: unit.state === 'suggested' || unit.state === 'possible',
+    sheds: unit.role === 'hot_water' && unit.steers === 'live',
     steers:
       unit.steers === 'rehearsal'
         ? { text: w.equipment.rehearsal, tone: 'advice' }
@@ -438,6 +441,13 @@ const heatsWeekly = (setup: EnergySetup): boolean =>
       u.readings.some((r) => r.need === 'water_program' && (r.word === 'on' || r.now === 1)),
   );
 
+/** What a function would do, where its own sentence promises something only control brings. */
+function adviceSub(name: EnergyFunction, w: HomeEnergySetupWords): string | null {
+  if (name === 'fuse_guard') return w.functionState.guardAdvice;
+  if (name === 'car_sun') return w.functionState.sunAdvice;
+  return name === 'car_cheap' ? w.functionState.cheapAdvice : null;
+}
+
 export function energySetupView(setup: EnergySetup, role: HomeRole, o: HomeViewOptions): EnergySetupView {
   const w = homeEnergySetupWords(o.locale);
   const owner = role === 'owner';
@@ -465,7 +475,7 @@ export function energySetupView(setup: EnergySetup, role: HomeRole, o: HomeViewO
       {
         function: row.function,
         name: words.name,
-        sub: kind === 'advises' && !choice ? w.functionState.guardAdvice : words.sub,
+        sub: (kind === 'advises' ? adviceSub(row.function, w) : null) ?? words.sub,
         on: row.on,
         kind,
         says,

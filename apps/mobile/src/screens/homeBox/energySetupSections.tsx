@@ -191,8 +191,8 @@ function Unit({ u, target, ...props }: EnergyPartProps & { u: EnergyUnitView; ta
         <View style={{ gap: 8, paddingRight: SIDE - 6 }}>
           {u.problem ? <EnergySmall color={theme.colors.warnText}>{u.problem}</EnergySmall> : null}
           {!open && first ? <EnergySmall color={theme.colors.warnText}>{first.text}</EnergySmall> : null}
-          {u.used && u.steers?.tone === 'advice' ? <EnergySmall>{u.steers.text}</EnergySmall> : null}
-          {u.open && u.unit.role === 'hot_water' ? <EnergySmall>{w.settings.shedSub}</EnergySmall> : null}
+          {u.steers?.tone === 'advice' ? <EnergySmall>{u.steers.text}</EnergySmall> : null}
+          {u.open && u.sheds ? <EnergySmall>{w.settings.shedSub}</EnergySmall> : null}
           {view.owner && u.open ? (
             <View style={{ flexDirection: 'row', gap: 8 }}>
               <Button

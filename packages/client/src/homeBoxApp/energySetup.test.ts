@@ -141,6 +141,10 @@ describe('at a glance', () => {
     expect(view.glance.does.names).toEqual([]);
     expect(view.glance.advises).toContain(w.functions.car_sun.name);
     expect(view.functions.filter((f) => f.says?.tone === 'ok')).toEqual([]);
+    // Nothing promises what only control brings: Sun isn't on the card of a charger Home doesn't steer.
+    const subs = view.functions.filter((f) => f.kind === 'advises').map((f) => f.sub);
+    expect(subs).not.toContain(w.functions.car_sun.sub);
+    expect(subs).not.toContain(w.functions.fuse_guard.sub);
     const card = energyNowView(now(), o);
     expect(card.live).toEqual([]);
     expect(card.advice.every((r) => r.tone === 'advice')).toBe(true);
