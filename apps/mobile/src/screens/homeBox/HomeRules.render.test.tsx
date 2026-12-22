@@ -616,7 +616,7 @@ describe('Home’s automations on the phone', () => {
       ?.press();
     expect(appNavigation.navigate).toHaveBeenCalledWith('HomeBoxMigrate', {
       box: here.box,
-      back: R.tab.label,
+      back: R.page.back,
     });
     await owner.screen.unmount();
 

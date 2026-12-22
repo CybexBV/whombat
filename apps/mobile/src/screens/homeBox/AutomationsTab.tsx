@@ -1,21 +1,27 @@
 /**
- * Home → Automations on the phone, for a Home box that runs them (Home API 2.1; docs/design-handoff/home-automations/
- * NOTES.md 2–7, `automations-app`): the move's line while Home Assistant still runs something Home brought in,
- * Find, All · On · Off with their counts, New with the assistant for owners and admins who have one here, then the
- * automations in groups (Whole home, Several rooms, each room in Rooms' order), Templates and helpers, Flows and
- * Scripts, and the closing line. With many automations those cards are far down, so beside New automation a way goes
- * straight to each that is shown here. Every page of the Home box's automations is read, so the groups and counts are
- * whole; its live messages keep them current.
+ * The list of routines on the phone, for a Home box that runs them (Home API 2.1; docs/design-handoff/home-automations/
+ * NOTES.md 2–7, `automations-app`): the first part of Home → Routines from Home API 2.13, and the Automations tab
+ * below it. The move's line while Home Assistant still runs something Home brought in, Find, All · On · Off with their
+ * counts, New with the assistant for owners and admins who have one here, then the routines in groups (Whole home,
+ * Several rooms, each room in Rooms' order), Templates and helpers, Flows and Scripts, and the closing line. On
+ * Routines a group's heading folds it, a long list starts folded, and what many routines say about Home Assistant is
+ * said once above them. With many routines those cards are far down, so beside New routine a way goes straight to each
+ * that is shown here. Every page of the Home box's routines is read, so the groups and counts are whole; its live
+ * messages keep them current.
  */
 import {
+  type HomeRoutinesGroup,
+  type HomeRulesOptions,
   type HomeRulesShow,
   type HomeViewOptions,
-  homeRuleEditorWords,
+  homeRoutineFolded,
+  homeRoutinesListView,
+  homeRoutineWords,
   homeRulesAssistantAsk,
   homeRulesClosing,
   homeRulesMoveLine,
-  homeRulesTabView,
-  homeRulesWords,
+  keepRoutineFolds,
+  keptRoutineFolds,
 } from '@whombat/client/home-box';
 import { homeFlowsWords, homeOperationWords, homeWorkshopWords } from '@whombat/client/home-box-app';
 import { useHomeRules } from '@whombat/client/home-box-app/react';
@@ -29,7 +35,17 @@ import { Text } from '../../theme/Text';
 import { TextInput } from '../../theme/TextInput';
 import { useTheme } from '../../theme/theme';
 import { textMetrics } from '../../theme/type';
-import { Info, Layers, Plus, Search, Workflow, X } from '../../ui/icons';
+import {
+  ArrowRightLeft,
+  ChevronDown,
+  ChevronUp,
+  Info,
+  Layers,
+  Plus,
+  Search,
+  Workflow,
+  X,
+} from '../../ui/icons';
 import { Touchable } from '../../ui/Touchable';
 import { hitSlopFor } from '../../ui/touchTarget';
 import { HomeFlowsArea, homeFlowsHere } from './HomeFlows';
@@ -65,20 +81,21 @@ export function AutomationsTab({
   scrollTo?: (y: number) => void;
 }) {
   const theme = useTheme();
-  const w = homeRulesWords(o.locale);
-  const editorWords = homeRuleEditorWords(o.locale);
+  const w = homeRoutineWords(o.locale, rules.minor);
   const all = useHomeRules(rules.app);
   const [show, setShow] = useState<HomeRulesShow>('all');
   const [find, setFind] = useState('');
+  // As they left it, also where the page was put away and drawn again.
+  const [folds, setFolds] = useState(() => keptRoutineFolds(rules.app));
   const [importsOpen, setImportsOpen] = useState(false);
-  // Where Templates and helpers, and Flows and Scripts, start in the page, for the ways in beside New automation.
+  // Where Templates and helpers, and Flows and Scripts, start in the page, for the ways in beside New routine.
   const workshopAt = useRef<number | null>(null);
   const flowsHeading = useRef<View>(null);
   const flowsAt = useRef<number | null>(null);
   const kit = useHomeRulesKit(rules, o);
   const { names, roomOrder, assistant, options, switching, asking } = kit;
   useHomeCheckNeeded(switching, all.data?.rules, rules, o);
-  const back = w.tab.label;
+  const back = w.page.back;
   const onOpen = (rule: RuleRow) => navigation.push('HomeRule', { rule: rule.rule, back, homeBox });
 
   if (!all.data)
@@ -90,11 +107,18 @@ export function AutomationsTab({
         <HomeSmallButton label={w.tab.retry} onPress={() => void all.refetch()} />
       </View>
     ) : (
-      <View accessible accessibilityLabel={w.tab.label} style={{ minHeight: 120 }} />
+      <View accessible accessibilityLabel={w.page.back} style={{ minHeight: 120 }} />
     );
 
   const list = all.data.rules;
-  const view = homeRulesTabView(list, { ...o, names, show, find, roomOrder });
+  const said: HomeRulesOptions = { ...o, minor: rules.minor };
+  const view = homeRoutinesListView(list, { ...said, names, show, find, roomOrder, folds });
+  const rowOptions = { ...options, o: { ...said, haSaid: view.haSaid } };
+  const fold = (group: HomeRoutinesGroup) => {
+    const next = homeRoutineFolded(folds, group.key, !group.open, { show, find });
+    keepRoutineFolds(rules.app, next);
+    setFolds(next);
+  };
   const move = homeRulesMoveLine(list, { ...o, role: rules.role });
   const ask = (about: Parameters<typeof homeRulesAssistantAsk>[0]) =>
     void asking.ask(homeRulesAssistantAsk(about, rules.home, o), back, navigation);
@@ -124,12 +148,12 @@ export function AutomationsTab({
         <HomeEditorButton
           primary
           icon={Plus}
-          label={editorWords.open.newRule}
+          label={w.newRule}
           onPress={() => navigation.push('HomeRuleEdit', { back, homeBox })}
         />
       ) : null}
       {(workshop || flows) && scrollTo ? (
-        // With many automations Templates and helpers, and Flows and Scripts after them, are far down the tab: these
+        // With many routines Templates and helpers, and Flows and Scripts after them, are far down the tab: these
         // go straight there. Side by side while they fit, one under the other with large text.
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 4 }}>
           {workshop ? (
@@ -160,29 +184,38 @@ export function AutomationsTab({
       {rules.may ? <HomeAsk start={{ kind: 'rule' }} /> : null}
       {asking.failed ? <HomeRuleNote text={w.agent.failed} /> : null}
       {switching.error ? <HomeRuleNote text={w.note.failed} /> : null}
+      {view.shared.map((s) => (
+        <HomeQuietLine key={s.line} icon={ArrowRightLeft} text={s.text} />
+      ))}
       {view.empty ? (
         <Text size={14} color={theme.colors.mut} style={{ marginTop: 6 }}>
           {find.trim() ? homeFill(w.tab.noneFound, { find: find.trim() }) : w.tab.none}
         </Text>
       ) : null}
       {view.groups.map((group) => (
-        <View key={group.key} style={{ gap: 10, marginTop: 10 }}>
-          <HomeHeading title={group.title} count={w.tab.count(group.rules.length)} />
-          <HomeCard>
-            {group.rules.map((rule, i) => (
-              <HomeRuleRow
-                key={rule.rule}
-                row={rule}
-                first={i === 0}
-                options={options}
-                onOpen={() => onOpen(rule)}
-                {...(assistant && { onEdit: () => ask({ kind: 'rule', name: rule.name }) })}
-                {...(rules.may && {
-                  onChange: () => navigation.push('HomeRuleEdit', { rule: rule.rule, back, homeBox }),
-                })}
-              />
-            ))}
-          </HomeCard>
+        <View key={group.key} style={view.folds ? { gap: 4 } : { gap: 10, marginTop: 10 }}>
+          {view.folds ? (
+            <FoldHeading group={group} onPress={() => fold(group)} />
+          ) : (
+            <HomeHeading title={group.title} count={group.count} />
+          )}
+          {group.open ? (
+            <HomeCard>
+              {group.rules.map((rule, i) => (
+                <HomeRuleRow
+                  key={rule.rule}
+                  row={rule}
+                  first={i === 0}
+                  options={rowOptions}
+                  onOpen={() => onOpen(rule)}
+                  {...(assistant && { onEdit: () => ask({ kind: 'rule', name: rule.name }) })}
+                  {...(rules.may && {
+                    onChange: () => navigation.push('HomeRuleEdit', { rule: rule.rule, back, homeBox }),
+                  })}
+                />
+              ))}
+            </HomeCard>
+          ) : null}
         </View>
       ))}
       {workshop ? (
@@ -250,13 +283,52 @@ export function AutomationsTab({
       ) : null}
       <HomeQuietLine
         icon={Info}
-        text={homeRulesClosing(rules.role, assistant?.name ?? null, rules.home, o)}
+        text={homeRulesClosing(rules.role, assistant?.name ?? null, rules.home, said)}
       />
     </>
   );
 }
 
-/** Find an automation: by its name or its sentence, as typed. */
+/** A room's heading that folds its routines away: its name, how many and how many are on, and which way it goes. */
+function FoldHeading({ group, onPress }: { group: HomeRoutinesGroup; onPress: () => void }) {
+  const theme = useTheme();
+  const Arrow = group.open ? ChevronUp : ChevronDown;
+  return (
+    <Touchable
+      accessibilityRole="button"
+      accessibilityLabel={`${group.title}, ${group.count}`}
+      accessibilityState={{ expanded: group.open }}
+      feedback="wash"
+      ringRadius={10}
+      onPress={onPress}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        minHeight: 48,
+        paddingVertical: 8,
+        paddingHorizontal: 2,
+        borderBottomWidth: group.open ? 0 : 1,
+        borderBottomColor: theme.colors.line,
+      }}
+    >
+      {/* Large text puts the count under a long name instead of squeezing it. */}
+      <View
+        style={{ flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 10 }}
+      >
+        <Text size={19} weight={700} tracking={-0.01}>
+          {group.title}
+        </Text>
+        <Text size={13.5} color={theme.colors.mut}>
+          {group.count}
+        </Text>
+      </View>
+      <Arrow size={18} color={theme.colors.mut} strokeWidth={1.75} />
+    </Touchable>
+  );
+}
+
+/** Find a routine: by its name or its sentence, as typed. */
 function FindField({
   value,
   onChange,
