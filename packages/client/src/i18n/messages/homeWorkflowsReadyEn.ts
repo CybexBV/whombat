@@ -470,6 +470,7 @@ export const HOME_WORKFLOWS_READY_EN = {
     close: 'Done',
     failed: 'The list couldn’t be read.',
     chosen: 'Chosen',
+    more: 'Show more',
     readsNow: 'It reads now: {reading}',
   },
   setup: {

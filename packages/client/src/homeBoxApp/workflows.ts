@@ -272,15 +272,31 @@ export function homeWorkflowItemKey(ref: { readonly item: string; readonly id: s
 }
 
 /**
- * The names of the setup's items (water's) and of the people on the box: the saved names the summary lists for
- * everyone, and the owner's draft names over them while the owner's draft is open.
+ * The names of the setup's items and of the people on the box: the saved names the summary lists for everyone (water's),
+ * from 2.57 and 2.58 the names the rows of rooms, floors, valves and places carry, and the owner's draft names over them
+ * while the owner's draft is open.
  */
 export function homeWorkflowNamesOf(input: {
   setup?: readonly HomeWorkflowSetupItem[] | null;
   people?: { readonly people: readonly { readonly person: string; readonly name: string }[] } | null;
   held?: HomeWorkflowHeld | null;
+  pages?: readonly WorkflowsOutput[] | null;
 }): HomeWorkflowNames {
   const items = new Map<string, string>();
+  const name = (ref: { item: string; id: string | null } | null, text: string | null | undefined) => {
+    if (ref && text) items.set(homeWorkflowItemKey(ref), text);
+  };
+  for (const p of input.pages ?? []) {
+    if (p.part === 'owners') for (const r of (p as Page<'owners'>).owners) name(r.item, r.device);
+    if (p.part === 'comfort')
+      for (const r of (p as Page<'comfort'>).comfort) name({ item: 'zone', id: r.zone }, r.name ?? r.room);
+    if (p.part === 'circuits')
+      for (const r of (p as Page<'circuits'>).circuits) name({ item: 'circuit', id: r.circuit }, r.name);
+    if (p.part === 'garden')
+      for (const r of (p as Page<'garden'>).garden) name({ item: 'zone', id: r.zone }, r.name);
+    if (p.part === 'plan')
+      for (const r of (p as Page<'plan'>).plan) name({ item: 'program', id: r.program }, r.name);
+  }
   for (const i of input.held?.items ?? []) if (i.name) items.set(homeWorkflowItemKey(i.ref), i.name);
   for (const s of input.setup ?? []) {
     const name = homeWorkflowItemName(s.item);
@@ -1191,11 +1207,13 @@ export function homeWorkflowIssueWhere(
   items: Readonly<Record<string, readonly HomeWorkflowSetupItem[]>> | null,
   names: HomeWorkflowNames,
   o: HomeViewOptions,
+  /** The plainer names of a setup's parts from 2.57 and 2.58. */
+  plain: Readonly<Record<string, string>> | null = null,
 ): string {
   const w = homeWorkflowsWords(o.locale);
   const place = homeWorkflowPathPlace(kind, path);
   if (!place) return '';
-  const sections = w.setup.sections as Readonly<Record<string, string>>;
+  const sections: Readonly<Record<string, string>> = { ...w.setup.sections, ...plain };
   const sectionText = sections[place.section] ?? place.section;
   let where = sectionText;
   if (place.index !== null) {
@@ -1211,5 +1229,7 @@ export function homeWorkflowIssueWhere(
   const label = key
     ? (fields[key] ?? fields[`word${key.charAt(0).toUpperCase()}${key.slice(1)}`] ?? null)
     : null;
-  return label ? fillWords(w.setup.check.at, { where, field: label }) : where;
+  if (!label) return where;
+  // Those forms are typed in minutes: the unit belongs to the field, not to where it is.
+  return fillWords(w.setup.check.at, { where, field: plain ? label.replace(/ \(\w+\)$/, '') : label });
 }

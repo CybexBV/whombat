@@ -7,7 +7,8 @@
  * A row whose problem can't be solved by choosing it says why and can't be chosen; one that something else moves now can
  * be, since a rehearsal runs beside it.
  */
-import type { WorkflowCandidate, WorkflowIssueCode } from '@whombat/home-api/v2';
+import { formatLocaleOf } from '@whombat/core/i18n';
+import type { WorkflowCandidate, WorkflowIssueCode, WorkflowKind } from '@whombat/home-api/v2';
 import type { HomeViewOptions } from '../homeBox/when';
 import { homeWorkflowReading, homeWorkflowsWords } from './workflows';
 import { homeWorkflowReadyWords, homeWorkflowWritersText } from './workflowsReady';
@@ -165,6 +166,77 @@ export function homeWorkflowPickFound(
   }
   if (Object.hasOwn(out, 'name') && !out.name) out = { ...out, name: c.device.slice(0, 60) };
   return out;
+}
+
+/** The plainer names of a setup's parts from 2.57 and 2.58 (`Rooms` for zones), over the ones every box has. */
+export function homeWorkflowPlainSections(
+  kind: WorkflowKind,
+  o: HomeViewOptions,
+): Readonly<Record<string, string>> | null {
+  return kind === 'charging' ? null : homeWorkflowReadyWords(o.locale).setup.sections[kind];
+}
+
+/** What a part of the setup is for, in a line; null where its name says it. */
+export function homeWorkflowSectionLine(
+  kind: WorkflowKind,
+  section: string,
+  o: HomeViewOptions,
+): string | null {
+  if (kind === 'charging') return null;
+  const lines = homeWorkflowReadyWords(o.locale).setup.lines[kind] as Readonly<Record<string, string>>;
+  return lines[section] ?? null;
+}
+
+/**
+ * The device to look near when choosing for an item, so what is in the same room comes first: a room's own valve, or
+ * what the item switches.
+ */
+export function homeWorkflowPickNear(
+  form: HomeWorkflowFormValue,
+  items: Readonly<Record<string, readonly HomeWorkflowSetupItem[]>>,
+): string | null {
+  const text = (path: readonly string[]) => {
+    const v = homeWorkflowFormGet(form, path);
+    return typeof v === 'string' && v ? v : null;
+  };
+  const valve = homeWorkflowTokens(text(['heating', 'valves']) ?? text(['cooling', 'valves']) ?? '')[0];
+  if (valve) {
+    const found = items.equipment?.find((it) => homeWorkflowItemId(it.item) === valve)?.item as
+      | { deviceId?: string }
+      | undefined;
+    if (found?.deviceId) return found.deviceId;
+  }
+  return text(['output', 'deviceId']) ?? text(['deviceId']);
+}
+
+/** Days a month has at most, for choosing a day of the year (29 February is the 28th in other years). */
+export function homeWorkflowMonthDays(month: number): number {
+  return month === 2 ? 29 : [4, 6, 9, 11].includes(month) ? 30 : 31;
+}
+
+/** A day of the year (`MM-DD`) moved by days or months, staying a real one; it goes round at New Year. */
+export function homeWorkflowMonthDayMove(raw: string, by: { day?: number; month?: number }): string {
+  const [m = 1, d = 1] = raw.split('-').map((x) => Number(x) || 1);
+  let month = ((((m - 1 + (by.month ?? 0)) % 12) + 12) % 12) + 1;
+  let day = Math.min(d, homeWorkflowMonthDays(month)) + (by.day ?? 0);
+  if (day < 1) {
+    month = month === 1 ? 12 : month - 1;
+    day = homeWorkflowMonthDays(month);
+  } else if (day > homeWorkflowMonthDays(month)) {
+    month = month === 12 ? 1 : month + 1;
+    day = 1;
+  }
+  return `${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+/** A day of the year in the person's language (`1 April`). */
+export function homeWorkflowMonthDayText(raw: string, o: HomeViewOptions): string {
+  const [m = 1, d = 1] = raw.split('-').map((x) => Number(x) || 1);
+  return new Intl.DateTimeFormat(formatLocaleOf(o.locale), {
+    day: 'numeric',
+    month: 'long',
+    timeZone: 'UTC',
+  }).format(new Date(Date.UTC(2024, m - 1, d, 12)));
 }
 
 /** A list field (as text) with one value put in or taken out. */

@@ -476,6 +476,7 @@ export const HOME_WORKFLOWS_READY_NL: TranslatedTree<typeof HOME_WORKFLOWS_READY
     close: 'Klaar',
     failed: 'De lijst kon niet worden gelezen.',
     chosen: 'Gekozen',
+    more: 'Meer tonen',
     readsNow: 'Leest nu: {reading}',
   },
   setup: {

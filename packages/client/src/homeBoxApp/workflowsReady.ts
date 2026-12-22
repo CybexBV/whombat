@@ -20,6 +20,7 @@ import {
   type WorkflowsControlInput,
   WorkflowsControlInput as WorkflowsControlInputSchema,
   type WorkflowsOutput,
+  type WorkflowsSummary,
   type WorkflowWriter,
 } from '@whombat/home-api/v2';
 import { formatHomeNumber } from '../homeBox/format';
@@ -605,6 +606,18 @@ export function homeWaterPlan(
       row: r,
     };
   });
+}
+
+/* A pause while water runs ------------------------------------------------------------------------------------------ */
+
+/**
+ * Whether pausing Home now should first ask about the water: only when a real run is under way, since a pause holds back
+ * Home's own stop too. A rehearsal runs nothing, so it never asks.
+ */
+export function homeWaterPauseAsks(
+  summary: Pick<WorkflowsSummary, 'kind' | 'live' | 'counts'> | null | undefined,
+): boolean {
+  return summary?.kind === 'water' && summary.live.effects === 'real' && summary.counts.running > 0;
 }
 
 /* Home's card ----------------------------------------------------------------------------------------------------- */

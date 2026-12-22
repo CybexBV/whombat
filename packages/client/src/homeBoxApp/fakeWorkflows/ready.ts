@@ -433,7 +433,7 @@ export function comfortRows(
 
 export function ownerRows(state: Family): ClimateOwnerRow[] {
   return climateOf(state).flatMap((i) => {
-    if (i.section !== 'equipment' || i.item.role !== 'valve') return [];
+    if (i.section !== 'equipment' || i.item.role === 'fan') return [];
     const d = i.item;
     const floor = d.id === 'living-valve';
     const outside = d.id === 'study-valve';

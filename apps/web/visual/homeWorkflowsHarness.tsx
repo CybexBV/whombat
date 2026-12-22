@@ -14,10 +14,16 @@
  * `offline` the session away; `older` a Home box at 2.32. `flow` is `setup` at 2.43, where the lawn's own feedback is a
  * flow switch (`measures: 'flow'`) its form can change; `older-flow` the same setup agreed at 2.42, which can't say what
  * a zone measures, so the lawn is not edited there.
+ *
+ * The `ready-` areas are the climate of 2.57 and the garden of 2.58, over the apps' own made-up Home box
+ * (`home-box-app/fake`): `ready-climate` and `ready-water` its owner at home; `ready-member` a member through a Whombat;
+ * `ready-held` a floor that can't tell warm from cold and a valve two really move; `ready-live` the only place that draws
+ * real use, from literals: no Home box answers so today; `ready-card` Home's card.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
 import type { HomeAppApi, HomeRole, HomeRoute, WorkflowKind } from '@whombat/client/home-box-app';
+import { createFakeHomeApp } from '@whombat/client/home-box-app/fake';
 import { makeHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
 import { StrictMode, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -57,6 +63,12 @@ const AREAS: Record<
   older: { minor: 32, role: 'owner', route: 'home_network', connected: true, kind: 'water' },
   flow: { minor: 43, role: 'owner', route: 'home_network', connected: true, kind: 'water' },
   'older-flow': { minor: 42, role: 'owner', route: 'home_network', connected: true, kind: 'water' },
+  'ready-climate': { minor: 60, role: 'owner', route: 'home_network', connected: true, kind: 'climate' },
+  'ready-water': { minor: 60, role: 'owner', route: 'home_network', connected: true, kind: 'water' },
+  'ready-member': { minor: 60, role: 'member', route: 'whombat', connected: true, kind: 'water' },
+  'ready-held': { minor: 60, role: 'owner', route: 'home_network', connected: true, kind: 'climate' },
+  'ready-live': { minor: 60, role: 'owner', route: 'home_network', connected: true, kind: 'water' },
+  'ready-card': { minor: 60, role: 'member', route: 'home_network', connected: true, kind: 'climate' },
 };
 const here = AREAS[area] ?? (AREAS.owner as (typeof AREAS)[string]);
 const FLOW = area === 'flow' || area === 'older-flow';
@@ -95,9 +107,74 @@ function withFlowLawn(app: HomeAppApi): HomeAppApi {
   return { call: call as HomeAppApi['call'] };
 }
 
+type Rows = Record<string, unknown>;
+
+/** The made-up Home box of 2.57 and 2.58 for a `ready-` area, with what only that area shows put over its answers. */
+function readyHome(lang: string | undefined): HomeAppApi {
+  const { session } = createFakeHomeApp({
+    as: here.role === 'member' ? 'member' : 'owner',
+    route: here.route,
+    lang: lang?.startsWith('nl') ? 'nl' : 'en',
+  });
+  const ask = session.call as unknown as Call;
+  const over = (out: Rows, name: string, input: Rows): Rows => {
+    if (area === 'ready-held' && name === 'workflows') {
+      const rows = (key: string, change: (row: Rows, i: number) => Rows) => ({
+        ...out,
+        [key]: (out[key] as Rows[]).map(change),
+      });
+      if (input.part === 'circuits')
+        return rows('circuits', (r) => ({
+          ...r,
+          now: null,
+          want: 'heating',
+          phase: 'held',
+          waits: 'mode_unknown',
+        }));
+      if (input.part === 'comfort')
+        return rows('comfort', (r, i) =>
+          i === 0
+            ? r
+            : {
+                ...r,
+                does: 'waits',
+                why: i === 1 ? 'dew_point' : 'no_reading',
+                ...(i > 1 && { temperatureC: null }),
+              },
+        );
+      if (input.part === 'owners')
+        return rows('owners', (r, i) =>
+          i === 0 ? { ...r, writers: ['climate', 'floor_rule', 'rules'], sends: 'rules', conflict: true } : r,
+        );
+    }
+    if (area === 'ready-live') {
+      // Drawn from literals: the only picture of real use, which no Home box answers today.
+      const live = { effects: 'real', outstanding: [] };
+      if (name === 'workflows' && input.part === 'summary')
+        return { ...out, live, gaps: [], counts: { ...(out.counts as Rows), gaps: 0 } };
+      if (name === 'workflows' && input.part === 'garden')
+        return { ...out, garden: (out.garden as Rows[]).map((r) => ({ ...r, simulated: false })) };
+      if (name === 'workflows.live')
+        return {
+          ...out,
+          now: 'live',
+          since: new Date(Date.now() - 9 * 86_400_000).toISOString(),
+          release: { outstanding: [] },
+          blockers: [],
+          total: 0,
+        };
+    }
+    return out;
+  };
+  const call: Call = async (name, input) => over((await ask(name, input)) as Rows, name, input);
+  return { call: call as HomeAppApi['call'] };
+}
+
 function Area() {
   const { tag } = useWebI18n();
-  const [app] = useState(() => (FLOW ? withFlowLawn(fernYard('setup')) : fernYard(area)));
+  const [app] = useState(() =>
+    area.startsWith('ready-') ? readyHome(tag) : FLOW ? withFlowLawn(fernYard('setup')) : fernYard(area),
+  );
   const [client] = useState(() => makeHomeBoxQueryClient());
   const [kind, setKind] = useState<WorkflowKind>(here.kind);
   const o = useMemo(() => ({ locale: tag, timeZone: 'Europe/Amsterdam' }), [tag]);
@@ -117,7 +194,7 @@ function Area() {
   return (
     <QueryClientProvider client={client}>
       <div className={f.scroll} data-home-workflows-area={area}>
-        {area === 'card' ? (
+        {area === 'card' || area === 'ready-card' ? (
           <div className={page.page}>
             <div className={page.body}>
               <div className={s.root}>
