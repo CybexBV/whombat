@@ -109,6 +109,7 @@
   }
 
   .barButton,
+  .noticePasskey > button,
   .noticeButton {
     min-height: 44px;
   }

@@ -27,6 +27,8 @@ export interface HomeFrameWhombats {
     candidate: HomeAgentCandidate,
     prepared: PreparedPersonalSignIn | null,
   ): Promise<PersonalSignIn>;
+  /** Prepare a Home-key touch for a deep link this browser has never opened. Only the returned action asks for a passkey. */
+  prepareHomeUnlock?(box: string): Promise<() => Promise<'open' | 'offline' | 'failed' | 'missing'>>;
   /** Fetches the passkey's options before the tap, so the prompt opens inside it. */
   prepare?(): Promise<PreparedPersonalSignIn>;
   /** This browser's Whombat key, which the touch lets in. */

@@ -19,6 +19,7 @@ import { fixtureHomeBoxHub } from '../../app/homeBoxAppFixtures';
 import '../../test/renderApp';
 import type { UnifiedSwitch } from '../unified/unifiedSwitch';
 import { homeBoxOpener } from './context';
+import { HomeFrameAccountProvider } from './frameAccount';
 import { inviteOfHash } from './HomeJoinPage';
 import { HomeOnlyApp } from './HomeOnlyApp';
 import { isHomeOnlyPath } from './homeOnlyPath';
@@ -79,6 +80,90 @@ const waitForEl = (selector: string) =>
     if (!found) throw new Error(`no ${selector} yet`);
     return found as HTMLElement;
   });
+
+describe('a Home link in a new browser', () => {
+  it.each([true, false])(
+    'keeps the assistant route and unlocks only the requested home (account signed in %s)',
+    async (signedIn) => {
+      passkeys.on = true;
+      const user = userEvent.setup();
+      const before: readonly HomeBoxEntry[] = [];
+      const home = homeOnlyHub();
+      const listeners = new Set<() => void>();
+      let opened = false;
+      const hub = homeOnlyHub({
+        entries: () => (opened ? home.entries() : before),
+        subscribe: (fn) => {
+          listeners.add(fn);
+          return () => {
+            listeners.delete(fn);
+          };
+        },
+      });
+      const run = vi
+        .fn()
+        .mockRejectedValueOnce(new PasskeyCancelled())
+        .mockResolvedValueOnce('missing')
+        .mockImplementation(async () => {
+          opened = true;
+          for (const listener of listeners) listener();
+          return 'open';
+        });
+      const prepareHomeUnlock = vi.fn(async () => run);
+      render(
+        <HomeFrameAccountProvider
+          value={{
+            signedIn,
+            onAccount: vi.fn(),
+            onSignOut: null,
+            whombats: { endpoint: 'fixture', connect: vi.fn(), prepareHomeUnlock },
+          }}
+        >
+          <HomeOnlyApp hub={hub} initial={`${BASE}/assistant`} onLeave={() => {}} />
+        </HomeFrameAccountProvider>,
+      );
+      const action = async () => screen.findByRole('button', { name: W.passkey.signIn });
+      await action();
+      expect(prepareHomeUnlock).toHaveBeenCalledWith(FAKE_HOME_BOX.key);
+      expect(run).not.toHaveBeenCalled();
+      expect(screen.queryByText(W.session.notFound)).toBeNull();
+      expect(
+        (await screen.findByText(signedIn ? W.menu.homes : W.session.signInHome)).getAttribute('href'),
+      ).toBe(signedIn ? '/homebox/homes' : '/homebox/welcome?assistant=1');
+      await user.click(await action());
+      await waitFor(() => expect(prepareHomeUnlock).toHaveBeenCalledTimes(2));
+      expect(screen.queryByText(W.session.passkey)).toBeNull();
+      await user.click(await action());
+      await screen.findByText(W.session.missingPasskey);
+      await user.click(await action());
+      await waitForEl('[data-home-assistant-page]');
+      expect(run).toHaveBeenCalledTimes(3);
+    },
+  );
+
+  it('keeps the wall restricted and ignores malformed box links', async () => {
+    passkeys.on = true;
+    const entries: HomeBoxEntry[] = [];
+    const prepareHomeUnlock = vi.fn();
+    for (const initial of [`${BASE}/wall`, homeBoxPath('bad-key')]) {
+      const { unmount } = render(
+        <HomeFrameAccountProvider
+          value={{
+            signedIn: true,
+            onAccount: vi.fn(),
+            onSignOut: null,
+            whombats: { endpoint: 'fixture', connect: vi.fn(), prepareHomeUnlock },
+          }}
+        >
+          <HomeOnlyApp hub={homeOnlyHub({ entries: () => entries })} initial={initial} onLeave={() => {}} />
+        </HomeFrameAccountProvider>,
+      );
+      await screen.findByText(W.session.notFound);
+      unmount();
+    }
+    expect(prepareHomeUnlock).not.toHaveBeenCalled();
+  });
+});
 
 describe('the Home-only pages’ addresses', () => {
   it('are a Home box’s pages and an invite, nothing else', () => {

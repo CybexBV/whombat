@@ -8,6 +8,7 @@
  * one line, and the last values stay where the session was open before. On app.whombat.com it is never inside a
  * Whombat's pages: a Whombat's router that lands here hands the address to the app, which opens the Home box's own.
  */
+
 import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Link, Outlet, useNavigate, useParams, useRouterState } from '@tanstack/react-router';
 import { WhombatLogo } from '@whombat/brand/logo';
@@ -31,6 +32,8 @@ import {
   useHomeMe,
   useHomePasskeySignIn,
 } from '@whombat/client/home-box-app/react';
+import { PasskeyCancelled } from '@whombat/client/managed';
+import { PeerIdString } from '@whombat/protocol/session';
 import {
   Armchair,
   CalendarClock,
@@ -62,11 +65,13 @@ import {
   useHomeBoxHere,
   useHomeHub,
 } from './context';
+import { useHomeFrameAccount } from './frameAccount';
 import { HomeBoxMeMenu } from './HomeBoxMeMenu';
 import styles from './HomeBoxShell.module.css';
 import { HomeMoveAiDoneHere } from './HomeMoveAiDone';
 import { HomeNotifyBackground } from './HomeNotifyParts';
 import { HomeNameKept } from './HomeRename';
+import { HOME_LIST_PATH, homeWelcomeFrom } from './homeOnlyPath';
 import type { HomeBoxHub } from './hub';
 import { ensureHomeBoxHubReady, getReadyHomeBoxHub } from './lazyHub';
 import { pageHomePasskeyRpId } from './passkey';
@@ -192,11 +197,101 @@ export function HomeBoxShell() {
           <HomeNameKept />
           <HomeMoveAiDoneHere />
         </HomeBoxProvider>
+      ) : readyHub && !entry && PeerIdString.safeParse(box).success ? (
+        <MissingHome key={box} box={box} w={w} pathname={pathname} />
       ) : (
         <Notice tone="bad" line={w.session.notFound} />
       )}
       {household ? <HouseholdTabs base={base} pathname={pathname} /> : null}
     </ShellFrame>
+  );
+}
+
+/** Local absence says nothing about ownership. Keep the requested page while this browser joins just that home. */
+function MissingHome({ box, w, pathname }: { box: string; w: HomeBoxAppWords; pathname: string }) {
+  const account = useHomeFrameAccount();
+  const frame = account?.whombats;
+  const prepare = webAuthnExists() ? frame?.prepareHomeUnlock : undefined;
+  const [unlock, setUnlock] = useState<Awaited<ReturnType<NonNullable<typeof prepare>>> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refresh a consumed challenge, including after cancellation
+  useEffect(() => {
+    if (!prepare) return;
+    let live = true;
+    setUnlock(null);
+    void prepare(box).then(
+      (action) => {
+        if (live) setUnlock(() => action);
+      },
+      () => {
+        if (live) setProblem(w.session.passkey);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [prepare, box, attempt, w.session.passkey]);
+  if (!account) return <Notice tone="bad" line={w.session.notFound} />;
+  const run = async () => {
+    if (busy) return;
+    setProblem(null);
+    if (!unlock) {
+      setAttempt((n) => n + 1);
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await unlock();
+      if (result !== 'open')
+        setProblem(
+          result === 'missing'
+            ? w.session.missingPasskey
+            : result === 'offline'
+              ? w.session.homeOffline
+              : w.session.passkey,
+        );
+    } catch (error) {
+      if (!(error instanceof PasskeyCancelled)) setProblem(w.session.passkey);
+    } finally {
+      setBusy(false);
+      setUnlock(null);
+      setAttempt((n) => n + 1);
+    }
+  };
+  return (
+    <Notice
+      tone="wait"
+      line={w.session.newBrowser}
+      detail={prepare ? w.session.unlockHome : w.session.notYoursDo.web}
+      action={
+        <div className={styles.noticePasskey}>
+          {prepare ? (
+            <Button
+              variant="primary"
+              size="lg"
+              iconStart={<Icon name="key" size={15} />}
+              disabled={busy || (!unlock && !problem)}
+              onClick={() => void run()}
+            >
+              {busy ? w.passkey.signingIn : !unlock && problem ? w.session.retry : w.passkey.signIn}
+            </Button>
+          ) : null}
+          {problem ? (
+            <p role="alert" className={styles.noticeProblem}>
+              {problem}
+            </p>
+          ) : null}
+          <a
+            className={styles.noticeButton}
+            href={account.signedIn ? HOME_LIST_PATH : homeWelcomeFrom(pathname)}
+          >
+            {account.signedIn ? w.menu.homes : w.session.signInHome}
+          </a>
+        </div>
+      }
+    />
   );
 }
 
