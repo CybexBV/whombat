@@ -1,10 +1,13 @@
 /** What the People card says: the answer first, who's home, and where everybody else is. Shared by web and phone. */
 
+import { SUPPORTED_LANGUAGES } from '@whombat/core/i18n';
 import type { PresencePlacesOutput } from '@whombat/home-api/v2';
 import { type HomeViewOptions, homeClock, homeSince } from '../homeBox/when';
 import { clientTree } from '../i18n/catalog';
 import { PEOPLE_CARD_WORDS } from '../i18n/messages/peopleCard';
+import { homeDashboardWords } from './dashboards';
 import type { DashPeopleRow } from './dashPeople';
+import { homeModesWords } from './modes';
 import { fillWords } from './words';
 
 export function peopleCardWords(locale?: string | null) {
@@ -98,6 +101,21 @@ export function peopleStatus(row: DashPeopleRow, o: HomeViewOptions): PeopleCard
     when: time ? { before: w.since, time } : null,
     line: time ? fillWords(w.sinceLine, { what: text, time }) : text,
   };
+}
+
+/**
+ * The title a dashboard gives the card, for above the answer. Null when it only says what the card is, in either
+ * language: “You’re home” already answers “Who’s home”.
+ */
+export function peopleCardName(title: string | null | undefined): string | null {
+  const own = title?.trim();
+  if (!own) return null;
+  const plain = (text: string) => text.replace(/['’?]/g, '').toLowerCase();
+  const said = SUPPORTED_LANGUAGES.flatMap((locale) => [
+    homeModesWords(locale).presence.title,
+    homeDashboardWords(locale).people.label,
+  ]);
+  return said.some((name) => plain(name) === plain(own)) ? null : own;
 }
 
 export interface PeopleCard {
