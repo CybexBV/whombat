@@ -63,7 +63,7 @@ import { HISTORY_POINTS_MAX } from '../calls.js';
 import { MAKERS_BEFORE_2_8, UNITS_BEFORE_2_8 } from '../common.js';
 import type { HomeApiVersion } from '../version.js';
 import { withoutAccess } from './access-for-minor.js';
-import { withoutAlarmParts } from './alarm-for-minor.js';
+import { runBefore259, withoutAlarmParts } from './alarm-for-minor.js';
 import { HOME_ALARM_LIVE_MINOR } from './alarm-model.js';
 import { HOME_ASSISTANT_CHOICE_MINOR } from './assistant-choice.js';
 import { HOME_BUILD_CANCEL_MINOR, HOME_CLIENT_CHECK_MINOR } from './builder.js';
@@ -1340,6 +1340,10 @@ export function liveForMinor(message: HomeLiveMessage, minor: number): HomeLiveM
     const what = message.what.filter((w) => !CHANGED_259.has(w));
     if (!what.length) return null;
     if (what.length !== message.what.length) message = { ...message, what };
+  }
+  if (minor < HOME_ALARM_LIVE_MINOR && message.kind === 'rule_ran') {
+    const run = runBefore259(message.run as Json) as typeof message.run;
+    if (run !== message.run) message = { ...message, run };
   }
   if (minor < HOME_LIGHTING_MINOR) message = liveWithoutLightingParts(message);
   if (minor < HOME_INCIDENT_ALERTS_MINOR) message = liveWithoutIncidentParts(message);

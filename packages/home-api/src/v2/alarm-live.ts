@@ -70,7 +70,8 @@ export const ALARM_PROOF_SECONDS = 120;
 
 /**
  * What a touch is for: disarming this partition, or going live with this setup, at the revision the call that carries it
- * will name. A touch for one never counts for another, nor for another revision.
+ * will name. A touch for one never counts for another, nor for another revision. Leaving zones out lowers the same
+ * protection, so `alarm.arm` with a `bypass` takes the touch for disarming that partition.
  */
 export const AlarmProofFor = z.discriminatedUnion('what', [
   z.strictObject({ what: z.literal('disarm'), partition: AlarmItemId, revision: AlarmRevision }),
@@ -196,7 +197,7 @@ export type AlarmCheckState = z.infer<typeof AlarmCheckState>;
  * owner reads and accepts.
  */
 export const ALARM_FINDINGS = {
-  /** Nothing but extra sensors watches this partition, or a door people use is one. */
+  /** In at least one of its modes nothing but extra sensors watches this partition, or a door people use is one. */
   only_extra: 'stop',
   /** A sensor that says nothing between events, with no limit on its silence. */
   not_supervised: 'stop',
@@ -206,12 +207,16 @@ export const ALARM_FINDINGS = {
   output_third_party: 'stop',
   /** Home cannot read back whether the siren sounds. */
   output_no_feedback: 'stop',
+  /** The siren can't end its own sound: it would sound on when the Home box is gone. */
+  output_no_cutoff: 'stop',
   /** The setup still names a lock or gate the alarm would drive itself; pick it from the home's locks and gates. */
   old_door: 'stop',
   /** An entry delay under 15 seconds on a door people use. */
   entry_too_short: 'stop',
   /** One person, on one phone, is the only one who can disarm. */
   one_disarmer: 'stop',
+  /** Fewer than two people of this partition can be warned by phone now, and it has no siren either. */
+  too_few_warned: 'stop',
   /** Someone in the setup left the home or changed role. */
   grants_gone: 'stop',
   /** Control is paused, the home hasn't taken control over yet, or the box's clock isn't trusted. */
@@ -271,7 +276,10 @@ export const AlarmChecks = z
     alerts: z.strictObject({
       state: AlarmCheckState,
       sentAt: Timestamp.nullable(),
-      /** Everyone the partitions alert: a test alert counts once their own app opened it. */
+      /**
+       * Everyone the partitions alert. `done` once each of them can be reached now (`reach: 'yes'`) and opened the test
+       * alert on their own phone, two people for each partition, or one and a siren.
+       */
       people: z
         .array(
           z.strictObject({
@@ -365,9 +373,17 @@ export type AlarmEvidenceInput = z.infer<typeof AlarmEvidenceInput>;
  * Why a step wasn't taken; nothing changed. `route`: not from the home network or the box's own Link. `stale`: another
  * setup than the one named. `no_setup`. `disarm_first`: a partition is on. `not_shadow`: only while it rehearses, or no
  * handback runs. `release`: this release doesn't let it sound anything. `too_soon`: a handback of under a minute proves
- * nothing. `unknown_target`: no such siren. `link_off`: no message can leave the home. `not_saved`, `fenced`, `busy`.
+ * nothing. `unknown_target`: no such siren. `link_off`: no message can leave the home. `not_confirmed`: Home didn't read
+ * back that the siren went on, or this answer belongs to no test of just now, from the same person and phone. `not_saved`,
+ * `fenced`, `busy`.
  */
-export const ALARM_EVIDENCE_REFUSALS = [...LIVE_WHYS, 'too_soon', 'unknown_target', 'link_off'] as const;
+export const ALARM_EVIDENCE_REFUSALS = [
+  ...LIVE_WHYS,
+  'too_soon',
+  'unknown_target',
+  'link_off',
+  'not_confirmed',
+] as const;
 export const AlarmEvidenceRefusal = z.enum(ALARM_EVIDENCE_REFUSALS);
 export type AlarmEvidenceRefusal = z.infer<typeof AlarmEvidenceRefusal>;
 export const AlarmEvidenceOutput = z.discriminatedUnion('status', [
@@ -480,7 +496,10 @@ export const AlarmLogRow = z.strictObject({
   item: AlarmItemRef.nullable(),
   by: z.enum(['person', 'code', 'rule', 'alarm']),
   person: PersonId.nullable(),
-  /** For a refusal or a failure: the word the asker heard. For `home_off`: null, with `until`. */
+  /**
+   * For a refusal or a failure: the word the asker heard. For `home_off`: null, with `until`. `rehearsal`: it happened
+   * while the alarm only rehearsed (`armed`, `disarmed`, `entry`, `triggered`, `panic`), so nothing was guarded then.
+   */
   why: z
     .string()
     .regex(/^[a-z][a-z0-9_]{0,39}$/)

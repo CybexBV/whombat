@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { alarmNeeds259 } from '../src/v2/alarm-for-minor.js';
+import { alarmNeeds259, runBefore259 } from '../src/v2/alarm-for-minor.js';
 import {
   ALARM_LIVE_CALL_EXAMPLES,
   HERON_LIVE_SETUP,
@@ -15,6 +15,8 @@ import {
   AlarmProofInput,
   type AlarmSetup,
   AlarmStatusOutput,
+  alarmControls,
+  alarmNeeds,
   alarmProofText,
   alarmStatusFor,
   alarmStepsLeft,
@@ -22,6 +24,7 @@ import {
   HOME_CALLS,
   type HomeCallOutput,
   homeGuardPush,
+  RunOutcome,
   readCall,
 } from '../src/v2/index.js';
 import { SAFETY_CALL_EXAMPLES } from '../src/v2/safety-examples.js';
@@ -189,5 +192,84 @@ describe('Home API 2.59: the alarm for real, and safety sensors', () => {
     expect(homeGuardPush({ kind: 'security', urgent: true })).toBe(true);
     expect(homeGuardPush({ kind: 'security', urgent: false })).toBe(false);
     expect(homeGuardPush({ kind: 'run', urgent: true })).toBe(false);
+  });
+
+  it('asks for leaving a zone out what it asks for disarming, and offers it nowhere else', () => {
+    const status = AlarmStatusOutput.parse(HERON_LIVE_STATUS);
+    if (status.status !== 'alarm') throw new Error('no alarm');
+    const now = Date.parse(status.checked) + 1_000;
+    const shown = (route: 'home_network' | 'whombat', remoteDisarm: boolean) =>
+      alarmControls(
+        {
+          ...status,
+          partitions: status.partitions.map((p) => ({
+            ...p,
+            remoteDisarm,
+            phase: 'disarmed' as const,
+            mode: null,
+            deadline: null,
+            sirenUntil: null,
+            audible: false,
+            bypassed: [],
+          })),
+          you: { ...status.you, disarm: status.partitions.map((p) => p.id) },
+          zones: status.zones.map((z) => (z.type === 'day24' ? z : { ...z, bypassable: true })),
+        },
+        { role: 'owner', route },
+        now,
+      ).partitions.flatMap((p) => p.bypass).length > 0;
+    expect(shown('home_network', false)).toBe(true);
+    expect(shown('whombat', true)).toBe(true);
+    expect(shown('whombat', false)).toBe(false);
+  });
+
+  it('acknowledges on a shared device with a code, which an older app can’t send', () => {
+    const proof = { by: 'code', person: 'hp_aaaaaaaaaaaaaaaa', code: '481516' };
+    for (const call of ['alarm.acknowledge', 'alarm.reset'] as const) {
+      const input = { revision: 3, partition: 'house', proof };
+      expect(readCall('home_box', call, input, 59, 60), call).toMatchObject({ ok: true });
+      expect(readCall('home_box', call, input, 58, 60), call).toMatchObject({ ok: false });
+      expect(readCall('home_box', call, { revision: 3, partition: 'house' }, 58, 60), call).toMatchObject({
+        ok: true,
+      });
+    }
+  });
+
+  it('tells the owner of a live alarm that something it was checked with changed', () => {
+    const live = AlarmStatusOutput.parse(HERON_LIVE_STATUS);
+    if (live.status !== 'alarm' || !live.gaps) throw new Error('no live alarm');
+    const steps = (missing: string[]) =>
+      alarmNeeds({ ...live, gaps: { ...live.gaps, missing } } as never, 'owner').filter(
+        (n) => n.need === 'steps',
+      );
+    expect(steps(['alert_test'])).toEqual([{ need: 'steps', left: 1 }]);
+    expect(steps([])).toEqual([]);
+  });
+
+  it('says a routine didn’t run because the alarm rehearses, and to an older app that it wasn’t met', () => {
+    const run = {
+      run: 'rr_aaaaaaaaaaaaaaaa',
+      at: '2026-12-22T21:00:00+01:00',
+      because: {
+        by: 'when',
+        part: 'do',
+        when: { on: 'alarm', partition: 'house', to: 'armed' },
+        reading: null,
+      },
+      outcome: 'rehearsal',
+      notMet: null,
+    };
+    expect(RunOutcome.safeParse('rehearsal').success).toBe(true);
+    expect(runBefore259(run)).toMatchObject({
+      outcome: 'not_met',
+      because: { by: 'program', reason: 'alarm', figures: [] },
+    });
+    expect(
+      runBefore259({ at: run.at, part: 'do', because: null, skip: { why: 'alarm_rehearsal' } }),
+    ).toMatchObject({
+      skip: { why: 'not_met', index: 0, reading: null },
+    });
+    const other = { ...run, because: { by: 'program', reason: 'sun', figures: [] }, outcome: 'done' };
+    expect(runBefore259(other)).toBe(other);
   });
 });

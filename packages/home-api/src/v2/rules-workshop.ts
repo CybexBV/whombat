@@ -952,6 +952,8 @@ export const SkipWhy = z.discriminatedUnion('why', [
   z.strictObject({ why: z.literal('needs_place') }),
   z.strictObject({ why: z.literal('backed_off') }),
   z.strictObject({ why: z.literal('cooldown') }),
+  /** From 2.59: it starts from or looks at the alarm, which only rehearses. Below it: `not_met`, without a reading. */
+  z.strictObject({ why: z.literal('alarm_rehearsal') }),
   /** The Home box wasn't running when it should have, from `down` on. */
   z.strictObject({ why: z.literal('missed'), down: Timestamp }),
 ]);

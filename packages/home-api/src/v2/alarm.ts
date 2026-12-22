@@ -381,11 +381,14 @@ export const AlarmArmInput = z.strictObject({
   revision: AlarmRevision,
   partition: AlarmItemId,
   mode: AlarmMode,
-  /** Zones to leave out for this armed period; needs the disarm grant, and never lifts tamper. */
+  /**
+   * Zones to leave out for this armed period. It needs what disarming needs: the disarm grant, the home network unless
+   * the partition allows it from elsewhere (`remoteDisarm`), and `proof`. It never lifts tamper.
+   */
   bypass: ids(ALARM_ZONES_MAX),
   /** From 2.59: zones not heard since the Home box restarted that the person looked at themselves. They stay watched. */
   unconfirmed: ids(ALARM_ZONES_MAX).optional(),
-  /** From 2.59: leaving zones out on a shared device takes the person's own code. */
+  /** From 2.59: with a `bypass`, what the partition's `proof` asks for: a touch, or the person's own code. */
   proof: AlarmProof.optional(),
 });
 export type AlarmArmInput = z.infer<typeof AlarmArmInput>;
@@ -400,7 +403,12 @@ export const AlarmDisarmInput = z.strictObject({
 export type AlarmDisarmInput = z.infer<typeof AlarmDisarmInput>;
 
 /** Acknowledge or reset one partition. */
-export const AlarmPartitionInput = z.strictObject({ revision: AlarmRevision, partition: AlarmItemId });
+export const AlarmPartitionInput = z.strictObject({
+  revision: AlarmRevision,
+  partition: AlarmItemId,
+  /** From 2.59: on a shared device, the person's own code (`mine.shared`); refused with `code_needed` without it. */
+  proof: AlarmProof.optional(),
+});
 export type AlarmPartitionInput = z.infer<typeof AlarmPartitionInput>;
 
 /** Release or secure one lock or gate. */
@@ -597,8 +605,8 @@ export function alarmNeeds(s: Omit<AlarmStatus, 'needed'>, role: HomeRole): Alar
     // From 2.59 (`reach` says so): as many as `alarmStepsLeft` lists. Neither counts what only the release can close,
     // nor the owner's own approval, which comes after them.
     const left = (gaps?.missing ?? []).filter((m) => !NOT_A_STEP.has(m));
-    if (s.reach && s.operation === 'shadow' && left.length > 0)
-      out.push({ need: 'steps', left: left.length });
+    // Also once it is live: it still guards, but not as it was checked (a replaced sensor, a phone that is gone).
+    if (s.reach && s.operation !== 'off' && left.length > 0) out.push({ need: 'steps', left: left.length });
   }
   if (s.operation === 'live' && s.reach && (!s.reach.link || s.reach.people === 0))
     out.push({ need: 'reach' });
@@ -782,7 +790,7 @@ export function alarmControls(
       partition: p.id,
       arm: s.you.arm.includes(p.id) && p.phase === 'disarmed' && !armHeld ? [...p.modes] : [],
       bypass:
-        disarmGrant && p.phase === 'disarmed'
+        disarmGrant && p.phase === 'disarmed' && (home || p.remoteDisarm)
           ? s.zones.filter((z) => z.partition === p.id && z.bypassable).map((z) => z.id)
           : [],
       disarm:

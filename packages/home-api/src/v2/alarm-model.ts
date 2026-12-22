@@ -218,8 +218,16 @@ export const AlarmPartitionSetup = z
       armed_night: AlarmDelays.optional(),
       armed_vacation: AlarmDelays.optional(),
     }),
+    /**
+     * `rearm`: after the siren time it guards on in the same mode. The Home box takes `disarm`, from older setups, as
+     * `rearm`: only a person ever switches the alarm off. Offer nothing here.
+     */
     afterTrigger: z.enum(['rearm', 'disarm']),
     maxBypass: z.int().min(0).max(ALARM_ZONES_MAX),
+    /**
+     * How often one zone may set the alarm off in one armed period before Home leaves it out for the rest of it. Only a
+     * zone a person may leave out too, within `maxBypass`: never a 24-hour zone, tamper or a call for help.
+     */
     swingerLimit: z.int().min(1).max(ALARM_SWINGER_MAX),
     /** Who hears of incidents, bound by their own consent on the Home box; nobody below `minRole`. */
     notify: z.strictObject({

@@ -9,7 +9,8 @@
  *   alarm into a rehearsal, so `withoutAlarmParts` throws on one.
  * - A refusal keeps its items in the words an older app has: a sensor nobody heard since the restart is `stale` to it.
  * - An opened alert doesn't say what it is `about`; an older app opens it as an automation's, with the same words.
- * - Rules lose their alarm triggers, conditions and steps and say `editable: false`, as media steps do.
+ * - Rules lose their alarm triggers, conditions and steps and say `editable: false`, as media steps do. A run the alarm
+ *   started, or didn't because it only rehearses, keeps an older word (`runBefore259`).
  */
 import type { AlarmStatus } from './alarm.js';
 import { type AlarmSetup, alarmSetupNeeds259 } from './alarm-model.js';
@@ -67,7 +68,8 @@ export function alarmPartAt(call: string, input: unknown): string | null {
     if (input.unconfirmed !== undefined) return 'unconfirmed';
     if (input.proof !== undefined) return 'proof';
   }
-  if (call === 'alarm.disarm' && isObject(input) && input.proof !== undefined) return 'proof';
+  if (/^alarm\.(disarm|acknowledge|reset)$/.test(call) && isObject(input) && input.proof !== undefined)
+    return 'proof';
   if (call === 'notify.settings.set' && isObject(input)) {
     if (input.alarm !== undefined) return 'alarm';
     if (input.safety !== undefined) return 'safety';
@@ -98,6 +100,21 @@ const listBefore = (v: Json[], drop: (x: Json) => boolean, empty: Json[], depth:
   return kept.length > 0 ? kept : empty;
 };
 
+/** A routine's run in an older app's words: what started it, what didn't hold, and why nothing happened. */
+export function runBefore259(run: Json): Json {
+  if (!isObject(run)) return run;
+  const over: JsonObject = {};
+  if (run.outcome === 'rehearsal') over.outcome = 'not_met';
+  if (isWhen(run.because ?? null)) over.because = null;
+  else if (isObject(run.because) && isWhen(run.because.when ?? null))
+    over.because = { by: 'program', reason: 'alarm', figures: [] };
+  if (isObject(run.notMet) && isIf(run.notMet.onlyIf ?? null)) over.notMet = null;
+  if (isObject(run.skip) && run.skip.why === 'alarm_rehearsal')
+    over.skip = { why: 'not_met', index: 0, reading: null };
+  return Object.keys(over).length > 0 ? { ...run, ...over } : run;
+}
+const isRun = (v: JsonObject) => 'because' in v && ('outcome' in v || 'skip' in v);
+
 function rulesBefore259(value: Json, depth: number): Json {
   if (depth > DEPTH_MAX) return value;
   if (Array.isArray(value)) {
@@ -105,6 +122,7 @@ function rulesBefore259(value: Json, depth: number): Json {
     return items.some((v, i) => v !== value[i]) ? items : value;
   }
   if (!isObject(value)) return value;
+  if (isRun(value)) return runBefore259(value);
   let changed = false;
   const out: JsonObject = {};
   for (const [key, v] of Object.entries(value)) {

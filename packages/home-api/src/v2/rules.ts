@@ -589,9 +589,10 @@ export const RunBecause = z.discriminatedUnion('by', [
 /**
  * How a run went: it did everything (`done`), some of it (`partly`), nothing because what must hold didn't
  * (`not_met`, with the first that didn't and what it read), nothing because control was paused (`paused`), or nothing
- * because nothing it sent was taken (`failed`).
+ * because nothing it sent was taken (`failed`). From 2.59 `rehearsal`: nothing, because it starts from or looks at an
+ * alarm that only rehearses; it would have run with a live one. Below 2.59 that is heard as `not_met`.
  */
-export const RunOutcome = z.enum(['done', 'partly', 'not_met', 'paused', 'failed']);
+export const RunOutcome = z.enum(['done', 'partly', 'not_met', 'paused', 'failed', 'rehearsal']);
 
 export const RunSummary = z.object({
   run: RuleRunId,

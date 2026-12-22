@@ -206,3 +206,17 @@ the home network can write to: no zone may watch it, and a setup that does is re
 
 **Messages.** What the alarm and the safety sensors send reaches a phone as push kind `security` and `urgent`
 (`homeGuardPush`). Nothing else from a Home box is both. The opened alert says what it is `about`.
+
+**What disarming needs, leaving a zone out needs.** `alarm.arm` with a `bypass` takes the disarm grant, the home network
+unless the partition has `remoteDisarm`, and what the partition's `proof` says: the touch for disarming that partition, or
+on a shared device the person's own code. A code never replaces a touch on anyone's own phone. On a shared device
+acknowledging and resetting take the code too.
+
+**Only a person switches it off.** `afterTrigger: 'disarm'` from an older setup is read as `rearm`. A zone that keeps
+setting the alarm off is left out for the rest of the armed period only when a person may leave it out too.
+
+**A rehearsal moves nothing.** A routine that starts from an alarm phase, or looks at one, doesn't run while the alarm
+rehearses. Its history says `rehearsal`: it would have run. Rows of `alarm.log` made in a rehearsal say so in `why`.
+
+**Live, but not as checked.** The alarm goes on guarding when something it was checked with changes, such as a replaced
+sensor or a phone that is gone. The owner then hears the `steps` need again, also while it is live.
