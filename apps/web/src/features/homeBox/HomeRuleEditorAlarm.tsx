@@ -20,6 +20,7 @@ import { Icon } from '../../components/Icon';
 import styles from './HomeBox.module.css';
 import e from './HomeRuleEditor.module.css';
 import { EditorSelect } from './HomeRuleEditorInputs';
+import section from './HomeSection.module.css';
 
 interface Common {
   choices: HomeEditorChoices;
@@ -82,7 +83,7 @@ export function AlarmRuleWaits({
   const alarm = useHomeAlarmPartitions(app, waits ? minor : null);
   if (!waits || !alarm?.some((p) => !p.real)) return null;
   return (
-    <p className={styles.shadow} data-home-rule-alarm-waits="">
+    <p className={section.shadow} data-home-rule-alarm-waits="">
       <Icon icon={Clock} size={18} />
       <span>{homeAlarmRuleWords(locale).waits}</span>
     </p>

@@ -63,7 +63,7 @@ export const HOME_SAFETY_WORDS = treeCatalogs(
       some: 'Only these people',
     },
     defaults:
-      'Home chose this itself: it watches every detector it knows and warns the owners and admins. Check it, choose who is warned, and save.',
+      'Home chose this itself: it watches every detector it knows and warns the owners and admins, or everyone else at home when none of them can be reached. Check it, choose who is warned, and save.',
     keepDefaults: 'Keep it like this',
     addNew: 'Add new detectors by themselves',
     reach: {
@@ -183,7 +183,7 @@ export const HOME_SAFETY_WORDS = treeCatalogs(
       some: 'Alleen deze mensen',
     },
     defaults:
-      'Home koos dit zelf: het let op elke melder die het kent en waarschuwt de eigenaren en beheerders. Kijk het na, kies wie bericht krijgt en sla op.',
+      'Home koos dit zelf: het let op elke melder die het kent en waarschuwt de eigenaren en beheerders, of de anderen thuis als van hen niemand te bereiken is. Kijk het na, kies wie bericht krijgt en sla op.',
     keepDefaults: 'Zo laten',
     addNew: 'Nieuwe melders vanzelf toevoegen',
     reach: {

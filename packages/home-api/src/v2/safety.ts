@@ -80,7 +80,8 @@ export type SafetySensorSetup = z.infer<typeof SafetySensorSetup>;
 
 /**
  * Who is warned. Each person can still turn safety messages off for themselves (`notify.settings`). `admins`: the owners
- * and admins, whoever they are then. The Home box's own choice at revision 0, and one people may keep.
+ * and admins, whoever they are then. The Home box's own choice at revision 0, and one people may keep. At revision 0 the
+ * others at home are warned when no owner or admin can be reached.
  */
 export const SafetyTo = z.union([
   z.strictObject({ everyone: z.literal(true) }),
