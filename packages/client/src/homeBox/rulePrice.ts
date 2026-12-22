@@ -4,14 +4,15 @@
  * saved through `events.setup`. A price never starts an automation: it only answers a condition.
  */
 
+import { ENERGY_PRICE_DEVICE, ENERGY_PRICE_RULE_VALUES } from '@whombat/home-api/v2';
 import type { HomeIfForm, HomeRuleForm } from './ruleForm';
 import type { HomeEditorChoices, HomeEditorRoom, HomeEditorValue } from './ruleFormChoices';
 
 /** The Home box's own name for its contract prices. */
-export const HOME_PRICE_DEVICE = 'energy-input--nl-contract';
+export const HOME_PRICE_DEVICE = ENERGY_PRICE_DEVICE;
 export const HOME_PRICE_WAYS = ['import', 'export'] as const;
 export type HomePriceWay = (typeof HOME_PRICE_WAYS)[number];
-export const homePriceValue = (way: HomePriceWay) => `${HOME_PRICE_DEVICE}.${way}`;
+export const homePriceValue = (way: HomePriceWay) => ENERGY_PRICE_RULE_VALUES[way];
 
 /** Which price a value is, or null for any other value. */
 export function homePriceWay(value: string | null | undefined): HomePriceWay | null {
