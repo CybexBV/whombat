@@ -37,6 +37,7 @@ import { HOME_AGENT_LINK_WORDS } from './homeAgentLink';
 import { HOME_AGENT_SETUP_WORDS } from './homeAgentSetup';
 import { HOME_ACCESS_WORDS } from './homeAccess';
 import { HOME_ALARM_WORDS } from './homeAlarm';
+import { HOME_ALARM_LIVE_WORDS } from './homeAlarmLive';
 import { HOME_ALERTS_WORDS } from './homeAlerts';
 import { HOME_APP_SENSORS_WORDS } from './homeAppSensors';
 import { HOME_ASK_GATE_WORDS } from './homeAskGate';
@@ -54,6 +55,7 @@ import { HOME_DEVICE_SETUP_WORDS } from './homeDeviceSetup';
 import { HOME_DISCOVERY_WORDS } from './homeDiscovery';
 import { HOME_ENERGY_WORDS } from './homeEnergy';
 import { HOME_ENERGY_PRICES_WORDS } from './homeEnergyPrices';
+import { HOME_ENERGY_SETUP_WORDS } from './homeEnergySetup';
 import { HOME_ENTITIES_WORDS } from './homeEntities';
 import { HOME_EQUIPMENT_REVIEW_WORDS } from './homeEquipmentReview';
 import { HOME_EVERYDAY_WORDS } from './homeEveryday';
@@ -65,6 +67,7 @@ import { HOME_HANDOVER_WORDS } from './homeHandover';
 import { HOME_HEALTH_WORDS } from './homeHealth';
 import { HOME_HOUSEHOLD_WORDS } from './homeHousehold';
 import { HOME_HUE_GUIDE_WORDS } from './homeHueGuide';
+import { HOME_KNX_DEVICES_WORDS } from './homeKnxDevices';
 import { HOME_KNX_SETUP_WORDS } from './homeKnxSetup';
 import { HOME_LEDGER_WORDS } from './homeLedger';
 import { HOME_LIGHTING_REPAIR_WORDS } from './homeLightingRepair';
@@ -85,6 +88,7 @@ import { HOME_RECOVERY_WORDS } from './homeRecovery';
 import { HOME_ROOM_WORDS } from './homeRoom';
 import { HOME_RULE_EDITOR_WORDS } from './homeRuleEditor';
 import { HOME_RULE_REUSE_WORDS } from './homeRuleReuse';
+import { HOME_SAFETY_WORDS } from './homeSafety';
 import { HOME_SETUP_WORDS } from './homeSetup';
 import { HOME_TEACHING_WORDS } from './homeTeaching';
 import { HOME_WORKFLOWS_WORDS } from './homeWorkflows';
@@ -142,9 +146,9 @@ const AREAS = [
   WHOMBAT_IDENTITY_WORDS,
   ALL_WHOMBATS_WORDS,
   HOME_BOX_WORDS,
+  HOME_ACCESS_WORDS,
   HOME_BOX_APP_WORDS,
   HOME_RULES_WORDS,
-  HOME_ACCESS_WORDS,
   HOME_HEALTH_WORDS,
   HOME_RULE_EDITOR_WORDS,
   HOME_RULE_REUSE_WORDS,
@@ -155,6 +159,7 @@ const AREAS = [
   HOME_SETUP_WORDS,
   HOME_ENERGY_WORDS,
   HOME_ENERGY_PRICES_WORDS,
+  HOME_ENERGY_SETUP_WORDS,
   HOME_CHARGER_WORDS,
   HOME_ENERGY_PROVIDER_WORDS,
   HOME_MODES_WORDS,
@@ -177,6 +182,7 @@ const AREAS = [
   HOME_CONNECTOR_DIRECTORY_WORDS,
   HOME_CONNECTOR_MANAGE_WORDS,
   HOME_HUE_GUIDE_WORDS,
+  HOME_KNX_DEVICES_WORDS,
   HOME_KNX_SETUP_WORDS,
   HOME_HANDOVER_WORDS,
   HOME_ASSISTANCE_WORDS,
@@ -195,6 +201,8 @@ const AREAS = [
   HOME_MAINTENANCE_REVIEW_WORDS,
   HOME_EQUIPMENT_REVIEW_WORDS,
   HOME_ALARM_WORDS,
+  HOME_ALARM_LIVE_WORDS,
+  HOME_SAFETY_WORDS,
   HOME_MEDIA_WORDS,
   HOME_MEDIA_SCENE_WORDS,
   HOME_WORKFLOWS_WORDS,

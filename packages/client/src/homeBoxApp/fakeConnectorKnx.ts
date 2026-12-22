@@ -82,7 +82,9 @@ export function createFakeKnx(
 
   // A reconnect needs fresh evidence. Old approvals must not survive the tunnel dropping.
   function checkTunnel() {
-    if (tunnel() !== previousTunnel) sourceChanged();
+    const changed = tunnel() !== previousTunnel;
+    if (changed) sourceChanged();
+    return changed;
   }
 
   // Advance the simulated bus from the box's clock. Preview and apply never trigger a report.
@@ -283,6 +285,12 @@ export function createFakeKnx(
     sourceChanged,
     checkTunnel,
     owns: (id: string) => native.has(id),
+    playLights: wallReports,
+    /** What only this call knows of a light it added, for `knx.devices`. */
+    light(id: string) {
+      const point = native.get(id);
+      return point ? { source: point.source, command: point.command, seen: point.seen } : null;
+    },
     forget: (id: string) => native.delete(id),
   };
 }

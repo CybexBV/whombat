@@ -85,7 +85,9 @@ export function checkLights(
   return { issues, change: { kind: 'add', source: draft.source, lights } };
 }
 
-export function connected(status: KnxSetupStatus | null): status is KnxSetupStatus {
+export function connected<T extends Pick<KnxSetupStatus, 'interface' | 'tunnel'>>(
+  status: T | null,
+): status is T {
   return !!status?.interface && status.tunnel === 'connected';
 }
 

@@ -22,6 +22,16 @@ export interface KnxApproval {
 
 export type KnxResult = Partial<KnxSetupState> & { approval?: KnxApproval; reload?: boolean };
 
+/** What choosing an interface comes to, whichever of the two KNX screens asks. */
+export interface KnxInterfaceResult {
+  notice?: 'invalid_address' | 'already_set' | 'unreachable';
+  approval?: {
+    review: Extract<KnxSetupReview, { kind: 'interface' }>;
+    expires: number;
+    apply(api: HomeAppApi): Promise<'stale' | 'expired' | 'failed' | 'unreachable' | 'saved'>;
+  };
+}
+
 const stale = { notice: 'stale', reload: true } as const;
 
 /** A revision covers the interface, rooms and mappings. Never combine pages from different revisions. */
@@ -63,10 +73,13 @@ export async function findKnxInterfaces(api: HomeAppApi, scan = false) {
  * interface before using discovery.add, which only takes an ID. Neither discovery nor a probe proves a tunnel. */
 export async function reviewKnxInterface(
   api: HomeAppApi,
-  status: KnxSetupStatus,
+  status: Pick<KnxSetupStatus, 'interface' | 'revision' | 'tunnel'>,
   address: string,
   item?: DiscoveredDevice,
-): Promise<KnxResult> {
+  read: (home: HomeAppApi) => Promise<{ status: string; revision?: string; interface?: string | null }> = (
+    home,
+  ) => home.call('knx.mapping', { action: 'status' }),
+): Promise<KnxInterfaceResult> {
   if (!HomeNetworkAddress.safeParse(address).success) return { notice: 'invalid_address' };
   if (address === status.interface && status.tunnel !== 'off') return { notice: 'already_set' };
   if (!item) {
@@ -79,7 +92,7 @@ export async function reviewKnxInterface(
       review: { kind: 'interface', previous: status.interface, address, name: item?.name ?? null },
       expires,
       async apply(home) {
-        const current = await home.call('knx.mapping', { action: 'status' });
+        const current = await read(home);
         if (
           current.status !== 'status' ||
           current.revision !== status.revision ||

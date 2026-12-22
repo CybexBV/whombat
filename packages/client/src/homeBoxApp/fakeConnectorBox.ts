@@ -12,6 +12,7 @@ import type {
   HomeRole,
   HomeRoute,
   HomeSources,
+  KnxDevicesInput,
   KnxMappingInput,
   KnxTunnel,
   PushEndpointRow,
@@ -28,6 +29,7 @@ import { type FakeConnectorReferences, fakeConnectorImpact } from './fakeConnect
 import { createFakeKnx } from './fakeConnectorKnx';
 import { createFakeSignedConnector } from './fakeConnectorSigned';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
+import { createFakeKnxDevices } from './fakeKnxDevices';
 
 export interface FakeConnectorOptions {
   /** false for an earlier 2.47 box. Supply only the features this box advertises. */
@@ -66,7 +68,8 @@ export function isConnectorCall(call: HomeCallName): boolean {
     call === 'connectors' ||
     call.startsWith('connectors.') ||
     call.startsWith('builder.') ||
-    call === 'knx.mapping'
+    call === 'knx.mapping' ||
+    call === 'knx.devices'
   );
 }
 
@@ -115,9 +118,23 @@ export function createFakeConnectorBox(home: FakeHomeBox, options: Options) {
   }
   const settings = () => inventory.sources.settings;
   const knx = createFakeKnx(state, () => settings().knx, emit, config);
+  const knxDevices = createFakeKnxDevices(state, {
+    source: () => settings().knx,
+    tunnel: knx.tunnel,
+    emit,
+    config,
+    async used(device, actor) {
+      const { rules, scenes } = await fakeConnectorImpact(state, device, actor, options.references());
+      return { rules, scenes };
+    },
+    light: knx.light,
+    forgetLight: knx.forget,
+    playLights: knx.playLights,
+  });
   function saveSources(next: SourceSettings) {
     setFakeSources(inventory, next);
     knx.sourceChanged();
+    knxDevices.sourceChanged();
     emit({ kind: 'changed', what: ['settings', 'devices', 'discovery'] });
   }
   const added = new Set<string>();
@@ -265,7 +282,7 @@ export function createFakeConnectorBox(home: FakeHomeBox, options: Options) {
     input: Record<string, unknown>,
     actor: ConnectorActor,
   ): Promise<Answer | null> {
-    if (config.knxTunnel) knx.checkTunnel();
+    if (config.knxTunnel && knx.checkTunnel()) knxDevices.sourceChanged();
     switch (call) {
       case 'sources':
         return ok(sources());
@@ -282,6 +299,8 @@ export function createFakeConnectorBox(home: FakeHomeBox, options: Options) {
         return setup?.hue ? ok(hue.answer(input as ConnectorsGuideInput, actor)) : unsupported(call);
       case 'knx.mapping':
         return setup?.knx ? ok(knx.answer(input as KnxMappingInput, actor)) : unsupported(call);
+      case 'knx.devices':
+        return setup?.knx ? ok(await knxDevices.answer(input as KnxDevicesInput, actor)) : unsupported(call);
       case 'builder.status':
         return ok(status());
       case 'builder.learning.set':
@@ -297,6 +316,7 @@ export function createFakeConnectorBox(home: FakeHomeBox, options: Options) {
           !(
             added.has(target.id) ||
             knx.owns(target.id) ||
+            knxDevices.owns(target.id) ||
             target.maker === 'hue' ||
             target.maker === 'connector'
           )
@@ -307,10 +327,13 @@ export function createFakeConnectorBox(home: FakeHomeBox, options: Options) {
       case 'devices.delete': {
         const index = state.devices.findIndex((d) => d.id === input.device);
         const row = state.devices[index];
-        if (!row || (row.maker !== 'hue' && !knx.owns(row.id))) break;
+        if (!row || (row.maker !== 'hue' && !knx.owns(row.id) && !knxDevices.owns(row.id))) break;
         state.devices.splice(index, 1);
         if (row.maker === 'hue') hue.forget(row);
-        else knx.forget(row.id);
+        else {
+          knx.forget(row.id);
+          knxDevices.forget(row.id);
+        }
         emit({ kind: 'changed', what: ['devices', 'rooms'] });
         return ok({ deleted: true });
       }

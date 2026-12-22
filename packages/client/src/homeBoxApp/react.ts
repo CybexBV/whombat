@@ -31,6 +31,7 @@ export * from './energyContractReact';
 export * from './energyPricesReact';
 export type { HomeEnergyProviderState } from './energyProvidersReact';
 export * from './energyReact';
+export * from './energySetupReact';
 export * from './entityCoverageReact';
 export * from './equipmentReviewReact';
 export * from './everydayReact';

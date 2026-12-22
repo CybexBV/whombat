@@ -6,7 +6,14 @@ import { crc32, type ZipInput, zipStored } from '@whombat/core/text';
 import { encodeUtf8 } from '@whombat/core/text/utf8';
 import { deflateRaw } from '@whombat/protocol/frame';
 import { describe, expect, it, vi } from 'vitest';
-import { ETS_PROJECT_MAX_BYTES, parseEtsProject, readEtsProject } from './etsProject';
+import {
+  ETS_PROJECT_MAX_BYTES,
+  parseEtsGroups,
+  parseEtsProject,
+  readEtsGroups,
+  readEtsProject,
+} from './etsProject';
+import { KNX_PROJECT_TYPES } from './knxDevicesForm';
 
 const INFO = 'P-00AB/project.xml';
 const DATA = 'P-00AB/0.xml';
@@ -418,6 +425,59 @@ describe('read the chosen file within a limit', () => {
     await expect(readEtsProject({ name: 'private.knxproj', size: null, read })).resolves.toEqual({
       ok: false,
       problem: 'unreadable',
+    });
+  });
+});
+
+describe('groups for any KNX device', () => {
+  const group = (address: number, type: string, name = '') =>
+    `<GroupAddress Address="${address}" Name="${name}" DatapointType="${type}"/>`;
+
+  it('keeps every type the form knows with the two folders above it, and marks a repeated address', () => {
+    const range = (name: string, inside: string) => `<GroupRange Name="${name}">${inside}</GroupRange>`;
+    const xml = installation('').replace(
+      /<GroupRanges>.*<\/GroupRanges>/,
+      `<GroupRanges>${[
+        range(
+          'Blinds',
+          range('Up and down', group(4100, 'DPST-1-8', 'Garden')) + range('Stop', group(4356, 'DPST-1-7')),
+        ),
+        range(
+          'Climate',
+          range('Mode', group(6145, 'DPST-20-102') + group(6146, 'DPST-14-56') + group(6147, 'DPST-1-100')),
+        ),
+        range('Loose', group(8193, 'DPST-9-1') + group(8193, 'DPST-16-0') + group(8194, 'DPT-1')),
+      ].join('')}</GroupRanges>`,
+    );
+    const result = parseEtsGroups(archive(xml), KNX_PROJECT_TYPES);
+    if (!result.ok) throw new Error(result.problem);
+    expect(result.skipped).toBe(2);
+    expect(result.groups[0]).toEqual({
+      address: '2/0/4',
+      name: 'Garden',
+      dpt: '1.008',
+      under: ['Blinds', 'Up and down'],
+      repeated: false,
+    });
+    expect(result.groups.map((g) => [g.address, g.dpt, g.under.join('/')])).toEqual([
+      ['2/0/4', '1.008', 'Blinds/Up and down'],
+      ['2/1/4', '1.007', 'Blinds/Stop'],
+      ['3/0/1', '20.102', 'Climate/Mode'],
+      ['3/0/2', '14.056', 'Climate/Mode'],
+      ['3/0/3', '1.100', 'Climate/Mode'],
+      ['4/0/1', '9.001', 'Loose'],
+    ]);
+    expect(result.groups.at(-1)?.repeated).toBe(true);
+  });
+
+  it('answers the same problems as the reader for lights', async () => {
+    const read = vi.fn();
+    const file = { name: 'house.zip', size: 1, read };
+    expect(await readEtsGroups(file, KNX_PROJECT_TYPES)).toEqual({ ok: false, problem: 'not_project' });
+    expect(read).not.toHaveBeenCalled();
+    expect(parseEtsGroups(archive(installation(group(1, 'DPST-16-0'))), KNX_PROJECT_TYPES)).toEqual({
+      ok: false,
+      problem: 'no_candidates',
     });
   });
 });
