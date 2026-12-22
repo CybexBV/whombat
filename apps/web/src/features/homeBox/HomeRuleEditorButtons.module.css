@@ -107,7 +107,7 @@
 }
 
 @media (max-width: 720px) {
-  .row :is(button, a),
+  .row :is(button:not([role="switch"]), a),
   .tools button {
     min-height: 44px;
   }

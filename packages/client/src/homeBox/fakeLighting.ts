@@ -290,6 +290,8 @@ export function createDemoLighting(
     const body = r.body;
     if (body.kind !== 'steps') return gap('unreadable', 'rule');
     const first = body.when[0];
+    const off = body.do.findIndex((d) => d.do === 'room_off');
+    if (first?.on === 'button' && off >= 0) return gap('not_lighting_step', 'do', off);
     if (first?.on !== 'value') return gap('start_kind', 'when', 0);
     const button = first.test.is === 'state';
     if (body.when.length !== 1) return gap(button ? 'not_one_button' : 'quiet_per_input', 'when', 1, 'B2');

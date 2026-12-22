@@ -747,6 +747,7 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
     seeded,
     now: () => iso(0),
     scene: (id) => scenes.get(id),
+    roomOff: (room, what) => options.buttons?.().goesOff(room, what) ?? [],
     subject(of) {
       const flow = flows.subject(of);
       if (flow) return flow;

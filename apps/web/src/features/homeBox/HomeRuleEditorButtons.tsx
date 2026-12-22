@@ -80,6 +80,15 @@ export function ButtonFields({
   const switches = homeButtonSwitches(row, choices);
   return (
     <>
+      <button
+        type="button"
+        className={cx(styles.btn, styles.small)}
+        onClick={() => setFinding(true)}
+        data-home-rule-button-find=""
+      >
+        <Icon icon={Radio} size={16} />
+        {w.find.open}
+      </button>
       {rows.length || when.button ? (
         <EditorSelect
           wide
@@ -113,15 +122,6 @@ export function ButtonFields({
           {buttons ? w.button.none : choices.buttons === null ? w.button.reading : w.button.unread}
         </span>
       )}
-      <button
-        type="button"
-        className={cx(styles.btn, styles.small, styles.ghost)}
-        onClick={() => setFinding(true)}
-        data-home-rule-button-find=""
-      >
-        <Icon icon={Radio} size={16} />
-        {w.find.open}
-      </button>
       {when.button ? (
         <div className={cx(e.nestedRow, e.line)}>
           {press.length > 1 || when.press?.is !== 'scene' ? (
@@ -363,9 +363,9 @@ export function RoomOffFields({
                     ...(now.more ? [fillWords(w.room.more, { count: String(now.more) })] : []),
                   ].join(' ')
                 : w.room.empty
-              : ''}{' '}
-            {w.room.never}
+              : ''}
           </span>
+          <span className={cx(e.hint, e.line)}>{w.room.never}</span>
           <button
             type="button"
             className={cx(styles.btn, styles.small, styles.ghost)}
