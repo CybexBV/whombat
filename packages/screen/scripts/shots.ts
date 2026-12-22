@@ -21,10 +21,8 @@ const work = join(out, '.page');
  * Each shot: its screen's size, what to touch before the picture, whether the screen asks for reduced motion, and for
  * moving pictures how many frames, 300 ms apart, with the animations running (`name-1.png`, `name-2.png`, …).
  */
-async function howItWorks(page: Page) {
-  await page.getByRole('button', { name: 'Software' }).click();
-  await page.locator('[data-how]').last().click();
-}
+const tap = (selector: string) => (page: Page) => page.locator(selector).last().click();
+const howItWorks = tap('[data-how]');
 
 const SHOTS: Record<
   string,
@@ -79,12 +77,18 @@ const SHOTS: Record<
   'f-software-light': { width: 1440, height: 900 },
   'f-software-quiet': { width: 1440, height: 900 },
   'f-software-pipeline': { width: 1440, height: 900 },
-  // On the box the page opens big at the first touch; “How it works” answers there.
-  'f-software-how': { width: 1440, height: 900, act: (p) => howItWorks(p) },
-  'f-software-how-light': { width: 1440, height: 900, act: (p) => p.locator('[data-how]').click() },
-  'f-software-way-quiet': { width: 1440, height: 900 },
-  'f-software-way-stopped': { width: 1440, height: 900 },
+  'f-software-how': { width: 1440, height: 900, act: howItWorks },
+  'f-software-how-light': { width: 1440, height: 900, act: howItWorks },
+  'f-software-stopped': { width: 1440, height: 900 },
+  // What was tapped, told in the burrow's place.
+  'f-software-thread': { width: 1440, height: 900, act: tap('[data-lane="row:th_finance"]') },
+  'f-software-thread-light': { width: 1440, height: 900, act: tap('[data-lane="row:th_finance"]') },
+  'f-software-seats': { width: 1440, height: 900, act: tap('[data-lane="row:th_council"]') },
+  'f-software-seats-light': { width: 1440, height: 900, act: tap('[data-lane="row:th_council"]') },
+  'f-software-maker': { width: 1440, height: 900, act: tap('[data-maker="claude"] button') },
+  'f-software-needs': { width: 1440, height: 900, act: tap('[data-need] button') },
   'f-software-idle': { width: 1440, height: 900 },
+  'f-software-dutch': { width: 1440, height: 900 },
   'f-software-locked': { width: 1440, height: 900 },
   'f-software-down': { width: 1440, height: 900 },
   'f-software-empty': { width: 1440, height: 900 },
@@ -117,12 +121,13 @@ async function bundle(): Promise<void> {
     outdir: work,
     loader: { '.module.css': 'local-css' },
     jsx: 'automatic',
-    // The council's paintings, read from the avatars' folder for the Software page (the screen doesn't depend on it).
+    // The council's and the assistant's paintings, from the avatars' folder for the Software page (the screen doesn't depend on it).
     define: {
       'process.env.NODE_ENV': '"production"',
       'process.env.COUNCIL_ART': JSON.stringify(
         pathToFileURL(join(repo, 'packages/avatars/art/council')).href,
       ),
+      'process.env.DUSTY_ART': JSON.stringify(pathToFileURL(join(repo, 'packages/avatars/art')).href),
     },
     logLevel: 'warning',
   });

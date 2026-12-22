@@ -1,0 +1,177 @@
+/* “How it works” over the Software page (FlowsHow.tsx). */
+
+.tone {
+  --tone: var(--ok);
+}
+.tone[data-tone="fix"] {
+  --tone: var(--warn);
+}
+.tone[data-tone="bad"] {
+  --tone: var(--bad);
+}
+
+.explainBack {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--bg, var(--sf)) 72%, transparent);
+  backdrop-filter: blur(6px);
+}
+
+.explain {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: 1180px;
+  padding: 22px 26px 20px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-panel);
+  background: var(--sf);
+  box-shadow: 0 30px 80px -30px var(--shade);
+}
+
+.exHead {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.exHead b {
+  color: var(--ink);
+  font: 650 24px var(--font-sans);
+  letter-spacing: -0.01em;
+}
+.exClose {
+  margin-left: auto;
+  color: var(--mut);
+  font: 400 15px var(--font-sans);
+}
+
+.exHit {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.exHit:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -4px;
+}
+
+.exStops {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 12px;
+  padding-bottom: 116px;
+}
+
+.exStop {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 13px 11px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--sf2) 60%, var(--sf));
+}
+.exStop:not([data-stop="4"])::after {
+  position: absolute;
+  top: 24px;
+  right: -11px;
+  z-index: 1;
+  color: var(--mut);
+  font: 400 13px var(--font-mono);
+  content: "›";
+}
+.exStop b {
+  color: var(--ink);
+  font: 650 18px var(--font-sans);
+}
+.exStop p {
+  flex: 1;
+  margin: 0;
+  color: var(--ink2);
+  font: 400 15px / 1.42 var(--font-sans);
+}
+.exStop em {
+  color: var(--ok-text);
+  font: 600 14.5px var(--font-sans);
+  font-style: normal;
+}
+.exStop[data-stop="4"] em {
+  color: var(--mut);
+}
+.exNum {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid color-mix(in srgb, var(--ok) 50%, var(--line));
+  border-radius: 50%;
+  color: var(--ok-text);
+  font: 650 14px var(--font-sans);
+}
+
+.exLoop {
+  position: absolute;
+  bottom: 48px;
+  left: 14px;
+  width: 420px;
+  height: 70px;
+  fill: none;
+  stroke: var(--warn);
+  stroke-dasharray: 4 4;
+  stroke-width: 1.4;
+  overflow: visible;
+}
+.exLoop .exArrow {
+  stroke-dasharray: none;
+}
+
+.exLoopText {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 46%;
+  color: var(--ink2);
+  font: 400 15px / 1.4 var(--font-sans);
+}
+.exLoopText b {
+  color: var(--warn-text);
+  font-weight: 650;
+}
+
+.exLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  color: var(--ink2);
+  font: 400 14.5px var(--font-sans);
+}
+.exLegend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.exLegend i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tone);
+}
+
+.exLegend .night {
+  margin-left: auto;
+}

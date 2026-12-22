@@ -8,6 +8,7 @@
  */
 
 import { COUNCIL_ROOM_URL, ELDER_URLS } from '@whombat/avatars/elder-urls';
+import { WhombatAvatar } from '@whombat/avatars/react';
 import type { ScreenCalm } from '@whombat/screen';
 import { type AskView, Screen, type ScreenProps } from '@whombat/screen/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -30,11 +31,12 @@ import styles from './screens.module.css';
 
 const NONE: ReadonlySet<string> = new Set();
 
-/** The council's painted elders and room on the Software page, from the vendored avatars (bundled, no request). */
+/** The Software page's paintings (the council's elders and room, the assistant in the page's mood), bundled. */
 const COUNCIL_ART = {
   elderPicture: (elder, pose) => ELDER_URLS[elder][pose].x2,
   councilRoom: COUNCIL_ROOM_URL,
-} satisfies Pick<ScreenProps, 'elderPicture' | 'councilRoom'>;
+  renderFigure: (size, mood) => <WhombatAvatar size={size} state={mood} crop="bust" eager />,
+} satisfies Pick<ScreenProps, 'elderPicture' | 'councilRoom' | 'renderFigure'>;
 
 /* The pictures ---------------------------------------------------------------------------------------------------- */
 

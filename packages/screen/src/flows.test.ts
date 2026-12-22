@@ -1,126 +1,302 @@
 import { describe, expect, it } from 'vitest';
-import { FIXTURE_FLOWS_VIEW, FIXTURE_FLOWS_VIEW_OLDER, FIXTURE_FLOWS_VIEW_PIPELINE } from './fixtures';
 import {
-  activeCouncilsOf,
+  FIXTURE_FLOWS_VIEW,
+  FIXTURE_FLOWS_VIEW_OLDER,
+  FIXTURE_FLOWS_VIEW_QUIET,
+  FIXTURE_FLOWS_VIEW_STILL,
+} from './fixtures';
+import {
   councilLeadId,
   councilStateOf,
   dashPhase,
-  evalCubic,
+  END_X,
   flowsOf,
-  middleLayout,
-  ribbonPath,
-  ribbonWidth,
+  LANES,
+  LANES_MAX,
+  type Lane,
+  lanesOf,
+  modelsY,
+  OUT_X,
+  RIVER_BOX,
+  STOP_X,
+  type Stream,
   seatOrder,
   spotlightNodes,
-  streamsOf,
-  UPPER_H,
-  UPPER_Y,
-  WAY_BETA_BOX,
-  WAY_BETA_DOT,
-  WAY_RELEASE_BAR,
-  WAY_RIVER_BOX,
-  WAY_X0,
-  WAY_XT,
-  wayAppBar,
-  wayRailBox,
-  wayRowBox,
-  wayRowY,
-  wayStreamsOf,
+  tokenStreamsOf,
+  WRITE_X,
+  workLinesOf,
   X0,
   XT,
 } from './flowsLayout';
-import { etaText, jobEtaS, newsText, nowSentence, shortCount } from './flowsText';
-import { type WayVisuals, wayVisualsNeedFrames } from './flowsWayDraw';
-import type { DeskFlowSeat, DeskFlowsView, DeskFlowThread } from './types';
-import { changesInOrder } from './wayText';
+import { etaText, headline, jobEtaS, needsOf, newsText, shortCount } from './flowsText';
+import type { DeskFlowChange, DeskFlowSeat, DeskFlowShip, DeskFlowsView, DeskFlowThread } from './types';
 import { screenWords } from './words';
 
-describe('the Software page’s flow streams', () => {
-  it('run as pure left-to-right cubic beziers that leave level and arrive level', () => {
-    expect(ribbonPath(228, 149, 332, 104)).toBe('M 228 149 C 284.2 149 275.8 104 332 104');
-    const mid = evalCubic(
-      { x: 228, y: 149 },
-      { x: 284.2, y: 149 },
-      { x: 275.8, y: 104 },
-      { x: 332, y: 104 },
-      0.5,
-    );
-    expect(mid.x).toBeCloseTo(280, 1);
-    expect(mid.y).toBeCloseTo(126.5, 1);
-  });
+const SHIP = FIXTURE_FLOWS_VIEW.ship as DeskFlowShip;
+const COUNCIL = FIXTURE_FLOWS_VIEW.council as NonNullable<DeskFlowsView['council']>;
+const lanes = (v: DeskFlowsView) => lanesOf(v, flowsOf(v)).lanes;
+const lane = (v: DeskFlowsView, key: string): Lane => {
+  const found = lanes(v).find((l) => l.key === key);
+  if (!found) throw new Error(`no lane ${key}`);
+  return found;
+};
+const thread = (id: string, over: Partial<DeskFlowThread> = {}): DeskFlowThread => ({
+  id,
+  title: id,
+  who: 'claude',
+  state: 'working',
+  ...over,
+});
+const change = (over: Partial<DeskFlowChange>): DeskFlowChange => ({
+  id: 'c_1',
+  title: 'A change',
+  stop: 'check',
+  state: 'running',
+  ...over,
+});
+const withWork = (threads: DeskFlowThread[], changes: DeskFlowChange[]): DeskFlowsView => ({
+  ...FIXTURE_FLOWS_VIEW,
+  threads,
+  more: 0,
+  council: undefined,
+  whombat: undefined,
+  sinks: { whombat: [], elsewhere: [] },
+  ship: { ...SHIP, changes },
+});
 
-  it('scale stroke width with tokens a second and stay calm where unmeasured', () => {
-    expect(ribbonWidth(0)).toBe(1.5);
-    expect(ribbonWidth(10)).toBeLessThan(ribbonWidth(1000));
-    expect(ribbonWidth(1e9)).toBe(5);
-    expect(ribbonWidth(undefined)).toBe(1.5);
-  });
-
-  it('give each stream a deterministic starting phase in [0, 1)', () => {
-    const keys = [
-      'claude|row:th_a',
-      'claude|row:th_b',
-      'claude|council',
-      'openai|row:th_c',
-      'gemini|council',
-    ];
-    const phases = keys.map(dashPhase);
-    expect(new Set(phases).size).toBe(keys.length);
-    for (const p of phases) {
-      expect(p).toBeGreaterThanOrEqual(0);
-      expect(p).toBeLessThan(1);
-    }
-    expect(keys.map(dashPhase)).toEqual(phases);
-  });
-
-  it('stack departing and arriving ports cleanly and merge Whombat + Elsewhere into one Whombat card stream', () => {
-    const s = streamsOf(
-      [
-        { who: 'claude', to: 'row:a', rate: 100 },
-        { who: 'claude', to: 'council', rate: 100 },
-        { who: 'gemini', to: 'row:a', rate: 100 },
-        { who: 'claude', to: 'whombat', rate: 50 },
-        { who: 'claude', to: 'elsewhere', rate: 50 },
-      ],
-      (who) => (who === 'claude' ? 149 : 461),
-      (flow) =>
-        flow.to === 'council'
-          ? { at: 'council', kind: 'council', y: 450 }
-          : flow.to === 'row:a'
-            ? { at: 'row:a', kind: 'thread', y: 104 }
-            : { at: 'whombat', kind: 'whombat', y: 340 },
-    );
-    expect(s.map((x) => x.key).sort()).toEqual([
-      'claude|council',
-      'claude|row:a',
-      'claude|whombat',
-      'gemini|row:a',
+describe('the Software page’s lanes', () => {
+  it('keep the threads by their model, in the order they came, with Whombat’s own work under them', () => {
+    expect(lanes(FIXTURE_FLOWS_VIEW).map((l) => l.key)).toEqual([
+      'row:th_finance',
+      'row:th_house6',
+      'row:th_council',
+      'row:th_installer',
+      'row:th_notes',
+      'whombat',
     ]);
-    const byKey = new Map(s.map((x) => [x.key, x]));
-    // Every stream leaves X0 and reaches XT directly left-to-right.
-    for (const item of s) {
-      expect(item.p0.x).toBe(X0);
-      expect(item.p3.x).toBe(XT);
-    }
-    // Out of Claude: row above, whombat middle, council bottom.
-    expect(byKey.get('claude|row:a')?.p0.y).toBeLessThan(byKey.get('claude|whombat')?.p0.y ?? -1);
-    expect(byKey.get('claude|whombat')?.p0.y).toBeLessThan(byKey.get('claude|council')?.p0.y ?? -1);
-    // Into row:a: Claude arrives above Gemini.
-    expect(byKey.get('claude|row:a')?.p3.y).toBeLessThan(byKey.get('gemini|row:a')?.p3.y ?? -1);
-    // Whombat + Elsewhere merged to combined rate 100.
-    expect(byKey.get('claude|whombat')?.rate).toBe(100);
-    expect(byKey.get('claude|whombat')?.width).toBe(ribbonWidth(100));
-    // Unplaced targets produce no stream.
+    // Without anything of its own going on, Whombat has no lane.
     expect(
-      streamsOf(
-        [{ who: 'openai', to: 'elsewhere', rate: 5 }],
-        () => 305,
-        () => undefined,
+      lanes({ ...FIXTURE_FLOWS_VIEW, whombat: undefined, sinks: { whombat: [], elsewhere: [] } }).some(
+        (l) => l.key === 'whombat',
       ),
-    ).toEqual([]);
+    ).toBe(false);
   });
 
-  it('seat the elders in maker order, keeping council order within a maker', () => {
+  it('put each ring under its stop, further along as its parts pass', () => {
+    const at = (c: Partial<DeskFlowChange>) =>
+      lane(withWork([thread('t1')], [change({ thread: 't1', ...c })]), 'row:t1');
+    const early = at({ done: 1, of: 6 }).ringX ?? 0;
+    const late = at({ done: 5, of: 6 }).ringX ?? 0;
+    expect(early).toBeGreaterThan(STOP_X.check);
+    expect(late).toBeGreaterThan(early);
+    expect(late).toBeLessThan(STOP_X.join);
+    const joining = at({ stop: 'join', done: 4, of: 4 }).ringX ?? 0;
+    expect(joining).toBeGreaterThan(STOP_X.join);
+    expect(joining).toBeLessThan(STOP_X.out);
+    // A caught problem is back at Writing, and so is what is out already.
+    expect(at({ state: 'fixing' })).toMatchObject({ stop: 'write', ringX: undefined });
+    expect(at({ stop: 'out', state: 'passed' }).stop).toBe('write');
+    expect(at({ stop: 'release' }).stop).toBe('release');
+  });
+
+  it('show the change its thread is busy with first, and give a change without a thread a lane of its own', () => {
+    const v = withWork(
+      [thread('t1')],
+      [
+        change({ id: 'c_out', thread: 't1', stop: 'release' }),
+        change({ id: 'c_check', thread: 't1' }),
+        change({ id: 'c_fix', thread: 't1', state: 'fixing' }),
+        change({ id: 'c_gone', thread: 'closed' }),
+        change({ id: 'c_done', stop: 'out', state: 'passed' }),
+      ],
+    );
+    expect(lane(v, 'row:t1').change?.id).toBe('c_fix');
+    // What joined rides with the release, and what is out has left.
+    expect(lanes(v).map((l) => l.key)).toEqual(['row:t1', 'change:c_check', 'change:c_gone']);
+  });
+
+  it('never outgrow their room, and count what found none', () => {
+    for (const n of [0, 1, 3, 6]) {
+      const { lanes: all, more } = lanesOf(
+        withWork(
+          Array.from({ length: n }, (_, i) => thread(`t${i}`)),
+          Array.from({ length: 5 }, (_, i) => change({ id: `c${i}` })),
+        ),
+        [],
+      );
+      expect(all.length + more).toBe(n + 5);
+      expect(all.length).toBeLessThanOrEqual(LANES_MAX);
+      const ys = all.map((l) => l.y);
+      expect(Math.min(...ys)).toBeGreaterThan(LANES.y + 20);
+      expect(Math.max(...ys)).toBeLessThan(LANES.y + LANES.h - 20);
+      for (let i = 1; i < ys.length; i++) expect((ys[i] ?? 0) - (ys[i - 1] ?? 0)).toBeGreaterThanOrEqual(56);
+    }
+  });
+
+  it('show what was finished today once nothing is at work', () => {
+    const done = (v: DeskFlowsView) => lanes(v).filter((l) => l.done).length;
+    expect(done(FIXTURE_FLOWS_VIEW_STILL)).toBe(FIXTURE_FLOWS_VIEW_STILL.doneList?.length);
+    expect(done({ ...FIXTURE_FLOWS_VIEW, doneList: FIXTURE_FLOWS_VIEW_STILL.doneList })).toBe(0);
+  });
+});
+
+describe('where the tokens flow on the Software page', () => {
+  const streams = (v: DeskFlowsView) => {
+    const flows = flowsOf(v);
+    const all = lanesOf(v, flows).lanes;
+    return tokenStreamsOf(flows, modelsY(all, flows), all);
+  };
+  const into = (v: DeskFlowsView, who: string) =>
+    streams(v)
+      .filter((s) => s.colour === who)
+      .map((s) => s.to)
+      .sort();
+
+  it('runs each maker’s tokens into its work, a council’s into its lead’s lane', () => {
+    expect(into(FIXTURE_FLOWS_VIEW, 'claude')).toEqual(
+      ['row:th_council', 'row:th_finance', 'row:th_house6', 'whombat'].sort(),
+    );
+    expect(into(FIXTURE_FLOWS_VIEW, 'openai')).toEqual(['row:th_notes']);
+    // A Gemini helper under a Claude thread, and Neon's seat at the council.
+    expect(into(FIXTURE_FLOWS_VIEW, 'gemini')).toEqual(['row:th_council', 'row:th_house6']);
+    const lead = flowsOf(FIXTURE_FLOWS_VIEW).find((x) => x.who === 'claude' && x.to === 'row:th_council');
+    expect(lead?.rate).toBe(510);
+  });
+
+  it('gives a council whose lead isn’t on the page a lane of its own, and each of two its own streams', () => {
+    const away = {
+      ...COUNCIL,
+      topic: 'Elsewhere',
+      thread: 'gone',
+      inflow: [{ from: 'openai' as const, rate: 9 }],
+    };
+    const v = { ...FIXTURE_FLOWS_VIEW, councils: [COUNCIL, away] };
+    expect(lane(v, 'council:gone').council?.topic).toBe('Elsewhere');
+    expect(into(v, 'openai')).toEqual(['council:gone', 'row:th_notes']);
+    expect(into(v, 'gemini')).toContain('row:th_council');
+  });
+
+  it('draws none from a maker without a place or with no tokens, and none for what goes elsewhere', () => {
+    const v: DeskFlowsView = {
+      ...FIXTURE_FLOWS_VIEW,
+      sinks: { whombat: [{ from: 'claude', rate: 0 }], elsewhere: [{ from: 'openai', rate: 3 }] },
+      makers: FIXTURE_FLOWS_VIEW.makers.filter((m) => m.id !== 'gemini'),
+    };
+    expect(into(v, 'gemini')).toEqual([]);
+    expect(into(v, 'claude')).not.toContain('whombat');
+    expect(into(v, 'openai')).toEqual(['row:th_notes']);
+    expect(streams(FIXTURE_FLOWS_VIEW_STILL)).toEqual([]);
+  });
+
+  it('shares a maker’s coding tokens over its work for an older runtime', () => {
+    const flows = flowsOf(FIXTURE_FLOWS_VIEW_OLDER);
+    // Three threads and a thinking seat share Claude's 1,020; the seat's part joins its lead's.
+    expect(flows.find((x) => x.to === 'row:th_finance')?.rate).toBe(255);
+    expect(flows.find((x) => x.who === 'claude' && x.to === 'row:th_council')?.rate).toBe(510);
+    expect(flows.find((x) => x.to === 'whombat')).toEqual({ who: 'claude', to: 'whombat', rate: 126 });
+    const unmeasured: DeskFlowsView = {
+      ...FIXTURE_FLOWS_VIEW_OLDER,
+      makers: FIXTURE_FLOWS_VIEW_OLDER.makers.map(({ rate: _rate, to: _to, ...m }) => m),
+    };
+    expect(into(unmeasured, 'openai')).toEqual(['row:th_notes']);
+  });
+
+  it('leaves and arrives level, from left to right, without crossing out of one model', () => {
+    const all = streams(FIXTURE_FLOWS_VIEW);
+    for (const s of all) {
+      expect(s.p0.x).toBe(X0);
+      expect(s.p3.x).toBe(XT);
+      expect(s.p1.y).toBe(s.p0.y);
+      expect(s.p2.y).toBe(s.p3.y);
+    }
+    const claude = all.filter((s) => s.colour === 'claude').sort((a, b) => a.p0.y - b.p0.y);
+    expect(claude.map((s) => s.p3.y)).toEqual(claude.map((s) => s.p3.y).sort((a, b) => a - b));
+    expect(new Set(all.map((s) => dashPhase(s.key))).size).toBe(all.length);
+  });
+
+  it('keeps the models in order and apart, each beside its own work', () => {
+    for (const v of [FIXTURE_FLOWS_VIEW, FIXTURE_FLOWS_VIEW_QUIET, FIXTURE_FLOWS_VIEW_STILL]) {
+      const flows = flowsOf(v);
+      const y = modelsY(lanesOf(v, flows).lanes, flows);
+      expect(y.openai - y.claude).toBeGreaterThanOrEqual(84);
+      expect(y.gemini - y.openai).toBeGreaterThanOrEqual(84);
+      expect(y.claude).toBeGreaterThan(LANES.y);
+      expect(y.gemini).toBeLessThan(LANES.y + LANES.h);
+    }
+  });
+});
+
+describe('the Software page’s work lines', () => {
+  const MACHINES = [{ name: 'the-falcon' }, { name: 'thetitan' }];
+  const lines = (v: DeskFlowsView) => workLinesOf(lanes(v), v.ship, MACHINES);
+  const of = (all: readonly Stream[], kind: Stream['kind']) => all.filter((s) => s.kind === kind);
+
+  it('run green to a check or a join, and amber back from the gate that caught a problem', () => {
+    const { streams } = lines(FIXTURE_FLOWS_VIEW);
+    for (const s of of(streams, 'work')) {
+      expect(s.colour).toBe('ok');
+      expect(s.p3.x).toBeGreaterThan(s.p0.x);
+    }
+    const [fix] = of(streams, 'fix');
+    expect(fix).toMatchObject({ colour: 'warn', to: 'row:th_notes' });
+    expect(fix?.p0.x).toBeGreaterThan(fix?.p3.x ?? 0);
+    expect(fix?.p3.x).toBeGreaterThan(WRITE_X);
+    expect(
+      of(streams, 'app')
+        .map((s) => s.to)
+        .sort(),
+    ).toEqual(['app:android', 'app:ios']);
+  });
+
+  it('go down to the machine a check runs on, and nowhere from one that waits', () => {
+    const v = withWork(
+      [thread('t1'), thread('t2')],
+      [
+        change({ thread: 't1', where: 'thetitan' }),
+        change({ id: 'c_2', thread: 't2', state: 'waiting', where: 'thetitan' }),
+      ],
+    );
+    const { streams, guides } = lines(v);
+    expect(of(streams, 'root').map((s) => s.to)).toEqual(['machine:1']);
+    expect(guides.filter((g) => g.kind === 'root').map((g) => g.node)).toEqual(['row:t1']);
+    expect(of(streams, 'wait')).toHaveLength(1);
+  });
+
+  it('lead on to the release, or end where a project’s releases are its own', () => {
+    const ahead = (ships: boolean | undefined) =>
+      lines(withWork([thread('t1')], [change({ thread: 't1', ships })])).guides.find(
+        (g) => g.kind === 'ahead',
+      )?.d;
+    expect(ahead(undefined)).toContain(String(OUT_X - 20));
+    expect(ahead(false)).toContain(String(END_X - 7));
+    const joined = lines(withWork([thread('t1')], [change({ thread: 't1', stop: 'release' })])).streams;
+    expect(of(joined, 'release')[0]?.to).toBe('beta');
+  });
+
+  it('stay inside what the canvas covers', () => {
+    const { streams } = lines(FIXTURE_FLOWS_VIEW);
+    for (const p of streams.flatMap((s) => [s.p0, s.p3])) {
+      expect(p.x).toBeGreaterThan(RIVER_BOX.x + 8);
+      expect(p.x).toBeLessThan(RIVER_BOX.x + RIVER_BOX.width - 8);
+      expect(p.y).toBeGreaterThan(RIVER_BOX.y + 8);
+      expect(p.y).toBeLessThanOrEqual(RIVER_BOX.y + RIVER_BOX.height);
+    }
+  });
+
+  it('trace a tapped thing up and down its own journey only', () => {
+    const edges: [string, string][] = [
+      ['maker:claude', 'row:a'],
+      ['maker:claude', 'row:b'],
+      ['row:a', 'change:a'],
+      ['row:b', 'change:b'],
+    ];
+    expect([...spotlightNodes('row:a', edges)].sort()).toEqual(['change:a', 'maker:claude', 'row:a']);
+    expect(spotlightNodes('maker:claude', edges).size).toBe(5);
+  });
+});
+
+describe('a council on the Software page', () => {
+  it('seats the elders in maker order, keeping council order within a maker', () => {
     const seat = (name: string, who: DeskFlowSeat['who']): DeskFlowSeat => ({
       name,
       model: name,
@@ -137,111 +313,71 @@ describe('the Software page’s flow streams', () => {
     ];
     expect(seatOrder(seats).map((s) => s.name)).toEqual(['Opus', 'Fable', 'Sol', 'Neon', 'Other']);
   });
-});
 
-describe('where the tokens flow on the Software page', () => {
-  it('takes the runtime’s inflows and sinks, and draws none from a maker without a card or with no tokens', () => {
-    const flows = flowsOf(
-      {
-        ...FIXTURE_FLOWS_VIEW,
-        sinks: { whombat: [{ from: 'claude', rate: 0 }], elsewhere: [{ from: 'openai', rate: 3 }] },
-        makers: FIXTURE_FLOWS_VIEW.makers.filter((m) => m.id !== 'gemini'),
-      },
-      [],
-    );
-    expect(flows.filter((x) => x.who === 'gemini')).toEqual([]);
-    expect(flows.find((x) => x.to === 'elsewhere')).toEqual({ who: 'openai', to: 'elsewhere', rate: 3 });
-    expect(flows.some((x) => x.to === 'whombat')).toBe(false);
-    expect(flows.find((x) => x.to === 'row:th_house6')).toEqual({
-      who: 'claude',
-      to: 'row:th_house6',
-      rate: 255,
-    });
+  it('belongs to its own lead only, and to none where that isn’t clear', () => {
+    const leads: DeskFlowThread[] = [
+      thread('th_a', { title: '10x speedup', state: 'council' }),
+      thread('th_b', { title: 'Reduce transfers', state: 'council' }),
+    ];
+    const of = (over: Partial<typeof COUNCIL>) => councilLeadId({ ...COUNCIL, ...over }, leads);
+    expect(of({ topic: 'Unlock to see it', thread: 'th_b' })).toBe('th_b');
+    expect(of({ topic: 'Reduce transfers', thread: undefined })).toBe('th_b');
+    expect(of({ topic: 'Unlock to see it', thread: undefined })).toBeUndefined();
   });
 
-  it('shares a maker’s coding tokens over its work for an older runtime, the council’s seats as one card', () => {
-    const view = {
-      ...FIXTURE_FLOWS_VIEW_OLDER,
-      council: FIXTURE_FLOWS_VIEW_OLDER.council && {
-        ...FIXTURE_FLOWS_VIEW_OLDER.council,
-        seats: [
-          ...FIXTURE_FLOWS_VIEW_OLDER.council.seats,
-          {
-            name: 'Fable',
-            model: 'Claude Fable 5.2',
-            who: 'claude' as const,
-            elder: 'wanderer' as const,
-            pose: 'thinking' as const,
-          },
-        ],
-      },
-    };
-    const flows = flowsOf(view, view.council?.seats ?? []);
-    expect(flows.find((x) => x.who === 'claude' && x.to === 'council')?.rate).toBe(408);
-    expect(flows.find((x) => x.to === 'row:th_finance')?.rate).toBe(204);
-    expect(flows.find((x) => x.to === 'whombat')).toEqual({ who: 'claude', to: 'whombat', rate: 126 });
+  it('wraps up once every elder answered, and agrees when none wants changes', () => {
+    expect(councilStateOf(COUNCIL)).toMatchObject({ wrapping: false, allAgreed: false });
+    const agreed = { ...COUNCIL, seats: COUNCIL.seats.map((s) => ({ ...s, pose: 'agrees' as const })) };
+    expect(councilStateOf(agreed)).toMatchObject({ wrapping: true, allAgreed: true });
   });
 });
 
-describe('the Software page’s middle column layout', () => {
-  const thread = (id: string, who: DeskFlowThread['who'] = 'claude'): DeskFlowThread => ({
-    id,
-    title: id,
-    who,
-    state: 'working',
-  });
-
-  it('fits 0 through 6 active threads alongside Whombat and the Council Chamber inside UPPER_H', () => {
-    for (const count of [0, 1, 2, 3, 4, 5, 6]) {
-      const list = Array.from({ length: count }, (_, i) => thread(`t${i}`));
-      const lay = middleLayout(list, count <= 2);
-      expect(lay.threads).toHaveLength(count);
-      const bottom = lay.done ? lay.done.y + lay.done.h : lay.council.y + lay.council.h;
-      expect(bottom).toBeLessThanOrEqual(UPPER_Y + UPPER_H);
-      expect(lay.whombat.y).toBeGreaterThanOrEqual(UPPER_Y);
-      expect(lay.council.y).toBeGreaterThan(lay.whombat.y + lay.whombat.h);
-    }
-    expect(middleLayout([thread('a'), thread('b')], true).done).toBeDefined();
-    expect(middleLayout([thread('a'), thread('b'), thread('c'), thread('d')], true).done).toBeUndefined();
-    expect(
-      middleLayout(
-        Array.from({ length: 6 }, (_, i) => thread(`t${i}`)),
-        false,
-      ).compact,
-    ).toBe(true);
-  });
-});
-
-describe('the Software page’s top line and ETAs', () => {
+describe('what the Software page says', () => {
   const fw = screenWords('en').flows;
   const nl = screenWords('nl').flows;
+  const say = (v: DeskFlowsView, words = fw) => headline(v, words, 'Dusty');
 
-  it('says what goes on now in one sentence', () => {
-    const say = nowSentence(FIXTURE_FLOWS_VIEW, fw);
-    for (const part of ['7', '1', 'round 2', 'Finance books receipts from mail']) expect(say).toContain(part);
-    // An older builds feed's branch, as people say it.
-    const older = nowSentence(FIXTURE_FLOWS_VIEW_PIPELINE, fw);
-    expect(older).toContain('finance-receipts');
-    expect(older).not.toContain('t3/');
-    expect(
-      nowSentence({ ...FIXTURE_FLOWS_VIEW, threads: [], more: 0, council: undefined, ship: undefined }, fw),
-    ).toBe(`${fw.say.quiet}.`);
+  it('heads the page with what is at work and the one thing that matters most', () => {
+    expect(say(FIXTURE_FLOWS_VIEW)).toBe('Seven at work, one waits for you');
+    expect(say(FIXTURE_FLOWS_VIEW, nl)).toBe('Zeven aan het werk, één wacht op jou');
+    const one = (c: Partial<DeskFlowChange>) => say(withWork([thread('t1')], [change(c)]));
+    expect(one({ state: 'fixing' })).toBe('One at work, one being fixed');
+    expect(one({ stop: 'join' })).toBe('One at work, one joining');
+    expect(one({})).toBe('One at work, one being checked');
+    expect(say({ ...FIXTURE_FLOWS_VIEW, more: 20 })).toContain('24 at work');
+    const calm = { ...withWork([], []), ship: undefined };
+    expect(say(calm)).toBe(fw.say.quiet);
+    expect(say({ ...calm, whombat: { active: true } })).toContain('Dusty');
+  });
+
+  it('calls for people for a question first, then a stopped release, an app or last night’s check', () => {
+    const needs = (v: DeskFlowsView) => needsOf(v, fw, { timeZone: 'Europe/Amsterdam' });
+    expect(needs(FIXTURE_FLOWS_VIEW).map((n) => [n.key, n.tone])).toEqual([['row:th_installer', 'warn']]);
+    const wrong = needs({
+      ...FIXTURE_FLOWS_VIEW,
+      ship: {
+        ...SHIP,
+        release: { ...SHIP.release, candidate: { label: 'whombat-20261027.4', state: 'failed' } },
+        apps: [{ platform: 'ios', version: '3.2.0', job: { label: 'Mac', state: 'failed' } }],
+        night: { state: 'failed', at: '2026-10-27T02:12:00Z', others: 2 },
+      },
+    });
+    expect(wrong.map((n) => n.key)).toEqual(['row:th_installer', 'release', 'app:ios', 'night']);
+    expect(wrong[1]?.about).toContain('27 Oct · no. 4');
+    expect(wrong[3]?.about).toContain('03:12');
+    // A problem a check caught is the safety net working: nobody has to come.
+    expect(needs(withWork([thread('t1')], [change({ state: 'fixing' })]))).toEqual([]);
   });
 
   it('names the newest event, and leaves out what it was about where the screen is locked', () => {
-    expect(newsText({ kind: 'passed', at: '', what: 't3/notes-watch', where: 'thetitan' }, fw)).toContain(
-      'notes-watch',
-    );
-    expect(newsText({ kind: 'passed', at: '', what: 't3/notes-watch', where: 'thetitan' }, fw)).toContain(
-      'thetitan',
-    );
+    const passed = newsText({ kind: 'passed', at: '', what: 't3/notes-watch', where: 'thetitan' }, fw);
+    expect(passed).toContain('notes-watch');
+    expect(passed).not.toContain('t3/');
+    expect(passed).toContain('thetitan');
     expect(newsText({ kind: 'done', at: '' }, fw)).toBe(fw.news.doneHidden);
-    expect(
-      newsText({ kind: 'app', at: '', platform: 'ios', what: '3.242.0', where: 'TestFlight' }, fw),
-    ).toContain('TestFlight');
   });
 
-  it('formats remaining time in English and Dutch and computes fallback ETAs from progress', () => {
+  it('says the time left in English and Dutch, estimated from the progress where the feed doesn’t', () => {
     expect(etaText(42, fw)).toBe('~42s left');
     expect(etaText(135, fw)).toBe('~2m 15s left');
     expect(etaText(780, fw)).toBe('~13m left');
@@ -249,237 +385,15 @@ describe('the Software page’s top line and ETAs', () => {
     const now = Date.parse('2026-12-04T14:32:30Z');
     const at = new Date(now - 200_000).toISOString();
     expect(jobEtaS({ state: 'running', progress: 50, at }, now)).toBe(200);
-    expect(jobEtaS({ state: 'running', progress: 50, at }, now, 12)).toBe(188);
     expect(jobEtaS({ state: 'running', etaS: 90 }, now, 10)).toBe(80);
     expect(jobEtaS({ state: 'queued', progress: 50, at }, now)).toBeUndefined();
   });
-});
 
-describe('the Software page’s numbers', () => {
-  it('say counts short', () => {
+  it('says counts short', () => {
     expect(shortCount(847)).toBe('847');
     expect(shortCount(1240)).toBe('1.2k');
     expect(shortCount(41_200)).toBe('41k');
     expect(shortCount(1_250_000)).toBe('1.3\u00a0M');
     expect(shortCount(1240, 'nl')).toBe('1,2k');
-  });
-});
-
-describe('the Software page’s delivery, fix-loop and release streams', () => {
-  it('builds check/join left-to-right, amber fix loops right-to-left and vertical drops without a counsel arc', () => {
-    const way = FIXTURE_FLOWS_VIEW.ship;
-    const mid = middleLayout(FIXTURE_FLOWS_VIEW.threads, false);
-    const threadRows = new Map(mid.threads.map((r) => [r.id, r]));
-    const shownChanges = way?.changes ? changesInOrder(way.changes).slice(0, 3) : [];
-    const streams = wayStreamsOf({
-      threadRows,
-      way,
-      shownChanges,
-    });
-
-    const join = streams.find((s) => s.kind === 'join');
-    expect(join).toBeDefined();
-    expect(join?.tone).toBe('ok');
-    expect(join?.comets).toBe(2);
-    expect(join?.p0.x).toBe(WAY_X0);
-    expect(join?.p3.x).toBe(WAY_XT);
-    expect(join?.p3.y).toBe(wayRowY(1));
-
-    const fix = streams.find((s) => s.kind === 'fix');
-    expect(fix).toBeDefined();
-    expect(fix?.tone).toBe('warn');
-    expect(fix?.p0.x).toBe(WAY_XT);
-    expect(fix?.p3.x).toBe(WAY_X0);
-    expect(fix?.p0.y).toBe(wayRowY(2));
-
-    const rel = streams.find((s) => s.kind === 'release');
-    expect(rel).toBeDefined();
-    expect(rel?.tone).toBe('ok');
-    expect(rel?.short).toBe(true);
-    expect(rel?.dashed).toBe(false);
-
-    const apps = streams.filter((s) => s.kind === 'app');
-    expect(apps.map((a) => a.nodes[1]).sort()).toEqual(['app:android', 'app:ios']);
-  });
-
-  it('draws waiting dashed filaments, drops nothing into a failed release, and stays quiet when nothing moves', () => {
-    const base = FIXTURE_FLOWS_VIEW.ship;
-    if (!base) throw new Error('expected ship fixture');
-    const mid = middleLayout(FIXTURE_FLOWS_VIEW.threads, false);
-    const threadRows = new Map(mid.threads.map((r) => [r.id, r]));
-    const stoppedWay = {
-      ...base,
-      changes: [
-        {
-          id: 'c_wait',
-          title: 'Waiting change',
-          thread: 'th_finance',
-          stop: 'join' as const,
-          state: 'waiting' as const,
-        },
-      ],
-      release: { ...base.release, candidate: { label: 'r', state: 'failed' as const } },
-      apps: base.apps.map((a) => ({ ...a, job: { ...a.job, state: 'passed' as const } })),
-    };
-    const streams = wayStreamsOf({
-      threadRows,
-      way: stoppedWay,
-      shownChanges: stoppedWay.changes,
-    });
-    expect(streams.map((s) => s.kind)).toEqual(['wait']);
-    expect(streams[0]?.dashed).toBe(true);
-    expect(streams[0]?.tone).toBe('warn');
-
-    const quiet = wayStreamsOf({
-      threadRows: new Map(),
-      way: {
-        ...stoppedWay,
-        changes: [],
-        release: { beta: base.release.beta, production: base.release.production },
-      },
-      shownChanges: [],
-    });
-    expect(quiet).toEqual([]);
-  });
-
-  it('links only the council’s own lead thread and never matches unrelated council threads', () => {
-    const twoLeads: DeskFlowThread[] = [
-      { id: 'th_a', title: '10x speedup', who: 'gemini', state: 'council' },
-      { id: 'th_b', title: 'Reduce transfers', who: 'gemini', state: 'council' },
-    ];
-    const baseCouncil = FIXTURE_FLOWS_VIEW.council;
-    if (!baseCouncil) throw new Error('expected council fixture');
-
-    // Explicit council.thread links only that lead thread (even on a locked screen where titles match).
-    expect(
-      councilLeadId(
-        { ...baseCouncil, topic: 'Unlock to see it', thread: 'th_b' },
-        twoLeads.map((t) => ({ ...t, title: 'Unlock to see it' })),
-      ),
-    ).toBe('th_b');
-
-    // Older runtime without council.thread matches uniquely by topic, and returns undefined when ambiguous (locked).
-    expect(councilLeadId({ ...baseCouncil, topic: 'Reduce transfers', thread: undefined }, twoLeads)).toBe(
-      'th_b',
-    );
-    expect(
-      councilLeadId(
-        { ...baseCouncil, topic: 'Unlock to see it', thread: undefined },
-        twoLeads.map((t) => ({ ...t, title: 'Unlock to see it' })),
-      ),
-    ).toBeUndefined();
-  });
-
-  it('traces end-to-end upstream and downstream chains without bleeding across sibling branches', () => {
-    const edges: [string, string][] = [
-      ['maker:claude', 'row:th_a'],
-      ['maker:claude', 'row:th_b'],
-      ['maker:openai', 'row:th_b'],
-      ['row:th_a', 'change:c_a'],
-      ['change:c_a', 'release'],
-      ['release', 'app:ios'],
-      ['release', 'app:android'],
-      ['row:th_b', 'change:c_b'],
-    ];
-    expect([...spotlightNodes('app:ios', edges)].sort()).toEqual([
-      'app:ios',
-      'change:c_a',
-      'maker:claude',
-      'release',
-      'row:th_a',
-    ]);
-    expect([...spotlightNodes('change:c_b', edges)].sort()).toEqual([
-      'change:c_b',
-      'maker:claude',
-      'maker:openai',
-      'row:th_b',
-    ]);
-    expect([...spotlightNodes('maker:openai', edges)].sort()).toEqual([
-      'change:c_b',
-      'maker:openai',
-      'row:th_b',
-    ]);
-  });
-
-  it('keeps right-column rails, bars and Beta coordinates inside WAY_RIVER_BOX and pauses when quiet', () => {
-    const inside = (x: number, y: number, w = 0, h = 0) => {
-      expect(x).toBeGreaterThanOrEqual(WAY_RIVER_BOX.x);
-      expect(y).toBeGreaterThanOrEqual(WAY_RIVER_BOX.y);
-      expect(x + w).toBeLessThanOrEqual(WAY_RIVER_BOX.x + WAY_RIVER_BOX.width);
-      expect(y + h).toBeLessThanOrEqual(WAY_RIVER_BOX.y + WAY_RIVER_BOX.height);
-    };
-    for (const quiet of [false, true]) {
-      for (const i of [0, 1, 2]) {
-        const row = wayRowBox(i, quiet);
-        const rail = wayRailBox(i, quiet);
-        inside(row.x, row.y, row.w, row.h);
-        inside(rail.x, rail.y, rail.w, rail.h);
-        expect(rail.y).toBeGreaterThan(row.y);
-        expect(rail.y + rail.h).toBeLessThan(row.y + row.h);
-      }
-    }
-    inside(WAY_RELEASE_BAR.x, WAY_RELEASE_BAR.y, WAY_RELEASE_BAR.w, WAY_RELEASE_BAR.h);
-    inside(WAY_BETA_BOX.x, WAY_BETA_BOX.y, WAY_BETA_BOX.w, WAY_BETA_BOX.h);
-    inside(WAY_BETA_DOT.x, WAY_BETA_DOT.y);
-    for (const p of ['android', 'ios'] as const) {
-      const bar = wayAppBar(p);
-      inside(bar.x, bar.y, bar.w, bar.h);
-    }
-
-    const quietVisuals: WayVisuals = {
-      quiet: true,
-      rails: [{ id: 'c1', index: 0, stop: 'out', state: 'passed', who: 'claude' }],
-      release: { tone: 'idle', pct: undefined, running: false, cargo: [] },
-      apps: [
-        { platform: 'android', tone: 'done', pct: 100, running: false },
-        { platform: 'ios', tone: 'done', pct: 100, running: false },
-      ],
-    };
-    expect(wayVisualsNeedFrames(quietVisuals, 0, false)).toBe(false);
-    expect(wayVisualsNeedFrames(quietVisuals, 1, false)).toBe(true);
-    expect(wayVisualsNeedFrames(quietVisuals, 0, true)).toBe(true);
-    expect(
-      wayVisualsNeedFrames(
-        { ...quietVisuals, release: { ...quietVisuals.release, cargo: ['claude'] } },
-        0,
-        false,
-      ),
-    ).toBe(true);
-  });
-
-  it('supports multiple active councils and derives wrapping/consensus tone for the lead highlight', () => {
-    const leadThreadId = FIXTURE_FLOWS_VIEW.threads[0]?.id;
-    const second: NonNullable<DeskFlowsView['council']> = {
-      topic: 'Release prep',
-      project: 'Whombat',
-      ...(leadThreadId ? { thread: leadThreadId } : {}),
-      round: 2,
-      wrapping: true,
-      seats: [
-        { name: 'Opus', model: 'Opus 5.5', who: 'claude', elder: 'weaver', pose: 'agrees', score: 9 },
-        { name: 'Sol', model: 'GPT-6.2 Sol', who: 'openai', elder: 'tinker', pose: 'agrees', score: 9 },
-      ],
-      inflow: [{ from: 'claude', rate: 24 }],
-    };
-    const multi: DeskFlowsView = {
-      ...FIXTURE_FLOWS_VIEW,
-      councils: [FIXTURE_FLOWS_VIEW.council as NonNullable<DeskFlowsView['council']>, second],
-    };
-    expect(activeCouncilsOf(multi)).toHaveLength(2);
-    const switchedFlows = flowsOf(multi, second.seats, second);
-    expect(switchedFlows.filter((x) => x.to === 'council')).toEqual([
-      { who: 'claude', to: 'council', rate: 24 },
-    ]);
-
-    expect(councilStateOf(FIXTURE_FLOWS_VIEW.council as NonNullable<DeskFlowsView['council']>)).toEqual({
-      wrapping: false,
-      allAgreed: false,
-      tone: 'warn',
-    });
-    expect(councilStateOf(second)).toEqual({
-      wrapping: true,
-      allAgreed: true,
-      tone: 'ok',
-    });
   });
 });

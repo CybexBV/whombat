@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 22 December 2026
 
+- The Software page on your screens has a new design: follow each piece of work from left to right, from the AI model
+  that writes it to the release it goes out in. The top says in one line how things are and what needs you.
+- Tap a thread on the Software page to see what it did in the last half hour, or a model to see its last hour.
 - [Home] Choose your Whombat with your passkey in the Home app. A link to your home in a new browser now offers to open it with your passkey.
 - [Home] Your assistant lists the Whombats on your Link account, and Connect in the browser opens the page directly on Android.
 

@@ -23,6 +23,9 @@ import { screenNumberText, screenWords } from './words';
 
 /* The screen's context ------------------------------------------------------------------------------------------- */
 
+/** How things go, as the assistant's picture shows it. */
+export type ScreenMood = 'working' | 'needs' | 'sorry' | 'asleep';
+
 /** What every widget may need from the host, kept stable across draws (the callbacks read the latest props). */
 export interface ScreenEnv {
   assistant: string;
@@ -32,6 +35,8 @@ export interface ScreenEnv {
   loadImage?: ((image: DeskImage) => Promise<string>) | undefined;
   /** The assistant's face at `size` px; a lettered circle when absent. */
   renderFace?: ((size: number) => ReactNode) | undefined;
+  /** The assistant's picture to the waist at `size` px, in a mood; the Software page draws the face without it. */
+  renderFigure?: ((size: number, mood: ScreenMood) => ReactNode) | undefined;
   /**
    * The council's painted elders (`@whombat/avatars`, which the screen doesn't depend on): an elder in a pose as a
    * picture's URL, and the burrow's painted wall behind them. Without them the Software page draws a plain room.

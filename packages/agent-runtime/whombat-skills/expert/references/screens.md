@@ -25,11 +25,14 @@ screen. Each screen has its own pages of widgets and its own say in what pops up
   news, Software), a server, a connection’s figures or panels, the person’s accounts (Today, Next meeting, Unread mail,
   Pull requests) and a paired Home box’s rooms. Each widget can be hidden on a locked screen (“Unlock to see it”).
 - Try a layout: it shows on the screen for a minute, then goes back, unless the person saves it.
-- The Software page: one widget filling a page of its own that shows software being made as it happens: the AI
-  models, T3 Code’s coding threads, the council and builds on their way (“Builds from” an API connection with a build
-  feed), and up to two machines. Each coding thread’s card says what it is busy with now (Reading, Thinking, Editing,
-  Testing, Fixing, Building, Shipping, With helpers), which test or build and for how long, and a thin line along its
-  foot shows its last half hour in the same colours (amber where a test failed).
+- The Software page: one widget filling a page of its own that shows software being made, as one journey from left to
+  right: the AI models stream their tokens into the work, a line for each T3 Code thread; a ring moves along it from
+  Writing to Checking and Joining, and at the right is what is out (Beta, the phone apps, Production). An amber line
+  back to a thread means a check found a problem and it is being fixed. The top says how things are, with the one thing
+  that needs the person; Show me tells more (a thread’s question is answered in T3 Code, not on the screen). A council
+  shows as faces on its own thread, only while it sits. Under the ground are up to two machines. Tap a thread to see
+  its last half hour, a model for its hour and what is left this week, or a council to see its members; it closes by
+  itself after a minute. Changes come from “Builds from”, an API connection with a build feed.
 - A paired Home box: Add a widget has a Home row (a room, the lights, the blinds, energy now, the car charger, the
   ventilation, a door or gate). They follow the home within seconds, and their rows switch: tap a light, slide to dim
   it or move a blind, minus and plus for the heating, in any room the screen shows, locked or not. A door or gate opens
