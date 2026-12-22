@@ -97,6 +97,7 @@ import { SegmentedControl } from '../../components/SegmentedControl';
 import { useToast } from '../../components/Toast';
 import { useLocaleWords } from '../../i18n/localeWords';
 import { useWebI18n } from '../../i18n/provider';
+import { AccessAllowCards } from '../homeAccess/AccessStep';
 import { useHomeApi, useHomeBoxHere } from '../homeBoxApp/context';
 import { HomeMigrateRulesLine } from '../homeBoxApp/HomeMigrateParts';
 import { HomeAsk } from '../homeBoxApp/HomeQuestion';
@@ -114,6 +115,7 @@ import {
 import { RuleBurstCard, RuleBurstNote, RuleBurstWhy, useRuleBurstIds } from './HomeRuleBurst';
 import b from './HomeRuleBurst.module.css';
 import { SceneEditorDialog } from './HomeRuleEditor';
+import { AlarmRuleWaits } from './HomeRuleEditorAlarm';
 import { homeRuleReuseShown, RuleReuse } from './HomeRuleReuse';
 import x from './HomeRules.module.css';
 import {
@@ -893,6 +895,7 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
                 </Link>
               </p>
             ) : null}
+            <AlarmRuleWaits app={r.app} minor={r.minor} body={d.body} locale={language} />
             {doubt ? <RuleOwnershipNote r={r} doubt={doubt} page /> : null}
             {problem ? (
               <p className={cx(x.note, styles.notice)} data-home-rule-note="">
@@ -909,6 +912,7 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
                 onOpenRule={(created) => void navigate({ to: homeRulePath(r.base, created) } as never)}
               />
             ) : null}
+            <AccessAllowCards rule={d.rule} body={d.body} />
             {r.may && homeOperationReviewsHere(r) ? (
               <RuleOperationsCard
                 key={`operations:${d.rule}`}

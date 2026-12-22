@@ -529,6 +529,13 @@ decision gets a row in the section it belongs to.
 | HOM-319 | People shows portraits and optional named places. One phone matches circles locally. Visits are private and precise pins have separate consent. (`home.md`) |
 | HOM-321 | The phone works out when someone is almost home and sends only minutes. The apps no longer offer check-ins. (`home.md`) |
 | HOM-322 | Anyone at home chooses how the car charges. The home's Energy Manager carries it out, for the charger an owner put under it. Elsewhere the card only shows. (`home.md`) |
+| HOM-324 | Any KNX device is set up in the app. It listens first; Home sets a point only after it saw it change and a person approved its addresses. (`home.md`) |
+| HOM-325 | Any button starts an automation. Room off means the room's lights, now and later, and only the plugs someone let go with it. (`home.md`) |
+| HOM-326 | A gate, garage door or lock has one way in. Opening is a personal right and is confirmed or held. Closed comes only from what measures it; a lost answer is never sent again. (`home.md`) |
+| HOM-327 | Home's energy setup goes by role, not brand. The owner fills in every limit, and advice about equipment Home doesn't steer never looks like control. (`home.md`) |
+| HOM-330 | Detectors warn by message in any home. The alarm rehearses until a release opens it, and no screen makes that look like protection. No app keeps a code or shows duress. (`home.md`) |
+| HOM-331 | The owner connects cameras, players, brokers, weather and triggers in the app. Home shows who answers before a login goes there, and a login never comes back. (`home.md`) |
+| HOM-332 | A device that never announces itself is added by its address. Home looks at that one address, the person says it is theirs, and a move keeps everything. (`home.md`) |
 
 ## Conversations and behaviour
 

@@ -51,6 +51,7 @@
  */
 
 import { z } from 'zod';
+import { HOME_ACCESS_MINOR } from '../access-words.js';
 import {
   Count,
   DeviceId,
@@ -66,6 +67,16 @@ import {
 } from '../common.js';
 import { ControlValue, LastSet, RequestId, SetBy, ValueRange, ValueWord } from '../control.js';
 import type { HomeApiVersion } from '../version.js';
+import { RULE_ACCESS_STEP, ruleDoUses255 } from './access-steps.js';
+import { HOME_ALARM_LIVE_MINOR } from './alarm-model.js';
+import { RULE_ALARM_IF, RULE_ALARM_STEP, RULE_ALARM_WHEN, ruleUsesAlarm } from './alarm-steps.js';
+import {
+  HOME_BUTTONS_MINOR,
+  RULE_ROOM_OFF_STEP,
+  RuleButtonWhen,
+  ruleDoUses254,
+  ruleWhenUses254,
+} from './button-steps.js';
 import {
   alertAnswerProblems,
   HOME_INCIDENT_ALERTS_MINOR,
@@ -261,6 +272,10 @@ export const RuleWhen = z.discriminatedUnion('on', [
     ),
   /* From 2.30: an authorised answer to one of the rule's own incident alerts. */
   RuleAlertAnswerWhen,
+  /* From 2.54: a push on any button Home knows (`button-steps.ts`). */
+  RuleButtonWhen,
+  /* From 2.59: the alarm came into one of these phases (`alarm-steps.ts`). Reading only. */
+  z.strictObject(RULE_ALARM_WHEN),
 ]);
 export type RuleWhen = z.infer<typeof RuleWhen>;
 
@@ -290,6 +305,8 @@ const RuleIfOne = z.discriminatedUnion('if', [
   /* From 2.8: home mode (optionally checking guests) and opt-in presence. */
   z.strictObject({ if: z.literal('mode'), is: PlaceModeList, guests: z.boolean().optional() }),
   z.strictObject({ if: z.literal('presence'), who: RulePresenceWho, is: PresenceReport }),
+  /* From 2.59. */
+  z.strictObject(RULE_ALARM_IF),
 ]);
 
 /** What must hold when it acts: a value passes its test, the time is between two, the sun is up or down, (from 2.8) the home's mode or someone's presence; or any of a few. */
@@ -342,6 +359,12 @@ export const RuleDo = z.discriminatedUnion('do', [
     }),
   /* From 2.35: an action on a local media player or display, with the rule's media grant (`media-steps.ts`). */
   z.strictObject(RULE_MEDIA_STEP),
+  /* From 2.54: a room's lights off, and the devices let go off with it (`button-steps.ts`). */
+  z.strictObject(RULE_ROOM_OFF_STEP),
+  /* From 2.55: close or lock a gate, garage door or lock, or open a gate the owner allowed it to (`access-steps.ts`). */
+  z.strictObject(RULE_ACCESS_STEP),
+  /* From 2.59: arm a partition in a mode its setup lets routines arm. There is no step that disarms. */
+  z.strictObject(RULE_ALARM_STEP),
 ]);
 export type RuleDo = z.infer<typeof RuleDo>;
 
@@ -443,9 +466,26 @@ function stepsUse235(body: Extract<RuleBody, { kind: 'steps' }>): boolean {
   return body.do.some(ruleDoUses235) || (body.until?.do.some(ruleDoUses235) ?? false);
 }
 
+/** Whether a rule starts or undoes on a button, or switches a room off (2.54). */
+function stepsUse254(body: Extract<RuleBody, { kind: 'steps' }>): boolean {
+  return (
+    body.when.some(ruleWhenUses254) ||
+    body.do.some(ruleDoUses254) ||
+    (body.until !== null && (ruleWhenUses254(body.until.when) || body.until.do.some(ruleDoUses254)))
+  );
+}
+
+/** Whether a rule's steps hold a 2.55 access step. */
+function stepsUse255(body: Extract<RuleBody, { kind: 'steps' }>): boolean {
+  return body.do.some(ruleDoUses255) || (body.until?.do.some(ruleDoUses255) ?? false);
+}
+
 /** The lowest Home API 2 minor that understands every trigger, condition and step in `body`. */
 export function ruleBodyMinMinor(body: RuleBody): number {
   if (body.kind !== 'steps') return HOME_RULES_MINOR;
+  if (ruleUsesAlarm(body)) return HOME_ALARM_LIVE_MINOR;
+  if (stepsUse255(body)) return HOME_ACCESS_MINOR;
+  if (stepsUse254(body)) return HOME_BUTTONS_MINOR;
   if (
     [...body.when, ...(body.until ? [body.until.when] : [])].some(
       (t) => t.on === 'presence' && (t.place || t.first),
@@ -549,9 +589,10 @@ export const RunBecause = z.discriminatedUnion('by', [
 /**
  * How a run went: it did everything (`done`), some of it (`partly`), nothing because what must hold didn't
  * (`not_met`, with the first that didn't and what it read), nothing because control was paused (`paused`), or nothing
- * because nothing it sent was taken (`failed`).
+ * because nothing it sent was taken (`failed`). From 2.59 `rehearsal`: nothing, because it starts from or looks at an
+ * alarm that only rehearses; it would have run with a live one. Below 2.59 that is heard as `not_met`.
  */
-export const RunOutcome = z.enum(['done', 'partly', 'not_met', 'paused', 'failed']);
+export const RunOutcome = z.enum(['done', 'partly', 'not_met', 'paused', 'failed', 'rehearsal']);
 
 export const RunSummary = z.object({
   run: RuleRunId,
@@ -647,6 +688,9 @@ export const RuleProblem = z.discriminatedUnion('problem', [
   }),
   /* From 2.8: a person named by a `presence` or `notify` step was removed from the Home box. */
   z.object({ problem: z.literal('person_gone'), person: PersonId }),
+  /* From 2.54: a room a `room_off` step names was removed, or a key a rule starts on. */
+  z.object({ problem: z.literal('room_gone'), room: RoomId }),
+  z.object({ problem: z.literal('button_gone'), value: ValueId }),
 ]);
 
 /* Rules ---------------------------------------------------------------------------------------------------------- */

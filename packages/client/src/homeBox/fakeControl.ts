@@ -45,6 +45,9 @@ const WRITABLE: Record<string, ValueRange> = {
   'bathroom-thermostat.set-to': SET_TO,
   'bedroom-lamp.on': { kind: 'on' },
   'study-desk-lamp.on': { kind: 'on' },
+  // The made-up buttons' two plugs, in a home that has them.
+  'study-screens.on': { kind: 'on' },
+  'study-router.on': { kind: 'on' },
   'car-charger.charging': { kind: 'on' },
   'car-charger.current': { kind: 'number', min: 6, max: 32, step: 1, unit: 'A' },
   'victron-gx.min-soc': { kind: 'number', min: 0, max: 100, step: 5, unit: '%' },

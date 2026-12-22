@@ -21,22 +21,26 @@ import { homeBoxQueryKey, useHomeDevice, useHomeHistory } from '@whombat/client/
 import {
   everydayDeviceHeader,
   type HistoryRange,
+  homeAccessSpoken,
   homeChannelSetupOffered,
   homeChannelsWords,
   homeDiscoverySpoken,
   homeDiscoveryWords,
   homePowers,
+  isAccessKind,
 } from '@whombat/client/home-box-app';
 import { Cable, GitCompareArrows, Radar, Search, SlidersHorizontal } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useWebI18n } from '../../i18n/provider';
+import { AccessDevice, AccessPartOf } from '../homeAccess/AccessDevice';
 import { useHomeApi, useHomeBase, useHomeBoxHere } from '../homeBoxApp/context';
 import { HomeAsk } from '../homeBoxApp/HomeQuestion';
 import { DeviceVoiceCard, homeVoiceShown } from '../homeBoxApp/HomeVoice';
 import { EverydayDeviceNow, EverydayDeviceRepair } from './EverydayDevice';
 import { HomeBrandMark } from './HomeBrandMark';
+import { HomeButtonCard } from './HomeButtonCard';
 import { HistoryRanges, RangeHistoryCard, useHomeEnergyHere } from './HomeEnergyPeriod';
 import { HealthLine, HealthMark } from './HomeHealth';
 import { DeviceManageCard } from './HomeManage';
@@ -56,6 +60,7 @@ import {
   problemText,
   Template,
   Tiles,
+  useHomeGo,
   type Words,
 } from './homeParts';
 
@@ -332,6 +337,9 @@ export function DevicePageView({
   const q = useHomeDevice(homeBox, device);
   const { ctx } = useHomeControls();
   const view = q.data ? homeDevicePageView(q.data, o, ctx) : null;
+  const go = useHomeGo();
+  // A gate, garage door or lock has a page of its own: its bare values stay out of the way.
+  const door = isAccessKind(q.data?.device.kind) && homeAccessSpoken(here?.version);
   const room = q.data?.device.room ?? null;
   const roomName = q.data?.device.roomName ?? null;
   const back: { target: HomeTarget; label: string } =
@@ -396,8 +404,12 @@ export function DevicePageView({
               onCheckAgain={() => void q.refetch()}
               checking={q.isFetching}
             />
-            {view.tiles.length > 0 && view.tiles.length <= 5 ? <Tiles tiles={view.tiles} /> : null}
-            {view.tiles.length > 5 ? (
+            {door ? (
+              <AccessDevice device={device} onGone={() => go({ kind: 'tab', tab: 'devices' })} />
+            ) : null}
+            <AccessPartOf device={q.data.device} />
+            {!door && view.tiles.length > 0 && view.tiles.length <= 5 ? <Tiles tiles={view.tiles} /> : null}
+            {!door && view.tiles.length > 5 ? (
               <section className={styles.card}>
                 {view.tiles.map((t, i) => (
                   <div key={t.id} className={cx(styles.lr, styles.plainName, i === 0 && styles.first)}>
@@ -412,6 +424,7 @@ export function DevicePageView({
                 ))}
               </section>
             ) : null}
+            <HomeButtonCard device={q.data.device.id} />
             {view.setItHere?.rows.length ? (
               <section className={styles.card} data-home-set-it-here="">
                 <div className={styles.ch}>
@@ -466,12 +479,14 @@ export function DevicePageView({
                 ))}
               </div>
             ) : null}
-            <EverydayDeviceNow
-              page={q.data}
-              history={history.data}
-              savedAt={q.dataUpdatedAt > 1 ? q.dataUpdatedAt : null}
-              o={o}
-            />
+            {door ? null : (
+              <EverydayDeviceNow
+                page={q.data}
+                history={history.data}
+                savedAt={q.dataUpdatedAt > 1 ? q.dataUpdatedAt : null}
+                o={o}
+              />
+            )}
             {view.chart.length && ranged && range !== 'day' ? (
               <RangeHistoryCard app={ranged.app} values={view.chart} range={range} onRange={setRange} o={o} />
             ) : view.chart.length && history.data ? (
@@ -595,7 +610,10 @@ export function DevicePageView({
               initialKind={q.data.device.kind}
               initialRoom={q.data.device.room}
             />
-            {homeVoiceShown(here) ? <DeviceVoiceCard here={here} device={q.data.device} o={o} /> : null}
+            {/* No assistant ever opens, closes or locks one. */}
+            {homeVoiceShown(here) && !door && !q.data.device.partOf ? (
+              <DeviceVoiceCard here={here} device={q.data.device} o={o} />
+            ) : null}
           </>
         ) : null}
       </div>

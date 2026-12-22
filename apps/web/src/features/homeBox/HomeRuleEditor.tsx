@@ -8,7 +8,8 @@
  * From 2.29 a new automation may start with a group's command as ordinary steps (the groups card's Make automation
  * steps), each a step the person can change or remove, with a line saying which group they came from. From 2.32 a time
  * window may last the whole day and hold only in some months, and a light's step may fade and keep a lowest level, where
- * the Home box and that light take them (`rules.lighting`'s options); a rule that has them keeps them exactly.
+ * the Home box and that light take them (`rules.lighting`'s options); a rule that has them keeps them exactly. From 2.54
+ * an automation may start on any button and switch a room off (`HomeRuleEditorButtons.tsx`).
  */
 
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -30,9 +31,11 @@ import {
   homeDraftSetNames,
   homeEditorRooms,
   homeFormProblemsAt,
+  homeFormWithButton,
   homeIncidentAlertsSpoken,
   homeMediaWords,
   homeNewRuleForm,
+  homeNoDoor,
   homeRuleEditable,
   homeRuleEditorWords,
   homeRuleFormOf,
@@ -51,6 +54,7 @@ import {
   homeOperationLookAgain,
 } from '@whombat/client/home-box-app';
 import {
+  useHomeButtonStartTaken,
   useHomeDraft,
   useHomeGroupStepsTaken,
   useHomeLightOptions,
@@ -60,6 +64,8 @@ import {
   useHomeSceneDelete,
   useHomeSceneSave,
   useRoutineRequest,
+  useRulePrice,
+  useRulePriceChoices,
 } from '@whombat/client/home-box-app/react';
 import { ChevronLeft, Plus, TriangleAlert, X } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -79,6 +85,7 @@ import {
   useOperationNames,
 } from './HomeOperationReview';
 import e from './HomeRuleEditor.module.css';
+import { RuleSelf } from './HomeRuleEditorButtons';
 import { RuleEventNote, useRuleEditorChoices, useRuleEventNotes } from './HomeRuleEditorChoices';
 import {
   type EW,
@@ -99,6 +106,7 @@ import {
   WhenFields,
 } from './HomeRuleEditorFields';
 import { EditorChoiceWrapper } from './HomeRuleEditorInputs';
+import { PriceNotSaved, RulePriceHere } from './HomeRuleEditorPrice';
 import x from './HomeRules.module.css';
 import { SceneMediaNotes, SceneMediaStepsEditor } from './HomeSceneMediaEditor';
 import styles from './HomeSection.module.css';
@@ -120,12 +128,16 @@ export function RuleEditorPage({
   const r = useHomeRulesHere();
   const w = useLocaleWords(homeRuleEditorWords);
   const detail = useHomeRule(r?.app ?? null, rule, !!r && rule !== null);
-  const { choices, values } = useRuleEditorChoices(useEditorChoices(), w);
+  const { choices: own, values } = useRuleEditorChoices(useEditorChoices(), w);
   const notes = useRuleEventNotes(values, rule, w);
   // Steps a group handed over for a new automation, taken once for this Home box and this owner.
   const here = useHomeBoxHere();
+  // The electricity price as a condition, with the owner's limit (2.60).
+  const { choices, setup: prices } = useRulePriceChoices(here, own, r?.o.locale ?? null);
   const you = here?.state.phase === 'open' ? (here.state.you as { person?: string } | null) : null;
   const fromGroup = useHomeGroupStepsTaken({ box: here?.box, person: you?.person }, rule === null);
+  // The button a button's page starts a new automation with.
+  const fromButton = useHomeButtonStartTaken(here?.box, rule === null);
   if (!r) return null;
   const back = rule ? homeRulePath(r.base, rule) : `${r.base}/automations`;
   const head = (title: string) => (
@@ -177,7 +189,13 @@ export function RuleEditorPage({
         </div>
       </>
     );
-  const form = d ? homeRuleFormOf(d) : fromGroup ? homeGroupStepsForm(fromGroup) : homeNewRuleForm();
+  const form = d
+    ? homeRuleFormOf(d)
+    : fromGroup
+      ? homeGroupStepsForm(fromGroup)
+      : fromButton
+        ? homeFormWithButton(homeNewRuleForm(), fromButton)
+        : homeNewRuleForm();
   return (
     <>
       {head(d ? fillWords(w.rule.editTitle, { name: d.name }) : w.rule.newTitle)}
@@ -197,6 +215,7 @@ export function RuleEditorPage({
               initial={form}
               rule={rule}
               choices={choices}
+              prices={prices}
               back={back}
               w={w}
             />
@@ -217,12 +236,14 @@ function RuleEditor({
   initial,
   rule,
   choices,
+  prices,
   back,
   w,
 }: {
   initial: HomeRuleForm;
   rule: string | null;
   choices: HomeEditorChoices;
+  prices: ReturnType<typeof useRulePriceChoices>['setup'];
   back: string;
   w: EW;
 }) {
@@ -240,6 +261,8 @@ function RuleEditor({
   const result = homeRuleInput(form, { rule, choices, minor, lights });
   const draft = useHomeDraft(r?.app ?? null, 'rules.draft', result.ok ? result.input : null);
   const save = useHomeRuleSave(r?.app ?? null);
+  const price = useRulePrice(useHomeBoxHere(), prices, rule, form, locale);
+  const openRule = (saved: string) => void navigate({ to: homeRulePath(r?.base ?? '', saved) } as never);
   const ask = useRoutineRequest(
     !rule && r?.may ? r.app : null,
     r?.minor ?? 0,
@@ -406,6 +429,7 @@ function RuleEditor({
             steps={form.do}
             onChange={(steps) => set({ do: steps })}
             at="do"
+            noDoor={homeNoDoor(form)}
             problems={shownProblems}
             choices={choices}
             w={w}
@@ -451,6 +475,7 @@ function RuleEditor({
                 steps={form.until.do}
                 onChange={(steps) => set({ until: form.until && { ...form.until, do: steps } })}
                 at="until.do"
+                noDoor={homeNoDoor(form, true)}
                 problems={shownProblems}
                 choices={choices}
                 w={w}
@@ -484,19 +509,30 @@ function RuleEditor({
           w={w}
         />
         {ops.spoken ? <DraftOperationsCard r={r} state={ops.review} again={ops.again} /> : null}
+        <PriceNotSaved price={price} open={openRule} />
         <div className={e.saveBar}>
           <button
             type="button"
             className={cx(styles.btn, x.pri)}
-            disabled={!ready || save.isPending || ask.blocked || ops.blocked}
+            disabled={
+              !ready ||
+              save.isPending ||
+              ask.blocked ||
+              ops.blocked ||
+              price.blocked ||
+              price.busy ||
+              !!price.waiting
+            }
             aria-busy={save.isPending || undefined}
             onClick={() => {
               if (!ready) return;
               void ask.save(() =>
                 save.mutate(ops.spoken ? { draft: ready.draft, reviewed: ops.reviewed } : ready.draft, {
-                  onSuccess: (saved) => {
+                  onSuccess: async (saved) => {
+                    // Its price limit goes right after it. Without that the page stays, to try only the limit again.
+                    if (!(await price.save(saved.rule))) return;
                     toast.show(rule ? w.save.savedChange : w.save.savedNew);
-                    void navigate({ to: homeRulePath(r.base, saved.rule) } as never);
+                    openRule(saved.rule);
                   },
                   onError: (err) => {
                     ask.failed();
@@ -522,9 +558,13 @@ function RuleEditor({
   );
   // The alerts of a message and the starts on their answers read the whole automation.
   return (
-    <RuleAlerts.Provider value={alerts}>
-      <RuleLighting.Provider value={lighting}>{page}</RuleLighting.Provider>
-    </RuleAlerts.Provider>
+    <RulePriceHere.Provider value={price}>
+      <RuleAlerts.Provider value={alerts}>
+        <RuleLighting.Provider value={lighting}>
+          <RuleSelf.Provider value={rule}>{page}</RuleSelf.Provider>
+        </RuleLighting.Provider>
+      </RuleAlerts.Provider>
+    </RulePriceHere.Provider>
   );
 }
 

@@ -219,7 +219,7 @@ function LightRow({
 }
 
 /** Let long room and group names wrap. Only the open field builds its list of choices. */
-function Choice({
+export function Choice({
   title,
   label,
   value,

@@ -56,14 +56,17 @@ import {
   DoorOpen,
   Droplets,
   Fan,
+  Fence,
   Info,
   Lightbulb,
+  Lock,
   type LucideIcon,
   Plug,
   PlugZap,
   Radar,
   Thermometer,
   TriangleAlert,
+  Warehouse,
   Zap,
 } from '../../../ui/icons';
 import { Segmented } from '../../../ui/Segmented';
@@ -685,6 +688,9 @@ const KIND_ICON: Record<DashTimelineRow['deviceKind'], LucideIcon> = {
   charger: PlugZap,
   interface: Cable,
   valve: Droplets,
+  gate: Fence,
+  garage: Warehouse,
+  lock: Lock,
 };
 
 const PAGE = 8;

@@ -10,6 +10,7 @@ import { type ComponentProps, type ComponentType, useEffect } from 'react';
 import { useBurrowBase } from '../data/BurrowProvider';
 import type { RootStackParamList } from '../navigation/routes';
 import { HomeBoxStart } from '../screens/homeBox/dashboards/DashboardScreen';
+import { EnergySetupPage } from '../screens/homeBox/EnergySetupScreen';
 import { HomeDeviceScreen as Device } from '../screens/homeBox/HomeDeviceScreen';
 import { HomeMappingScreen as Mapping } from '../screens/homeBox/HomeMappingScreen';
 import { HomeRoomScreen as Room } from '../screens/homeBox/HomeRoomScreen';
@@ -57,6 +58,9 @@ export function HomeBoxSettingsScreen({ route }: ScreenProps<'HomeBoxSettings'>)
     <HomeBoxScope box={route.params.box}>
       <HomeBoxSettingsPage
         addHomeDevice={route.params.addHomeDevice}
+        addHomeMedia={route.params.addHomeMedia}
+        addKnxButton={route.params.addKnxButton}
+        cameraAccess={route.params.cameraAccess}
         back={route.params.back}
         section={route.params.section}
       />
@@ -111,6 +115,20 @@ export function HomeBoxWorkflowsScreen({ route }: ScreenProps<'HomeBoxWorkflows'
       <HomeWorkflowsPage
         box={box}
         {...(kind !== undefined && { kind })}
+        {...(back !== undefined && { back })}
+      />
+    </HomeBoxScope>
+  );
+}
+
+/** What Home may do with the home's energy (Home API 2.56), opened at one unit from its own card. */
+export function HomeEnergySetupScreen({ route }: ScreenProps<'HomeEnergySetup'>) {
+  const { box, unit, back } = route.params;
+  return (
+    <HomeBoxScope box={box}>
+      <EnergySetupPage
+        box={box}
+        {...(unit !== undefined && { unit })}
         {...(back !== undefined && { back })}
       />
     </HomeBoxScope>

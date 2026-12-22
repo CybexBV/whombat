@@ -5,7 +5,8 @@
  * help (2.7) makes its card read again; phone messages (2.8) read the person's devices and settings again; a room's
  * targets, light results and decisions (2.13) read the room again; media players (2.35) are read again when devices,
  * rooms or the person change, and an automation's media review when rules, scenes, devices or rooms do; the car
- * charger (2.52) is read again when its state, the household's choice or the pause changes; a skipped
+ * charger (2.52) is read again when its state, the household's choice or the pause changes; the buttons (2.54) when
+ * devices, rooms or automations do, and what goes off with a room when devices or rooms do; a skipped
  * message or a new session reads everything again.
  */
 import type { QueryClient } from '@tanstack/query-core';
@@ -13,6 +14,7 @@ import type { HomeLiveMessage, MoveAi, MoveAiLive } from '@whombat/home-api/v2';
 import type { HomeLiveEvent } from '../homeBox/v2/session';
 import { applyHomeBoxMessage } from '../query/homeBox';
 import { QUERY_ROOT } from '../query/keys';
+import { accessStateChanged } from './accessCache';
 import { chargerStateChanged } from './chargerCache';
 import { patchDashboardReadings } from './dashboardsCache';
 import { patchFavouriteReadings } from './quickAccessCache';
@@ -70,7 +72,19 @@ const CONNECTOR_CALLS = ['connectors', 'connectors.repair'] as const;
 const SETUP_CALLS = {
   'devices.channels': ['devices', 'rules'],
   'push.setup': ['devices', 'discovery', 'connectors'],
+  // What the owner connects in the app, the weather and what may start a routine (2.60).
+  'connections.setup': ['connectors', 'devices', 'discovery'],
+  'weather.setup': ['settings', 'dashboards', 'devices'],
+  'events.setup': ['rules', 'connectors', 'people', 'presence'],
 } as const;
+
+/** What a gate, garage door or lock that moved changes (2.55), and what setting one up or a right changes besides. */
+const ACCESS_MOVED_CALLS = ['access', 'access.history'] as const;
+const ACCESS_CALLS = [...ACCESS_MOVED_CALLS, 'access.setup', 'access.rights'] as const;
+
+/** What the alarm changes (2.59): how it stands, its setup, the steps, codes and log; and what the detectors do. */
+const ALARM_CALLS = ['alarm', 'alarm.setup', 'alarm.checks', 'alarm.codes', 'alarm.log'] as const;
+const SAFETY_CALLS = ['safety', 'safety.setup'] as const;
 
 function readAgain(qc: QueryClient, call: string): void {
   void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox', { call }] });
@@ -108,6 +122,8 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
       patchDashboardReadings(qc, message.changes);
       // From 2.52 a charger's own answer follows its state: a car plugged in, a charge that began or stopped.
       if (chargerStateChanged(qc, message.changes)) readAgain(qc, 'charger');
+      // From 2.55 a gate, garage door or lock that moved: who asked, what may be asked now and what happened.
+      if (accessStateChanged(qc, message.changes)) for (const call of ACCESS_MOVED_CALLS) readAgain(qc, call);
       return applyHomeBoxMessage(qc, message);
     case 'compare':
     case 'box':
@@ -119,6 +135,12 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
       readAgain(qc, 'targets.shared');
       readAgain(qc, 'plans');
       readAgain(qc, 'charger');
+      readAgain(qc, 'access');
+      readAgain(qc, 'energy.setup');
+      readAgain(qc, 'energy.now');
+      // A paused home can't sound an alarm.
+      readAgain(qc, 'alarm');
+      readAgain(qc, 'alarm.checks');
       readAgain(qc, 'migration.status');
       return applyHomeBoxMessage(qc, message);
     case 'changed': {
@@ -224,10 +246,33 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
           part === 'you'
         )
           readAgain(qc, 'charger');
+        // The alarm and the safety sensors (2.59): their own words, and who and what they name.
+        if (part === 'alarm') for (const call of ALARM_CALLS) readAgain(qc, call);
+        if (
+          part === 'safety' ||
+          part === 'devices' ||
+          part === 'rooms' ||
+          part === 'you' ||
+          part === 'people'
+        )
+          for (const call of SAFETY_CALLS) readAgain(qc, call);
+        // Doors and gates (2.55): moved, set up or shared out; their names and rooms; who this person is here.
+        if (part === 'access') for (const call of ACCESS_CALLS) readAgain(qc, call);
+        else if (part === 'devices' || part === 'rooms' || part === 'you' || part === 'people')
+          for (const call of ACCESS_CALLS) if (call !== 'access.history') readAgain(qc, call);
+        // What Home does with the energy (2.56): its setup, the equipment it uses, the automation that turns it on.
+        if (part === 'settings' || part === 'devices' || part === 'rules' || part === 'you') {
+          readAgain(qc, 'energy.setup');
+          readAgain(qc, 'energy.now');
+        }
         // Media players and displays (2.35): their state reaches their devices' values and `changed` devices; what a
         // person may ask follows their role. A review follows the steps, the players' rooms and identities.
         if (part === 'devices' || part === 'rooms' || part === 'you' || part === 'settings')
           readAgain(qc, 'media');
+        // Buttons (2.54): their names and what they start; and what goes off with a room.
+        if (part === 'devices' || part === 'rooms' || part === 'rules' || part === 'you')
+          readAgain(qc, 'buttons');
+        if (part === 'devices' || part === 'rooms' || part === 'you') readAgain(qc, 'rooms.off');
         if (part === 'rules' || part === 'scenes' || part === 'devices' || part === 'rooms')
           readAgain(qc, 'media.review');
       }

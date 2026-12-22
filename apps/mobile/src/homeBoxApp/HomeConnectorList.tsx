@@ -406,7 +406,7 @@ function Browse({ controls }: { controls: DirectoryControls }) {
     <View style={spacing}>
       <HomeHeading title={w.browse} />
       <HomeCard>
-        <Rows items={d.browse} o={controls.o} initial={16}>
+        <Rows items={d.browse} o={controls.o} initial={24}>
           {(f, i) => {
             const evidence = f.evidence === 'unverified' || f.evidence === 'simulated' || !!f.model;
             const note = evidence ? w.evidence[f.evidence] : (f.requires[0] ?? f.note);

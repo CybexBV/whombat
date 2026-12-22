@@ -25,6 +25,8 @@ import {
   WELL_SUPPLY,
 } from '@whombat/home-api/v2/examples';
 
+import type { ReadyState } from './ready';
+
 export type Item = Extract<WorkflowsSetupInput, { action: 'put' }>['put'];
 export const live: WorkflowLive = {
   effects: 'simulated',
@@ -43,7 +45,7 @@ export function page<T>(all: readonly T[], after: string | undefined, max: numbe
 }
 
 // Only these invented devices and their independent measurements exist on the rehearsal bench.
-const valve = (id: string) => ({
+export const valve = (id: string) => ({
   ...LIVING_VALVE,
   id,
   deviceId: id,
@@ -63,7 +65,7 @@ const source = (id: string) => ({
 });
 // Each bed's feedback is a flow switch on the well's pump. A Home box at 2.43 or later says so (`measures: 'flow'`);
 // an older one can only hold it as the valve's position.
-const bed = (id: string, name: string, flow: boolean) => ({
+export const bed = (id: string, name: string, flow: boolean) => ({
   ...BEDS_ZONE,
   id,
   name,
@@ -289,4 +291,6 @@ export interface Family {
   history: WaterHistoryRow[];
   records: WorkflowRehearsalRow[];
   started: number;
+  /** What 2.57's circuits and rooms do in the rehearsal. */
+  ready: ReadyState;
 }

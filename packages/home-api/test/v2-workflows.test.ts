@@ -253,9 +253,12 @@ describe('Home API 2.33: no live effects, no payment, no free payloads', () => {
     }
   });
 
-  it('can’t say that anything acts on real equipment', () => {
+  it('says that equipment is real only when nothing is outstanding', () => {
+    expect(ok(WorkflowLive, { effects: 'real', outstanding: ['physical_validation'] })).toBe(false);
+    expect(ok(WorkflowLive, { effects: 'real', outstanding: [] })).toBe(true);
+    // Released, while this home still rehearses.
+    expect(ok(WorkflowLive, { effects: 'simulated', outstanding: [] })).toBe(true);
     expect(ok(WorkflowLive, { effects: 'live', outstanding: ['physical_validation'] })).toBe(false);
-    expect(ok(WorkflowLive, { effects: 'simulated', outstanding: [] })).toBe(false);
     expect(
       ok(WorkflowLive, { effects: 'simulated', outstanding: ['physical_validation', 'physical_validation'] }),
     ).toBe(false);
@@ -268,15 +271,16 @@ describe('Home API 2.33: no live effects, no payment, no free payloads', () => {
         stopReason: null,
         simulated: false,
       }),
-    ).toBe(false);
+    ).toBe(true); // A run says whether it moved real valves.
     expect(ok(ChargerRow, { ...CHARGERS.chargers[0], simulated: false })).toBe(false);
     expect(
       ok(WorkflowRehearsalRow, {
         ...CLIMATE_PREVIEW.dryRun[0],
         at: '2026-12-17T07:29:30+01:00',
-        outcome: 'recorded',
+        // Something sent is never called a simulation.
+        outcome: 'sent',
         refusal: null,
-        simulated: false,
+        simulated: true,
       }),
     ).toBe(false);
     const enabled = {
@@ -289,10 +293,13 @@ describe('Home API 2.33: no live effects, no payment, no free payloads', () => {
       live: { effects: 'simulated', outstanding: ['independent_safety_review'] },
     };
     expect(ok(WorkflowsSetupOutput, enabled)).toBe(true);
-    expect(ok(WorkflowsSetupOutput, { ...enabled, live: { effects: 'simulated', outstanding: [] } })).toBe(
-      false,
-    );
-    // A summary always counts live effects among its gaps.
+    expect(
+      ok(WorkflowsSetupOutput, {
+        ...enabled,
+        live: { effects: 'real', outstanding: ['physical_validation'] },
+      }),
+    ).toBe(false);
+    // A summary counts live effects among its gaps for as long as something is outstanding.
     const noLiveGap = {
       ...WATER_SUMMARY,
       gaps: WATER_SUMMARY.gaps.slice(0, 2),

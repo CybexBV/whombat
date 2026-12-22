@@ -18,6 +18,7 @@ import {
   type AlertReplyRefusal,
   alertReplyInput,
   ClockTime,
+  HOME_ALARM_LIVE_MINOR,
   type HomeApiVersion,
   INCIDENT_ACKNOWLEDGE,
   incidentAlertsOffered,
@@ -90,21 +91,27 @@ export interface HomeAlertTap {
 }
 
 /**
- * The ref to open as an alert: an automation's push (`run`) carrying a well-formed ref, on a Home box from 2.30. Null
- * otherwise, so an older Home box is never asked and a box's own notices open as they always did.
+ * The ref to open as an alert: an automation's push (`run`) carrying a well-formed ref, on a Home box from 2.30, and
+ * from 2.59 the alarm's and the detectors' (`security`). Null otherwise, so an older Home box is never asked and a box's own notices open as they always did.
  */
 export function homeAlertTapRef(
   api: Pick<HomeApiVersion, 'major' | 'minor'> | null | undefined,
   kind: string,
   ref: string | null | undefined,
 ): AlertRef | null {
-  if (!homeIncidentAlertsSpoken(api) || kind !== HOME_PUSH_KINDS.rule || !ref) return null;
+  const guard = kind === HOME_PUSH_KINDS.guard && (api?.minor ?? 0) >= HOME_ALARM_LIVE_MINOR;
+  if (!homeIncidentAlertsSpoken(api) || !(guard || kind === HOME_PUSH_KINDS.rule) || !ref) return null;
   return AlertRef.safeParse(ref).success ? ref : null;
+}
+
+/** Where the alarm's or a detector's alert belongs (2.59); null for an automation's, which has its own page. */
+export function homeAlertPlace(alert: Pick<OpenedAlert, 'about'>): { to: 'alarm' | 'safety' } | null {
+  return alert.about === 'alarm' || alert.about === 'safety' ? { to: alert.about } : null;
 }
 
 /**
  * Where a tapped message opens. An automation's message on a 2.30 Home box is opened as an alert first: its page when
- * the Home box has one for this person on this device (`opened` holds what it answered, so the page needn't ask again),
+ * the Home box has one for this person on this device, or the alarm or the detectors when it is theirs (`opened` holds what it answered, so the page needn't ask again),
  * and also when no answer came (it may be one; its page asks again once the box is back). Anything the Home box
  * doesn't know as theirs here, which includes an automation's plain message, opens where it always did.
  */
@@ -122,7 +129,7 @@ export async function resolveHomePushTap(
       if (session && !session.current()) return { place: { to: 'alert', ref }, opened: null };
       if (opened.status === 'alert') {
         if (session) tapSessions.set(opened, session);
-        return { place: { to: 'alert', ref }, opened };
+        return { place: homeAlertPlace(opened.alert) ?? { to: 'alert', ref }, opened };
       }
     } catch (error) {
       if (homeAnswerLost(error)) return { place: { to: 'alert', ref }, opened: null };

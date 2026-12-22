@@ -16,6 +16,7 @@ import {
   type HomeFormProblem,
   type HomeIfOneForm,
   type HomeIncidentForm,
+  type HomeNoDoor,
   type HomeSetForm,
   type HomeWhenForm,
   homeBlankDo,
@@ -38,6 +39,7 @@ import {
   homeNewAlertAnswerId,
   homeNewIncidentKey,
   homeRuleAlerts,
+  homeStepKinds,
   homeValueHolds,
   homeWholeDay,
 } from '@whombat/client/home-box';
@@ -47,8 +49,11 @@ import { ArrowDown, ArrowUp, Plus, TriangleAlert, X } from 'lucide-react';
 import { type ReactNode, useContext, useId, useMemo } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { AccessStepFields, NoDoorStep } from '../homeAccess/AccessStep';
 import c from './HomeControls.module.css';
 import e from './HomeRuleEditor.module.css';
+import { AlarmIfFields, AlarmStepFields, AlarmWhenFields } from './HomeRuleEditorAlarm';
+import { ButtonFields, RoomOffFields } from './HomeRuleEditorButtons';
 import { RuleEventNote } from './HomeRuleEditorChoices';
 import {
   Days,
@@ -67,6 +72,7 @@ import {
   WhoPicker,
 } from './HomeRuleEditorInputs';
 import { MediaStepFields } from './HomeRuleEditorMedia';
+import { PriceFields } from './HomeRuleEditorPrice';
 import { SceneStepMediaHint } from './HomeSceneMedia';
 import styles from './HomeSection.module.css';
 import { useHomeRulesHere } from './homeRulesContext';
@@ -285,6 +291,10 @@ export function WhenFields({
       );
     case 'alert_answer':
       return <AnswerFields when={when} onChange={onChange} w={w} />;
+    case 'button':
+      return <ButtonFields when={when} onChange={onChange} choices={choices} w={w} locale={locale} />;
+    case 'alarm':
+      return <AlarmWhenFields when={when} onChange={onChange} choices={choices} locale={locale} />;
   }
 }
 
@@ -379,12 +389,17 @@ export function IfOneFields({
             label={w.part.value}
             w={w}
           />
-          <TestFields
-            value={v}
-            test={cond.test}
-            onChange={(test) => onChange({ ...cond, test })}
-            w={w}
-            locale={locale}
+          <PriceFields
+            cond={cond}
+            test={
+              <TestFields
+                value={v}
+                test={cond.test}
+                onChange={(test) => onChange({ ...cond, test })}
+                w={w}
+                locale={locale}
+              />
+            }
           />
           {note ? <span className={cx(e.hint, e.line)}>{note}</span> : null}
         </>
@@ -454,6 +469,8 @@ export function IfOneFields({
           </EditorSelect>
         </>
       );
+    case 'alarm':
+      return <AlarmIfFields cond={cond} onChange={onChange} choices={choices} locale={locale} />;
   }
 }
 
@@ -777,6 +794,12 @@ export function DoFields({
       return <NotifyFields step={step} onChange={onChange} choices={choices} w={w} />;
     case 'media':
       return <MediaStepFields step={step} onChange={onChange} choices={choices} locale={locale} />;
+    case 'room_off':
+      return <RoomOffFields step={step} onChange={onChange} choices={choices} w={w} locale={locale} />;
+    case 'access':
+      return <AccessStepFields step={step} onChange={onChange} />;
+    case 'alarm':
+      return <AlarmStepFields step={step} onChange={onChange} choices={choices} locale={locale} />;
   }
 }
 
@@ -1237,6 +1260,7 @@ export function StepList({
   at,
   problems,
   choices,
+  noDoor = null,
   w,
   locale,
 }: {
@@ -1245,6 +1269,8 @@ export function StepList({
   at: string;
   problems: readonly HomeFormProblem[];
   choices: HomeEditorChoices;
+  /** Why no step here may move a gate, garage door or lock; null or left out where one may. */
+  noDoor?: HomeNoDoor | null;
   w: EW;
   locale: string | null;
 }) {
@@ -1255,7 +1281,7 @@ export function StepList({
         <PartRow
           // biome-ignore lint/suspicious/noArrayIndexKey: a step has no id of its own; its place is what it is.
           key={i}
-          kinds={kinds.do}
+          kinds={homeStepKinds(kinds.do, noDoor, step.do)}
           kind={step.do}
           kindWords={w.do}
           onKind={(k) => onChange(replace(steps, i, homeBlankDo(k)))}
@@ -1274,6 +1300,7 @@ export function StepList({
           />
         </PartRow>
       ))}
+      {noDoor && !steps.some((x) => x.do === 'access') ? <NoDoorStep why={noDoor} /> : null}
     </>
   );
 }

@@ -11,33 +11,31 @@
  * `CLAIM_RUN` and `JOIN_RUN` are two whole recorded joins to check an implementation against. Whombat's apps, its box
  * and the Home box test their own code against the same examples.
  */
-import {
-  CALL_EXAMPLES as CALLS_1,
-  ERROR_EXAMPLES as ERRORS_1,
-  LINK_EXAMPLES as LINK_1,
-  RECOVERY_CODE,
-} from '../examples.js';
+
+import { CALL_EXAMPLES as CALLS_1, LINK_EXAMPLES as LINK_1, RECOVERY_CODE } from '../examples.js';
+import { ACCESS_EXAMPLES } from './access-examples.js';
 import { ALARM_CALL_EXAMPLES, ALARM_REFUSED } from './alarm-examples.js';
+import { ALARM_LIVE_CALL_EXAMPLES } from './alarm-live-examples.js';
 import { APP_SENSOR_CALL_EXAMPLES, APP_SENSOR_REFUSED } from './app-sensors-examples.js';
 import { ASSISTANT_CHOICE_CALL_EXAMPLES, ASSISTANT_CHOICE_REFUSED } from './assistant-choice-examples.js';
 import { ASSISTANT_HOST_CALL_EXAMPLES, ASSISTANT_HOST_REFUSED } from './assistant-host-examples.js';
+import { BUTTON_LIVE_EXAMPLES, BUTTONS_EXAMPLES, BUTTONS_REFUSED } from './buttons-examples.js';
 import type { HomeCallName } from './calls.js';
 import { CAMERA_LIVE_CALL_EXAMPLES, CAMERA_LIVE_REFUSED } from './camera-live-examples.js';
 import { CAMERA_CALL_EXAMPLES, CAMERAS_REFUSED } from './cameras-examples.js';
 import { CHANNEL_SETUP_CALL_EXAMPLES, CHANNEL_SETUP_REFUSED } from './channel-setup-examples.js';
+import { CONNECTOR_ADDRESS_EXAMPLES } from './connector-address-examples.js';
 import { CONNECTOR_DIRECTORY_EXAMPLES } from './connector-directory-examples.js';
 import { CONNECTOR_REPAIR_CALL_EXAMPLES, CONNECTOR_REPAIR_REFUSED } from './connector-repair-examples.js';
 import {
   CONNECTOR_CALL_EXAMPLES,
-  CONNECTOR_ERRORS,
   CONNECTOR_LIVE_EXAMPLES,
   CONNECTOR_REFUSED,
 } from './connectors-examples.js';
 import { DASHBOARD_PLANNER_CALL_EXAMPLES, DASHBOARD_PLANNER_REFUSED } from './dashboard-planner-examples.js';
-import { DASHBOARD_CALL_EXAMPLES, DASHBOARD_ERRORS, DASHBOARD_REFUSED } from './dashboards-examples.js';
+import { DASHBOARD_CALL_EXAMPLES, DASHBOARD_REFUSED } from './dashboards-examples.js';
 import {
   DEVICE_SETUP_CALL_EXAMPLES,
-  DEVICE_SETUP_ERRORS,
   DEVICE_SETUP_LIVE_EXAMPLES,
   DEVICE_SETUP_REFUSED,
 } from './device-setup-examples.js';
@@ -45,42 +43,41 @@ import { DISCOVERY_CALL_EXAMPLES } from './discovery-examples.js';
 import { ALL_ENERGY_CALLS, ALL_ENERGY_REFUSED } from './energy-examples.js';
 import { ENTITY_COVERAGE_CALL_EXAMPLES, ENTITY_COVERAGE_REFUSED } from './entity-coverage-examples.js';
 import { EQUIPMENT_CALL_EXAMPLES, EQUIPMENT_REVIEW_REFUSED } from './equipment-review-examples.js';
-import type { HomeErrorCode } from './errors.js';
 import { FLOW_CALL_EXAMPLES, FLOWS_REFUSED } from './flows-examples.js';
 import { GROUP_ACTION_CALL_EXAMPLES, GROUP_ACTIONS_REFUSED } from './group-actions-examples.js';
 import { GROUP_CALL_EXAMPLES, GROUPS_REFUSED } from './groups-examples.js';
 import { HEALTH_CALL_EXAMPLES, HEALTH_REFUSED } from './health-examples.js';
 import { INCIDENT_ALERT_CALL_EXAMPLES, INCIDENT_ALERTS_REFUSED } from './incident-alerts-examples.js';
+import { KNX_DEVICES_CALL_EXAMPLES, KNX_DEVICES_REFUSED } from './knx-devices-examples.js';
 import { KNX_MAPPING_CALL_EXAMPLES, KNX_MAPPING_REFUSED } from './knx-mapping-examples.js';
 import { LIGHTING_CALL_EXAMPLES, LIGHTING_REFUSED } from './lighting-examples.js';
 import type { HomeLiveKind } from './live.js';
 import { MEDIA_CALL_EXAMPLES, MEDIA_REFUSED } from './media-examples.js';
 import { MIGRATION_CALL_EXAMPLES, MIGRATION_NOTIFY, MIGRATION_REFUSED } from './migration-examples.js';
 import { MIGRATION_LEDGER_CALL_EXAMPLES, MIGRATION_LEDGER_REFUSED } from './migration-ledger-examples.js';
-import {
-  MOVE_AI_CALL_EXAMPLES,
-  MOVE_AI_ERRORS,
-  MOVE_AI_LIVE_EXAMPLES,
-  MOVE_AI_REFUSED,
-} from './move-ai-examples.js';
+import { MOVE_AI_CALL_EXAMPLES, MOVE_AI_LIVE_EXAMPLES, MOVE_AI_REFUSED } from './move-ai-examples.js';
 import { MOVE_IN_CALL_EXAMPLES, MOVE_IN_REFUSED } from './move-in-examples.js';
 import { ONLINE_SIGN_IN_CALL_EXAMPLES, ONLINE_SIGN_IN_REFUSED } from './online-sign-in-examples.js';
 import { OPERATION_CALL_EXAMPLES, OPERATION_REFUSED } from './operation-reviews-examples.js';
 import { PEOPLE_2_8_CALL_EXAMPLES, PEOPLE_2_8_REFUSED } from './people-2-8-examples.js';
-import {
-  REMOTE_HELP_CALL_EXAMPLES,
-  REMOTE_HELP_ERRORS,
-  REMOTE_HELP_REFUSED,
-} from './remote-help-examples.js';
-import { RULE_CHECK_CALL_EXAMPLES, RULE_CHECK_ERRORS, RULE_CHECK_REFUSED } from './rule-checks-examples.js';
+import { REMOTE_HELP_CALL_EXAMPLES, REMOTE_HELP_REFUSED } from './remote-help-examples.js';
+import { RULE_CHECK_CALL_EXAMPLES, RULE_CHECK_REFUSED } from './rule-checks-examples.js';
 import { RULE_CALL_EXAMPLES, RULE_LIVE_EXAMPLES, RULE_REFUSED } from './rules-examples.js';
 import { RULES_HELPERS_CALL_EXAMPLES, RULES_HELPERS_REFUSED } from './rules-helpers-examples.js';
 import { WORKSHOP_CALL_EXAMPLES, WORKSHOP_REFUSED } from './rules-workshop-examples.js';
-import { TARGET_CALL_EXAMPLES, TARGET_FIXTURES } from './target-examples.js';
+import { SAFETY_CALL_EXAMPLES } from './safety-examples.js';
+import {
+  CONNECTIONS_SETUP_EXAMPLES,
+  EVENTS_SETUP_EXAMPLES,
+  WEATHER_SETUP_EXAMPLES,
+} from './sources-setup-examples.js';
+import { TARGET_CALL_EXAMPLES } from './target-examples.js';
 import { VOICE_CALL_EXAMPLES, VOICE_REFUSED } from './voice-examples.js';
 import { WORKFLOW_CALL_EXAMPLES, WORKFLOWS_REFUSED } from './workflows-examples.js';
+import { WORKFLOW_READY_CALL_EXAMPLES } from './workflows-ready-examples.js';
 
 export { HA_SUMMARY_EXAMPLE, RECOVERY_CODE, WIDGET_EXAMPLES } from '../examples.js';
+export * from './access-examples.js';
 export {
   ALARM_CALL_EXAMPLES,
   ALARM_CONFIRM,
@@ -93,6 +90,7 @@ export {
   HERON_NEXT_SETUP,
   HERON_SETUP,
 } from './alarm-examples.js';
+export * from './alarm-live-examples.js';
 export * from './app-inbox-examples.js';
 export {
   APP_SENSOR_CALL_EXAMPLES,
@@ -130,6 +128,7 @@ export {
   SETUP_TOKENS,
 } from './channel-setup-examples.js';
 export * from './charger-examples.js';
+export * from './connector-address-examples.js';
 export * from './connector-directory-examples.js';
 export {
   CONNECTOR_REPAIR_CALL_EXAMPLES,
@@ -191,6 +190,7 @@ export {
 } from './energy-examples.js';
 export * from './energy-prices-examples.js';
 export * from './energy-providers-examples.js';
+export * from './energy-setup-examples.js';
 export {
   ENTITY_BUCKETS,
   ENTITY_COVERAGE_CALL_EXAMPLES,
@@ -207,6 +207,7 @@ export {
   ENTITY_TOKENS,
 } from './entity-coverage-examples.js';
 export * from './equipment-review-examples.js';
+export * from './error-examples.js';
 export * from './flows-examples.js';
 export {
   GROUP_ACTION_CALL_EXAMPLES,
@@ -356,6 +357,7 @@ export {
   WORKSHOP_IDS,
   WORKSHOP_REFUSED,
 } from './rules-workshop-examples.js';
+export * from './safety-examples.js';
 export * from './target-examples.js';
 export { VOICE_LIVE, VOICE_STATES } from './voice-examples.js';
 export {
@@ -818,7 +820,10 @@ export const CALL_EXAMPLES = {
   ...CAMERA_LIVE_CALL_EXAMPLES,
   ...LIGHTING_CALL_EXAMPLES,
   ...WORKFLOW_CALL_EXAMPLES,
+  ...WORKFLOW_READY_CALL_EXAMPLES,
   ...ALARM_CALL_EXAMPLES,
+  ...ALARM_LIVE_CALL_EXAMPLES,
+  ...SAFETY_CALL_EXAMPLES,
   ...MEDIA_CALL_EXAMPLES,
   ...FLOW_CALL_EXAMPLES,
   ...EQUIPMENT_CALL_EXAMPLES,
@@ -827,7 +832,14 @@ export const CALL_EXAMPLES = {
   ...ASSISTANT_HOST_CALL_EXAMPLES,
   ...ASSISTANT_CHOICE_CALL_EXAMPLES,
   ...KNX_MAPPING_CALL_EXAMPLES,
+  ...KNX_DEVICES_CALL_EXAMPLES,
+  ...BUTTONS_EXAMPLES,
+  'connectors.address': CONNECTOR_ADDRESS_EXAMPLES.look,
+  'connections.setup': CONNECTIONS_SETUP_EXAMPLES.summary,
+  'weather.setup': WEATHER_SETUP_EXAMPLES.status,
+  'events.setup': EVENTS_SETUP_EXAMPLES.list,
   ...CONNECTOR_DIRECTORY_EXAMPLES,
+  ...ACCESS_EXAMPLES,
   'migration.clearImport': {
     input: {},
     output: {
@@ -842,61 +854,6 @@ export const CALL_EXAMPLES = {
     },
   },
 } as const satisfies { [N in HomeCallName]: { input: unknown; output: unknown } };
-
-/** One of every reason a call gets no answer. */
-export const ERROR_EXAMPLES = {
-  not_linked: { code: 'not_linked' },
-  unreachable: { code: 'unreachable', since: '2026-12-12T14:20:00+01:00' },
-  unsupported_version: { code: 'unsupported_version', homeBox: API, whoMustUpdate: 'whombat' },
-  unknown_call: { code: 'unknown_call', call: 'lights.switch' },
-  not_allowed: { code: 'not_allowed', need: 'owner' },
-  not_found: { code: 'not_found', what: 'person' },
-  invalid_input: { code: 'invalid_input', paths: ['person'] },
-  job_off: { code: 'job_off', job: 'backups' },
-  no_box_waiting: { code: 'no_box_waiting' },
-  wrong_letters: { code: 'wrong_letters' },
-  too_many_tries: { code: 'too_many_tries', until: '2026-12-10T19:35:00+01:00' },
-  already_joined: { code: 'already_joined' },
-  waiting_approval: { code: 'waiting_approval', until: '2026-12-10T19:41:00+01:00' },
-  not_approved: { code: 'not_approved' },
-  invite: { code: 'invite', problem: 'expired' },
-  removed: { code: 'removed' },
-  full: { code: 'full', what: 'people' },
-  only_owner: { code: 'only_owner' },
-  tunnel: { code: 'tunnel', problem: 'too_many' },
-  expired: { code: 'expired' },
-  busy: { code: 'busy', until: '2026-12-09T10:15:00+01:00' },
-  home_assistant: { code: 'home_assistant', problem: 'refused' },
-  too_big: { code: 'too_big' },
-  import_source: { code: 'import_source', source: 'zip', problem: 'no_config' },
-  wrong_recovery_code: { code: 'wrong_recovery_code' },
-  paused: ERRORS_1.paused,
-  out_of_range: ERRORS_1.out_of_range,
-  not_controllable: ERRORS_1.not_controllable,
-  not_confirmed: ERRORS_1.not_confirmed,
-  migration: { code: 'migration', problem: 'control_first' },
-  remote_help: REMOTE_HELP_ERRORS.linkOff,
-  matter: DEVICE_SETUP_ERRORS.matter,
-  connector: CONNECTOR_ERRORS.connector,
-  conflict: DASHBOARD_ERRORS.conflict,
-  rule_not_editable: RULE_CHECK_ERRORS.ruleNotEditable,
-  check_needed: RULE_CHECK_ERRORS.checkNeeded,
-  move_ai: MOVE_AI_ERRORS.moveAi,
-  held: TARGET_FIXTURES.held,
-  confirm_control: {
-    code: 'confirm_control',
-    value: 'reading-lamp.colour-temp',
-    request: 'lamp_warmth_01',
-    name: 'Reading lamp',
-    setting: 'Colour temperature',
-    range: { kind: 'number', min: 2200, max: 6500, step: 50, unit: 'K' },
-    set: 3000,
-    at: '2026-12-19T13:42:00Z',
-    expires: '2026-12-19T13:42:30Z',
-    review: 'bddee5b1-b0f2-4c57-ba74-3bfabc082de7',
-    nextRequest: 'lamp_warmth_02',
-  },
-} as const satisfies { [C in HomeErrorCode]: { code: C; [field: string]: unknown } };
 
 /** One live message of every kind. */
 export const LIVE_EXAMPLES = {
@@ -930,6 +887,7 @@ export const LIVE_EXAMPLES = {
   ...DEVICE_SETUP_LIVE_EXAMPLES,
   ...CONNECTOR_LIVE_EXAMPLES,
   ...MOVE_AI_LIVE_EXAMPLES,
+  ...BUTTON_LIVE_EXAMPLES,
 } as const satisfies { [K in HomeLiveKind]: { kind: K; [field: string]: unknown } };
 
 /** One frame of each kind on the link, from Teo's Whombat at home. */
@@ -1444,6 +1402,8 @@ export const REFUSED = [
   ...ASSISTANT_HOST_REFUSED,
   ...ASSISTANT_CHOICE_REFUSED,
   ...KNX_MAPPING_REFUSED,
+  ...KNX_DEVICES_REFUSED,
+  ...BUTTONS_REFUSED,
 ] as const satisfies readonly { call: HomeCallName; input: unknown; why: string }[];
 
 /** 1.x's link `hello`, `ask` from a person and pairing start, which a 2.x side refuses. */

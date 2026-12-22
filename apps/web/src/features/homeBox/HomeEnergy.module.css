@@ -174,3 +174,9 @@
 .chartWait {
   margin: 0 20px 14px;
 }
+
+/* In the settings: the page for what Home may do. */
+.setupLink {
+  justify-content: space-between;
+  min-height: 44px;
+}

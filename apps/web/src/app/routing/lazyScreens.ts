@@ -219,6 +219,11 @@ export const HomeWorkflowsScreen = lazyRouteComponent(
   () => import('../../features/homeBox/HomeWorkflows'),
   'HomeWorkflowsPage',
 );
+/** What Home may do with the energy of a shared Home box (Home API 2.56). */
+export const HomeEnergySetupScreen = lazyRouteComponent(
+  () => import('../../features/homeEnergy/EnergySetupPage'),
+  'EnergySetupPage',
+);
 export const HomeMigrateScreen = lazyRouteComponent(
   () => import('../../features/homeBoxApp/HomeMigratePage'),
   'HomeMigratePage',

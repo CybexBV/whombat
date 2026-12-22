@@ -11,6 +11,7 @@ import {
   type HomeAppApi,
   homeBoxOfPushFrom,
   homeBoxPath,
+  homePushArrived,
   homeWebPushToken,
   type NotifyRegisterOutput,
   registerHomeNotify,
@@ -89,6 +90,7 @@ export function takeHomePushTap(box: string): { kind: string; ref: string | null
   checkHomeTap();
   if (pendingTap?.box !== box) return null;
   const { kind, ref } = pendingTap;
+  homePushArrived(ref);
   cancelHomeTap();
   return { kind, ref };
 }

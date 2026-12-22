@@ -9,6 +9,7 @@ import {
   snapToRange,
 } from '@whombat/home-api';
 import { clientTree } from '../i18n/catalog';
+import { HOME_ACCESS_WORDS } from '../i18n/messages/homeAccess';
 import { HOME_BOX_WORDS } from '../i18n/messages/homeBox';
 import {
   type HomeControlContext,
@@ -22,7 +23,16 @@ import { formatHomeNumber, formatHomeWatts } from './format';
 import type { HomeDeviceRowView } from './views';
 import { formatHomePercent, type HomeViewOptions } from './when';
 
-const order = ['thermostat', 'blinds', 'lights', 'readings', 'switches', 'climate', 'power'] as const;
+const order = [
+  'access',
+  'thermostat',
+  'blinds',
+  'lights',
+  'readings',
+  'switches',
+  'climate',
+  'power',
+] as const;
 export type HomeRoomCardKind = (typeof order)[number];
 
 export interface HomeRoomDial {
@@ -54,6 +64,8 @@ export interface HomeRoomRowView extends HomeDeviceRowView {
   dial: HomeRoomDial | null;
   blind: HomeRoomBlind | null;
   meter?: string;
+  /** From Home API 2.55: all it does is drive or tell about a gate, garage door or lock, which shows instead. */
+  partOnly?: true;
 }
 export interface HomeRoomCardView {
   kind: HomeRoomCardKind;
@@ -63,6 +75,9 @@ export interface HomeRoomCardView {
   rows: HomeRoomRowView[];
   readings: { label: string; value: string }[];
 }
+
+/** A gate, garage door or lock (Home API 2.55): its card reads `access`, never the bare value. */
+const isDoor = (kind: DeviceKind) => kind === 'gate' || kind === 'garage' || kind === 'lock';
 
 /** A corrupt or older device preference cannot hide, repeat or invent a card. */
 export function homeRoomOrder(raw: string | null): HomeRoomCardKind[] {
@@ -228,7 +243,14 @@ export function homeRoomRow(
     device.kind === 'power' && device.main?.reading?.kind === 'number' && device.main.reading.unit === 'W'
       ? device.main.id
       : undefined;
-  return { ...row, kind: device.kind, dial, blind, ...(meter && { meter }) };
+  return {
+    ...row,
+    kind: device.kind,
+    dial,
+    blind,
+    ...(meter && { meter }),
+    ...(device.partOf && ![device.main, ...device.more].some((v) => v?.writable) && { partOnly: true }),
+  };
 }
 
 export function homeRoomCards(
@@ -249,7 +271,9 @@ export function homeRoomCards(
     if (rows.length || readings.length) cards.push({ kind, title, sub, rows, readings });
   };
   const group = (kind: RoomGroup) => groups.find((g) => g.group === kind);
-  const rows = (kind: RoomGroup) => group(kind)?.rows ?? [];
+  const rows = (kind: RoomGroup) => (group(kind)?.rows ?? []).filter((r) => !isDoor(r.kind) && !r.partOnly);
+  const doors = (group('sensors')?.rows ?? []).filter((r) => isDoor(r.kind));
+  add('access', clientTree(o.locale, HOME_ACCESS_WORDS).title, doors);
   const { temperature, humidity, power, lights } = page.tiles;
   const climate = rows('climate');
   const thermostats = climate.filter((r) => r.kind === 'climate');

@@ -12,6 +12,7 @@ import {
   type HomeNotifyHere,
   type HomePushPlace,
   homeNotifySpoken,
+  homePushArrived,
   registerHomeNotify,
   removeHomeNotify,
 } from '@whombat/client/home-box-app';
@@ -36,6 +37,8 @@ export interface HomePhonePush {
   start(): Promise<'register' | 'quietly' | 'sheet' | 'nothing'>;
   /** The phone's push token changed. */
   onToken(listener: () => void): () => void;
+  /** A push reached the running app: its ref, which tells a test's own message. */
+  onArrived?(listener: (ref: string | undefined) => void): () => void;
   openSettings(): void;
   store: HomePhonePushStore;
 }
@@ -315,6 +318,7 @@ export async function homePhoneTap(
   cached: string | null,
 ): Promise<HomePhoneTap | null> {
   const { push, own } = device;
+  homePushArrived(tap.ref);
   if (!push || !tap.from) return null;
   // Capture an existing membership before even the permission read. A cold launch waits for the list.
   if (!own.list().length && 'ready' in own) await own.ready;
@@ -371,7 +375,7 @@ export function homePushRoute(
   | { name: 'HomeAlert'; params: { box: string; ref: string } }
   | { name: 'HomeRule'; params: { rule: string; homeBox: string } }
   | { name: 'HomeDevice'; params: { device: string; homeBox: string } }
-  | { name: 'HomeBox'; params: { box: string; tab: string } }
+  | { name: 'HomeBox'; params: { box: string; tab: string; show?: 'alarm' | 'safety' } }
   | { name: 'HomeBoxSettings'; params: { box: string } }
   | null {
   switch (place.to) {
@@ -381,6 +385,9 @@ export function homePushRoute(
       return { name: 'HomeRule', params: { rule: place.rule, homeBox: box } };
     case 'device':
       return { name: 'HomeDevice', params: { device: place.device, homeBox: box } };
+    case 'alarm':
+    case 'safety':
+      return { name: 'HomeBox', params: { box, tab: 'home', show: place.to } };
     case 'automations':
       return { name: 'HomeBox', params: { box, tab: 'automations' } };
     case 'devices':

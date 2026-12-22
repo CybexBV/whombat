@@ -4,6 +4,10 @@
  * may use, and for the owner on the home network or the box's own Link the typed setup, the controls given to members
  * and charging's payment requests (`HomeWorkflowsOwner.tsx`). Everything runs on simulated equipment: the page says so
  * at the top and on every record. Everything words and decides comes from `@whombat/client/home-box-app`.
+ *
+ * From 2.57 climate and from 2.58 water start with what a household looks for (`HomeWorkflowsReady.tsx`), then the
+ * checks on the equipment and what stands before real use (`HomeWorkflowChecks.tsx`), with everything technical in the
+ * details. Below them the page is as it was.
  */
 import { useQuery } from '@tanstack/react-query';
 import type { HomeViewOptions } from '@whombat/client/home-box';
@@ -20,9 +24,18 @@ import {
   type HomeWorkflowsAccess,
   type HomeWorkflowsWords,
   homeAppErrorText,
+  homeClimateChangeoverInput,
+  homeClimateCircuits,
+  homeClimateCompare,
+  homeClimateOwners,
+  homeClimateRooms,
+  homeWaterGarden,
+  homeWaterPlan,
+  homeWorkflowCardLine,
   homeWorkflowControlInput,
   homeWorkflowControlView,
   homeWorkflowFamilyControls,
+  homeWorkflowFormMinor,
   homeWorkflowGapView,
   homeWorkflowHeld,
   homeWorkflowHeldLine,
@@ -30,19 +43,24 @@ import {
   homeWorkflowItemsOf,
   homeWorkflowNamesOf,
   homeWorkflowPartRows,
+  homeWorkflowReady,
+  homeWorkflowReadyWords,
   homeWorkflowRequest,
   homeWorkflowRowControls,
+  homeWorkflowStateText,
   homeWorkflowSummaryView,
   homeWorkflowsWords,
   WORKFLOW_KINDS,
   type WorkflowItemRef,
   type WorkflowKind,
+  type WorkflowReadyKind,
   type WorkflowsOutput,
   type WorkflowsSummary,
 } from '@whombat/client/home-box-app';
 import {
   type HomeWorkflowControlState,
   homeAppQueryKey,
+  useHomeWorkflowCardPages,
   useHomeWorkflowControl,
   useHomeWorkflowSetup,
   useHomeWorkflowsOverview,
@@ -61,6 +79,7 @@ import { BackBar, Screen } from '../../ui/headers';
 import { CircleAlert, CircleCheck, Droplets, RefreshCw, ShieldCheck, WifiOff } from '../../ui/icons';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
+import { Fold, WorkflowChecks, WorkflowLive } from './HomeWorkflowChecks';
 import { HomeWorkflowGrants, HomeWorkflowPayments } from './HomeWorkflowsOwner';
 import {
   ChoiceRow,
@@ -71,6 +90,15 @@ import {
   WORKFLOW_ICONS,
   workflowTone,
 } from './HomeWorkflowsParts';
+import {
+  ClimateCircuits,
+  ClimateCompare,
+  ClimateOwners,
+  ClimateRooms,
+  WaterGarden,
+  WaterPlan,
+  WaterStop,
+} from './HomeWorkflowsReady';
 import { HomeWorkflowsSetup } from './HomeWorkflowsSetup';
 import {
   announce,
@@ -130,6 +158,7 @@ function useNames(
   place: HomeWorkflowsPlace,
   items: Readonly<Record<string, readonly HomeWorkflowSetupItem[]>>,
   held: HomeWorkflowHeld | null,
+  pages: readonly WorkflowsOutput[],
 ) {
   const people = useQuery({
     queryKey: homeAppQueryKey('people'),
@@ -140,10 +169,15 @@ function useNames(
   });
   return useMemo(
     () => ({
-      names: homeWorkflowNamesOf({ setup: Object.values(items).flat(), people: people.data ?? null, held }),
+      names: homeWorkflowNamesOf({
+        setup: Object.values(items).flat(),
+        people: people.data ?? null,
+        held,
+        pages,
+      }),
       people: people.data ?? null,
     }),
-    [items, people.data, held],
+    [items, people.data, held, pages],
   );
 }
 
@@ -168,18 +202,47 @@ export function HomeWorkflows({
     box: place.box,
     kind,
     enabled: access.view === 'shown' && access.setup,
+    minor: homeWorkflowFormMinor(place.version),
   });
   // The family's configured items and what the person holds of each now; a member's item controls come only from it.
   const held = useMemo(
     () => (sum.summary?.kind === kind ? homeWorkflowHeld(sum.summary, sum.now) : null),
     [sum.summary, sum.now, kind],
   );
-  const { names, people } = useNames(place, setup.items, held);
+  const minor = homeWorkflowFormMinor(place.version);
+  const ready: WorkflowReadyKind | null =
+    access.view === 'shown' && kind !== 'charging' && homeWorkflowReady(kind, { minor }) ? kind : null;
+  // What the page starts with from 2.57 and 2.58; its rows also carry the names everyone may read.
+  const comfort = useHomeWorkflowsPart(place.app, 'climate', 'comfort', {
+    ...opts,
+    enabled: ready === 'climate',
+  });
+  const circuits = useHomeWorkflowsPart(place.app, 'climate', 'circuits', {
+    ...opts,
+    enabled: ready === 'climate',
+  });
+  const owners = useHomeWorkflowsPart(place.app, 'climate', 'owners', {
+    ...opts,
+    enabled: ready === 'climate',
+  });
+  const garden = useHomeWorkflowsPart(place.app, 'water', 'garden', { ...opts, enabled: ready === 'water' });
+  const plan = useHomeWorkflowsPart(place.app, 'water', 'plan', { ...opts, enabled: ready === 'water' });
+  const named = useMemo(
+    () =>
+      [comfort.pages, circuits.pages, owners.pages, garden.pages, plan.pages]
+        .flatMap((p) => p ?? [])
+        .filter((p) => p.kind === kind),
+    [comfort.pages, circuits.pages, owners.pages, garden.pages, plan.pages, kind],
+  );
+  const { names, people } = useNames(place, setup.items, held, named);
   const control = useHomeWorkflowControl(place.app, {
     box: place.box,
     session: place.session,
     revision: sum.summary?.revision ?? null,
   });
+  // Stopping the water never waits for another control that is still under way.
+  const stopControl = useHomeWorkflowControl(place.app, { box: place.box, session: place.session });
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [openParts, setOpenParts] = useState<ReadonlySet<string>>(() => new Set(OPEN_FIRST[kind]));
   const [setupOpen, setSetupOpen] = useState(false);
   const [pages, setPages] = useState<Readonly<Record<string, readonly WorkflowsOutput[]>>>({});
@@ -193,14 +256,15 @@ export function HomeWorkflows({
     setAsking(null);
   }, [kind]);
 
-  // Water lists its zones in no part of its own: the inputs part names them, so it is read while water shows.
-  const waterInputs = useHomeWorkflowsPart(place.app, 'water', 'inputs', {
+  // Water lists its zones in no part of its own: the inputs part names them, so it is read while water shows. From 2.57
+  // it also says what each sensor of climate is, for the checks.
+  const kindInputs = useHomeWorkflowsPart(place.app, kind === 'climate' ? 'climate' : 'water', 'inputs', {
     ...opts,
-    enabled: kind === 'water' && access.view === 'shown',
+    enabled: access.view === 'shown' && (kind === 'water' || ready === 'climate'),
   });
   const summary = sum.summary;
   const items = useMemo(() => {
-    const all: WorkflowsOutput[] = [...Object.values(pages).flat(), ...(waterInputs.pages ?? [])];
+    const all: WorkflowsOutput[] = [...Object.values(pages).flat(), ...(kindInputs.pages ?? [])];
     if (summary) all.push(summary);
     const found = homeWorkflowItemsOf(all.filter((p) => p.kind === kind));
     for (const it of held?.items ?? []) found.set(homeWorkflowItemKey(it.ref), it.ref);
@@ -215,7 +279,7 @@ export function HomeWorkflows({
         if (item && typeof id === 'string') found.set(`${item}:${id}`, { item, id } as WorkflowItemRef);
       }
     return found;
-  }, [pages, waterInputs.pages, summary, setup.items, kind, held]);
+  }, [pages, kindInputs.pages, summary, setup.items, kind, held]);
   const onPages = useCallback((part: string, got: readonly WorkflowsOutput[] | null) => {
     setPages((prev) => (got && prev[part] !== got ? { ...prev, [part]: got } : prev));
   }, []);
@@ -248,6 +312,24 @@ export function HomeWorkflows({
     if (v.stop) void send(v, revision, null);
     else setAsking({ view: v, revision });
   };
+  const openPart = (part: string) => {
+    setDetailsOpen(true);
+    setOpenParts((prev) => new Set(prev).add(part));
+  };
+  const sendNow = async (label: string, input: Parameters<typeof control.send>[1]): Promise<boolean> => {
+    const key = `${input.action}|${label}`;
+    labels.set(key, label);
+    const next = await control.send(key, input);
+    announce(controlText(next, w, labels, o));
+    // A lost answer says so on the page, where it can be asked again.
+    return next.status === 'done' || next.status === 'lost';
+  };
+  const stopAll = async () => {
+    const input = homeWorkflowControlInput({ action: 'water.stop_all' }, {}, 0, homeWorkflowRequest());
+    if (!input) return;
+    labels.set('stop', w.control.action.stopAll);
+    announce(controlText(await stopControl.send('stop', input), w, labels, o));
+  };
   const onGap = (gap: HomeWorkflowGapView) => {
     const a = gap.action;
     if (!a) return;
@@ -255,7 +337,7 @@ export function HomeWorkflows({
     else if (a.kind === 'review') {
       setSetupOpen(true);
       void setup.review(summary?.digest ?? null);
-    } else if (a.kind === 'part') setOpenParts((prev) => new Set(prev).add(a.part));
+    } else if (a.kind === 'part') openPart(a.part);
     else {
       const resume = homeWorkflowControlView(
         { action: 'charging.resume', charger: a.charger },
@@ -275,6 +357,55 @@ export function HomeWorkflows({
       return next;
     });
 
+  const r = useMemo(() => homeWorkflowReadyWords(o.locale), [o.locale]);
+  const simulated = summary?.live.effects !== 'real';
+  const running = state === 'on';
+  const roles = useMemo(() => {
+    const out = new Map<string, string>();
+    for (const p of kindInputs.pages ?? [])
+      if (p.part === 'inputs' && p.kind === kind)
+        for (const i of p.inputs) if (i.valueId) out.set(i.valueId, i.role);
+    return out;
+  }, [kindInputs.pages, kind]);
+  // From 2.57 and 2.58 what the release waits for has a card of its own, and is nobody's to do here.
+  const gaps = view ? (ready ? view.gaps.filter((g) => g.gap !== 'live_blocked') : view.gaps) : [];
+  const gapsCard = view ? (
+    <HouseholdCard title={w.gaps.title}>
+      {gaps.length ? (
+        gaps.map((g, i) => <GapRow key={g.key} gap={g} first={i === 0} onGap={onGap} />)
+      ) : (
+        <HouseholdQuiet text={w.gaps.none} />
+      )}
+      {view.gapsMore > 0 ? <HouseholdMore label={w.gaps.all} onPress={() => openPart('gaps')} /> : null}
+    </HouseholdCard>
+  ) : null;
+  const parts = (list: readonly Exclude<WorkflowsOutput['part'], 'summary'>[]) =>
+    list.map((part) => (
+      <PartCard
+        key={`${kind}:${part}`}
+        w={w}
+        place={place}
+        kind={kind}
+        part={part}
+        opts={opts}
+        access={access}
+        state={state}
+        names={names}
+        o={o}
+        // What it does in the rehearsal reads like the real thing here, so the card says it isn't.
+        stamp={
+          ready && simulated && (part === 'zones' || part === 'equipment') ? w.rehearsal.simulated : null
+        }
+        open={openParts.has(part)}
+        onToggle={() => toggle(part)}
+        onPages={onPages}
+        held={held}
+        control={control}
+        onAsk={ask}
+        onGap={onGap}
+      />
+    ));
+  const shared = { w, r, place, access, names, o };
   return (
     <>
       <ScrollView
@@ -286,35 +417,166 @@ export function HomeWorkflows({
           gap: 14,
         }}
       >
-        <RehearsalLine text={w.rehearsal.tag} />
+        <RehearsalLine text={simulated ? w.rehearsal.tag : r.banner.realTag} />
         <HomeTitle title={w.title} />
         <HouseholdText text={w.lead} />
-        <HouseholdNoticeView icon={ShieldCheck} text={w.rehearsal.banner} detail={view?.live ?? null} />
+        <HouseholdNoticeView
+          icon={ShieldCheck}
+          text={!ready ? w.rehearsal.banner : simulated ? r.banner[ready] : r.banner.real[ready]}
+          detail={ready ? null : (view?.live ?? null)}
+        />
         {access.view === 'older' ? <HouseholdNoticeView icon={CircleAlert} text={w.older} /> : null}
         {access.view === 'shown' ? (
           <>
-            <FamilyPicker w={w} kind={kind} overview={overview} onKind={onKind} />
+            <FamilyPicker w={w} kind={kind} overview={overview} onKind={onKind} o={o} />
             {!place.connected ? (
               <HouseholdNoticeView icon={WifiOff} text={w.offline} />
             ) : !access.local && access.role !== 'member' ? (
               <HouseholdNoticeView icon={CircleAlert} text={w.route} />
             ) : null}
-            <SummaryCard w={w} kind={kind} view={view} read={sum} o={o} />
-            {view ? (
+            {ready === 'water' ? (
+              <WaterStop
+                w={w}
+                r={r}
+                connected={place.connected}
+                sending={stopControl.sending}
+                onStop={() => void stopAll()}
+              >
+                <ControlOutcome w={w} control={stopControl} labels={labels} o={o} />
+              </WaterStop>
+            ) : null}
+            {ready && view ? null : <SummaryCard w={w} kind={kind} view={view} read={sum} o={o} />}
+            {view && ready ? (
               <>
-                <HouseholdCard title={w.gaps.title}>
-                  {view.gaps.length ? (
-                    view.gaps.map((g, i) => <GapRow key={g.key} gap={g} first={i === 0} onGap={onGap} />)
-                  ) : (
-                    <HouseholdQuiet text={w.gaps.none} />
-                  )}
-                  {view.gapsMore > 0 ? (
-                    <HouseholdMore
-                      label={w.gaps.all}
-                      onPress={() => setOpenParts((p) => new Set(p).add('gaps'))}
+                <ControlOutcome w={w} control={control} labels={labels} o={o} />
+                {running ? null : gapsCard}
+                {ready === 'climate' ? (
+                  <>
+                    <ClimateRooms
+                      w={w}
+                      r={r}
+                      read={comfort}
+                      rooms={homeClimateRooms(comfort.pages, access, names, simulated, comfort.now, o)}
+                      simulated={simulated}
+                      on={running}
+                      box={place.box}
+                      sending={control.sending}
+                      onSend={sendNow}
+                      o={o}
                     />
-                  ) : null}
-                </HouseholdCard>
+                    <ClimateCircuits
+                      w={w}
+                      r={r}
+                      read={circuits}
+                      circuits={homeClimateCircuits(circuits.pages, access, names, circuits.now, o)}
+                      on={running}
+                      sending={control.sending}
+                      onChoose={async (circuit, want, label) => {
+                        const input = homeClimateChangeoverInput(
+                          circuit.key,
+                          want,
+                          circuits.pages?.[0]?.revision ?? 0,
+                          homeWorkflowRequest(),
+                        );
+                        return input ? sendNow(label, input) : false;
+                      }}
+                      o={o}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <WaterPlan
+                      w={w}
+                      r={r}
+                      read={plan}
+                      plan={homeWaterPlan(plan.pages, simulated, plan.now, o)}
+                      o={o}
+                    />
+                    <WaterGarden
+                      w={w}
+                      r={r}
+                      read={garden}
+                      garden={homeWaterGarden(garden.pages, garden.now, o)}
+                      simulated={simulated}
+                      controls={
+                        new Map(
+                          family.zones.map((z) => [
+                            z.ref.id ?? '',
+                            { views: z.controls, held: homeWorkflowHeldLine(held, z.ref, o) },
+                          ]),
+                        )
+                      }
+                      drawControls={(views) => (
+                        <ControlButtons
+                          w={w}
+                          views={views}
+                          control={control}
+                          revision={summary?.revision ?? 0}
+                          onAsk={ask}
+                        />
+                      )}
+                      o={o}
+                    />
+                  </>
+                )}
+                {running ? gapsCard : null}
+                <WorkflowChecks key={`checks:${ready}`} {...shared} kind={ready} roles={roles} />
+                <WorkflowLive key={`live:${ready}`} {...shared} kind={ready} />
+                <View>
+                  <Fold
+                    title={r.details}
+                    open={detailsOpen}
+                    first
+                    onToggle={() => setDetailsOpen(!detailsOpen)}
+                    testID="workflows-details"
+                  />
+                  <NoteLine text={r.detailsLead} />
+                </View>
+                {detailsOpen ? (
+                  <>
+                    <SummaryCard w={w} kind={kind} view={view} read={sum} o={o} />
+                    <ControlsCard
+                      w={w}
+                      state={state}
+                      // Stopping the water and each place's own controls are at the top of the page.
+                      family={{ family: family.family.filter((v) => !v.stop), zones: [] }}
+                      revision={summary?.revision ?? 0}
+                      control={control}
+                      labels={labels}
+                      onAsk={ask}
+                      outcome={false}
+                      simulated={simulated}
+                      o={o}
+                    />
+                    {ready === 'climate' ? (
+                      <>
+                        <ClimateOwners
+                          w={w}
+                          r={r}
+                          read={owners}
+                          owners={homeClimateOwners(owners.pages, simulated, o)}
+                          o={o}
+                        />
+                        <ComparePart
+                          w={w}
+                          r={r}
+                          place={place}
+                          opts={opts}
+                          names={names}
+                          pages={pages}
+                          o={o}
+                        />
+                      </>
+                    ) : null}
+                    {openParts.has('gaps') ? parts(['gaps']) : null}
+                    {parts(PARTS[kind])}
+                  </>
+                ) : null}
+              </>
+            ) : null}
+            {view && !ready ? (
+              <>
+                {gapsCard}
                 <ControlsCard
                   w={w}
                   state={state}
@@ -325,75 +587,36 @@ export function HomeWorkflows({
                   onAsk={ask}
                   o={o}
                 />
-                {openParts.has('gaps') ? (
-                  <PartCard
-                    w={w}
-                    place={place}
-                    kind={kind}
-                    part="gaps"
-                    opts={opts}
-                    access={access}
-                    state={state}
-                    names={names}
-                    o={o}
-                    open
-                    onToggle={() => toggle('gaps')}
-                    onPages={onPages}
-                    held={held}
-                    control={control}
-                    onAsk={ask}
-                    onGap={onGap}
-                  />
-                ) : null}
-                {PARTS[kind].map((part) => (
-                  <PartCard
-                    key={`${kind}:${part}`}
-                    w={w}
-                    place={place}
-                    kind={kind}
-                    part={part}
-                    opts={opts}
-                    access={access}
-                    state={state}
-                    names={names}
-                    o={o}
-                    open={openParts.has(part)}
-                    onToggle={() => toggle(part)}
-                    onPages={onPages}
-                    held={held}
-                    control={control}
-                    onAsk={ask}
-                    onGap={onGap}
-                  />
-                ))}
-                {access.role === 'owner' ? (
-                  <>
-                    <HomeWorkflowsSetup
-                      w={w}
-                      place={place}
-                      kind={kind}
-                      access={access}
-                      summary={summary}
-                      setup={setup}
-                      names={names}
-                      o={o}
-                      open={setupOpen}
-                      onOpen={setSetupOpen}
-                    />
-                    <HomeWorkflowGrants
-                      w={w}
-                      place={place}
-                      kind={kind}
-                      access={access}
-                      names={names}
-                      people={people}
-                      items={items}
-                      o={o}
-                    />
-                    {kind === 'charging' ? (
-                      <HomeWorkflowPayments w={w} place={place} access={access} names={names} o={o} />
-                    ) : null}
-                  </>
+                {openParts.has('gaps') ? parts(['gaps']) : null}
+                {parts(PARTS[kind])}
+              </>
+            ) : null}
+            {view && access.role === 'owner' ? (
+              <>
+                <HomeWorkflowsSetup
+                  w={w}
+                  place={place}
+                  kind={kind}
+                  access={access}
+                  summary={summary}
+                  setup={setup}
+                  names={names}
+                  o={o}
+                  open={setupOpen}
+                  onOpen={setSetupOpen}
+                />
+                <HomeWorkflowGrants
+                  w={w}
+                  place={place}
+                  kind={kind}
+                  access={access}
+                  names={names}
+                  people={people}
+                  items={items}
+                  o={o}
+                />
+                {kind === 'charging' ? (
+                  <HomeWorkflowPayments w={w} place={place} access={access} names={names} o={o} />
                 ) : null}
               </>
             ) : null}
@@ -402,6 +625,7 @@ export function HomeWorkflows({
       </ScrollView>
       <ControlSheet
         w={w}
+        simulated={simulated}
         asking={asking}
         sending={control.sending}
         onCancel={() => setAsking(null)}
@@ -416,11 +640,13 @@ function FamilyPicker({
   kind,
   overview,
   onKind,
+  o,
 }: {
   w: HomeWorkflowsWords;
   kind: WorkflowKind;
   overview: ReturnType<typeof useHomeWorkflowsOverview>;
   onKind: (kind: WorkflowKind) => void;
+  o: HomeViewOptions;
 }) {
   const theme = useTheme();
   return (
@@ -430,7 +656,7 @@ function FamilyPicker({
         const selected = k === kind;
         const color = selected ? theme.colors.btnfg : theme.colors.ink;
         const fam = overview.families.find((x) => x.kind === k);
-        const state = fam?.summary ? w.state[fam.summary.setup] : null;
+        const state = fam?.summary ? homeWorkflowStateText(fam.summary, o) : null;
         return (
           <Touchable
             key={k}
@@ -598,6 +824,81 @@ function controlText(
   }
 }
 
+/** What the last control came to, until it is put away; a lost one can be asked again, by the person only. */
+function ControlOutcome({
+  w,
+  control,
+  labels,
+  o,
+}: {
+  w: HomeWorkflowsWords;
+  control: ReturnType<typeof useHomeWorkflowControl>;
+  labels: ReadonlyMap<string, string>;
+  o: HomeViewOptions;
+}) {
+  const outcome = controlText(control.state, w, labels, o);
+  if (!outcome) return null;
+  return (
+    <View style={{ marginTop: 10 }}>
+      <HouseholdNoticeView
+        icon={control.state.status === 'done' ? CircleCheck : CircleAlert}
+        tone={control.state.status === 'done' ? 'plain' : 'warn'}
+        text={outcome}
+        action={
+          control.state.status === 'lost'
+            ? { label: w.control.askAgain, onPress: () => void control.askAgain() }
+            : // A control that was carried out can't be called off: its notice is only put away.
+              {
+                label: control.state.status === 'done' ? w.hide : w.control.cancel,
+                onPress: control.dismiss,
+              }
+        }
+      />
+      {control.state.status === 'lost' ? (
+        <HouseholdActions top={8}>
+          <HouseholdButton label={w.control.check} icon={RefreshCw} onPress={control.check} />
+        </HouseholdActions>
+      ) : null}
+    </View>
+  );
+}
+
+/** How the rehearsal compares with what happened, read only while the details show. */
+function ComparePart({
+  w,
+  r,
+  place,
+  opts,
+  names,
+  pages,
+  o,
+}: {
+  w: HomeWorkflowsWords;
+  r: ReturnType<typeof homeWorkflowReadyWords>;
+  place: HomeWorkflowsPlace;
+  opts: Parameters<typeof useHomeWorkflowsPart>[3];
+  names: HomeWorkflowNames;
+  /** The parts read so far: the equipment's says which is on or off rather than open or closed. */
+  pages: Readonly<Record<string, readonly WorkflowsOutput[]>>;
+  o: HomeViewOptions;
+}) {
+  const read = useHomeWorkflowsPart(place.app, 'climate', 'compare', opts);
+  const switches = new Set(
+    (pages.equipment ?? []).flatMap((p) =>
+      p.part === 'equipment' ? p.equipment.filter((e) => e.role !== 'valve').map((e) => e.equipment) : [],
+    ),
+  );
+  return (
+    <ClimateCompare
+      w={w}
+      r={r}
+      read={read}
+      compare={homeClimateCompare(read.pages, names, read.now, o, switches)}
+      o={o}
+    />
+  );
+}
+
 function ControlButtons({
   w,
   views,
@@ -639,6 +940,8 @@ function ControlsCard({
   control,
   labels,
   onAsk,
+  outcome = true,
+  simulated = true,
   o,
 }: {
   w: HomeWorkflowsWords;
@@ -648,38 +951,18 @@ function ControlsCard({
   control: ReturnType<typeof useHomeWorkflowControl>;
   labels: ReadonlyMap<string, string>;
   onAsk: (v: HomeWorkflowControlView, revision: number) => void;
+  /** Whether what the last control came to shows here, or elsewhere on the page. */
+  outcome?: boolean;
+  simulated?: boolean;
   o: HomeViewOptions;
 }) {
-  const outcome = controlText(control.state, w, labels, o);
   const granted = family.zones.some((z) => z.controls.some((c) => c.by === 'grant'));
   const any = family.family.length > 0 || family.zones.some((z) => z.controls.length > 0);
   return (
     <HouseholdCard title={w.control.title}>
-      <HouseholdText text={w.control.lead} />
+      {simulated ? <HouseholdText text={w.control.lead} /> : null}
       {state !== 'on' && state !== 'none' ? <NoteLine text={w.control.notOn} /> : null}
-      {outcome ? (
-        <View style={{ marginTop: 10 }}>
-          <HouseholdNoticeView
-            icon={control.state.status === 'done' ? CircleCheck : CircleAlert}
-            tone={control.state.status === 'done' ? 'plain' : 'warn'}
-            text={outcome}
-            action={
-              control.state.status === 'lost'
-                ? { label: w.control.askAgain, onPress: () => void control.askAgain() }
-                : // A control that was carried out can't be called off: its notice is only put away.
-                  {
-                    label: control.state.status === 'done' ? w.hide : w.control.cancel,
-                    onPress: control.dismiss,
-                  }
-            }
-          />
-          {control.state.status === 'lost' ? (
-            <HouseholdActions top={8}>
-              <HouseholdButton label={w.control.check} icon={RefreshCw} onPress={control.check} />
-            </HouseholdActions>
-          ) : null}
-        </View>
-      ) : null}
+      {outcome ? <ControlOutcome w={w} control={control} labels={labels} o={o} /> : null}
       {family.family.some((c) => c.stop) ? <NoteLine text={w.control.stopAllLine} /> : null}
       <ControlButtons w={w} views={family.family} control={control} revision={revision} onAsk={onAsk} />
       {family.zones.length ? <PartHeading text={w.control.zones} /> : null}
@@ -706,12 +989,14 @@ function ControlsCard({
 
 function ControlSheet({
   w,
+  simulated,
   asking,
   sending,
   onCancel,
   onSend,
 }: {
   w: HomeWorkflowsWords;
+  simulated: boolean;
   asking: { view: HomeWorkflowControlView; revision: number } | null;
   sending: boolean;
   onCancel: () => void;
@@ -728,7 +1013,7 @@ function ControlSheet({
       visible={asking !== null}
       icon={ShieldCheck}
       title={v?.spoken ?? ''}
-      sub={w.rehearsal.tag}
+      sub={simulated ? w.rehearsal.tag : null}
       close={w.control.cancel}
       onClose={onCancel}
       actions={
@@ -747,7 +1032,7 @@ function ControlSheet({
     >
       {v ? (
         <View style={{ gap: 6 }}>
-          <HouseholdText text={v.confirm} />
+          {simulated || v.confirm !== w.control.confirm.plain ? <HouseholdText text={v.confirm} /> : null}
           {v.by === 'grant' ? <NoteLine text={w.control.grantedLine} /> : null}
           {v.lengths.length ? (
             <>
@@ -788,6 +1073,7 @@ function PartCard({
   state,
   names,
   o,
+  stamp,
   open,
   onToggle,
   onPages,
@@ -805,6 +1091,7 @@ function PartCard({
   state: WorkflowsSummary['setup'] | null;
   names: HomeWorkflowNames;
   o: HomeViewOptions;
+  stamp: string | null;
   open: boolean;
   onToggle: () => void;
   onPages: (part: string, pages: readonly WorkflowsOutput[] | null) => void;
@@ -854,6 +1141,11 @@ function PartCard({
     >
       {open ? (
         <View testID={`workflows-part-${part}`}>
+          {stamp ? (
+            <View style={{ flexDirection: 'row' }}>
+              <HouseholdTag text={stamp} />
+            </View>
+          ) : null}
           {read.unreadable ? (
             <HouseholdNoticeView
               icon={CircleAlert}
@@ -951,16 +1243,32 @@ export function HomeWorkflowsCard({
     route: place.route,
     connected: place.connected,
   });
+  const minor = homeWorkflowFormMinor(place.version);
+  const lines = useHomeWorkflowCardPages(
+    place.connected ? place.app : null,
+    (['climate', 'water'] as const).filter(
+      (k) =>
+        homeWorkflowReady(k, { minor }) &&
+        overview.families.some((fam) => fam.kind === k && fam.summary?.setup === 'on'),
+    ),
+  );
   if (!overview.shown) return null;
+  const real = overview.families.some((fam) => fam.summary?.live.effects === 'real');
   return (
-    <HouseholdCard title={w.title} right={<HouseholdTag text={w.rehearsal.tag} />}>
+    <HouseholdCard title={w.title} right={real ? null : <HouseholdTag text={w.rehearsal.tag} />}>
       {overview.families.map((fam, i) => {
         const view = fam.summary
           ? homeWorkflowSummaryView(fam.summary, fam.access, HOME_WORKFLOW_NO_NAMES, overview.now, o)
           : null;
+        const line = homeWorkflowCardLine(
+          lines[fam.kind],
+          fam.summary?.live.effects !== 'real',
+          overview.now,
+          o,
+        );
         const detail = view
           ? [
-              view.stateLabel,
+              line ?? view.stateLabel,
               view.needs > 0 ? w.counts.gaps(view.needs, { count: String(view.needs) }) : w.card.calm,
             ].join(' · ')
           : fam.error

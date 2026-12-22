@@ -189,6 +189,17 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   within five minutes. Confirmation sends no command. A stored or revoked approval needs support to change it.
 - A Victron car charger must be in Manual mode for Home to change the current. Home blocks commands when
   it cannot check the status, or when the charger reports welded contacts or an earth fault.
+- From Home API 2.55 a gate, garage door or lock is set up by the owner in Settings → Security → **Doors and gates**: what
+  it is, what moves it, the contacts that tell where it is, then a guided test standing at it and **Who may open it**, per
+  person at home or from anywhere, for good or for some days. Its card in the room, on a dashboard or on its own page has
+  Open, Close, Stop, Lock or Unlock. Opening asks first, or is held where the owner chose that for at home. Home says
+  Closed or Locked only when a contact, the motor or the lock tells it; without one it says Unknown. When Home lost contact
+  during a press, look at the door before pressing again. An automation may close or lock one, and open only a gate, at a
+  fixed time the owner allowed on that automation's page. Without a safety sensor only someone at home can close a gate or
+  garage door; automations and people who are away can't. With one button and no contact at the open end, each press
+  counts as opening, so nothing closes it by itself: add that contact. An automation that starts on or asks who is home,
+  or starts on an answer to an alert, never moves one, and neither does Undo later. The assistant never opens, closes or locks one. While the page
+  says that this version of Home doesn't move them yet, everything is a rehearsal and nothing is sent.
 - From Home API 2.52 a dashboard's car charger is one card: a drawing of the car, what it is doing, three facts and
   the choices Off, Sun, Cheapest and Now. Only the choices this home can carry out show; Sun needs solar readings and
   Cheapest needs prices. Tap the card for **This charge**, **Plan** (the kWh to add, the time it must be ready, the
@@ -197,6 +208,18 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   is back. A tap changes nothing until Home has answered, and a line says so while the charger still has to follow.
   Without any choices the card says why (for example Home doesn't steer this charger); start and stop the car at the
   charger or in its own app then, and use Plan for the cheapest hours.
+- From Home API 2.56 Energy starts with **What Home does now**: what Home does by itself with sun, cheap hours, the
+  battery and the main fuse, and why. **Advice only** means Home shows what it would do and sends nothing, because it
+  doesn't steer that equipment. In this version that is everything set up in the app, of any make: Home really steers only
+  what its energy manager steered before Home API 2.56. Never tell someone Home controls the rest, guards their fuse or
+  heats their water against legionella; steering comes in a later version. Owners and admins open **Set up** there (or
+  **Energy settings → Your equipment and limits**). The owner says which equipment to count, fills in the limits (phases,
+  main fuse, contract, what to keep free; an installer knows them) and checks that the meters count the right way. Then
+  the page and Energy show when to charge, heat water or save the battery. The charger's page shows what the cheapest
+  hours cost. Admins can switch functions, except the weekly heating. When Home can't see that a device stopped, the
+  owner switches it off and presses **I switched it off**. That also shows while the energy manager is off, and Home can't
+  be turned off here before it saw the device off. A charger that stopped listening, or that was taken out of the setup,
+  stays closed for automations and scenes from before that: open the automation and save it again.
 - Energy, from Home 2.8: Day, Week, Month and Year with previous and next show what came from and went to the grid,
   the sun, the battery, the car and the gas, with the cost from the home's tariff (parts without a meter don't show).
   Owners and admins open Energy settings there to say which device is the grid, the solar panels, the home battery, the
@@ -257,6 +280,12 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   On a Home box from Home 2.8 an automation can also start when the home mode changes or someone arrives or leaves,
   check the home mode or who is home, switch the home mode and send a message to everyone or chosen people; its page
   says whether each message reached a phone and why not.
+- From Home 2.54, owners and admins can start an automation with any button Home knows: choose **Someone uses a button**,
+  then pick it by room or tap **Push the button now** and push it. Home listens for a minute, and the button still does
+  what it always does. The step **Switch a room off** turns off the room's lights, also ones added later, or the lights
+  and chosen devices. **What goes off with this room**, on the room's page or in that step, leaves a light out or lets a
+  plug go too; heating, doors and essential devices never go. A button's own page shows what it does, makes an
+  automation with it and renames it.
 - From Home 2.13, try a sentence on a blank New automation page, for example “When the last person leaves, turn off
   the hall lights and switch to Away, unless we have guests.” Use the room's exact name. Preview lists the switches
   and what happens with Guests on. Use draft opens the ordinary fields. Review, save, then switch it on separately.
@@ -342,7 +371,8 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   problems, problems with the Home box, urgent ones right away). The phone turns them on by itself where it is allowed
   to notify; a browser only when you switch it on. An owner can still get security alerts after a Link subscription ends.
   Turning Link off on the Home box stops all phone messages. Tapping
-  one opens the automation, the device or Settings it is about. Join requests, remote help and Link Backup
+  one opens the automation, the device or Settings it is about. From Home API 2.59 **Test this phone** (or this browser)
+  sends one message there and nowhere else; only the person can say whether it rang. Join requests, remote help and Link Backup
   warnings go only to registered owners with box alerts on. Open the box to read the details.
 - Remote help (from Home 2.7, the owner's, in the Home box's Settings): as on a Whombat, the owner lets the Whombat
   Team in for an hour, a day or a week, to Look or to Look and fix, and confirms with their passkey (or in a dialog
@@ -360,8 +390,51 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   recommending a purchase. Support for a family alone cannot confirm a particular model.
   If several bridges appear, ask which to use. For Philips Hue, approve pairing in Home and press
   the button on that bridge. Home saves the bridge and its devices once paired. Skipping the room
-  choices leaves it connected. A KNX interface still needs addresses for the lights it serves.
+  choices leaves it connected. A KNX interface still needs the addresses of what it serves.
   Never ask for a project file, password or pairing code in Chat. Use the form in Home.
+- KNX devices (from Home 2.53, owners and admins): Settings → Connectors → KNX, then Add a device. Choose what it
+  is: a light, plug, blind, thermostat, floor valve, sensor or wall button. “Set by” is the address the wall button
+  sends to; “Reports on” is the one the device answers on, which ETS often calls status or feedback. There are
+  three ways to an address: type it, choose it by name from an ETS project (it stays on that device), or press Use
+  it now and use the device or button while Home listens for two minutes. A new device only listens. Use it once so
+  Home sees it change, choose Check again, then Review control and Turn on control. A blind that doesn’t report its
+  position can be moved, but Home can’t check that it did. Two devices may share an address when they do the same
+  thing; the review says so. Home sets such an address through one of them, and the other only listens. A changed
+  address must be checked again. For a gate, garage door or lock, add its relay and contact there and set it up under
+  Doors and gates (from Home 2.55; before that, don’t add one). When Push the button now hears a KNX button Home
+  doesn’t know, Add this button opens this form filled in.
+  A Home box before 2.53 sets up KNX lights only.
+- Cameras, players, brokers and ESPHome (from Home 2.60, the owner alone, on the home network or the box’s own Link):
+  Settings → Connectors → Add connector → Cameras & media, or MQTT or ESPHome. It takes UniFi Protect, Frigate, HEOS
+  speakers, AV receivers, PJLink projectors, a screen on a switch or motor, MQTT brokers and ESPHome devices. Other
+  ONVIF cameras show only on a box that offers them. First Home says who answers and the owner checks it. Only then does
+  the login go to that device. Nobody sees pictures until the owner gives access, and a player starts at Ask me.
+  Nobody can read a saved login back; Change login sets a new one. Never ask for a login, key or fingerprint in Chat.
+  An MQTT broker without encryption asks for “I understand”: others at home can read the login and the messages. If it
+  does ask for a login, lights, plugs and blinds can be allowed later. A broker without a login never gets past Ask me.
+  Neither is ever used for the alarm, locks or gates. After a backup is restored these wait at the top of Connectors
+  until the owner presses Use again. Removing or changing one can be undone for 30 minutes.
+- Add by address (from Home 2.61, the owner or an admin): Settings → Connectors → Add connector, for equipment that
+  doesn’t announce itself, such as a NIBE heat pump, a SolarEdge inverter, Orcon ventilation or Motion Blinds. The page
+  says what to turn on first. Home then looks at that one address, which can take up to a minute and a half, and saves
+  nothing until the person says yes. When a device can’t say its own name, compare the readings with what it shows.
+  Several devices can sit behind one gateway: start again with the same address and the other device number. Home may
+  need its own Link to fetch the connector. Got a new address? Open the device in Connectors → Technical details →
+  Change address; its name, room, history and automations stay. Never ask for a key in Chat.
+- Weather (from Home 2.60, the owner): Settings → Weather. Choose your own outdoor sensors, switch on Area forecast,
+  enter your solar panels and say what may use it. Home fetches the forecast of a whole square of five by five degrees;
+  the home’s position stays on the box. The forecast needs the home’s place in Settings first. Climate uses your own
+  sensors only.
+- What can start a routine (from Home 2.60, the owner): Automations → What can start a routine. Add a calendar (one on a
+  dashboard, an .ics file, or a file on a server at home), a message from another device (a webhook), an MQTT message or
+  a camera. For a calendar with a login, Home first says who answers there, and warns when the login would go without
+  encryption; the login goes out only after the owner agrees. Of a calendar file Home gets the times only, and the file has to be added again before it runs out. A
+  webhook works on the home network only and shows its key once; lost means Make a new key. Nothing may start with a new
+  one until the owner chooses that under it. For a button or remote, use the button itself in the routine. On People the
+  owner can let a router or keypad say when someone is home; it counts only after that person says yes in their own app.
+- Only when the price is below (from Home 2.60): in an automation, add a condition under Only if, choose A value and then
+  one of the electricity prices. The owner enters the limit in € per kWh, below zero too. It is only a condition, so give
+  the automation its own start, such as a time. It never holds until Use contract prices for control is on in Energy.
 - Teach Home (Home API 2.11). In the Connectors catalogue → Learning devices, only the home owner can turn on Let Home learn
   devices and sign in to Claude with their subscription or an Anthropic API key. The owner and home admins
   can then choose Teach Home beside a device in Found on your network. Before every attempt they agree to send
@@ -470,11 +543,44 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   From Home 2.43 the owner can choose what a watering zone's switch measures. Choose water flow for
   a flow switch and valve position for a switch that detects an open valve. On a pumped supply the
   rehearsal checks the valve before it starts the pump and looks for flow afterwards.
+- From Home 2.57 **Climate** opens with the rooms: how warm each is, what it goes to and what Home *would* do. It still only
+  rehearses, so the heating keeps working as it did; never tell someone that Home heats or cools a room. **Change** makes a
+  room warmer or cooler in the rehearsal for a while; a room with a thermostat is set there. **Heating or cooling** shows
+  which way a floor runs and, when it changes over, the step it is at and why it waits.
+- From Home 2.58 **Water** opens with **Stop all watering** (anyone, from anywhere, one press), then **Next watering** and
+  **Garden**. “Stays open if Home or the network fails” means that valve has no limit of its own.
+- **Checks on your equipment**: an owner or admin at home opens a valve or switches a pump by hand while Home watches and
+  keeps the result. Home moves nothing for it. **Real equipment** says what stands in the way. Whombat hasn't released real
+  use yet; nobody in a home can change that, so don't suggest that finishing the checks switches it on.
+- To set up either: Setup → **Start from what Home found**, check each room, valve and sensor, then **Check draft** and save.
+  Everything is chosen by name; **Fine settings** can stay as they are.
 - **Alarm** is a disconnected rehearsal. A lock or gate request is recorded and held back. No alarm request
   sounds a siren or alerts anyone. Ask the owner to open Settings → **Alarm setup** on the home network or
   the box's own Link to add zones, locks and gates. A gate needs a safety beam. Give each person release
   rights separately. A save starts switched off. Even the owner
   needs separate rights to disarm. If the status is old, read it again before asking for anything.
+  From Home API 2.59 the setup has **Steps to a real alarm**: eight steps, one at a time. The review and this version of
+  Home have no button, so the alarm still only rehearses: never say or suggest that it protects the home. It uses the
+  home's own locks and gates, which it checks but never moves. A person sets their own six to eight digit code on their
+  own phone, for a shared tablet; never ask for a code or repeat one. There is no **Panic** button while the alarm only
+  rehearses, as it would warn nobody; the setup says so. An automation can turn the alarm on in a mode the owner opened
+  in the setup, never off, and never from who is home. A routine that starts from the alarm, or looks at it, doesn't run
+  while the alarm only rehearses; its history says that it would have. Leaving a zone out takes what turning the alarm off
+  takes: a passkey, or the person's own code on a shared tablet at home. Away from home that tablet asks for the passkey
+  too. Opening a lock or gate on it takes the code as well; locking or closing one doesn't. Five wrong codes lock codes on that tablet for a while,
+  not anyone's own phone. After the siren the alarm guards on until a person turns it off. The assistant never turns the alarm on or off, or uses panic.
+- **Safety** (Home API 2.59) sends a message when a smoke, heat, carbon monoxide, gas or water detector goes off, also
+  without an alarm and in quiet hours. Home watches every detector it recognises from the start and warns the owners and
+  admins; nobody has to set it up first. In Settings → Security → **Safety** they check that and **Keep it like this**, or
+  choose the detectors and who is warned: everyone, the owners and admins, or some people. They test each one there too. “Not
+  heard from yet” means the detector never said anything: press its own button once. A test sends its message only to who
+  asked, unless the detector keeps going for two minutes. **I know** stops the repeats and nothing else. A detector under Needs a look isn't watching or soon won't be:
+  check its battery. “Others on your network could fake or block this warning” means that detector works without
+  protection; it can still be used beside certified ones. Where an automation already warns for a detector, the page names
+  it: the person switches that off themselves. Messages need the box's own Link and a phone set up for them. Home
+  replaces no certified detector.
+  When someone says a detector goes off now, first say what to do: with smoke, gas or carbon monoxide everyone goes
+  outside and calls the emergency number there. Never say that it is a false alarm. The assistant can't silence or test one.
 - On Home, open **Players and screens** to see what the player can do. If a press gets no answer, check the
   equipment before pressing again. The app won't repeat it. Owners and admins can review a routine's player
   actions, grant them for a chosen time on the home network or the box's own Link, and revoke them anywhere.
@@ -570,7 +676,7 @@ and its AI provider receives it. Only the preview goes there. Never ask for a pa
   on/off, open/closed or numeric value. An automation can set it at a local time, sunrise or sunset on chosen days.
 - For a routine, use only the numbered controls the person shared. If they ask to switch off lights, lower the
   heating and arm the alarm when everyone leaves, check the last-person-out trigger and the desired temperature.
-  Explain which steps are missing. The alarm is a rehearsal and cannot be armed here. Never claim full coverage
+  Explain which steps are missing. The alarm is a rehearsal, and never turns on from who is home. Never claim full coverage
   when part of a home or a control is missing.
 - **Review in Home** checks the suggestion in the same browser tab. Only the person can confirm a change.
   For an automation they read Home’s own description and choose **Save switched off**, then turn it on separately
@@ -622,7 +728,7 @@ and its AI provider receives it. Only the preview goes there. Never ask for a pa
   over anyway from the automation's page.
 - “I get no messages from the Home box” → its own Link is off (Settings says so; the owner turns it on), the phone or
   browser is off in Phone messages, the kind of message is switched off there, or the phone's own settings block
-  Whombat Home's notifications (Open settings).
+  Whombat Home's notifications (Open settings). From Home API 2.59, try **Test this phone** there.
 - “I get the home's alerts twice” or “in the Whombat app” → the Whombat app's old entry in Phone messages still gets
   them. Once an alert arrives in Whombat Home, remove only the entry that shows Whombat app and this phone's name. It
   takes away no way in.

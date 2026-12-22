@@ -79,6 +79,7 @@ export type DashRunGlyph =
   | 'mode'
   | 'people'
   | 'alert'
+  | 'button'
   | 'program';
 
 export interface DashRunRow {
@@ -122,6 +123,11 @@ function runGlyph(run: NonNullable<RuleRow['lastRun']>): DashRunGlyph {
     case 'presence':
       return 'people';
     case 'alert_answer':
+      return 'alert';
+    case 'button':
+      return 'button';
+    // Someone's alarm changed: the bell it shares with alerts.
+    case 'alarm':
       return 'alert';
   }
 }

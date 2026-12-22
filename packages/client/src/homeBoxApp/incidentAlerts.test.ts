@@ -122,6 +122,39 @@ describe('a tapped notification', () => {
   });
 });
 
+describe('a tap on the alarm’s or a detector’s message', () => {
+  const V59 = { major: 2, minor: 59 };
+  const opened = INCIDENT_ALERT_CALL_EXAMPLES['notify.alert.open'].output;
+  const tap = { kind: 'security', ref: ALERT_REFS.cellarOpen };
+  const about = (x: string | undefined) => ({
+    ...opened,
+    alert: { ...opened.alert, ...(x && { about: x }) },
+  });
+
+  it('opens the alarm, the detectors or the alert’s own page, as Home says whose it is', async () => {
+    for (const [x, to] of [
+      ['alarm', 'alarm'],
+      ['safety', 'safety'],
+      ['rule', 'alert'],
+      [undefined, 'alert'],
+    ] as const) {
+      const { app, calls } = stub({ 'notify.alert.open': about(x) });
+      expect((await resolveHomePushTap(app, tap, V59)).place.to).toBe(to);
+      expect(calls.map((c) => c.call)).toEqual(['notify.alert.open']);
+    }
+  });
+
+  it('opens Settings for the other security messages, and always on an older Home box', async () => {
+    const { app } = stub({ 'notify.alert.open': INCIDENT_ALERT_ANSWERS.unknown });
+    expect((await resolveHomePushTap(app, tap, V59)).place).toEqual({ to: 'settings' });
+    const older = stub({});
+    expect((await resolveHomePushTap(older.app, tap, { major: 2, minor: 58 })).place).toEqual({
+      to: 'settings',
+    });
+    expect(older.calls).toEqual([]);
+  });
+});
+
 describe('what an opened alert shows', () => {
   it('offers acknowledge first, in the page’s language, and the rule’s own answers until it closes', () => {
     const view = homeAlertView(cellar, { now: BEFORE });

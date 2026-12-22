@@ -181,16 +181,19 @@ describe('alarm status, by role', () => {
     expect(JSON.stringify(s)).not.toContain(ALARM_PEOPLE.lieke);
   });
 
-  it('never says who acknowledged, never claims connected outputs and never runs live', () => {
+  it('never says who acknowledged, and claims connected outputs only while live', () => {
     const latch = { ...HERON_LIEKE_STATUS.latches[0], acknowledgedBy: ALARM_PEOPLE.joris };
     expect(issuePaths({ ...HERON_LIEKE_STATUS, latches: [latch] })).toEqual(['latches.0']);
-    expect(issuePaths({ ...HERON_LIEKE_STATUS, outputs: 'connected' })).toEqual(['outputs']);
-    expect(issuePaths({ ...HERON_LIEKE_STATUS, operation: 'live' })).toEqual(['operation']);
+    // Connected outputs and a live alarm only ever go together.
+    expect(issuePaths({ ...HERON_LIEKE_STATUS, outputs: 'connected' })).not.toEqual([]);
+    expect(issuePaths({ ...HERON_LIEKE_STATUS, operation: 'live' })).not.toEqual([]);
     const gaps = {
       ...HERON_LIEKE_STATUS.gaps,
       missing: ['security_review', 'walk_test', 'outputs_disconnected'],
     };
-    expect(issuePaths({ ...HERON_LIEKE_STATUS, gaps })).toEqual(['gaps.missing']);
+    // A release may clear outputs from 2.59, so `release_not_cleared` can be gone; the walk test's zones still agree.
+    expect(issuePaths({ ...HERON_LIEKE_STATUS, gaps })).toEqual([]);
+    expect(issuePaths({ ...HERON_LIEKE_STATUS, gaps: { ...gaps, walkTestPending: [] } })).toEqual(['gaps']);
   });
 
   it('keeps each partition’s phase whole', () => {

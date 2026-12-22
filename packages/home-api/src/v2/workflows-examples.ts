@@ -6,6 +6,7 @@
  * rehearsed on simulated equipment. `examples.ts` puts these with the rest.
  */
 import type { HomeCallName } from './calls.js';
+import type { WorkflowReadyCallName } from './workflows-ready-calls.js';
 
 const AT = '2026-12-17T07:30:00+01:00';
 const LIVE = {
@@ -503,7 +504,11 @@ export const WORKFLOW_CALL_EXAMPLES = {
     output: { status: 'requests', revision: 3, connection: 'none', requests: PAYMENT_REQUESTS, next: null },
   },
 } as const satisfies {
-  [N in Extract<HomeCallName, `workflows${string}`>]: { input: unknown; output: unknown };
+  /** The three calls of 2.57 have theirs in `workflows-ready-examples.ts`. */
+  [N in Exclude<Extract<HomeCallName, `workflows${string}`>, WorkflowReadyCallName>]: {
+    input: unknown;
+    output: unknown;
+  };
 };
 
 const setupPut = WORKFLOW_CALL_EXAMPLES['workflows.setup'].input;

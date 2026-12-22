@@ -10,7 +10,9 @@ import {
   homeRemoteHelpApi,
   homeRemoteHelpSpoken,
   homeRoleView,
+  homeSafetySpoken,
   householdSpoken,
+  type KnxButtonStart,
 } from '@whombat/client/home-box-app';
 import { HOSTED_APP_RP_ID } from '@whombat/protocol/session';
 import { useMemo, useState } from 'react';
@@ -31,6 +33,7 @@ import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { House, LayoutGrid } from '../ui/icons';
 import { Touchable } from '../ui/Touchable';
+import { HomeAccessSetupPart } from './AccessSetupPart';
 import { HomeAppSensorsPart, homeAppSensorsPartShown } from './AppSensorsPart';
 import { HomeAssistantSettingsCard } from './AssistantPage';
 import { homeVersionOf } from './appSensorsHere';
@@ -39,6 +42,8 @@ import { HomeCameraAccessPart } from './CameraAccessPart';
 import { useHomeDevice } from './device';
 import { HomeAlarmSetupPart } from './HomeAlarmSetupPart';
 import { HomeConnectorDirectory } from './HomeConnectorDirectory';
+import { HomeSafetySetupPart } from './HomeSafetySetupPart';
+import { HomeWeatherPart, homeWeatherPartShown, useWeatherHere } from './HomeWeatherPart';
 import { type HomeBoxHere, useHomeBoxScope } from './here';
 import { HomeMoveSettingsRow } from './moveOutside';
 import { HomeNotifyPart } from './NotifyPart';
@@ -59,12 +64,18 @@ const HomeAppAboutPart =
 
 export function HomeBoxSettingsPage({
   addHomeDevice,
+  addHomeMedia,
+  addKnxButton,
+  cameraAccess,
   back,
   section,
 }: {
   back?: string | undefined;
   section?: HomeSettingsSection | undefined;
   addHomeDevice?: boolean | undefined;
+  addHomeMedia?: boolean | undefined;
+  addKnxButton?: KnxButtonStart | undefined;
+  cameraAccess?: string | undefined;
 }) {
   const here = useHomeBoxScope();
   useKeepHomeName(here);
@@ -77,6 +88,7 @@ export function HomeBoxSettingsPage({
   const [wholeKey, setWholeKey] = useState(false);
   // The alarm setup opens its forms in place: they show from their heading, wherever the page was scrolled.
   const scroll = useSettingsScroll();
+  const weather = useWeatherHere(here);
   if (!here) return null;
   const fingerprint = here.entry?.fingerprint ?? null;
   // The short form, as the name menu says a Home box nobody has named yet.
@@ -170,12 +182,28 @@ export function HomeBoxSettingsPage({
           {household && setup ? householdPart('setup') : null}
         </>
       ) : null,
-    connectors: <HomeConnectorDirectory addHomeDevice={addHomeDevice} here={here} back={back ?? w.title} />,
+    connectors: (
+      <HomeConnectorDirectory
+        addHomeDevice={addHomeDevice}
+        addHomeMedia={addHomeMedia}
+        addKnxButton={addKnxButton}
+        here={here}
+        back={back ?? w.title}
+      />
+    ),
+    weather: homeWeatherPartShown(here, weather) ? <HomeWeatherPart here={here} locale={rawLocale} /> : null,
     security:
-      owner && homeCamerasSpoken(version) ? (
+      (owner && homeCamerasSpoken(version)) || (setup && homeSafetySpoken(version)) ? (
         <>
-          <HomeCameraAccessPart here={here} />
-          <HomeAlarmSetupPart here={here} scroll={scroll} />
+          {/* The detectors first: they work for every home, before any alarm does. */}
+          {setup && homeSafetySpoken(version) ? <HomeSafetySetupPart here={here} /> : null}
+          {owner && homeCamerasSpoken(version) ? (
+            <>
+              <HomeCameraAccessPart here={here} camera={cameraAccess ?? null} />
+              <HomeAccessSetupPart here={here} />
+              <HomeAlarmSetupPart here={here} scroll={scroll} />
+            </>
+          ) : null}
         </>
       ) : null,
     control:

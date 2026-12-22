@@ -161,11 +161,14 @@ describe('Home API 2.44: the Inbox read', () => {
       minor: HOME_API.minor,
     });
     // Both then speak the lower minor.
-    expect(readAppInboxStart({ ...start, api: { major: 2, minor: 60 } }, HOME_API)).toEqual({
+    expect(readAppInboxStart({ ...start, api: { major: 2, minor: HOME_API.minor + 1 } }, HOME_API)).toEqual({
       ok: true,
       minor: HOME_API.minor,
     });
-    expect(readAppInboxStart(start, { major: 2, minor: 60 })).toEqual({ ok: true, minor: start.api.minor });
+    expect(readAppInboxStart(start, { major: 2, minor: HOME_API.minor + 1 })).toEqual({
+      ok: true,
+      minor: start.api.minor,
+    });
     const refused = (api: { major: number; minor: number }, own = HOME_API) =>
       readAppInboxStart({ ...start, api }, own);
     expect(refused({ major: 2, minor: 43 })).toEqual({

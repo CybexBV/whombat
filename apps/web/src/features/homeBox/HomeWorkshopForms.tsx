@@ -34,6 +34,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useLocaleWords } from '../../i18n/localeWords';
 import c from './HomeControls.module.css';
+import { ButtonFields } from './HomeRuleEditorButtons';
 import { useEditorChoices, ValuePicker } from './HomeRuleEditorFields';
 import x from './HomeRules.module.css';
 import styles from './HomeSection.module.css';
@@ -825,6 +826,20 @@ function AnswerInput({
             label={label}
             w={ew}
             onChange={(v) => set({ kind: answer.kind, value: v.id })}
+          />
+        </div>
+      ) : (
+        <Spinning text={w.common.loading} />
+      );
+    case 'button':
+      return choices ? (
+        <div className={s.optionRow}>
+          <ButtonFields
+            when={answer.when}
+            choices={choices}
+            w={ew}
+            locale={locale}
+            onChange={(when) => when.on === 'button' && set({ kind: 'button', when })}
           />
         </div>
       ) : (

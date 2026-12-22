@@ -47,6 +47,7 @@ import {
   ValueId,
 } from '../common.js';
 import { RequestId, type ValueRange, ValueWord } from '../control.js';
+import { ButtonPress, ButtonRef } from './button-steps.js';
 import { PlaceMode } from './mode.js';
 import { HOME_PEOPLE_MAX, PersonId } from './people.js';
 import {
@@ -404,6 +405,8 @@ export const TemplateField = z.enum([
   'recipients',
   'title',
   'says',
+  /* From 2.54: a `button` start's button and its press, together. */
+  'button',
 ]);
 export type TemplateField = z.infer<typeof TemplateField>;
 
@@ -424,6 +427,7 @@ export const TargetArg = z.strictObject({ device: DeviceId, control: ValueWord }
 export const PARAM_FIELDS = {
   target: ['target'],
   source: ['source'],
+  button: ['button'],
   number: ['value', 'than'],
   switch: ['value'],
   choice: ['value'],
@@ -471,6 +475,8 @@ export const TemplateParam = z.discriminatedUnion('kind', [
       step: z.number().positive(),
     })
     .refine((p) => p.min < p.max && p.step <= p.max - p.min, 'min below max, a step fits'),
+  /* From 2.54: a button and how it is pushed. A template with one is left out below 2.54. */
+  z.strictObject({ kind: z.literal('button'), ...ParamBase }),
   z.strictObject({ kind: z.literal('switch'), ...ParamBase }),
   z.strictObject({ kind: z.literal('choice'), ...ParamBase, options: StateWords }),
   z
@@ -490,6 +496,7 @@ export type TemplateParam = z.infer<typeof TemplateParam>;
 export const TemplateArgValue = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('target'), ...TargetArg.shape }),
   z.strictObject({ kind: z.literal('source'), value: ValueId }),
+  z.strictObject({ kind: z.literal('button'), button: ButtonRef, press: ButtonPress }),
   z.strictObject({ kind: z.literal('number'), value: z.number() }),
   z.strictObject({ kind: z.literal('switch'), value: z.boolean() }),
   z.strictObject({ kind: z.literal('choice'), value: StateWord }),
@@ -573,6 +580,8 @@ function slotFieldFits(element: Element, part: TemplatePart, field: TemplateFiel
       return field === 'offset' || field === 'days';
     case 'mode':
       return field === 'mode';
+    case 'button':
+      return field === 'button';
     default:
       return false;
   }
@@ -772,6 +781,13 @@ function fillSlot(element: Element, field: TemplateField, value: TemplateArgValu
     case 'message':
       element[field] = value.text;
       return;
+    case 'button':
+      element.button = value.button;
+      element.press = value.press;
+      return;
+    default:
+      // A new kind of answer must fill its slot: a forgotten one would keep the template's own, unseen.
+      value satisfies never;
   }
 }
 
@@ -936,6 +952,8 @@ export const SkipWhy = z.discriminatedUnion('why', [
   z.strictObject({ why: z.literal('needs_place') }),
   z.strictObject({ why: z.literal('backed_off') }),
   z.strictObject({ why: z.literal('cooldown') }),
+  /** From 2.59: it starts from or looks at the alarm, which only rehearses. Below it: `not_met`, without a reading. */
+  z.strictObject({ why: z.literal('alarm_rehearsal') }),
   /** The Home box wasn't running when it should have, from `down` on. */
   z.strictObject({ why: z.literal('missed'), down: Timestamp }),
 ]);

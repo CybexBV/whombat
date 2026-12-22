@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { homeJsonBytes } from '../src/sizes.js';
+import { alarmPartAt } from '../src/v2/alarm-for-minor.js';
 import {
   ALARM_CALL_EXAMPLES,
   ALARM_CONFIRM,
@@ -295,14 +296,19 @@ describe('the alarm setup: one shape with the Home box’s alarm', () => {
     expect(check((s) => (s.zones = s.zones.slice(0, 4)))).toEqual(['partitions.1']);
   });
 
-  it('holds no permission nobody can see: no screen, rule or alert in 2.34', () => {
+  it('holds no permission nobody can see: no screen, no alert and no rule beyond the modes it has', () => {
     const part = (over: object) => {
       const s = copy();
       Object.assign(at(s.partitions, 0), over);
       return refusedAt(s);
     };
     expect(part({ screenMayArm: true })).toEqual(['partitions.0.screenMayArm']);
-    expect(part({ automationMayArm: ['armed_away'] })).toEqual(['partitions.0.automationMayArm']);
+    // From 2.59 the owner may open a mode the partition has to routines; an older app still can't say it.
+    expect(part({ automationMayArm: ['armed_away'] })).toEqual([]);
+    const opened = copy();
+    Object.assign(at(opened.partitions, 0), { automationMayArm: ['armed_away'] });
+    expect(alarmPartAt('alarm.setup.preview', { setup: opened })).toBe('setup');
+    expect(alarmPartAt('alarm.setup.preview', { setup: copy() })).toBeNull();
     const s = copy();
     Object.assign(at(s.access, 0), { automationMaySecure: true });
     expect(refusedAt(s)).toEqual(['access.0.automationMaySecure']);

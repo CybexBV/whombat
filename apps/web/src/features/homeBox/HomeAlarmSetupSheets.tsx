@@ -11,10 +11,13 @@ import {
   HOME_ALARM_ROLES,
   type HomeAlarmDraft,
   type HomeAlarmWords,
+  homeAlarmLikelyWords,
+  homeAlarmLiveWords,
   homeAlarmPartitionEdit,
   homeAlarmRemove,
   homeAlarmRolesBelow,
   homeAlarmSirenPartition,
+  homeAlarmStates,
   homeAlarmTamperChoices,
   homeAlarmValueName,
   homeAlarmWhole,
@@ -25,6 +28,7 @@ import { useHomeAlarmDevices } from '@whombat/client/home-box-app/react';
 import { type ReactNode, useEffect, useId, useState } from 'react';
 import type { HomeAlarmPlace } from './HomeAlarm';
 import a from './HomeAlarm.module.css';
+import { WordChoices } from './HomeAlarmSetupMore';
 import { Button, MoreButton, Sheet } from './householdParts';
 
 /** How long a zone may stay silent when the owner first asks Home to notice; they change it before they save. */
@@ -122,10 +126,13 @@ export function ZoneSheet({
   current,
   w,
   o,
+  more = false,
   onEdit,
   onClose,
 }: {
   id: string;
+  /** From 2.59: sensors that report words. */
+  more?: boolean;
   place: HomeAlarmPlace;
   current: HomeAlarmDraft;
   w: HomeAlarmWords;
@@ -142,7 +149,14 @@ export function ZoneSheet({
   const own = current.partitions.find((p) => p.id === z.partition)?.modes ?? [];
   const edit = (change: Parameters<typeof homeAlarmZoneEdit>[2]) =>
     onEdit(homeAlarmZoneEdit(current, z.id, change));
-  const tamper = devices.rows ? homeAlarmTamperChoices(devices.rows, current, z.id, o) : null;
+  const tamper = devices.rows ? homeAlarmTamperChoices(devices.rows, current, z.id, o, more) : null;
+  const wl = homeAlarmLiveWords(o.locale).setup;
+  /** What a state of the home may read as, from the devices read. */
+  const statesOf = (valueId: string) => {
+    for (const r of devices.rows ?? [])
+      for (const v of [r.main, ...r.more]) if (v?.id === valueId) return homeAlarmStates(v);
+    return [];
+  };
   const savedTamper = z.tamper && !tamper?.some((t) => t.valueId === z.tamper?.valueId) ? z.tamper : null;
   return (
     <Sheet
@@ -172,6 +186,18 @@ export function ZoneSheet({
           ))}
         </Choices>
       )}
+      {z.input.sense === 'state' ? (
+        <>
+          <WordChoices
+            legend={wl.words}
+            states={statesOf(z.input.valueId)}
+            chosen={z.input.activeWhen ?? []}
+            onChange={(activeWhen) => edit({ activeWhen })}
+            locale={o.locale}
+          />
+          <Lacking text={z.input.activeWhen?.length ? null : wl.wordsNone} />
+        </>
+      ) : null}
       <Choices legend={wz.tamper} line={wz.tamperLine}>
         {devices.error ? (
           <p className={a.problem}>{homeAppErrorText(devices.error, o)}</p>
@@ -200,7 +226,15 @@ export function ZoneSheet({
                 type="radio"
                 name={radios}
                 checked={z.tamper?.valueId === t.valueId}
-                onChange={() => edit({ tamper: { deviceId: t.deviceId, valueId: t.valueId } })}
+                onChange={() =>
+                  edit({
+                    tamper: {
+                      deviceId: t.deviceId,
+                      valueId: t.valueId,
+                      ...(t.states && { activeWhen: homeAlarmLikelyWords(t.states, true) }),
+                    },
+                  })
+                }
               >
                 {t.label}
               </Choice>
@@ -214,6 +248,18 @@ export function ZoneSheet({
           </MoreButton>
         ) : null}
       </Choices>
+      {z.tamper?.activeWhen ? (
+        <>
+          <WordChoices
+            legend={wl.tamperWords}
+            states={statesOf(z.tamper.valueId)}
+            chosen={z.tamper.activeWhen}
+            onChange={(activeWhen) => z.tamper && edit({ tamper: { ...z.tamper, activeWhen } })}
+            locale={o.locale}
+          />
+          <Lacking text={z.tamper.activeWhen.length ? null : wl.wordsNone} />
+        </>
+      ) : null}
       <Choice
         type="checkbox"
         checked={z.supervisionS !== null}
@@ -295,11 +341,14 @@ export function PartitionMore({
   id,
   current,
   w,
+  guardsOn,
   onEdit,
 }: {
   id: string;
   current: HomeAlarmDraft;
   w: HomeAlarmWords;
+  /** From 2.59 nothing to choose: after the siren it guards on, and only a person turns it off. */
+  guardsOn: boolean;
   onEdit: (draft: HomeAlarmDraft) => void;
 }) {
   const wm = w.setup.partitionMore;
@@ -312,19 +361,25 @@ export function PartitionMore({
   const below = homeAlarmRolesBelow(p.notify);
   return (
     <>
-      <Choices legend={wm.afterTrigger}>
-        {(['rearm', 'disarm'] as const).map((t) => (
-          <Choice
-            key={t}
-            type="radio"
-            name={after}
-            checked={p.afterTrigger === t}
-            onChange={() => edit({ afterTrigger: t })}
-          >
-            {wm[t]}
-          </Choice>
-        ))}
-      </Choices>
+      {guardsOn ? (
+        <p className={a.note} data-alarm-guards-on="">
+          {wm.guardsOn}
+        </p>
+      ) : (
+        <Choices legend={wm.afterTrigger}>
+          {(['rearm', 'disarm'] as const).map((t) => (
+            <Choice
+              key={t}
+              type="radio"
+              name={after}
+              checked={p.afterTrigger === t}
+              onChange={() => edit({ afterTrigger: t })}
+            >
+              {wm[t]}
+            </Choice>
+          ))}
+        </Choices>
+      )}
       <WholeField
         label={wm.swinger}
         value={p.swingerLimit}

@@ -102,18 +102,21 @@ export type WorkflowPath = z.infer<typeof WorkflowPath>;
 
 /**
  * Why live effects aren't released: the Home box's code lists both until an independent safety review and physical
- * validation are recorded in a reviewed change. At least one is always listed, so no answer of this contract can say a
- * workflow acts on real equipment.
+ * validation are recorded in a reviewed change. While it lists either, `effects` is `simulated`. From 2.57 the words can
+ * also say that nothing is outstanding and, on such a box whose owner went live (`workflows.live`), that the equipment is
+ * `real`. An asker below 2.57 (climate) or 2.58 (water) can't read that and hears `unsupported_version` instead
+ * (`workflowsReleasedRefusal`), never a wrong `simulated`.
  */
 export const WORKFLOW_LIVE_OUTSTANDING = ['independent_safety_review', 'physical_validation'] as const;
-export const WorkflowLive = z.strictObject({
-  effects: z.literal('simulated'),
-  outstanding: z
-    .array(z.enum(WORKFLOW_LIVE_OUTSTANDING))
-    .min(1)
-    .max(WORKFLOW_LIVE_OUTSTANDING.length)
-    .refine(unique, 'each once'),
-});
+export const WorkflowLive = z
+  .strictObject({
+    effects: z.enum(['simulated', 'real']),
+    outstanding: z
+      .array(z.enum(WORKFLOW_LIVE_OUTSTANDING))
+      .max(WORKFLOW_LIVE_OUTSTANDING.length)
+      .refine(unique, 'each once'),
+  })
+  .refine((l) => l.effects === 'simulated' || l.outstanding.length === 0, 'real only when released');
 export type WorkflowLive = z.infer<typeof WorkflowLive>;
 
 /* How a setup stands ---------------------------------------------------------------------------------------------- */
@@ -156,6 +159,9 @@ export const WORKFLOW_ISSUE_CODES = [
   'over_limit',
   'bad_time_zone',
   'empty_scope',
+  // From 2.57: a circuit that changes over without a reading that proves it, and a source without its own protection.
+  'mode_unproven',
+  'no_own_protection',
 ] as const;
 export const WorkflowIssueCode = z.enum(WORKFLOW_ISSUE_CODES);
 export type WorkflowIssueCode = z.infer<typeof WorkflowIssueCode>;
@@ -211,6 +217,8 @@ const ISSUE_OF: Readonly<Record<string, WorkflowIssueCode>> = {
   over_pump_limit: 'over_limit',
   bad_time_zone: 'bad_time_zone',
   empty_scope: 'empty_scope',
+  mode_unproven: 'mode_unproven',
+  no_own_protection: 'no_own_protection',
 };
 
 /**

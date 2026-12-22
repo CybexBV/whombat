@@ -50,6 +50,7 @@ import {
   ChevronRight,
   ChevronUp,
   CloudSun,
+  DoorClosed,
   DoorOpen,
   FileText,
   Lightbulb,
@@ -65,6 +66,7 @@ import { type CSSProperties, Fragment, type ReactNode, useId, useMemo, useRef } 
 import { useRowMenu } from '../../app/shell/ContextMenu';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { AccessRows } from '../homeAccess/AccessRow';
 import {
   SceneMediaMark,
   SceneMediaOutcomes,
@@ -485,6 +487,15 @@ function Section({ section, ctx }: { section: DashSectionView; ctx: DashCtx }) {
       return <EnergySection title={section.title} ctx={ctx} />;
     case 'charger':
       return <ChargerSection title={section.title} ctx={ctx} />;
+    case 'access':
+      return (
+        <section className={s.card} data-dash-access="">
+          <CardHead icon={DoorClosed} title={section.title ?? w.kinds.access.name} />
+          <div className={s.doors}>
+            <AccessRows devices={section.devices} columns />
+          </div>
+        </section>
+      );
     case 'note':
       return (
         <section className={s.card}>

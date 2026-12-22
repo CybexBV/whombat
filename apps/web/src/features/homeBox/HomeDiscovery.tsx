@@ -5,13 +5,13 @@
  */
 import { Link } from '@tanstack/react-router';
 import {
-  type DeviceKind,
   formatHomeKind,
   formatHomeMaker,
   type HomeViewOptions,
   homeBoxErrorText,
   homeSince,
   type Maker,
+  type PlainDeviceKind,
 } from '@whombat/client/home-box';
 import {
   type ConnectorDirectoryAction,
@@ -30,6 +30,7 @@ import {
   homeDeviceSetupWords,
   homeDiscoveryWords,
   manualProbeProblemText,
+  plainDeviceKind,
   readHomeDiscovery,
   type ShellyGeneration,
 } from '@whombat/client/home-box-app';
@@ -54,7 +55,7 @@ import ds from './HomeDiscovery.module.css';
 import hs from './HomeSection.module.css';
 import { TeachingEntry } from './HomeTeaching';
 
-const SHELLY_KINDS: readonly DeviceKind[] = [
+const SHELLY_KINDS: readonly PlainDeviceKind[] = [
   'power',
   'light',
   'sensor',
@@ -186,7 +187,7 @@ export function DiscoveryPage({
   const checkReview = useAddReview(here);
   const [checking, setChecking] = useState(false);
   const [roomByItem, setRoomByItem] = useState<Record<string, string>>({});
-  const [kindByItem, setKindByItem] = useState<Record<string, DeviceKind>>({});
+  const [kindByItem, setKindByItem] = useState<Record<string, PlainDeviceKind>>({});
   const [passwordByItem, setPasswordByItem] = useState<
     Record<string, { item: DiscoveredDevice; password: string } | undefined>
   >({});
@@ -319,7 +320,7 @@ export function DiscoveryPage({
       rooms={rooms}
       room={roomByItem[item.id] ?? ''}
       onRoom={(r) => setRoomByItem((prev) => ({ ...prev, [item.id]: r }))}
-      kind={kindByItem[item.id] ?? item.deviceKind ?? 'power'}
+      kind={kindByItem[item.id] ?? plainDeviceKind(item.deviceKind, 'power')}
       onKind={(k) => setKindByItem((prev) => ({ ...prev, [item.id]: k }))}
       password={passwordFor(item)}
       onPassword={(p) => changePassword(item, p)}
@@ -601,8 +602,8 @@ function DiscoveredRow({
   rooms: readonly { id: string; name: string }[];
   room: string;
   onRoom: (room: string) => void;
-  kind: DeviceKind;
-  onKind: (kind: DeviceKind) => void;
+  kind: PlainDeviceKind;
+  onKind: (kind: PlainDeviceKind) => void;
   password: string;
   onPassword: (password: string) => void;
   onIgnore?: () => void;
@@ -650,7 +651,7 @@ function DiscoveredRow({
               className={ds.select}
               value={kind}
               aria-labelledby={named('kind')}
-              onChange={(e) => onKind(e.target.value as DeviceKind)}
+              onChange={(e) => onKind(e.target.value as PlainDeviceKind)}
             >
               {SHELLY_KINDS.map((k) => (
                 <option key={k} value={k}>
@@ -745,7 +746,7 @@ export function DiscoveryReview({
   close: () => void;
 }) {
   const dw = homeDiscoveryWords(o.locale);
-  const [kind, setKind] = useState<DeviceKind>(item.deviceKind ?? 'power');
+  const [kind, setKind] = useState<PlainDeviceKind>(plainDeviceKind(item.deviceKind, 'power'));
   const [room, setRoom] = useState('');
   const [password, setPassword] = useState('');
   const [checking, setChecking] = useState(false);

@@ -11,9 +11,13 @@ import {
   homeNotifyHereView,
   homeNotifyKinds,
   homeNotifyLinkLine,
+  homeNotifyOffAsk,
   homeNotifyStopAsk,
+  homeNotifyTestLine,
+  homeNotifyTestSpoken,
   homeNotifyTwiceLine,
   homeNotifyWords,
+  homePushArrived,
   homeQuietFailedText,
   homeQuietInput,
   homeQuietLine,
@@ -26,6 +30,7 @@ import {
   useHomeNotifyRemove,
   useHomeNotifySettings,
   useHomeNotifySettingsSet,
+  useHomeNotifyTest,
   useHomePreviewChange,
 } from '@whombat/client/home-box-app/react';
 import { useEffect, useMemo, useState } from 'react';
@@ -39,6 +44,7 @@ import { ClockField } from '../ui/ClockField';
 import { Button } from '../ui/primitives';
 import { Sheet } from '../ui/sheet';
 import { switchColors } from '../ui/switchColors';
+import { useHomeDevice } from './device';
 import type { HomeBoxHere } from './here';
 
 export function HomeNotifyPart({ here, part }: { here: HomeBoxHere; part: 'alerts' | 'phone' | 'devices' }) {
@@ -71,6 +77,8 @@ export function HomeNotifyPart({ here, part }: { here: HomeBoxHere; part: 'alert
   // never comes back by itself.
   const [asking, setAsking] = useState<string | null>(null);
   const [askProblem, setAskProblem] = useState<string | null>(null);
+  /** A switch asked about before it goes off. */
+  const [turnOff, setTurnOff] = useState<ReturnType<typeof homeNotifyKinds>[number]['key'] | null>(null);
   const asked = rows.find((d) => d.way === asking && !d.thisOne) ?? null;
   useEffect(() => {
     if (asking && devices.data && !asked) setAsking(null);
@@ -138,6 +146,7 @@ export function HomeNotifyPart({ here, part }: { here: HomeBoxHere; part: 'alert
               testID="homebox-notify-preview-here"
             />
           ) : null}
+          {homeNotifyTestSpoken(here.version) ? <TestPart here={here} words={words} /> : null}
           {phone ? (
             <View style={{ paddingHorizontal: 16, paddingBottom: 16, gap: 10 }}>
               <Text size={13} lh={1.4} color={theme.colors.mut}>
@@ -228,7 +237,7 @@ export function HomeNotifyPart({ here, part }: { here: HomeBoxHere; part: 'alert
       ) : null}
       {part === 'alerts' && settings.isError ? <ErrorLine text={words.line.failed} /> : null}
       {part === 'alerts' && settings.data
-        ? homeNotifyKinds(here.name, words).map((kind) => (
+        ? homeNotifyKinds(here.name, words, settings.data).map((kind) => (
             <SwitchLine
               key={kind.key}
               title={kind.title}
@@ -236,7 +245,8 @@ export function HomeNotifyPart({ here, part }: { here: HomeBoxHere; part: 'alert
               on={settings.data?.[kind.key] ?? false}
               onChange={(next) => {
                 setProblem(null);
-                setSettings.mutate({ [kind.key]: next }, { onError: () => setProblem(words.setFailed) });
+                if (homeNotifyOffAsk(kind.key, next, words)) setTurnOff(kind.key);
+                else setSettings.mutate({ [kind.key]: next }, { onError: () => setProblem(words.setFailed) });
               }}
               testID={`homebox-notify-${kind.key}`}
             />
@@ -253,6 +263,19 @@ export function HomeNotifyPart({ here, part }: { here: HomeBoxHere; part: 'alert
           <ErrorLine text={problem} />
         </View>
       ) : null}
+      <StopSheet
+        ask={turnOff ? homeNotifyOffAsk(turnOff, false, words) : null}
+        busy={setSettings.isPending}
+        error={null}
+        onClose={() => setTurnOff(null)}
+        onConfirm={() => {
+          if (!turnOff) return;
+          setSettings.mutate(
+            { [turnOff]: false },
+            { onSettled: () => setTurnOff(null), onError: () => setProblem(words.setFailed) },
+          );
+        }}
+      />
       <StopSheet
         ask={asked ? homeNotifyStopAsk(asked, here.name, words) : null}
         busy={remove.isPending || preview.isPending}
@@ -507,6 +530,51 @@ function DeviceLine({
         accessibilityLabel={view.removeLabel}
         onPress={onRemove}
       />
+    </View>
+  );
+}
+
+/** One message to this phone alone, to hear whether it rings; it arrived only once this phone got or opened it. */
+function TestPart({ here, words }: { here: HomeBoxHere; words: ReturnType<typeof homeNotifyWords> }) {
+  const theme = useTheme();
+  const { test, send } = useHomeNotifyTest(here.app, here.box);
+  const line = homeNotifyTestLine(test, 'phone', words);
+  const phone = here.notify ?? null;
+  const push = useHomeDevice()?.push;
+  useEffect(() => push?.onArrived?.(homePushArrived), [push]);
+  return (
+    <View
+      style={{ borderTopWidth: 1, borderTopColor: theme.colors.line, padding: 16, gap: 8 }}
+      testID="homebox-notify-test"
+    >
+      <Text size={15} weight={600} accessibilityRole="header">
+        {words.test.title.phone}
+      </Text>
+      <Text size={13} lh={1.4} color={theme.colors.mut}>
+        {words.test.line}
+      </Text>
+      {line ? (
+        <View accessible accessibilityLiveRegion={line.bad ? 'assertive' : 'polite'}>
+          <Text size={14} lh={1.45} color={line.bad ? theme.colors.bad : theme.colors.ink2}>
+            {line.text}
+          </Text>
+        </View>
+      ) : null}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        <Button
+          label={test.status === 'sent' ? words.test.again : words.test.go}
+          variant="secondary"
+          disabled={test.status === 'sending' || here.state.phase !== 'open'}
+          onPress={() => void send()}
+        />
+        {line?.turnOn && phone ? (
+          <Button
+            label={words.test.turnOn}
+            disabled={phone.state.status === 'registering'}
+            onPress={phone.enable}
+          />
+        ) : null}
+      </View>
     </View>
   );
 }

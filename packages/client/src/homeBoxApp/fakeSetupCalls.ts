@@ -1,8 +1,11 @@
 /** The direct demo and the sealed demo use the same private setup calls, after negotiation and role checks. */
 import {
   answerForMinor,
+  ConnectionsSetupInput,
+  type ConnectorConnection,
   channelSetupRouteAllowed,
   DeviceChannelsInput,
+  EventsSetupInput,
   GroupActionsInput,
   GroupsInput,
   groupActionsRouteAllowed,
@@ -19,16 +22,31 @@ import {
   ruleEditRefusal,
   rulesHelpersRouteAllowed,
   templateHoldEditRefusal,
+  WeatherSetupInput,
   workshopRouteAllowed,
 } from '@whombat/home-api/v2';
-import { PUSH_EXAMPLES } from '@whombat/home-api/v2/examples';
+import { PUSH_EXAMPLES, PUSH_REFS } from '@whombat/home-api/v2/examples';
 import type { FakeHomeBox } from '../homeBox/fake';
 import { createDemoChannelSetup } from './fakeChannelSetup';
+import { createFakeConnections, type FakeConnectionsStart } from './fakeConnections';
+import { createFakeEventsSetup } from './fakeEventsSetup';
 import { createDemoGroupActions } from './fakeGroupActions';
 import { createDemoGroups } from './fakeGroups';
+import { createFakeWeatherSetup, type FakeWeatherOptions } from './fakeWeatherSetup';
 import type { FakeWorkshop } from './workshopFake';
 
+/** What the owner set up in the app at the start (2.60). Nothing unless a test or the made-up home says so. */
+export interface FakeSourcesOptions {
+  connections?: FakeConnectionsStart;
+  onvif?: boolean;
+  weather?: FakeWeatherOptions;
+  events?: 'empty' | 'seeded' | 'held';
+}
+
 const routes = {
+  'connections.setup': channelSetupRouteAllowed,
+  'weather.setup': channelSetupRouteAllowed,
+  'events.setup': channelSetupRouteAllowed,
   'devices.channels': channelSetupRouteAllowed,
   'push.setup': channelSetupRouteAllowed,
   groups: groupsRouteAllowed,
@@ -47,7 +65,12 @@ export function createDemoSetup(
   home: FakeHomeBox,
   paused: () => boolean,
   emit: (message: HomeLiveMessage, allowed: (route: HomeRoute) => boolean) => void,
-  options: { many?: boolean | undefined; seeded?: boolean } = {},
+  options: {
+    many?: boolean | undefined;
+    seeded?: boolean;
+    sources?: FakeSourcesOptions | undefined;
+    personName?: (id: string) => string | null;
+  } = {},
 ) {
   const setup = createDemoChannelSetup(
     now,
@@ -67,6 +90,23 @@ export function createDemoSetup(
     home,
     paused,
   );
+  const owned = (message: HomeLiveMessage) => emit(message, channelSetupRouteAllowed);
+  const clock = () => new Date(now());
+  const connections = createFakeConnections(clock, owned, {
+    start: options.sources?.connections,
+    onvif: options.sources?.onvif,
+    room: () => home.homeState?.rooms[0]?.id ?? 'living-room',
+    valueName: (value) =>
+      home.homeState?.devices.find((d) => value.startsWith(`${d.id}.`))?.name ?? value.split('.')[0] ?? value,
+    push: { connection: PUSH_REFS.broker, node: PUSH_REFS.kitchenNode },
+  });
+  const weather = createFakeWeatherSetup(clock, owned, options.sources?.weather);
+  const events = createFakeEventsSetup(clock, owned, {
+    start: options.sources?.events,
+    person: options.personName ?? ((id) => id),
+    dashboard: () => 'Kitchen screen',
+    brokers: connections.brokers,
+  });
   const answer = async (
     call: SetupCall,
     input: unknown,
@@ -74,6 +114,8 @@ export function createDemoSetup(
     route: HomeRoute,
     workshop: FakeWorkshop,
     minor = HOME_API.minor,
+    /** The app session a draft belongs to. */
+    session: symbol | null = null,
   ): Promise<Result> => {
     if (!routes[call](route))
       return {
@@ -84,6 +126,15 @@ export function createDemoSetup(
         },
       };
     switch (call) {
+      case 'connections.setup':
+        return {
+          ok: true,
+          output: connections.answer(ConnectionsSetupInput.parse(input), person.person, session),
+        };
+      case 'weather.setup':
+        return { ok: true, output: weather.answer(WeatherSetupInput.parse(input), person.person) };
+      case 'events.setup':
+        return { ok: true, output: events.answer(EventsSetupInput.parse(input), person.person) };
       case 'groups.actions':
         return { ok: true, output: await actions(GroupActionsInput.parse(input), person) };
       case 'groups':
@@ -128,5 +179,8 @@ export function createDemoSetup(
         )
       : rows;
   }
-  return Object.assign(answer, { endpoints });
+  return Object.assign(answer, {
+    endpoints,
+    connections: (): ConnectorConnection[] => connections.directory(),
+  });
 }

@@ -245,6 +245,7 @@ function page(panel: ConnectorManagePanel, close = vi.fn(), learning: (() => voi
     busy: panel.kind === 'busy',
     install: vi.fn(),
     manage: vi.fn(),
+    resume: vi.fn(),
     close,
   };
   return (

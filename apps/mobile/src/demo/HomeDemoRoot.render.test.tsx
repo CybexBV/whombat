@@ -248,6 +248,7 @@ vi.mock('../homeBoxApp/screens', async () => {
         'HomeBoxWorkflowsScreen',
         'HomeBringInScreen',
         'HomeDeviceScreen',
+        'HomeEnergySetupScreen',
         'HomeMappingScreen',
         'HomeRoomScreen',
         'HomeRuleEditScreen',

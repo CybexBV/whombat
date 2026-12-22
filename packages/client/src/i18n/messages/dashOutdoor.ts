@@ -22,6 +22,7 @@ export const DASH_OUTDOOR_WORDS = treeCatalogs(
       rainSpoken: '{chance} chance of rain',
       older: 'Update the Home box to see the forecast here.',
       none: 'No forecast yet. The Home box shows one once its weather feed has one to share.',
+      noneYet: 'No forecast yet. The owner can switch it on in Settings, Weather.',
       past: 'This forecast has ended. A new one shows once the weather feed sends it.',
     },
     garden: {
@@ -66,6 +67,7 @@ export const DASH_OUTDOOR_WORDS = treeCatalogs(
         unknown: 'Unknown',
         tamper: 'Tampered',
         not_secured: 'Not locked',
+        home: 'Not ready',
       },
       footer: 'Rehearsal only · No live protection',
       checked: 'Checked {time}',
@@ -99,6 +101,7 @@ export const DASH_OUTDOOR_WORDS = treeCatalogs(
       rainSpoken: '{chance} kans op regen',
       older: 'Werk de Home box bij om hier de verwachting te zien.',
       none: 'Nog geen verwachting. De Home box toont er een zodra de weerfeed er een deelt.',
+      noneYet: 'Nog geen verwachting. De eigenaar kan die aanzetten bij Instellingen, Weer.',
       past: 'Deze verwachting is voorbij. Er verschijnt een nieuwe zodra de weerfeed die stuurt.',
     },
     garden: {
@@ -143,6 +146,7 @@ export const DASH_OUTDOOR_WORDS = treeCatalogs(
         unknown: 'Onbekend',
         tamper: 'Gesaboteerd',
         not_secured: 'Niet op slot',
+        home: 'Niet klaar',
       },
       footer: 'Alleen oefenen · Geen echte beveiliging',
       checked: 'Gecontroleerd {time}',

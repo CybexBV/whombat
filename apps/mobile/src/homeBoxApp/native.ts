@@ -62,12 +62,15 @@ function nativeHomePush(): HomePhonePush {
   const { expoNativePush, onPushTokenChanged, readPushFacts } =
     require('../managed/nativePush') as typeof import('../managed/nativePush');
   const { pushStart } = require('../push/autoOn') as typeof import('../push/autoOn');
+  const { phoneNotifications } =
+    require('../push/phoneNotifications') as typeof import('../push/phoneNotifications');
   const { pushPrompt } = require('../push/promptStore') as typeof import('../push/promptStore');
   const { Linking } = require('react-native') as typeof import('react-native');
   return {
     native: expoNativePush,
     start: async () => pushStart(await readPushFacts(await pushPrompt.notNowKept())),
     onToken: onPushTokenChanged,
+    onArrived: (listener) => phoneNotifications.onPush((push) => listener(push.ref)),
     openSettings: () => void Linking.openSettings(),
     store: secretHomePhonePushStore(secureStore),
   };

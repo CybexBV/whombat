@@ -6,6 +6,7 @@
  * house and open the drive gate, and disarm nothing. The alarm rehearses in shadow: its outputs are disconnected.
  * Digests and tokens are invented. `examples.ts` puts these with the rest.
  */
+import type { AlarmLiveCallName } from './alarm-live.js';
 import type { HomeCallName } from './calls.js';
 
 const AT = '2026-12-17T21:40:00+01:00';
@@ -393,7 +394,10 @@ export const ALARM_CALL_EXAMPLES = {
     output: { status: 'set', revision: 5, operation: 'shadow' },
   },
 } as const satisfies {
-  [N in Extract<HomeCallName, `alarm${string}`>]: { input: unknown; output: unknown };
+  [N in Exclude<Extract<HomeCallName, `alarm${string}`>, AlarmLiveCallName>]: {
+    input: unknown;
+    output: unknown;
+  };
 };
 
 const draft = (setup: unknown) => ({ from: 'draft', revision: 4, setup });
@@ -463,9 +467,9 @@ export const ALARM_REFUSED = [
     call: 'alarm.setup.preview',
     input: draft({
       ...HERON_SETUP,
-      partitions: [part({ automationMayArm: ['armed_away'] }), HERON_SETUP.partitions[1]],
+      partitions: [part({ automationMayArm: ['armed_vacation'] }), HERON_SETUP.partitions[1]],
     }),
-    why: 'no rule arms in 2.34',
+    why: 'routines arm only in modes the partition has',
   },
   {
     call: 'alarm.setup.preview',

@@ -35,6 +35,7 @@ import {
 import { BellRing, Camera, Cctv, CircleAlert, RefreshCw, ShieldCheck, Video, WifiOff } from 'lucide-react';
 import { type ReactNode, type RefObject, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useHomeBoxHere } from '../homeBoxApp/context';
+import { HomeAddMediaRow } from '../homeBoxApp/HomeConnectRows';
 import { type HouseholdCameraLiveOpen, HouseholdCameraLiveSheet, usePageShown } from './HouseholdCameraLive';
 import c from './HouseholdCameras.module.css';
 import { Button, Card, MoreButton, Notice, Row, Sheet } from './householdParts';
@@ -152,8 +153,8 @@ export function HouseholdCameras({ place, o }: { place: HomeCamerasPlace; o: Hom
         </Notice>
       </Card>
     );
-  // Nothing to show until Home lists a camera: no card for a home without any.
-  if (!views.length) return null;
+  // Nothing to show until Home lists a camera: no card for a home without any, only the owner's way to add one.
+  if (!views.length) return cams.rows && place.connected ? <HomeAddMediaRow what="cameras" /> : null;
 
   const take = (v: Open, q: CameraSnapshotQuality) => {
     setQuality(q);

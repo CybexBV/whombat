@@ -27,9 +27,12 @@
  * calls are `unknown_call`.
  */
 import { z } from 'zod';
-import { Timestamp } from '../common.js';
+import { DeviceId, Timestamp } from '../common.js';
+import { AlarmProof } from './alarm-live.js';
 import {
   ALARM_ACCESS_MAX,
+  ALARM_DOORS_MAX,
+  ALARM_FIT_WHYS,
   ALARM_GRANTS_MAX,
   ALARM_LATCH_KINDS,
   ALARM_MODES,
@@ -38,15 +41,17 @@ import {
   ALARM_ZONES_MAX,
   AlarmAccessKind,
   AlarmDigest,
+  AlarmFit,
+  AlarmFitWhy,
   AlarmItemId,
   AlarmItemRef,
   AlarmLatchKind,
   AlarmMode,
   AlarmName,
-  AlarmOperation,
   type AlarmPersonGrant,
   AlarmPhase,
   AlarmRevision,
+  AlarmRuns,
   AlarmSetupRevision,
   AlarmZoneType,
   HOME_ALARM_MINOR,
@@ -92,6 +97,9 @@ export const AlarmBlocker = z.discriminatedUnion('kind', [
     })
     .refine((b) => b.problem !== 'tamper' || b.tamper, 'tampered'),
   z.strictObject({ kind: z.literal('access'), id: AlarmItemId, problem: z.enum(['stale', 'not_secured']) }),
+  /* From 2.59: a lock or gate of the home, by its device; and, while live, the home itself. */
+  z.strictObject({ kind: z.literal('door'), id: DeviceId, problem: z.enum(['stale', 'not_secured']) }),
+  z.strictObject({ kind: z.literal('home'), id: z.enum(['paused', 'clock']), problem: z.literal('home') }),
 ]);
 export type AlarmBlocker = z.infer<typeof AlarmBlocker>;
 
@@ -113,8 +121,11 @@ export const AlarmPartitionRow = z
     bypassed: ids(ALARM_ZONES_MAX),
     maxBypass: z.int().min(0).max(ALARM_ZONES_MAX),
     remoteDisarm: z.boolean(),
-    blocking: z.array(AlarmBlocker).max(ALARM_ZONES_MAX + ALARM_ACCESS_MAX),
-    /** Disarming is locked until then after repeated refusals. */
+    /** From 2.59: what the asker needs to disarm it here and now, besides the right. */
+    proof: z.enum(['none', 'passkey', 'code']).optional(),
+    panic: z.enum(['off', 'silent', 'audible']).optional(),
+    blocking: z.array(AlarmBlocker).max(ALARM_ZONES_MAX + ALARM_ACCESS_MAX + ALARM_DOORS_MAX + 2),
+    /** From 2.59: codes on the asking device don't work until then, after wrong ones. Before it: disarming here is locked. */
     lockedUntil: Timestamp.nullable(),
   })
   .refine(
@@ -144,6 +155,17 @@ export const AlarmZoneRow = z.strictObject({
   type: AlarmZoneType,
   modes: z.array(AlarmMode).max(ALARM_MODES.length).refine(unique, 'each mode once'),
   bypassable: z.boolean(),
+  /* From 2.59. */
+  now: z.enum(['clear', 'active', 'unknown']).optional(),
+  heard: Timestamp.nullable().optional(),
+  /**
+   * False after a restart of the Home box until the sensor reports: it is watched, but nobody knows how it stood
+   * meanwhile. A person may arm with it (`alarm.arm`'s `unconfirmed`).
+   */
+  confirmed: z.boolean().optional(),
+  battery: z.enum(['ok', 'low', 'unknown']).optional(),
+  fit: AlarmFit.optional(),
+  fitWhy: z.array(AlarmFitWhy).max(ALARM_FIT_WHYS.length).refine(unique, 'each once').optional(),
 });
 export type AlarmZoneRow = z.infer<typeof AlarmZoneRow>;
 
@@ -179,6 +201,8 @@ export const AlarmLatchRow = z.strictObject({
   updatedAt: Timestamp,
   count: z.int().min(1),
   acknowledgedAt: Timestamp.nullable(),
+  /** From 2.59: what set it off, when that is not a zone opening. */
+  cause: z.enum(['panic', 'exit_error', 'sensor_lost', 'radio_lost', 'home_off', 'other_writer']).optional(),
 });
 export type AlarmLatchRow = z.infer<typeof AlarmLatchRow>;
 
@@ -210,6 +234,13 @@ export const AlarmNeed = z.discriminatedUnion('need', [
     need: z.literal('review_grants'),
     people: z.array(PersonId).min(1).max(ALARM_GRANTS_MAX).refine(unique, 'each once'),
   }),
+  /*
+   * From 2.59: the steps before it can be live (the owner), a phone nobody can be warned on, and an own code. `left` is
+   * the length of `alarmStepsLeft`: neither counts the release or the owner's own approval.
+   */
+  z.strictObject({ need: z.literal('steps'), left: z.int().min(1).max(6) }),
+  z.strictObject({ need: z.literal('reach') }),
+  z.strictObject({ need: z.literal('code') }),
 ]);
 export type AlarmNeed = z.infer<typeof AlarmNeed>;
 
@@ -226,16 +257,16 @@ export const ALARM_TRANSFER_GAPS = [
   'owner_enable',
   'release_not_cleared',
   'outputs_disconnected',
+  /* From 2.59. */
+  'setup_check',
+  'alert_test',
+  'siren_test',
 ] as const;
 export const AlarmGaps = z
   .strictObject({
     digest: AlarmDigest,
     engine: z.string().regex(/^local-alarm\/[1-9]\d{0,3}$/),
-    missing: z
-      .array(z.enum(ALARM_TRANSFER_GAPS))
-      .max(ALARM_TRANSFER_GAPS.length)
-      .refine(unique, 'each once')
-      .refine((m) => m.includes('release_not_cleared') && m.includes('outputs_disconnected'), 'never live'),
+    missing: z.array(z.enum(ALARM_TRANSFER_GAPS)).max(ALARM_TRANSFER_GAPS.length).refine(unique, 'each once'),
     walkTestPending: ids(ALARM_ZONES_MAX),
     peopleGone: z.array(PersonId).max(ALARM_GRANTS_MAX).refine(unique, 'each once'),
   })
@@ -256,8 +287,9 @@ const AlarmViewShape = z.strictObject({
   status: z.literal('alarm'),
   revision: AlarmRevision,
   setupRevision: AlarmSetupRevision,
-  operation: AlarmOperation,
-  outputs: z.literal('disconnected'),
+  operation: AlarmRuns,
+  /** `connected` only while live: sirens sound and people are alerted. */
+  outputs: z.enum(['disconnected', 'connected']),
   /** Why the alarm started in fault: it watches silently until a person who may disarm takes it out. */
   fault: z.enum(ALARM_FAULTS).nullable(),
   /** Another Core took the alarm over; this one answers nothing else. */
@@ -271,6 +303,10 @@ const AlarmViewShape = z.strictObject({
   you: AlarmGrantSet,
   needed: z.array(AlarmNeed).max(32),
   gaps: AlarmGaps.nullable(),
+  /** From 2.59: whether the asker has a code of their own, and whether they ask from a shared device. */
+  mine: z.strictObject({ code: z.boolean(), shared: z.boolean() }).optional(),
+  /** From 2.59: whether an alert would leave the box now, and how many of the people it is for would get it. */
+  reach: z.strictObject({ link: z.boolean(), people: z.int().min(0), of: z.int().min(0) }).optional(),
 });
 
 const AlarmView = AlarmViewShape.refine(
@@ -278,6 +314,7 @@ const AlarmView = AlarmViewShape.refine(
   'partitions unless the setup is unreadable',
 )
   .refine((s) => (s.setupRevision === 0) === (s.partitions.length === 0), 'a setup with its revision')
+  .refine((s) => (s.outputs === 'connected') === (s.operation === 'live'), 'connected only when live')
   .refine((s) => alarmViewProblems(s).length === 0, 'every reference names a part of the alarm')
   .refine(fitsHomePage);
 
@@ -309,11 +346,23 @@ export function alarmViewProblems(s: Omit<z.infer<typeof AlarmViewShape>, 'neede
   s.partitions.forEach((p, i) => {
     if (!p.bypassed.every((z) => zones.get(z)?.partition === p.id)) problems.push(`partitions.${i}.bypassed`);
     p.blocking.forEach((b, j) => {
-      const known = b.kind === 'zone' ? zones.get(b.id)?.partition === p.id : access.has(b.id);
+      // A door is the home's own lock or gate, and `home` the home itself: neither is a part listed here.
+      const known =
+        b.kind === 'zone'
+          ? zones.get(b.id)?.partition === p.id
+          : b.kind === 'access'
+            ? access.has(b.id)
+            : true;
       if (!known) problems.push(`partitions.${i}.blocking.${j}`);
     });
   });
-  const has = { partition: parts, zone: new Set(zones.keys()), siren: sirens, access };
+  const has = {
+    partition: parts,
+    zone: new Set(zones.keys()),
+    siren: sirens,
+    access,
+    sounder: new Set<string>(),
+  };
   s.latches.forEach((l, i) => {
     if (!parts.has(l.partition)) problems.push(`latches.${i}.partition`);
     if (!l.items.every((r) => has[r.kind].has(r.id))) problems.push(`latches.${i}.items`);
@@ -332,17 +381,46 @@ export const AlarmArmInput = z.strictObject({
   revision: AlarmRevision,
   partition: AlarmItemId,
   mode: AlarmMode,
-  /** Zones to leave out for this armed period; needs the disarm grant, and never lifts tamper. */
+  /**
+   * Zones to leave out for this armed period. It needs what disarming needs: the disarm grant, the home network unless
+   * the partition allows it from elsewhere (`remoteDisarm`), and `proof`. It never lifts tamper.
+   */
   bypass: ids(ALARM_ZONES_MAX),
+  /** From 2.59: zones not heard since the Home box restarted that the person looked at themselves. They stay watched. */
+  unconfirmed: ids(ALARM_ZONES_MAX).optional(),
+  /** From 2.59: with a `bypass`, what the partition's `proof` asks for: a touch, or the person's own code. */
+  proof: AlarmProof.optional(),
 });
 export type AlarmArmInput = z.infer<typeof AlarmArmInput>;
 
-/** Disarm, acknowledge or reset one partition. */
-export const AlarmPartitionInput = z.strictObject({ revision: AlarmRevision, partition: AlarmItemId });
+/** Disarm. While it counts down or sounds, a moved `revision` never makes this `stale`: a person at the door is not late. */
+export const AlarmDisarmInput = z.strictObject({
+  revision: AlarmRevision,
+  partition: AlarmItemId,
+  /** From 2.59: where the partition's `proof` asks for it. */
+  proof: AlarmProof.optional(),
+});
+export type AlarmDisarmInput = z.infer<typeof AlarmDisarmInput>;
+
+/** Acknowledge or reset one partition. */
+export const AlarmPartitionInput = z.strictObject({
+  revision: AlarmRevision,
+  partition: AlarmItemId,
+  /** From 2.59: on a shared device, the person's own code (`mine.shared`); refused with `code_needed` without it. */
+  proof: AlarmProof.optional(),
+});
 export type AlarmPartitionInput = z.infer<typeof AlarmPartitionInput>;
 
 /** Release or secure one lock or gate. */
-export const AlarmAccessInput = z.strictObject({ revision: AlarmRevision, access: AlarmItemId });
+export const AlarmAccessInput = z.strictObject({
+  revision: AlarmRevision,
+  access: AlarmItemId,
+  /**
+   * From 2.59: to release on a shared device, the person's own code (`mine.shared`); refused with `code_needed` without
+   * it. Securing needs none.
+   */
+  proof: AlarmProof.optional(),
+});
 export type AlarmAccessInput = z.infer<typeof AlarmAccessInput>;
 
 /**
@@ -350,7 +428,8 @@ export type AlarmAccessInput = z.infer<typeof AlarmAccessInput>;
  * - `stale`: the alarm moved since the revision named.
  * - `not_granted`: no grant of theirs allows this (arming, disarming, bypassing, acknowledging, resetting, releasing).
  * - `remote_not_allowed`: disarming or releasing here only from the home network.
- * - `locked_out`: refused three times in ten minutes; locked for five.
+ * - `locked_out`: after too many wrong codes on this device, for a while (`lockedUntil`). Below 2.59: refused three times in
+ *   ten minutes.
  * - `owner_only`: only an owner or admin takes a partition out of fault.
  * - `unknown_target`: no such partition, mode, lock or gate.
  * - `not_ready`: arming criteria (`items`), a zone that can't be bypassed, more bypasses than allowed, or a reset whose
@@ -385,6 +464,16 @@ export const ALARM_REFUSALS = [
   'fenced',
   'not_saved',
   'busy',
+  /*
+   * From 2.59. `code_needed`, `passkey_needed`: ask again with it. `code_wrong`: not this person's code, or they have
+   * none (never which); five wrong codes on a device in ten minutes lock that device's codes, never another phone.
+   * `passkey_failed`: the touch didn't check out. `paused`: control is paused, so a live alarm couldn't sound.
+   */
+  'code_needed',
+  'code_wrong',
+  'passkey_needed',
+  'passkey_failed',
+  'paused',
 ] as const;
 export const AlarmRefusal = z.enum(ALARM_REFUSALS);
 export type AlarmRefusal = z.infer<typeof AlarmRefusal>;
@@ -394,9 +483,11 @@ export const AlarmRefusalItem = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('zone'),
     id: AlarmItemId,
-    problem: z.enum(['open', 'stale', 'unknown', 'tamper', 'not_bypassable']),
+    problem: z.enum(['open', 'stale', 'unknown', 'tamper', 'not_bypassable', 'unconfirmed']),
   }),
   z.strictObject({ kind: z.literal('access'), id: AlarmItemId, problem: z.enum(['stale', 'not_secured']) }),
+  /* From 2.59. */
+  z.strictObject({ kind: z.literal('door'), id: DeviceId, problem: z.enum(['stale', 'not_secured']) }),
   z.strictObject({ kind: z.literal('latch'), id: z.int().min(1), latch: AlarmLatchKind }),
 ]);
 export type AlarmRefusalItem = z.infer<typeof AlarmRefusalItem>;
@@ -485,6 +576,13 @@ function grantIn(
   };
 }
 
+/** What `alarm.live` waits for besides the home's own steps: the release (twice) and the owner's approval. */
+const NOT_A_STEP: ReadonlySet<string> = new Set([
+  'release_not_cleared',
+  'outputs_disconnected',
+  'owner_enable',
+]);
+
 /**
  * What needs doing, as `viewer` may hear it, with whether they can do it themselves (`you`, from their grants and
  * role). The owner alone also hears the setup's needs, from `gaps`.
@@ -513,8 +611,29 @@ export function alarmNeeds(s: Omit<AlarmStatus, 'needed'>, role: HomeRole): Alar
     if (s.operation === 'shadow' && gaps && gaps.walkTestPending.length > 0)
       out.push({ need: 'walk_test', zones: [...gaps.walkTestPending] });
     if (gaps && gaps.peopleGone.length > 0) out.push({ need: 'review_grants', people: [...gaps.peopleGone] });
+    // From 2.59 (`reach` says so): as many as `alarmStepsLeft` lists. Neither counts what only the release can close,
+    // nor the owner's own approval, which comes after them.
+    const left = (gaps?.missing ?? []).filter((m) => !NOT_A_STEP.has(m));
+    // Also once it is live: it still guards, but not as it was checked (a replaced sensor, a phone that is gone).
+    if (s.reach && s.operation !== 'off' && left.length > 0) out.push({ need: 'steps', left: left.length });
   }
+  if (s.operation === 'live' && s.reach && (!s.reach.link || s.reach.people === 0))
+    out.push({ need: 'reach' });
+  if (s.mine && !s.mine.code && s.you.disarm.length > 0) out.push({ need: 'code' });
   return out;
+}
+
+function copyBlocker(b: AlarmBlocker): AlarmBlocker {
+  switch (b.kind) {
+    case 'zone':
+      return { kind: 'zone', id: b.id, problem: b.problem, tamper: b.tamper };
+    case 'access':
+      return { kind: 'access', id: b.id, problem: b.problem };
+    case 'door':
+      return { kind: 'door', id: b.id, problem: b.problem };
+    case 'home':
+      return { kind: 'home', id: b.id, problem: b.problem };
+  }
 }
 
 /**
@@ -537,7 +656,7 @@ export function alarmStatusFor(
     revision: base.revision,
     setupRevision: base.setupRevision,
     operation: base.operation,
-    outputs: 'disconnected',
+    outputs: base.outputs,
     fault: base.fault,
     fenced: base.fenced,
     checked: base.checked,
@@ -554,11 +673,9 @@ export function alarmStatusFor(
       bypassed: [...p.bypassed],
       maxBypass: p.maxBypass,
       remoteDisarm: p.remoteDisarm,
-      blocking: p.blocking.map((b) =>
-        b.kind === 'zone'
-          ? { kind: 'zone', id: b.id, problem: b.problem, tamper: b.tamper }
-          : { kind: 'access', id: b.id, problem: b.problem },
-      ),
+      ...(p.proof ? { proof: p.proof } : {}),
+      ...(p.panic ? { panic: p.panic } : {}),
+      blocking: p.blocking.map(copyBlocker),
       lockedUntil: p.lockedUntil,
     })),
     zones: base.zones.map((z) => ({
@@ -568,6 +685,12 @@ export function alarmStatusFor(
       type: z.type,
       modes: [...z.modes],
       bypassable: z.bypassable,
+      ...(z.now ? { now: z.now } : {}),
+      ...(z.heard !== undefined ? { heard: z.heard } : {}),
+      ...(z.confirmed !== undefined ? { confirmed: z.confirmed } : {}),
+      ...(z.battery ? { battery: z.battery } : {}),
+      ...(z.fit ? { fit: z.fit } : {}),
+      ...(z.fitWhy ? { fitWhy: [...z.fitWhy] } : {}),
     })),
     sirens: base.sirens.map((r) => ({ id: r.id, name: r.name, partitions: [...r.partitions], told: r.told })),
     access: base.access.map((a) => ({
@@ -589,7 +712,10 @@ export function alarmStatusFor(
       updatedAt: l.updatedAt,
       count: l.count,
       acknowledgedAt: l.acknowledgedAt,
+      ...(l.cause ? { cause: l.cause } : {}),
     })),
+    ...(base.mine ? { mine: { code: base.mine.code, shared: base.mine.shared } } : {}),
+    ...(base.reach ? { reach: { ...base.reach } } : {}),
     you,
     gaps: g
       ? {
@@ -619,7 +745,7 @@ export function alarmArmBlockers(
   if (!p) return [];
   const zones = new Map(s.zones.map((z) => [z.id, z]));
   return p.blocking.filter((b) => {
-    if (b.kind === 'access') return true;
+    if (b.kind !== 'zone') return true;
     const z = zones.get(b.id);
     if (!z || !(z.type === 'day24' || z.modes.includes(mode))) return false;
     return bypass.includes(z.id) && z.bypassable ? b.tamper : true;
@@ -673,7 +799,7 @@ export function alarmControls(
       partition: p.id,
       arm: s.you.arm.includes(p.id) && p.phase === 'disarmed' && !armHeld ? [...p.modes] : [],
       bypass:
-        disarmGrant && p.phase === 'disarmed'
+        disarmGrant && p.phase === 'disarmed' && (home || p.remoteDisarm)
           ? s.zones.filter((z) => z.partition === p.id && z.bypassable).map((z) => z.id)
           : [],
       disarm:
@@ -798,7 +924,7 @@ const spec = <I extends z.ZodType, O extends z.ZodType>(
 export const ALARM_CALL_SPECS = {
   alarm: spec(AlarmInput, AlarmStatusOutput),
   'alarm.arm': spec(AlarmArmInput, AlarmRequestOutput, { changes: 'devices' }),
-  'alarm.disarm': spec(AlarmPartitionInput, AlarmRequestOutput, { changes: 'devices' }),
+  'alarm.disarm': spec(AlarmDisarmInput, AlarmRequestOutput, { changes: 'devices' }),
   'alarm.acknowledge': spec(AlarmPartitionInput, AlarmRequestOutput, { changes: 'devices' }),
   'alarm.reset': spec(AlarmPartitionInput, AlarmRequestOutput, { need: 'admin', changes: 'devices' }),
   'alarm.access.release': spec(AlarmAccessInput, AlarmAccessOutput, { changes: 'devices' }),

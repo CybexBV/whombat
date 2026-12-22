@@ -25,6 +25,8 @@ import {
   homeEnergyPricesSpoken,
   homeEnergyPricesWords,
   homeEnergyRoleSetting,
+  homeEnergySetupSpoken,
+  homeEnergySetupWords,
   homeEnergySourceRows,
   homeEnergySpoken,
   homeEnergyStep,
@@ -51,6 +53,7 @@ import { plainMenu } from '../../data/plainMenu';
 import { HomeAsk } from '../../homeBoxApp/HomeQuestion';
 import type { HomeBoxHere } from '../../homeBoxApp/here';
 import { useHomeBoxScope } from '../../homeBoxApp/here';
+import { useAppNavigation } from '../../navigation/appNavigation';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { textMetrics } from '../../theme/type';
@@ -59,7 +62,7 @@ import { ChevronLeft, ChevronRight, Gauge, SlidersHorizontal } from '../../ui/ic
 import { PickerRow } from '../../ui/pickerRow';
 import { Button, SectionLabel } from '../../ui/primitives';
 import { Segmented } from '../../ui/Segmented';
-import { Sheet, SheetScrollView } from '../../ui/sheet';
+import { Sheet, SheetScrollView, useAfterSheet } from '../../ui/sheet';
 import { swatchColor } from '../../ui/swatchColor';
 import { switchColors } from '../../ui/switchColors';
 import { Touchable } from '../../ui/Touchable';
@@ -457,7 +460,59 @@ export function EnergySettings({
 }) {
   const theme = useTheme();
   const ew = homeEnergyWords(o.locale);
-  const [page, setPage] = useState<'contract' | 'fixed' | null>(null);
+  const [page, setPage] = useState<EnergySettingsPage | null>(null);
+  return (
+    <>
+      <Touchable
+        accessibilityRole="button"
+        accessibilityLabel={ew.settings.open}
+        feedback="wash"
+        ringRadius={theme.radii.button}
+        onPress={() => setPage(prices ? 'contract' : 'fixed')}
+        style={{
+          minHeight: 44,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 8,
+          borderRadius: theme.radii.button,
+        }}
+      >
+        <SlidersHorizontal size={16} color={theme.colors.brand} strokeWidth={1.75} />
+        <Text size={13.5} weight={600} color={theme.colors.brand}>
+          {ew.settings.open}
+        </Text>
+      </Touchable>
+      <EnergySettingsSheet app={app} o={o} prices={prices} page={page} setPage={setPage} toSetup />
+    </>
+  );
+}
+
+export type EnergySettingsPage = 'contract' | 'fixed';
+
+/** The settings' own sheet, also opened from the setup of what Home may do when its prices are missing. */
+export function EnergySettingsSheet({
+  app,
+  o,
+  prices,
+  page,
+  setPage,
+  toSetup = false,
+}: {
+  app: HomeAppApi;
+  o: HomeViewOptions;
+  prices?: { scope: HomeBoxHere; today: string } | undefined;
+  page: EnergySettingsPage | null;
+  setPage: (page: EnergySettingsPage | null) => void;
+  /** Leads on to what Home may do with the energy (2.56). */
+  toSetup?: boolean;
+}) {
+  const ew = homeEnergyWords(o.locale);
+  const navigation = useAppNavigation();
+  const here = useHomeBoxScope();
+  const after = useAfterSheet();
+  const version = here?.state.phase === 'open' ? here.state.api : here?.version;
+  const setup = toSetup && here && homeEnergySetupSpoken(version) ? here.box : null;
   const close = () => setPage(null);
   const scope = prices?.scope;
   const contract = useHomeEnergyContract(scope?.app ?? null, {
@@ -482,27 +537,8 @@ export function EnergySettings({
   const dismiss = p.open && Platform.OS !== 'ios' ? p.cancel : close;
   return (
     <>
-      <Touchable
-        accessibilityRole="button"
-        accessibilityLabel={ew.settings.open}
-        feedback="wash"
-        ringRadius={theme.radii.button}
-        onPress={() => setPage(prices ? 'contract' : 'fixed')}
-        style={{
-          minHeight: 44,
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: 8,
-          borderRadius: theme.radii.button,
-        }}
-      >
-        <SlidersHorizontal size={16} color={theme.colors.brand} strokeWidth={1.75} />
-        <Text size={13.5} weight={600} color={theme.colors.brand}>
-          {ew.settings.open}
-        </Text>
-      </Touchable>
       <Sheet
+        onDismissed={after.onDismissed}
         visible={page !== null}
         onClose={dismiss}
         dismissible={!contract.saving}
@@ -517,6 +553,19 @@ export function EnergySettings({
           keyboardDismissMode={p.open ? 'on-drag' : 'none'}
           contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 24 }}
         >
+          {setup && !p.open ? (
+            <Button
+              wrap
+              variant="secondary"
+              label={homeEnergySetupWords(o.locale).settingsLink}
+              onPress={() => {
+                close();
+                after.later(() =>
+                  navigation.navigate('HomeEnergySetup', { box: setup, back: ew.settings.title }),
+                );
+              }}
+            />
+          ) : null}
           {page === 'contract' && prices ? (
             <EnergyContractSettings state={contract} o={o} openFixed={() => setPage('fixed')} />
           ) : page === 'fixed' ? (

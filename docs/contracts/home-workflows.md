@@ -1,8 +1,9 @@
 # Home API 2.33: Home workflows
 
 Home API 2.33 lets people set up, review, repair and control the Home box's own climate, water and charging workflows
-from the apps, without Home Assistant. Every workflow rehearses on simulated equipment: nothing in this contract can
-switch live effects on or move money. The code is in `@whombat/home-api/v2`, with examples beside it:
+from the apps, without Home Assistant. Every workflow rehearses on simulated equipment until a release of the Home box
+allows more and the owner goes live (“Real equipment” below); nothing here moves money. The code is in
+`@whombat/home-api/v2`, with examples beside it:
 
 - The shared words: setup states, issues, gaps and their repairs, input freshness and feed grants, live effects
   (`v2/workflows.ts`).
@@ -14,6 +15,8 @@ switch live effects on or move money. The code is in `@whombat/home-api/v2`, wit
   (`v2/workflows-examples.ts`).
 - From 2.43, a water zone whose feedback is a flow switch and what an older app may do with it
   (`v2/workflows-water-flow.ts`, “Flow switches” below).
+- From 2.57 climate and from 2.58 water made ready for real equipment (`v2/workflows-climate-ready.ts`,
+  `v2/workflows-water-ready.ts`, `v2/workflows-live.ts`, `v2/workflows-checks.ts`, “Real equipment” below).
 
 Refusals are answers of the calls, so 2.33 adds no error code and no live message. Below 2.33 the five calls are
 `unknown_call`. No call carries a secret, an address, a payment detail, the Home box's own text or a free document.
@@ -27,6 +30,9 @@ Refusals are answers of the calls, so 2.33 adds no error code and no live messag
 | `workflows.control` | by control, below | home network, own Link; `water.stop_all` any | devices |
 | `workflows.grants` | the owner | home network, own Link | people |
 | `workflows.payments` | the owner | home network, own Link | home records |
+| `workflows.candidates` (2.57) | the owner | home network, own Link | nothing |
+| `workflows.checks` (2.57) | `list` everyone, the rest admins | `list` any, the rest home network, own Link | home records |
+| `workflows.live` (2.57) | `read` everyone, `rehearse` admins, `go_live` the owner | `read` any, the rest home network, own Link | devices |
 
 A linked Whombat's screen or assistant asks none of them. A call by a route not listed is answered `refused` with
 `route`, and nothing changes. `workflowRouteAllowed` and `workflowsView` say the same for apps.
@@ -37,12 +43,12 @@ A linked Whombat's screen or assistant asks none of them. A call by a route not 
 `next`) within the Home answer limit.
 
 - `summary`: the setup state (`none`, `off`, `on`, `invalid`, `unreadable`), the saved setup's digest, that effects are
-  simulated and what is outstanding before live effects (`independent_safety_review`, `physical_validation`; at least
-  one, always), the last step, each feed the family reads (weather, or a tariff for charging) with whether it is
+  simulated and what is outstanding before live effects (`independent_safety_review`, `physical_validation`; from 2.57 a
+  released box lists none, and says `real` once its owner went live), the last step, each feed the family reads (weather, or a tariff for charging) with whether it is
   granted to that family and fresh, counts, the first 8 gaps, and `controlItems`: every configured item a grant can
   open, idle or not, with what the asker holds of it now (Grants, below).
-- `gaps`: every gap, each with its fixed repair and who makes it (`WORKFLOW_GAP_REPAIR`). `live_blocked` is always one
-  of them, repaired only by a reviewed code change (`code_release`, nobody in an app). An input feed not granted is the
+- `gaps`: every gap, each with its fixed repair and who makes it (`WORKFLOW_GAP_REPAIR`). While something is outstanding, `live_blocked` is
+  one of them, repaired only by a reviewed code change (`code_release`, nobody in an app). An input feed not granted is the
   operator's repair at the box's console (`grant_input`).
 - `inputs`: every input with its freshness (`fresh`, `stale`, `missing`, `future`, `wrong_kind`, `contradictory`,
   `not_granted`). A reading comes only while fresh, and never a presence reading.
@@ -171,8 +177,34 @@ start with a pump. So it may not edit a water setup that holds one:
 An app at 2.43 talking to an older Home box offers no choice and edits no zone that holds the word
 (`homeWorkflowItemEditable`).
 
+## Real equipment (2.57, 2.58)
+
+What a home that heats, cools or waters for real needs, on top of the calls above. Water uses the same three calls from
+2.58.
+
+- **Choosing instead of typing.** `workflows.candidates` lists what each value on the box could be in a setup (a valve, a
+  source, a room's temperature), and `open` takes `found`: a draft of the rooms, valves and sensors the box knows. It
+  fills in no limit it can't read and decides nothing.
+- **Climate.** A circuit may heat and cool the same floor with a changeover in a fixed order (source off, run-on, valves
+  closed, wait, new mode). Set temperatures come from the room's thermostat or a schedule. New status parts: `circuits`,
+  `comfort`, `owners` (who writes each valve) and `compare` (how often a rehearsal agrees with what happened). New
+  controls: `climate.target` (everyone, any route, at most a day) and `climate.changeover` (admins).
+- **Water.** A limit the valve keeps by itself, a main valve, a season and rain by amount; new parts `garden` and `plan`.
+- **Checks** (`workflows.checks`). A person moves the equipment by hand, step by step; the box only watches and times.
+  No step makes Home open, close or start anything. A pass is measured, bound to the setup's digest and the hardware, and
+  no longer counts once either changes. Checks that need Home to send a start are only listed (`where: 'bench'`): they
+  are made on instrumented equipment outside a household.
+- **Going live** (`workflows.live`). `release.outstanding` is what the box's own code still asks. While it lists anything,
+  `go_live` is refused `live_blocked`, whoever asks. A release alone switches nothing on: the owner goes live, for the
+  digest they reviewed. A new setup, a restore or a new owner puts the home back in rehearsal, and `rehearse` always works.
+
+No answer says that a review, a bench check or a release happened.
+
 ## Older apps
 
 - Below 2.33 the five calls are `unknown_call`, and `workflowsView` offers nothing (`older`).
 - An older Home box answers none of them, whatever the app's minor, so an app shows nothing it can't change.
 - Below 2.43 an app can't edit a water setup that holds a flow switch (“Flow switches” above).
+- Below 2.57 (climate) or 2.58 (water) the three calls are `unknown_call`. An app can't edit a setup that uses the new
+  words, and hears `unsupported_version` for a family whose box was released, never a wrong `simulated`.
+  `water.stop_all` works for every app that knows it.

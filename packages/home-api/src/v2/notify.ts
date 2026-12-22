@@ -87,6 +87,21 @@ export const HomePushToken = HomePushTokenShape.refine(
 );
 export type HomePushToken = z.infer<typeof HomePushToken>;
 
+/* How a phone tells the alarm's and the detectors' messages (2.59) ------------------------------------------------- */
+
+/**
+ * The push kind of what the home's alarm and its smoke, gas and water detectors send (`PushKind`). The Home box sends
+ * those as `security` and `urgent`; a routine's message is `run`, urgent or not; its other `security` pushes (someone
+ * wants to join, support visits) are never urgent. Both words already reach every phone, so nothing in between changes.
+ *
+ * So a phone sounds its alarm only for a push that is both. A tap on any `security` push first asks
+ * `notify.alert.open` with its ref: `alert` says what it is `about`; `unknown` is one of the others.
+ */
+export const HOME_GUARD_PUSH_KIND = 'security';
+export function homeGuardPush(push: { readonly kind: string; readonly urgent: boolean }): boolean {
+  return push.kind === HOME_GUARD_PUSH_KIND && push.urgent;
+}
+
 /* Calls ---------------------------------------------------------------------------------------------------------- */
 
 export const HomeNotifyNothing = z.strictObject({});
@@ -162,12 +177,20 @@ export const NotifySettings = z.object({
   deviceProblems: z.boolean(),
   /** Home box problems (backup failed, storage, update error). */
   boxProblems: z.boolean(),
+  /** From 2.55: a gate, garage door or lock that stays open, or didn't close. Absent below 2.55. */
+  doors: z.boolean().optional(),
   /** Whether urgent messages may be sent time-sensitive (iOS) / high-priority (Android). */
   urgent: z.boolean(),
   /** Whether the Home box's own Link is on now; when false, no pushes go out. */
   link: z.boolean(),
   /** From 2.30: their quiet hours, or null for none. Absent from an older Home box, and below 2.30. */
   quiet: NotifyQuietHours.nullable().optional(),
+  /**
+   * From 2.59: alerts from the home's alarm, and warnings from its safety sensors. Both on unless the person turns them
+   * off, both through quiet hours, and always sent as urgent, whatever `urgent` says.
+   */
+  alarm: z.boolean().optional(),
+  safety: z.boolean().optional(),
 });
 export type NotifySettings = z.infer<typeof NotifySettings>;
 
@@ -178,9 +201,13 @@ export const NotifySettingsSetInput = z
     rules: z.boolean().optional(),
     deviceProblems: z.boolean().optional(),
     boxProblems: z.boolean().optional(),
+    doors: z.boolean().optional(),
     urgent: z.boolean().optional(),
     /** From 2.30: set (or with null clear) their quiet hours. Refused below 2.30 (`readCall`). */
     quiet: NotifyQuietHours.nullable().optional(),
+    /** From 2.59. Refused below it (`readCall`). */
+    alarm: z.boolean().optional(),
+    safety: z.boolean().optional(),
   })
   .refine(
     (v) =>
@@ -189,8 +216,38 @@ export const NotifySettingsSetInput = z
         : v.rules !== undefined ||
           v.deviceProblems !== undefined ||
           v.boxProblems !== undefined ||
+          v.doors !== undefined ||
           v.urgent !== undefined ||
-          v.quiet !== undefined,
+          v.quiet !== undefined ||
+          v.alarm !== undefined ||
+          v.safety !== undefined,
     'set one device preview or one or more personal settings',
   );
 export type NotifySettingsSetInput = z.infer<typeof NotifySettingsSetInput>;
+
+/* `notify.test` (2.59) ------------------------------------------------------------------------------------------------ */
+
+/** The minor that brings `notify.test`. */
+export const HOME_NOTIFY_TEST_MINOR = 59;
+
+/**
+ * Test this phone: one message to the phone or browser that asks and no other, sent exactly as the alarm's and the
+ * detectors' are (`homeGuardPush`), marked as a test, whatever its owner's own choices and quiet hours are. Anyone may, a
+ * few times in ten minutes.
+ */
+export const NotifyTestInput = z.strictObject({});
+export type NotifyTestInput = z.infer<typeof NotifyTestInput>;
+/**
+ * `not_registered`: this phone gets no messages from this home yet (`notify.register`). `link_off`: nothing leaves the
+ * home now. `too_soon`: tested a few times just now. `unreachable`: the message service didn't answer.
+ */
+export const NOTIFY_TEST_REFUSALS = ['not_registered', 'link_off', 'too_soon', 'unreachable'] as const;
+export const NotifyTestOutput = z.discriminatedUnion('status', [
+  /**
+   * The message service took it: no more is known. It arrived once this phone gets a push with this `ref`, or the
+   * person says so.
+   */
+  z.strictObject({ status: z.literal('sent'), ref: z.string().regex(/^[A-Za-z0-9_-]{22}$/) }),
+  z.strictObject({ status: z.literal('refused'), why: z.enum(NOTIFY_TEST_REFUSALS) }),
+]);
+export type NotifyTestOutput = z.infer<typeof NotifyTestOutput>;

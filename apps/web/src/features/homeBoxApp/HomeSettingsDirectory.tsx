@@ -14,6 +14,7 @@ import {
   homeOnlineSpoken,
   homePowers,
   homeVoiceSpoken,
+  weatherWords,
 } from '@whombat/client/home-box-app';
 import { useHomeNotifyDevices, useHomeNotifySettings } from '@whombat/client/home-box-app/react';
 import {
@@ -33,6 +34,7 @@ import {
   Search,
   ShieldCheck,
   ShieldUser,
+  Sun,
   ToggleRight,
   UsersRound,
   Zap,
@@ -44,7 +46,7 @@ import type { HomeBoxHere } from './context';
 import s from './HomeSettingsDirectory.module.css';
 
 const groups = {
-  home: ['details', 'rooms', 'connectors', 'energy', 'people', 'security'],
+  home: ['details', 'rooms', 'connectors', 'energy', 'weather', 'people', 'security'],
   box: ['control', 'connections', 'updates', 'help'],
   personal: ['alerts', 'sharing', 'privacy', 'assistant'],
   devices: ['web', 'android', 'ios'],
@@ -56,6 +58,7 @@ const icons: Record<Exclude<Page, 'android' | 'ios'>, LucideIcon> = {
   rooms: LayoutGrid,
   connectors: Plug,
   energy: Zap,
+  weather: Sun,
   people: UsersRound,
   security: ShieldCheck,
   control: ToggleRight,
@@ -92,6 +95,7 @@ export function HomeSettingsDirectory({
   const { t, tag } = useWebI18n();
   const w = homeBoxAppWords(tag);
   const directory = connectorDirectoryWords(tag);
+  const weather = weatherWords(tag);
   const [query, setQuery] = useState('');
   const search = useSearch({ strict: false }) as { section?: unknown };
   const active =
@@ -147,14 +151,23 @@ export function HomeSettingsDirectory({
     ios: deviceName('apns'),
   };
   const title = (key: Page) =>
-    key === 'connectors' ? directory.title : (labels[key] ?? t(`homeSettings.${key}`));
+    key === 'connectors'
+      ? directory.title
+      : key === 'weather'
+        ? weather.title
+        : (labels[key] ?? t(`homeSettings.${key}`));
   const hint = (key: Page) =>
-    key === 'connectors' ? directory.subtitle : subtitles[key] || t(`homeSettings.${key}Hint`);
+    key === 'connectors'
+      ? directory.subtitle
+      : key === 'weather'
+        ? weather.settingsHint
+        : subtitles[key] || t(`homeSettings.${key}Hint`);
   const extra: Partial<Record<Page, string>> = {
     details: t('homeSettings.detailsFind'),
     rooms: t('homeSettings.roomsFind'),
     ...(prices && { energy: t('homeSettings.energyFind') }),
     connectors: t('homeSettings.connectorsFind'),
+    weather: weather.settingsFind,
     connections: t('homeSettings.connectionsFind'),
     updates: t('homeSettings.updatesFind'),
     alerts: t('homeSettings.alertsFind'),
@@ -175,7 +188,7 @@ export function HomeSettingsDirectory({
         label,
         title(key),
         hint(key),
-        key === 'connectors' || key === 'energy' ? '' : t(`homeSettings.${key}Hint`),
+        key === 'connectors' || key === 'energy' || key === 'weather' ? '' : t(`homeSettings.${key}Hint`),
         extra[key],
       ]
         .join(' ')

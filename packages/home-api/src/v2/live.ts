@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { RuleId, Timestamp } from '../common.js';
 import { HomeLiveMessage as HomeLive1 } from '../live.js';
 import { PeerIdString } from '../pairing.js';
+import { ButtonHeardLive } from './buttons.js';
 import { ConnectorBuildLive, ConnectorSetupLive } from './connectors.js';
 import {
   MatterCommissioningLive,
@@ -75,11 +76,19 @@ export const CHANGED_WHAT_2_13 = [
   'decisions',
   'diagnostics',
 ] as const;
-export const CHANGED_WHAT = [
+export const CHANGED_WHAT_2_14 = [
   ...CHANGED_WHAT_2_13,
   // 2.14. Dashboards, to the sessions that may see the one that changed; the AI move, to owners and admins.
   'dashboards',
   'move_ai',
+  // 2.55. A gate, garage door or lock moved, was set up, or someone's right changed: read `access`.
+  'access',
+] as const;
+export const CHANGED_WHAT = [
+  ...CHANGED_WHAT_2_14,
+  // 2.59. The alarm (a phase, a latch, a door, the setup: read `alarm`) and the safety sensors (read `safety`).
+  'alarm',
+  'safety',
 ] as const;
 const ChangedWhat = z.enum(CHANGED_WHAT);
 
@@ -137,6 +146,8 @@ export const HomeLiveMessage = z.discriminatedUnion('kind', [
   ConnectorSetupLive,
   /** From the Home box, from 2.14: the AI move's run moved on or ended. */
   MoveAiLive,
+  /** From the Home box, from 2.54, to the session that looks for a button: one was used. */
+  ButtonHeardLive,
 ]);
 export type HomeLiveMessage = z.infer<typeof HomeLiveMessage>;
 export type HomeLiveKind = HomeLiveMessage['kind'];
@@ -164,6 +175,7 @@ export const HOME_LIVE_ROUTE: Record<HomeLiveKind, 'me' | 'tunnel' | 'sealed'> =
   connector_build: 'sealed',
   connector_setup: 'sealed',
   move_ai: 'sealed',
+  button_heard: 'sealed',
 };
 
 /** A carried message as an app reads it: null for a kind it doesn't know; throws for a known kind that doesn't fit. */

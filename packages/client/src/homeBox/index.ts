@@ -30,6 +30,7 @@ import {
   type PairedBox,
   type PairLetters,
   type PauseState,
+  type PlainDeviceKind,
   type Reading,
   type RoomCard,
   type RoomFact,
@@ -60,6 +61,7 @@ export type {
   SourceSettings,
 } from '@whombat/home-api';
 export { formatLetters, MAKERS, PAIR_LETTERS_LENGTH, snapToRange } from '@whombat/home-api';
+export * from './alarmRules';
 export * from './api';
 export * from './colour';
 export * from './control';
@@ -106,6 +108,7 @@ export type {
   PairedBox,
   PairLetters,
   PauseState,
+  PlainDeviceKind,
   Reading,
   RoomCard,
   RoomFact,

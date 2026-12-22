@@ -14,6 +14,12 @@ import { PersonId } from './people.js';
 import { Weekday } from './rules.js';
 import { unique, WaterItemId } from './workflows.js';
 import { LocalTime, TimeZoneName } from './workflows-climate.js';
+import {
+  WaterDeviceLimit,
+  WaterMainFeedback,
+  WaterRainAmount,
+  WaterSeason,
+} from './workflows-water-parts.js';
 
 /** The Home box's hard bounds of a water setup. */
 export const WATER_SETUP_LIMITS = {
@@ -87,6 +93,8 @@ export const WaterPump = z.strictObject({
   /** The pump timeout: the longest continuous run, whoever started it. */
   maxRunS: whole(L.pumpRunS),
   minRestS: whole(L.pumpRestS),
+  /** From 2.58, how the pump stops by itself without Home. */
+  deviceLimit: WaterDeviceLimit.optional(),
 });
 
 /** A supply: mains water (no pump) or a pump, with or without a meter. */
@@ -95,6 +103,17 @@ export const WaterSupply = z.strictObject({
   name: WaterName,
   meter: WaterMeter.nullable(),
   pump: WaterPump.nullable(),
+  /**
+   * From 2.58, a main valve behind every zone of this supply: it opens after the zone's valve and before the pump, and
+   * closes when a zone's valve won't. Its feedback is a value of its own.
+   */
+  mainValve: z
+    .strictObject({
+      output: WaterOutput,
+      feedback: WaterMainFeedback,
+      deviceLimit: WaterDeviceLimit.optional(),
+    })
+    .optional(),
 });
 export type WaterSupply = z.infer<typeof WaterSupply>;
 
@@ -122,6 +141,8 @@ export const WaterZone = z
     maxDailyS: whole(L.zoneDailyS),
     /** How long a person's own change of the valve holds automatic watering off. */
     manualHoldS: whole(L.manualHoldS),
+    /** From 2.58, how the valve closes by itself without Home. */
+    deviceLimit: WaterDeviceLimit.optional(),
   })
   .refine(
     (zone) => zone.feedback === null || zone.feedback.valueId !== zone.output.valueId,
@@ -140,6 +161,8 @@ export const WaterProgram = z.strictObject({
   /** Past this many minutes after the start a program that has not started is missed, never replayed. */
   catchUpMinutes: whole(L.catchUpMinutes),
   skipWhenRain: z.boolean(),
+  /** From 2.58, its own part of the year, inside the system's. */
+  season: WaterSeason.optional(),
   steps: z
     .array(z.strictObject({ zoneId: WaterItemId, seconds: whole(L.zoneRunS) }))
     .min(1)
@@ -164,6 +187,8 @@ export const WaterRain = z.strictObject({
     .nullable(),
   useWeather: z.boolean(),
   whenUnknown: z.enum(['water', 'skip']),
+  /** From 2.58, skip by the amount of rain, not only while it rains. */
+  amount: WaterRainAmount.optional(),
 });
 
 /** When an interlock is active. A missing, stale or wrong-kind reading counts as active too. */
@@ -216,7 +241,7 @@ export const WaterSettings = z.strictObject({
 /* Items of a draft ------------------------------------------------------------------------------------------------ */
 
 export const WATER_LIST_SECTIONS = ['supply', 'zone', 'program', 'interlock'] as const;
-export const WATER_SINGLE_SECTIONS = ['frost', 'rain', 'alerts', 'settings'] as const;
+export const WATER_SINGLE_SECTIONS = ['frost', 'rain', 'alerts', 'settings', 'season'] as const;
 
 export const WaterSetupItem = z.discriminatedUnion('section', [
   z.strictObject({ section: z.literal('supply'), item: WaterSupply }),
@@ -227,11 +252,15 @@ export const WaterSetupItem = z.discriminatedUnion('section', [
   z.strictObject({ section: z.literal('rain'), item: WaterRain }),
   z.strictObject({ section: z.literal('alerts'), item: WaterAlerts }),
   z.strictObject({ section: z.literal('settings'), item: WaterSettings }),
+  z.strictObject({ section: z.literal('season'), item: WaterSeason }),
 ]);
 export type WaterSetupItem = z.infer<typeof WaterSetupItem>;
 
-/** Only items of a list come out; the guards, alerts and settings are replaced, never removed. */
-export const WaterSetupRemove = z.strictObject({ section: z.enum(WATER_LIST_SECTIONS), id: WaterItemId });
+/** Items of a list come out, and from 2.58 the season; the guards, alerts and settings are replaced, never removed. */
+export const WaterSetupRemove = z.union([
+  z.strictObject({ section: z.enum(WATER_LIST_SECTIONS), id: WaterItemId }),
+  z.strictObject({ section: z.literal('season') }),
+]);
 export type WaterSetupRemove = z.infer<typeof WaterSetupRemove>;
 
 export const WATER_SECTION_MAX = {
@@ -312,13 +341,13 @@ export const WATER_STOP_REASONS = [
 ] as const;
 export const WaterStopReason = z.enum(WATER_STOP_REASONS);
 
-/** A run under way. Every run is a rehearsal on simulated equipment: the contract has no other kind. */
+/** A run under way: a rehearsal, or from 2.58 a real one on a box that went live (`workflows.live`). */
 export const WaterRunRow = z.strictObject({
   run: WaterRunId,
   zone: WaterItemId,
   phase: z.enum(['opening', 'pump_starting', 'running', 'stopping']),
   stopReason: WaterStopReason.nullable(),
-  simulated: z.literal(true),
+  simulated: z.boolean(),
 });
 export type WaterRunRow = z.infer<typeof WaterRunRow>;
 
@@ -347,6 +376,6 @@ export const WaterHistoryRow = z.strictObject({
   outcome: z.enum(['completed', 'stopped', 'stop_unconfirmed', 'refused', 'skipped', 'missed']),
   reason: StateWord,
   ranS: z.int().min(0).max(L.zoneRunS.max),
-  simulated: z.literal(true),
+  simulated: z.boolean(),
 });
 export type WaterHistoryRow = z.infer<typeof WaterHistoryRow>;

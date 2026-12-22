@@ -131,6 +131,7 @@ function Inspect({
   id,
 }: Props & { id: string }) {
   const { o, w, openDevice } = directory;
+  const { move } = v;
   const a = w.inventory;
   const home = useHomeHere();
   const { ctx, controls, overview } = useHomeControls(home, o);
@@ -185,6 +186,13 @@ function Inspect({
       ) : null}
       <Fold icon={Activity} title={a.details}>
         <Fields rows={info.facts} />
+        {move ? (
+          <Button
+            variant="secondary"
+            label={move.action.label}
+            onPress={() => directory.choose(move.action, move.family)}
+          />
+        ) : null}
         {info.history.length > 1 ? (
           <Fold icon={Activity} title={a.history}>
             <Fields rows={info.history} />

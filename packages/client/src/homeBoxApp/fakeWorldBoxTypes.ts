@@ -1,13 +1,18 @@
 /** What the fake world gives its Home box, and what the world's controls can do with it (`fakeWorldBox.ts`). */
 import type { GivenRole, HomeError, HomeRoute } from '@whombat/home-api/v2';
-import type { ByteStream } from '@whombat/secure-channel';
+import type { ByteStream, SecureConnection } from '@whombat/secure-channel';
 import type { FakeMigration } from '../homeBox/fakeMigration';
 import type { FakeConnectorOptions } from './fakeConnectorBox';
 import type { FakeHomeRemoteHelp } from './fakeRemoteHelp';
+import type { FakeSourcesOptions } from './fakeSetupCalls';
 import type { FakeWorldHome } from './fakeWorld';
 
 export interface FakeWorldHomeBoxOptions {
   connectors?: FakeConnectorOptions;
+  /** Its gate, garage door and lock (2.55); a home without this has none. */
+  access?: boolean;
+  /** What the owner set up in the app at the start (2.60); a home that isn't new has some of each. */
+  sources?: FakeSourcesOptions;
   /** The record as the fake world keeps it. */
   home: FakeWorldHome;
   /** Its public key (hex), which its seed makes: the record names the key by its PeerId only. */
@@ -54,4 +59,18 @@ export interface FakeWorldHomeBox {
   readonly remoteHelp: FakeHomeRemoteHelp['support'];
   /** Stops keeping the record (a journey picked another scenario for the next load). */
   stop(): void;
+}
+
+/** One app's sealed session with the made-up Home box. */
+export interface AppSessionConn {
+  setupSession: symbol;
+  route: HomeRoute;
+  person: string;
+  way: string;
+  key: string;
+  channel: SecureConnection;
+  sendChain: Promise<void>;
+  liveSeq: number;
+  /** The app's language, from its hello. */
+  lang: 'en' | 'nl';
 }

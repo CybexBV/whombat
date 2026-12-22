@@ -406,11 +406,12 @@ async function showManaged(payload) {
     icon,
     badge: home ? HOME_BADGE : BADGE,
   });
-  // The open pages count what waits on each box from what shows: something new does.
+  // The open pages count what waits on each box from what shows: something new does. The ref tells a page that sent a
+  // test that its own message came.
   if (from) {
     try {
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-      for (const client of windows) client.postMessage({ type: 'shown' });
+      for (const client of windows) client.postMessage({ type: 'shown', ref: payload.ref });
     } catch {
       // They count again when they come to the front.
     }

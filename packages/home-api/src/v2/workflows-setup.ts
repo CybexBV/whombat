@@ -83,7 +83,11 @@ const common = <K extends WorkflowKind>(kind: K) => {
   const k = { kind: z.literal(kind) };
   return [
     /** Start a draft from the saved setup or from nothing, replacing this family's draft if one is open. */
-    z.strictObject({ ...k, action: z.literal('open'), from: z.enum(['saved', 'empty']) }),
+    /**
+     * From 2.57 (climate) and 2.58 (water) also from what the box found: a draft of the rooms, valves and sensors it
+     * knows, for the owner to check. It fills in no limit it can't read and decides nothing.
+     */
+    z.strictObject({ ...k, action: z.literal('open'), from: z.enum(['saved', 'empty', 'found']) }),
     /** Check the draft as it would be saved: changes nothing, sends nothing. */
     z.strictObject({ ...k, action: z.literal('preview'), draft: WorkflowDraftVersion }),
     /** Save what the preview checked, switched off, once. */
@@ -182,7 +186,7 @@ const DraftBase = z.strictObject({ revision: WorkflowRevision, digest: WorkflowD
 /** How many items each section of a draft holds. */
 const SectionCounts = z
   .array(z.strictObject({ section: z.string().regex(/^[a-z]{1,16}$/), items: Count }))
-  .max(8)
+  .max(12)
   .refine((all) => unique(all.map((s) => s.section)), 'each section once');
 
 const Draft = z.strictObject({
@@ -225,6 +229,8 @@ export const WorkflowCommand = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('switch'), on: z.boolean() }),
   z.strictObject({ op: z.literal('level'), percent: z.number().min(0).max(100) }),
   z.strictObject({ op: z.literal('current'), amps: z.number().min(0).max(80) }),
+  /** From 2.57: a climate selector told to heat or to cool. */
+  z.strictObject({ op: z.literal('mode'), mode: z.enum(['heating', 'cooling']) }),
 ]);
 export type WorkflowCommand = z.infer<typeof WorkflowCommand>;
 
@@ -235,7 +241,7 @@ export type WorkflowCommand = z.infer<typeof WorkflowCommand>;
 export const WorkflowWrite = z.strictObject({
   item: WorkflowItemRef,
   valueId: ValueId,
-  op: z.enum(['switch', 'level', 'current']),
+  op: z.enum(['switch', 'level', 'current', 'mode']),
   measuredBy: z.array(ValueId).min(1).max(4).refine(unique, 'each once'),
 });
 export type WorkflowWrite = z.infer<typeof WorkflowWrite>;
@@ -311,7 +317,7 @@ export const WorkflowsSetupOutput = z.discriminatedUnion('status', [
       digest: WorkflowDigest,
       issues: Issues,
       issuesMore: Count,
-      changes: z.array(SectionChange).max(8),
+      changes: z.array(SectionChange).max(12),
       writes: z.array(WorkflowWrite).max(WORKFLOW_PREVIEW_WRITES_MAX),
       writesMore: Count,
       dryRun: z.array(WorkflowDryRunCommand).max(WORKFLOW_DRY_RUN_MAX),

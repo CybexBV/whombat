@@ -36,6 +36,7 @@ import {
   homeCameraPictureUri,
   useHomeCamerasPlace,
 } from '../../homeBoxApp/camerasHere';
+import { HomeAddMediaRow } from '../../homeBoxApp/HomeConnectRows';
 import { useHomeBoxScope } from '../../homeBoxApp/here';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
@@ -114,8 +115,8 @@ export function HouseholdCameras({ place, o }: { place: HomeCamerasPlace; o: Hom
         </View>
       </HouseholdCard>
     );
-  // Nothing to show until Home lists a camera: no card for a home without any.
-  if (!views.length) return null;
+  // Nothing to show until Home lists a camera: no card for a home without any, only the owner's way to add one.
+  if (!views.length) return cams.rows && place.connected ? <HomeAddMediaRow what="cameras" /> : null;
 
   const take = (v: Open, q: CameraSnapshotQuality) => {
     setQuality(q);

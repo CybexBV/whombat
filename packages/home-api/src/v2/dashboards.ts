@@ -27,6 +27,7 @@
 import { z } from 'zod';
 import {
   Count,
+  DeviceId,
   DeviceKind,
   FloorId,
   Label,
@@ -307,6 +308,11 @@ const widgetSections = [
 export const DASHBOARD_WIDGET_KINDS = widgetSections.map((s) => s.shape.kind.value);
 export type DashboardWidgetKind = (typeof DASHBOARD_WIDGET_KINDS)[number];
 
+/** From 2.55, whether a page has the section for gates, garage doors and locks. */
+export function dashboardNeedsAccess(pages: readonly DashboardPage[]): boolean {
+  return pages.some((page) => page.sections.some((s) => s.kind === 'access'));
+}
+
 export function dashboardNeedsWidgets(pages: readonly DashboardPage[]): boolean {
   return pages.some((page) =>
     page.sections.some((s) => s.showWhen !== undefined || DASHBOARD_WIDGET_KINDS.some((k) => k === s.kind)),
@@ -444,6 +450,8 @@ export const DashboardSection = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('energy'), ...title }),
   /** The home's car charger, as the Energy tab has it. */
   z.strictObject({ kind: z.literal('charger'), ...title }),
+  /** From 2.55: gates, garage doors and locks with their buttons (`access`). Without `devices`, all of them. */
+  z.strictObject({ kind: z.literal('access'), ...title, devices: once(DeviceId, 12, (d) => d).optional() }),
   z.strictObject({
     kind: z.literal('note'),
     ...title,

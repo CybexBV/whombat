@@ -391,6 +391,350 @@
   max-width: min(720px, 100%);
 }
 
+/* Rooms, floors and the garden (2.57, 2.58) --------------------------------------------------------------------- */
+
+.warn {
+  color: var(--warn-text);
+}
+
+.under {
+  display: block;
+  margin-top: 2px;
+}
+
+.rooms {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.room {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 6px 18px;
+  min-height: 64px;
+  padding: 12px 0;
+}
+
+.room + .room {
+  border-top: 1px solid var(--line);
+}
+
+.roomWords {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.roomTemp {
+  font-size: 1.5rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.roomNone {
+  color: var(--mut);
+}
+
+.roomLink {
+  text-decoration: none;
+}
+
+.stepper {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 12px 0 18px;
+}
+
+.step {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--sf);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.step:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.step:focus-visible,
+.fold > summary:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 3px;
+}
+
+.stepperValue {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 24px;
+  text-align: center;
+}
+
+.stepperValue > span {
+  display: grid;
+}
+
+.stepperValue strong {
+  font-size: 1.4rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.circuitNow {
+  display: block;
+  margin-top: 2px;
+}
+
+.lines {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0 0 0 53px;
+  color: var(--mut);
+  font-size: 0.903rem;
+  list-style: none;
+}
+
+.waits {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding-left: 53px;
+  color: var(--warn-text);
+}
+
+.waits svg {
+  flex: none;
+  margin-top: 0.25em;
+}
+
+.steps,
+.madeSteps,
+.blockers {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0 12px;
+  padding: 0 0 0 53px;
+  list-style: none;
+}
+
+.steps li,
+.madeSteps li,
+.blockers li {
+  display: flex;
+  gap: 9px;
+}
+
+.steps svg,
+.madeSteps svg,
+.blockers svg {
+  flex: none;
+  margin-top: 0.25em;
+}
+
+.steps li[data-step="ahead"] {
+  color: var(--mut);
+}
+
+.steps li[data-step="now"] {
+  font-weight: 700;
+}
+
+.madeSteps,
+.blockers {
+  padding-left: 0;
+}
+
+.madeSteps li[data-tone="good"] svg {
+  color: var(--ok-text);
+}
+
+.madeSteps li[data-tone="warn"] svg {
+  color: var(--warn-text);
+}
+
+.stop {
+  display: grid;
+  gap: 9px;
+}
+
+.stopButton {
+  justify-self: start;
+  min-height: 52px;
+}
+
+.stopLine {
+  margin: 0;
+  color: var(--mut);
+  font-size: 0.903rem;
+}
+
+/* Checks and choosing ------------------------------------------------------------------------------------------- */
+
+.fold {
+  margin: 6px 0;
+  border-top: 1px solid var(--line);
+}
+
+.fold > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 6px 0;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.fold > summary::before {
+  flex: none;
+  width: 0.5em;
+  height: 0.5em;
+  margin: 0 0.2em;
+  border-right: 2px solid currentcolor;
+  border-bottom: 2px solid currentcolor;
+  content: "";
+  transform: rotate(-45deg);
+}
+
+.fold[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.fold > summary > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.plainList {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding-left: 1.2em;
+  color: var(--mut);
+}
+
+.after {
+  margin-top: 12px;
+}
+
+.nowStep {
+  display: grid;
+  gap: 8px;
+  margin: 6px 0 16px;
+  padding: 16px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-panel);
+}
+
+.nowText {
+  font-size: 1.2rem;
+  line-height: 1.35;
+}
+
+.watching {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.reads {
+  font-variant-numeric: tabular-nums;
+}
+
+.measure {
+  display: grid;
+  gap: 6px;
+}
+
+.measure > span {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.measure input,
+.monthDay select {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 48px;
+  padding: 9px 12px;
+  border: 1px solid var(--mut);
+  border-radius: var(--radius-button);
+  background: var(--sf);
+  color: var(--ink);
+  font: 500 1rem / 1.4 var(--font-sans);
+}
+
+.measure input {
+  width: 8em;
+}
+
+.measure input:focus-visible,
+.monthDay select:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 3px;
+}
+
+.monthDay {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.pick {
+  min-width: 0;
+  margin: 10px 0;
+  padding: 0 0 6px;
+  border: 0;
+}
+
+.picked {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 10px;
+  padding: 0 0 0 12px;
+  border-left: 3px solid var(--line2);
+  list-style: none;
+}
+
+.picked li {
+  display: grid;
+}
+
+.found {
+  margin: 10px 0 0;
+  padding: 4px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+}
+
+.notFit {
+  color: var(--mut);
+  cursor: default;
+}
+
+.word {
+  font-family: var(--font-mono);
+}
+
 @container household (max-width: 728px) {
   .families {
     grid-template-columns: minmax(0, 1fr);
@@ -398,8 +742,20 @@
 }
 
 @container household (max-width: 520px) {
-  .controls {
+  .controls,
+  .lines,
+  .waits,
+  .steps {
     padding-left: 0;
+  }
+
+  .room {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .room > :nth-child(3) {
+    grid-column: 1 / -1;
+    justify-self: start;
   }
 
   .field {

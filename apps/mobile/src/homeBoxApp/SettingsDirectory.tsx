@@ -5,6 +5,7 @@ import {
   homeBoxAppWords,
   homeEnergyPricesSpoken,
   homeEnergySpoken,
+  weatherWords,
 } from '@whombat/client/home-box-app';
 import { type ReactNode, useState } from 'react';
 import { Image, Platform, View } from 'react-native';
@@ -32,6 +33,7 @@ import {
   Plug,
   ShieldCheck,
   Smartphone,
+  Sun,
   ToggleRight,
   User,
   Users,
@@ -45,7 +47,7 @@ import type { HomeBoxHere } from './here';
 import { LiveLocationStop } from './LiveLocationStop';
 
 const groups = {
-  home: ['switchHome', 'details', 'rooms', 'connectors', 'energy', 'people', 'security'],
+  home: ['switchHome', 'details', 'rooms', 'connectors', 'energy', 'weather', 'people', 'security'],
   box: ['control', 'connections', 'updates', 'help'],
   personal: ['alerts', 'privacy', 'assistant', 'account'],
   yourDevices: ['phone', 'devices', 'about'],
@@ -57,6 +59,7 @@ const icons: Record<Exclude<Page, 'switchHome'>, LucideIcon> = {
   rooms: LayoutGrid,
   connectors: Plug,
   energy: Zap,
+  weather: Sun,
   people: Users,
   security: ShieldCheck,
   control: ToggleRight,
@@ -96,12 +99,15 @@ export function HomeSettingsDirectory({
   const w = homeBoxAppWords(rawLocale);
   const [query, setQuery] = useState('');
   const connectors = connectorDirectoryWords(rawLocale);
+  const weather = weatherWords(rawLocale);
   const title = (key: Page) =>
     key === 'connectors'
       ? connectors.title
-      : key === 'updates' && !here.powers.decide
-        ? t('homeSettings.software')
-        : t(`homeSettings.${key}`);
+      : key === 'weather'
+        ? weather.title
+        : key === 'updates' && !here.powers.decide
+          ? t('homeSettings.software')
+          : t(`homeSettings.${key}`);
   const active = section && Object.hasOwn(panels, section) && panels[section] ? section : null;
   if (section === 'connectors') return panels.connectors;
   if (active)
@@ -130,6 +136,7 @@ export function HomeSettingsDirectory({
     rooms: t('homeSettings.roomsFind'),
     ...(prices && { energy: t('homeSettings.energyFind') }),
     connectors: t('homeSettings.connectorsFind'),
+    weather: weather.settingsFind,
     connections: t('homeSettings.connectionsFind'),
     updates: t('homeSettings.updatesFind'),
     alerts: t('homeSettings.alertsFind'),
@@ -147,7 +154,12 @@ export function HomeSettingsDirectory({
         if (!homeEnergySpoken(version)) return [];
       } else if (key !== 'people' && key !== 'switchHome' && !panels[key]) return [];
       const name = title(key);
-      const body = key === 'connectors' ? connectors.subtitle : (hints[key] ?? t(`homeSettings.${key}Hint`));
+      const body =
+        key === 'connectors'
+          ? connectors.subtitle
+          : key === 'weather'
+            ? weather.settingsHint
+            : (hints[key] ?? t(`homeSettings.${key}Hint`));
       const match = [label, name, body, keywords[key]].join(' ').toLocaleLowerCase();
       if (!terms.every((term) => match.includes(term))) return [];
       return [{ key, name, body }];

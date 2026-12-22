@@ -13,6 +13,7 @@ import type {
   HomeCallOutput as HomeCallOutput1,
 } from '@whombat/home-api';
 import {
+  type AlarmProofSession,
   HOME_CALLS,
   type HomeCallInput,
   type HomeCallName,
@@ -31,6 +32,11 @@ import { fillWords, homeBoxAppWords } from './words';
 export interface HomeAppApi {
   /** A local review must end when this sealed session closes or is replaced. */
   reviewSession?(): (() => boolean) | null;
+  /**
+   * What this app itself knows of its open session, for checking that a passkey's touch is asked for exactly this
+   * session (`alarmProofText`): never filled in from an answer. Null while closed or on a stand-in session.
+   */
+  proofSession?(): AlarmProofSession | null;
   /** A private view can follow changes in this open session without keeping its reads in the query cache. */
   onLive?: HomeAppSession['onLive'];
   call<N extends HomeCallName>(call: N, input: HomeCallInput<N>): Promise<HomeCallOutput<N>>;
@@ -98,6 +104,18 @@ export function homeAppApi(
           state.route === next.route &&
           state.way === next.way
         );
+      };
+    },
+    proofSession() {
+      const open = openNow();
+      const state = open?.state();
+      const keys = open?.passkeyContext?.();
+      if (state?.state !== 'open' || !keys) return null;
+      return {
+        box: keys.homeBoxPeerId,
+        app: keys.appPeerId,
+        session: keys.nonce,
+        person: state.you.person,
       };
     },
     onLive(listener) {

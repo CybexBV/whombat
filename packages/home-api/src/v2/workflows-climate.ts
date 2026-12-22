@@ -12,6 +12,19 @@ import { z } from 'zod';
 import { DeviceId, deviceOfValue, StateWord, Timestamp, Unit, ValueId } from '../common.js';
 import { HomeRole } from './people.js';
 import { ClimateItemId, unique } from './workflows.js';
+import {
+  CLIMATE_READY_LIMITS,
+  ClimateChangeover,
+  ClimateEnergyOffset,
+  ClimateGroup,
+  ClimateSchedule,
+  ClimateSupplyWater,
+  ClimateTarget,
+  LocalTime,
+  TimeZoneName,
+} from './workflows-climate-parts.js';
+
+export { LocalTime, TimeZoneName } from './workflows-climate-parts.js';
 
 /** The Home box's hard bounds of a climate setup. */
 export const CLIMATE_SETUP_LIMITS = {
@@ -50,6 +63,9 @@ export const CLIMATE_SETUP_LIMITS = {
 } as const;
 
 const L = CLIMATE_SETUP_LIMITS;
+const RL = CLIMATE_READY_LIMITS;
+/** From 2.57, a name for the apps to say instead of the id. */
+const ClimateName = z.string().trim().min(1).max(60).optional();
 const range = (r: { readonly min: number; readonly max: number }) => z.number().min(r.min).max(r.max);
 const whole = (r: { readonly min: number; readonly max: number }) => z.int().min(r.min).max(r.max);
 const Ids = (max: number, min = 1) => z.array(ClimateItemId).min(min).max(max).refine(unique, 'each once');
@@ -57,12 +73,14 @@ const Values = (max: number, min = 1) => z.array(ValueId).min(min).max(max).refi
 
 /* Equipment ------------------------------------------------------------------------------------------------------- */
 
-export const CLIMATE_ROLES = ['valve', 'source', 'circulator', 'fan'] as const;
+/** From 2.57 also `selector`: what Home switches to change a circuit over. */
+export const CLIMATE_ROLES = ['valve', 'source', 'circulator', 'fan', 'selector'] as const;
 export const ClimateRole = z.enum(CLIMATE_ROLES);
 export type ClimateRole = z.infer<typeof ClimateRole>;
 
 const equipmentBase = {
   id: ClimateItemId,
+  name: ClimateName,
   deviceId: DeviceId,
   /** The value Home writes: a write target of the device. */
   valueId: ValueId,
@@ -81,6 +99,12 @@ export const ClimateEquipment = z
         /** Measured at or above this it is open (a flow path); at or below `closedMaxPercent` closed. */
         openMinPercent: z.int().min(5).max(100),
         closedMaxPercent: z.int().min(0).max(5),
+        /**
+         * From 2.57, a valve head Home only switches on and off (a relay with a thermal head). Its feedback is then the
+         * relay's own contact, never the valve: it counts as open once that has been on for `travelS`, and as closed
+         * once off for as long.
+         */
+        drive: z.strictObject({ by: z.literal('switch'), travelS: whole(RL.travelS) }).optional(),
       })
       .refine((v) => v.openMinPercent <= v.openPercent, 'counts as open at most where it opens'),
     z.strictObject({
@@ -89,6 +113,24 @@ export const ClimateEquipment = z
       minRunS: whole(L.minRunS),
       minOffS: whole(L.minOffS),
       maxStartsPerHour: whole(L.maxStartsPerHour),
+      /**
+       * From 2.57, what protects the source by itself with Home off, as the installer says: its high limit, no flow,
+       * condensation, frost. The box asks a check of each before real use.
+       */
+      protects: z
+        .array(z.enum(['high_limit', 'no_flow', 'condensation', 'frost']))
+        .max(4)
+        .refine(unique, 'each once')
+        .optional(),
+    }),
+    /** From 2.57. A KNX heat/cool object (`heat_cool`), or a switch whose on means `coolingWhenOn`. */
+    z.strictObject({
+      ...equipmentBase,
+      role: z.literal('selector'),
+      write: z.discriminatedUnion('as', [
+        z.strictObject({ as: z.literal('heat_cool') }),
+        z.strictObject({ as: z.literal('switch'), coolingWhenOn: z.boolean() }),
+      ]),
     }),
     z.strictObject({ ...equipmentBase, role: z.literal('circulator'), runOnS: whole(L.runOnS) }),
     z.strictObject({ ...equipmentBase, role: z.literal('fan'), tolerancePercent: z.int().min(0).max(10) }),
@@ -98,14 +140,24 @@ export type ClimateEquipment = z.infer<typeof ClimateEquipment>;
 
 /* Circuits and zones ---------------------------------------------------------------------------------------------- */
 
-/** A circuit heats or cools, never both: a zone of the other mode waits instead of receiving the wrong water. */
-export const ClimateCircuit = z.strictObject({
-  id: ClimateItemId,
-  mode: z.enum(['heating', 'cooling']),
-  source: ClimateItemId,
-  circulator: ClimateItemId.nullable(),
-  maxValvesMoving: z.int().min(1).max(4),
-});
+/**
+ * A circuit heats, cools, or from 2.57 changes over between the two. At any moment it does one: a zone that wants the
+ * other waits instead of receiving the wrong water.
+ */
+export const ClimateCircuit = z
+  .strictObject({
+    id: ClimateItemId,
+    name: ClimateName,
+    mode: z.enum(['heating', 'cooling', 'changeover']),
+    source: ClimateItemId,
+    circulator: ClimateItemId.nullable(),
+    maxValvesMoving: z.int().min(1).max(4),
+    changeover: ClimateChangeover.optional(),
+    supply: ClimateSupplyWater.optional(),
+    /** Valves that must be measured open before the source starts, and below which it stops first. Left out: one. */
+    minOpenValves: whole(RL.minOpenValves).optional(),
+  })
+  .refine((c) => (c.mode === 'changeover') === (c.changeover !== undefined), 'how it changes over');
 export type ClimateCircuit = z.infer<typeof ClimateCircuit>;
 
 const ZoneHeating = z
@@ -118,6 +170,8 @@ const ZoneHeating = z
     frostC: range(L.frostC),
     /** The warmest fresh reading at or above this stops heating, protectively. */
     overheatC: range(L.overheatC),
+    /** From 2.57, the floor's own limit: at or above it on the zone's `surface` heating stops, protectively. */
+    maxSurfaceC: range(RL.maxSurfaceC).optional(),
   })
   .refine((h) => h.frostC + 1 <= h.comfortC - h.hysteresisC / 2, 'frost at least 1 °C below comfort')
   .refine((h) => h.overheatC >= h.comfortC + h.hysteresisC / 2 + 1, 'overheat at least 1 °C above comfort');
@@ -134,6 +188,7 @@ const ZoneCooling = z.strictObject({
 export const ClimateZone = z
   .strictObject({
     id: ClimateItemId,
+    name: ClimateName,
     temperatures: Values(L.temperaturesPerZone),
     humidity: ValueId.nullable(),
     /** The surface that can condense: a floor, a ceiling panel or the supply pipe. */
@@ -141,11 +196,16 @@ export const ClimateZone = z
     maxSpreadC: range(L.maxSpreadC),
     heating: ZoneHeating.nullable(),
     cooling: ZoneCooling.nullable(),
+    target: ClimateTarget.optional(),
   })
   .refine((zone) => zone.heating !== null || zone.cooling !== null, 'heats or cools')
   .refine(
     (zone) => zone.cooling === null || (zone.humidity !== null && zone.surface !== null),
     'cooling needs humidity and a surface for dew point protection',
+  )
+  .refine(
+    (zone) => zone.heating?.maxSurfaceC === undefined || zone.surface !== null,
+    'a floor limit needs its surface',
   )
   .refine(
     ({ heating: h, cooling: c }) =>
@@ -224,11 +284,6 @@ export const ClimateInterlock = z.strictObject({
 });
 export type ClimateInterlock = z.infer<typeof ClimateInterlock>;
 
-/** A wall-clock time in the home, `HH:MM`. */
-export const LocalTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
-/** An IANA time zone's name; the Home box checks it knows it (`bad_time_zone`). */
-export const TimeZoneName = z.string().regex(/^[A-Za-z][A-Za-z0-9_+/-]{0,63}$/);
-
 export const ClimateExercise = z.strictObject({
   everyDays: whole(L.exerciseEveryDays),
   at: LocalTime,
@@ -253,13 +308,24 @@ export const ClimateSettings = z.strictObject({
   sensorMaxAgeS: whole(L.sensorMaxAgeS),
   overrideHoldS: whole(L.overrideHoldS),
   commandsPerTick: whole(L.commandsPerTick),
+  /** From 2.57, a local outdoor sensor for frost and the changeover, whether or not the home has ventilation. */
+  outdoor: ValueId.optional(),
+  /** From 2.57, how far the energy manager may move set temperatures. Left out: not at all. */
+  energyOffset: ClimateEnergyOffset.optional(),
 });
 export type ClimateSettings = z.infer<typeof ClimateSettings>;
 
 /* Items of a draft ------------------------------------------------------------------------------------------------ */
 
 /** The sections of a climate setup: lists of items with ids, and single items. */
-export const CLIMATE_LIST_SECTIONS = ['equipment', 'circuit', 'zone', 'interlock'] as const;
+export const CLIMATE_LIST_SECTIONS = [
+  'equipment',
+  'circuit',
+  'zone',
+  'interlock',
+  'group',
+  'schedule',
+] as const;
 export const CLIMATE_SINGLE_SECTIONS = ['ventilation', 'exercise', 'alerts', 'settings'] as const;
 
 /** One item put into a climate draft: it replaces the item of the same section and id, or adds it. */
@@ -268,6 +334,8 @@ export const ClimateSetupItem = z.discriminatedUnion('section', [
   z.strictObject({ section: z.literal('circuit'), item: ClimateCircuit }),
   z.strictObject({ section: z.literal('zone'), item: ClimateZone }),
   z.strictObject({ section: z.literal('interlock'), item: ClimateInterlock }),
+  z.strictObject({ section: z.literal('group'), item: ClimateGroup }),
+  z.strictObject({ section: z.literal('schedule'), item: ClimateSchedule }),
   z.strictObject({ section: z.literal('ventilation'), item: ClimateVentilation }),
   z.strictObject({ section: z.literal('exercise'), item: ClimateExercise }),
   z.strictObject({ section: z.literal('alerts'), item: ClimateAlerts }),
@@ -288,6 +356,8 @@ export const CLIMATE_SECTION_MAX = {
   circuit: L.circuits,
   zone: L.zones,
   interlock: L.interlocks,
+  group: RL.groups,
+  schedule: RL.schedules,
 } as const satisfies Record<(typeof CLIMATE_LIST_SECTIONS)[number], number>;
 
 /* Status rows ----------------------------------------------------------------------------------------------------- */
@@ -318,6 +388,7 @@ export const ClimateEquipmentRow = z
     equipment: ClimateItemId,
     role: ClimateRole,
     status: z.enum(['idle', 'pending', 'confirmed', 'lost']),
+    /** A selector's target is whether it is told to cool. */
     target: z.union([z.boolean(), z.number().min(0).max(100)]).nullable(),
     protective: z.boolean(),
     override: z.strictObject({ by: z.enum(['person', 'hand']), until: Timestamp }).nullable(),
@@ -347,6 +418,11 @@ export const CLIMATE_REASONS = [
   'exercise_close',
   'ventilation_stage',
   'ventilation_frost',
+  // From 2.57: reasons are words an app may not know, so an older one says them as they come.
+  'changeover',
+  'mode_unknown',
+  'floor_limit',
+  'pipe_condensation',
 ] as const;
 export const ClimateReason = z.enum(CLIMATE_REASONS);
 export type ClimateReason = z.infer<typeof ClimateReason>;

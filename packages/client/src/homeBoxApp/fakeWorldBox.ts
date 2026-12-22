@@ -59,9 +59,12 @@ import {
   type SecureConnection,
 } from '@whombat/secure-channel';
 import { createFakeHomeBox } from '../homeBox/fake';
+import { createFakeAccess } from '../homeBox/fakeAccess';
+import { createFakeButtons, type FakeButtons } from '../homeBox/fakeButtons';
 import { createFakeCharger } from '../homeBox/fakeCharger';
 import { createFakeHomeDashboards } from '../homeBox/fakeDashboards';
 import { createFakeHomeEnergy } from '../homeBox/fakeEnergy';
+import { createFakeEnergySetup } from '../homeBox/fakeEnergySetup';
 import { createFakeHomeHealth } from '../homeBox/fakeHealth';
 import { createFakeMigration, type FakeMigration } from '../homeBox/fakeMigration';
 import { createFakeHomeModes } from '../homeBox/fakeModes';
@@ -72,6 +75,7 @@ import { decodeBase64 } from '../homeBox/v2/tunnel-pipe';
 import { createFakeAssistantChoices, fakeAssistantDevice } from './agentChoiceFake';
 import { createFakeAssistantHost, fakeAssistantHostStatus } from './assistantHostFake';
 import { createDemoAlarm, isAlarmCall } from './fakeAlarm';
+import { isAlarmLiveCall } from './fakeAlarmLive';
 import { createDemoAppSensors } from './fakeAppSensors';
 import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
 import { boxId, randomBytes } from './fakeBoxIds';
@@ -82,6 +86,7 @@ import { createFakeMoveAi } from './fakeMoveAi';
 import { createFakeMoveIn } from './fakeMoveIn';
 import { createFakeHomeNotify } from './fakeNotify';
 import { createFakeHomeRemoteHelp } from './fakeRemoteHelp';
+import { createDemoSafety, isSafetyCall } from './fakeSafety';
 import { createDemoSetup, isDemoSetupCall } from './fakeSetupCalls';
 import { createDemoWorkflows, isWorkflowCall } from './fakeWorkflows';
 import {
@@ -97,7 +102,7 @@ import {
   fakeWorldHomePeople,
   fakeWorldHomeWayOf,
 } from './fakeWorld';
-import type { FakeWorldHomeBox, FakeWorldHomeBoxOptions } from './fakeWorldBoxTypes';
+import type { AppSessionConn, FakeWorldHomeBox, FakeWorldHomeBoxOptions } from './fakeWorldBoxTypes';
 import { fakeWorldInviteJoins, fakeWorldOtherJoins } from './fakeWorldJoiners';
 import { newHomeHouseholdAnswer } from './fakeWorldNewHousehold';
 import { fakeWorldStreamPipe } from './fakeWorldStreamPipe';
@@ -125,19 +130,6 @@ export { fakeWorldHomeIdentity, fakeWorldLetters } from './fakeWorldIdentity';
 
 export type { FakeWorldHomeBox, FakeWorldHomeBoxOptions };
 
-interface AppSessionConn {
-  setupSession: symbol;
-  route: HomeRoute;
-  person: string;
-  way: string;
-  key: string;
-  channel: SecureConnection;
-  sendChain: Promise<void>;
-  liveSeq: number;
-  /** The app's language, from its hello. */
-  lang: 'en' | 'nl';
-}
-
 /** Starts the Home box over its record. */
 export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWorldHomeBox {
   const now = options.now ?? (() => new Date());
@@ -150,6 +142,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   const workflows = createDemoWorkflows(
     () => now().getTime(),
     (id) => home.people.find((p) => p.person === id),
+    { minor: HOME_API.minor },
   );
   const { ines, teo } = FAKE_WORLD_HOME_OTHERS;
   const present = (id: string) => home.people.some((p) => p.person === id);
@@ -158,6 +151,12 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     present,
     present(ines.person) ? { owner: ines.person, member: teo.person } : undefined,
   );
+  const safety = createDemoSafety({
+    now: () => now().getTime(),
+    people: () => home.people,
+    changed: () => live(() => true, { kind: 'changed', what: ['safety'] }),
+    empty: home.newHome,
+  });
   const cameras = createDemoCameras(
     () => now().getTime(),
     (id) => home.people.find((p) => p.person === id),
@@ -183,6 +182,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     owner: home.people.find((p) => p.role === 'owner')?.name ?? 'Owner',
     // A new home starts empty, and its lamps take a moment to say they switched, as a Zigbee bulb does.
     ...(home.newHome && { empty: true, controlTiming: { reportMs: 1500, stepMs: 700 } }),
+    ...(options.access && !home.newHome && { access: {} }),
   });
   const energy = createFakeHomeEnergy({ now, prices: home.newHome ? 'off' : 'contract' });
   const charger = createFakeCharger({
@@ -190,6 +190,18 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     setup: { confirmMs: 2_500 },
     here: !home.newHome,
     prices: energy.quarters,
+  });
+  const access = createFakeAccess({
+    now,
+    here: !home.newHome && options.access === true,
+    people: () => home.people,
+    home: made,
+    changed: () => live(() => true, { kind: 'changed', what: ['access'] }),
+  });
+  const energySetup = createFakeEnergySetup({
+    now,
+    here: !home.newHome,
+    priced: () => energy.quarters().length > 0,
   });
   const commit = (next: FakeWorldHome) => {
     home = FakeWorldHome.parse(next);
@@ -267,7 +279,13 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     made,
     () => controlPaused || moving?.migration().state === 'shadow',
     (message, allowed) => live((conn) => roleOf(conn.person) === 'owner' && allowed(conn.route), message),
-    { seeded: !home.newHome },
+    {
+      seeded: !home.newHome,
+      sources:
+        options.sources ??
+        (home.newHome ? {} : { connections: 'seeded', weather: { start: 'on' }, events: 'seeded' }),
+      personName: (id) => home.people.find((p) => p.person === id)?.name ?? null,
+    },
   );
   made.subscribeLive?.((message) => {
     if (message.kind === 'changed') live(() => true, { kind: 'changed', what: message.what });
@@ -298,6 +316,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     resetMaintenance: () => media.resetImport(),
     now,
     home: made.homeState,
+    buttons: () => buttons,
     owner: home.people.find((p) => p.role === 'owner')?.name ?? 'Owner',
     emit: (message) => live(() => true, message),
     person: (id) => home.people.find((p) => p.person === id)?.name ?? null,
@@ -314,6 +333,13 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     },
   });
 
+  const buttons: FakeButtons = createFakeButtons({
+    now,
+    home: made.homeState,
+    minor: HOME_API.minor,
+    emit: (message) => live(() => true, message),
+    rules,
+  });
   const media = createDemoMedia({
     now: () => now().toISOString(),
     role: (id) => home.people.find((p) => p.person === id)?.role,
@@ -382,6 +408,8 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     emit: (message) => live(() => true, message),
     link: () => home.ownLink === true,
     endpoints: setup.endpoints,
+    connections: setup.connections,
+    onvif: options.sources?.onvif,
     references: () => ({ rules, quick }),
     empty: home.newHome,
     connectors: options.connectors,
@@ -827,15 +855,10 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     if (!person?.ways.some((w) => w.way === who.way)) return { ok: false, error: { code: 'removed' } };
     if (isMediaCall(call))
       return { ok: true, output: media.answer(call, input, person.person, person.role, who.route) };
-    if (isWorkflowCall(call)) {
-      const refused = workflows.refusal(call, input, person.person, minor, who.lang);
-      if (refused) return { ok: false, error: refused };
-      return {
-        ok: true,
-        output: workflows.answer(call, input, person.person, person.role, who.route, who.lang),
-      };
-    }
-    if (isAlarmCall(call)) return { ok: true, output: alarm.answer(call, input, person, who.route) };
+    if (isWorkflowCall(call)) return workflows.reply(call, input, person, who, minor);
+    if (isAlarmCall(call) || isAlarmLiveCall(call))
+      return { ok: true, output: alarm.reply(call, input, { ...person, way: who.way }, who.route) };
+    if (isSafetyCall(call)) return { ok: true, output: safety.answer(call, input, person) };
     if (isCameraLiveCall(call))
       return {
         ok: true,
@@ -843,7 +866,8 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
       };
     if (isCameraCall(call))
       return { ok: true, output: cameras.answer(call, input, who, person.person, who.route) };
-    if (isDemoSetupCall(call)) return setup(call, input, person, who.route, workshop, minor);
+    if (isDemoSetupCall(call))
+      return setup(call, input, person, who.route, workshop, minor, who.setupSession);
     switch (call) {
       case 'assistant.host':
         return {
@@ -1114,9 +1138,22 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         if (sorted) return sorted;
         const ruled = rules.answer(call, input, { ...person, minor });
         if (ruled) return ruled;
+        const pushed = buttons.answer(call, input, { person: person.person, role: person.role });
+        if (pushed) return pushed;
+        const doored = access.answer(call, input, {
+          person: person.person,
+          name: person.name,
+          role: person.role,
+          route: who.route,
+        });
+        if (doored) return doored;
         const charged = charger.answer(call, input);
         if (charged?.ok && call === 'charger.set') live(() => true, { kind: 'changed', what: ['devices'] });
         if (charged) return charged;
+        const steered = energySetup.answer(call, input, who.route);
+        if (steered?.ok && steered.changed)
+          live(() => true, { kind: 'changed', what: ['settings', 'devices', 'rules'] });
+        if (steered) return steered;
         const energized = energy.answer(call, input);
         if (energized?.ok && call === 'energy.contract.set')
           live(() => true, { kind: 'changed', what: ['settings'] });

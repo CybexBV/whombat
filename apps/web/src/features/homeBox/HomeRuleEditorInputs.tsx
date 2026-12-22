@@ -15,6 +15,8 @@ import {
   type HomeTestForm,
   type HomeTestKey,
   type HomeWeekday,
+  homeButtonChoices,
+  homeButtonsSpoken,
   homeEditorChoices,
   homeFormProblemText,
   homeMediaChoices,
@@ -34,6 +36,8 @@ import {
   NO_LIGHT_OPTIONS,
 } from '@whombat/client/home-box';
 import {
+  useHomeAlarmPartitions,
+  useHomeButtons,
   useHomeMedia,
   useHomePeople,
   useHomeScenes,
@@ -90,7 +94,7 @@ export const RuleLighting = createContext<{ minor: number; lights: HomeLightOpti
 
 /**
  * What the editors offer: the Home box's devices by room, its scenes, from 2.8 its people, and from 2.35 the players and
- * screens Home lists to this person, with what each offers them now.
+ * screens Home lists to this person, with what each offers them now, and from 2.54 its buttons and every room.
  */
 export function useEditorChoices(): HomeEditorChoices | null {
   const r = useHomeRulesHere();
@@ -106,16 +110,36 @@ export function useEditorChoices(): HomeEditorChoices | null {
     connected: open !== null,
     enabled: !!r && homeMediaSpoken(r.minor),
   });
+  const buttons = useHomeButtons(r?.app ?? null, r?.minor, !!r?.may);
+  const alarm = useHomeAlarmPartitions(r?.app ?? null, r?.minor);
   const devices = r?.devices;
   const rooms = r?.rooms;
+  const spoken = homeButtonsSpoken(r?.minor);
   return useMemo(() => {
     if (!devices || !rooms) return null;
     const base = homeEditorChoices(devices, rooms, scenes.data ?? [], people.data?.people ?? []);
     if (places) base.places = places;
+    if (alarm) base.alarm = alarm;
+    if (spoken) {
+      base.allRooms = rooms;
+      if (!buttons.isError) base.buttons = buttons.data ? homeButtonChoices(buttons.data, rooms) : null;
+    }
     if (!media.rows) return base;
     const roomName = (id: string) => rooms.find((it) => it.id === id)?.name ?? null;
     return { ...base, media: homeMediaChoices(media.rows, media.groups, roomName) };
-  }, [devices, rooms, scenes.data, people.data, places, media.rows, media.groups]);
+  }, [
+    devices,
+    rooms,
+    scenes.data,
+    people.data,
+    places,
+    alarm,
+    media.rows,
+    media.groups,
+    spoken,
+    buttons.data,
+    buttons.isError,
+  ]);
 }
 
 /** The kinds each part offers on this Home box: 2.1's, and from 2.8 its mode, presence and messages. */

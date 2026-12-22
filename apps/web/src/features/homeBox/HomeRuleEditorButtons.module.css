@@ -1,0 +1,114 @@
+/* The button search and what goes off with a room: dialogs in the Home pages' own rows. */
+
+.dialog {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.text {
+  margin: 0;
+  color: var(--mut);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.heard,
+.list {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+}
+
+.listening {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin: 0;
+  color: var(--ink2);
+  font-size: 0.875rem;
+}
+
+.head {
+  margin: 0 0 4px;
+  color: var(--mut);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* A button's own page: each button with what it starts. */
+.button {
+  display: grid;
+  gap: 8px;
+  padding: 12px 20px 14px;
+  border-top: 1px solid var(--line);
+}
+
+.button ul {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.button li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 36px;
+  font-size: 0.875rem;
+}
+
+.button li a {
+  color: var(--ink);
+}
+
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+  color: var(--mut);
+  font-size: 0.8125rem;
+}
+
+.quietRow {
+  display: flex;
+  justify-content: center;
+}
+
+@media (max-width: 720px) {
+  .row :is(button:not([role="switch"]), a),
+  .tools button {
+    min-height: 44px;
+  }
+}

@@ -36,6 +36,7 @@ import { Segmented } from '../../../ui/Segmented';
 import { Sheet, SheetScrollView, useAfterSheet } from '../../../ui/sheet';
 import { Touchable } from '../../../ui/Touchable';
 import { UnderlineTabs } from '../../../ui/UnderlineTabs';
+import { EnergyChargerOffer } from '../EnergyChargerOffer';
 import { StepButton } from '../EnergyPeriod';
 import { HomeSmallButton } from '../parts';
 import {
@@ -61,6 +62,8 @@ const SIDE = 20;
 
 /** Where the sheet opens: by itself on what matters now, or on the plan with Cheapest already in mind. */
 export interface ChargerOpen {
+  /** Which of the home's chargers; the first one without it. */
+  device?: string;
   tab?: ChargerTab;
   choosing?: boolean;
 }
@@ -87,6 +90,10 @@ export function ChargerSheet({
       navigation.navigate('HomeDevice', { device, back, ...(scope ? { homeBox: scope.box } : {}) }),
     );
   };
+  const openSetup = (unit: string) => {
+    onClose();
+    after.later(() => scope && navigation.navigate('HomeEnergySetup', { box: scope.box, unit, back }));
+  };
   return (
     <Sheet
       visible={opened !== null}
@@ -97,7 +104,9 @@ export function ChargerSheet({
       maxHeight="94%"
       surface="sf"
     >
-      {opened ? <Inside place={place} opened={opened} onClose={onClose} onDevice={openDevice} /> : null}
+      {opened ? (
+        <Inside place={place} opened={opened} onClose={onClose} onDevice={openDevice} onSetUp={openSetup} />
+      ) : null}
     </Sheet>
   );
 }
@@ -131,18 +140,20 @@ function Inside({
   opened,
   onClose,
   onDevice,
+  onSetUp,
 }: {
   place: HomeChargerPlace;
   opened: ChargerOpen;
   onClose: () => void;
   onDevice: (device: string) => void;
+  onSetUp: (unit: string) => void;
 }) {
   const theme = useTheme();
   const { colors } = theme;
   const w = homeChargerWords(place.o.locale);
   // As tall on every tab, so the tabs don't jump away from the finger.
   const height = useWindowDimensions().height * 0.86;
-  const [device, setDevice] = useState<string | null>(null);
+  const [device, setDevice] = useState<string | null>(opened.device ?? null);
   const [picked, setPicked] = useState<ChargerTab | null>(opened.tab ?? null);
   const [choosing, setChoosing] = useState(opened.choosing === true);
   // What the sheet opened on stays, though the charger may move on meanwhile.
@@ -240,9 +251,23 @@ function Inside({
         >
           {tab === 'charge' ? <ThisCharge state={state} view={view} /> : null}
           {tab === 'plan' ? (
-            <Plan place={place} state={state} view={view} choosing={choosing} setChoosing={setChoosing} />
+            <Plan
+              place={place}
+              state={state}
+              view={view}
+              choosing={choosing}
+              setChoosing={setChoosing}
+              onSetUp={onSetUp}
+            />
           ) : null}
           {tab === 'history' ? <History place={place} state={state} /> : null}
+          {/* Without hours to plan there is no Plan tab, where why Home doesn't steer the charger stands otherwise. */}
+          {view.choice.blocked && !view.tabs.some((t) => t.tab === 'plan') ? (
+            <View>
+              <ChargerSmall text={view.choice.blocked} />
+              <EnergyChargerOffer charger={charger} o={place.o} onSetUp={onSetUp} />
+            </View>
+          ) : null}
         </View>
       </SheetScrollView>
       <ChargerRow
@@ -494,12 +519,14 @@ function Plan({
   view,
   choosing,
   setChoosing,
+  onSetUp,
 }: {
   place: HomeChargerPlace;
   state: HomeChargerState;
   view: ChargerView;
   choosing: boolean;
   setChoosing: (on: boolean) => void;
+  onSetUp: (unit: string) => void;
 }) {
   const { colors } = useTheme();
   const { locale } = place.o;
@@ -540,6 +567,7 @@ function Plan({
           </Text>
         ) : null}
         <ChargerChoiceNote wait={choosing ? null : choice.wait} error={state.error} />
+        <EnergyChargerOffer charger={charger} o={place.o} onSetUp={onSetUp} />
       </View>
       {editing ? (
         <View style={{ gap: 18 }}>

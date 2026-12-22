@@ -55,11 +55,12 @@ import {
   Webhook,
   X,
 } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useWebI18n } from '../../i18n/provider';
 import { useHomeBoxHere } from '../homeBoxApp/context';
+import { HomeEventsSetup } from '../homeBoxApp/HomeEventsSetup';
 import c from './HomeControls.module.css';
 import e from './HomeRuleEditor.module.css';
 import { useEditorChoices } from './HomeRuleEditorFields';
@@ -123,6 +124,7 @@ export function HomeWorkshopHelpers() {
       values={values}
       minor={last.current?.api.major === 2 ? last.current.api.minor : null}
       offline={here.state.phase !== 'open'}
+      setup={<HomeEventsSetup here={here} />}
       {...(r.o.timeZone ? { timeZone: r.o.timeZone } : {})}
     />
   );
@@ -137,6 +139,7 @@ export function HomeWorkshopHelpersPanel({
   timeZone,
   minor = null,
   offline = false,
+  setup = null,
 }: {
   app: HomeAppApi;
   /** The page's language tag, as it is (`en`, `nl`). */
@@ -149,6 +152,8 @@ export function HomeWorkshopHelpersPanel({
   minor?: number | null;
   /** The session is away now: nothing can be sent. */
   offline?: boolean;
+  /** What the owner sets up to start a routine (2.60), above who may hear it. */
+  setup?: ReactNode;
 }) {
   const h = useHomeWorkshopHelpers(app, {
     locale,
@@ -173,6 +178,7 @@ export function HomeWorkshopHelpersPanel({
       <Outcome h={h} />
       <Helpers h={h} />
       {h.imported ? <ImportedHelpers h={h} imported={h.imported} /> : null}
+      {setup}
       <Sources h={h} />
     </div>
   );

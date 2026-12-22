@@ -46,7 +46,7 @@ it('keeps alarm setup private and refuses impersonation, live operation and old 
   });
 });
 
-it('checks the alarm preview at save and uses the box clock for expiry, exit and lockout', async () => {
+it('checks the alarm preview at save and uses the box clock for expiry and exit, and locks nobody out for refused tries', async () => {
   let time = Date.UTC(2031, 3, 7);
   const { session: s } = createFakeHomeApp({
     migration: 'not_started',
@@ -114,10 +114,9 @@ it('checks the alarm preview at save and uses the box clock for expiry, exit and
   const unlock = async () =>
     s.call('alarm.access.release', { access: 'front_lock', revision: (await read()).revision });
   for (let i = 0; i < 3; i++) expect(await unlock()).toMatchObject({ why: 'not_granted' });
-  expect(await unlock()).toMatchObject({ why: 'locked_out' });
+  expect(await unlock()).toMatchObject({ why: 'not_granted' });
   expect((await read()).latches).toMatchObject([
     { kind: 'denied', items: [{ kind: 'access', id: 'front_lock' }] },
   ]);
-  time += 300000;
   expect((await read()).access[0]?.lockedUntil).toBeNull();
 });

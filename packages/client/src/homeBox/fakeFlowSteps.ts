@@ -220,7 +220,8 @@ export function preview(
   function guard(g: FlowIf, scope: Scope): boolean | null {
     switch (g.if) {
       case 'presence':
-        return null; // No consented presence in these examples.
+      case 'alarm':
+        return null; // No consented presence and no alarm in these examples.
       case 'mode':
         return g.is.includes('home') && !g.guests;
       case 'sun':

@@ -1,35 +1,47 @@
-import { homeSince } from '@whombat/client/home-box';
 import {
-  fillWords,
-  homeDiscoveryWords,
+  type KnxButtonStart,
   type KnxLightDraft,
   type KnxMappedLight,
   type KnxSetupReview,
   type KnxSetupStatus,
+  knxDevicesSupported,
   knxFeedbackText,
   knxSetupWords,
 } from '@whombat/client/home-box-app';
 import { useKnxSetup } from '@whombat/client/home-box-app/react';
-import { Check, CircleAlert, CircleCheck, Info, Plus, Radar, RefreshCw } from 'lucide-react';
+import { CircleAlert, CircleCheck, Info, Plus, RefreshCw } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef } from 'react';
 import { cx } from '../../components/cx';
-import { Input } from '../../components/Input';
 import { useWebI18n } from '../../i18n/provider';
-import { HomeBrandMark } from '../homeBox/HomeBrandMark';
 import hs from '../homeBox/Household.module.css';
 import { Button, Card, MoreButton, Notice, Tag } from '../homeBox/householdParts';
 import type { HomeBoxHere } from './context';
 import s from './HomeKnxSetup.module.css';
+import { HomeKnxDevices } from './HomeKnxSetupDevices';
 import { dataType, type KnxFields, LightEditor, ProjectButton, roomLabel } from './HomeKnxSetupEditor';
+import { KnxInterfaceCard } from './HomeKnxSetupInterface';
 
 interface Props {
   here: HomeBoxHere;
   discovery?: string | null | undefined;
+  /** A wall button heard elsewhere in the app: its form opens filled in. */
+  button?: KnxButtonStart | null | undefined;
   openDevice: (device: string) => void;
 }
 
+/** A box from 2.53 sets up any KNX device; one before it keeps the screen for lights. */
+export function HomeKnxSetup(props: Props) {
+  const { here } = props;
+  const version = here.state?.phase === 'open' ? here.state.api : here.version;
+  return knxDevicesSupported(version, here.role) ? (
+    <HomeKnxDevices {...props} />
+  ) : (
+    <HomeKnxLights {...props} />
+  );
+}
+
 /** A discovery points out a row. Only a press can start a scan, a review or a change. */
-export function HomeKnxSetup({ here, discovery, openDevice }: Props) {
+function HomeKnxLights({ here, discovery, openDevice }: Props) {
   const k = useKnxSetup(here);
   const { tag } = useWebI18n();
   const w = useMemo(() => knxSetupWords(tag), [tag]);
@@ -84,7 +96,7 @@ export function HomeKnxSetup({ here, discovery, openDevice }: Props) {
         ) : (
           <>
             <div className={s.panels}>
-              <Interface k={k} w={w} status={k.status} discovery={discovery} />
+              <KnxInterfaceCard k={k} w={w} status={k.status} discovery={discovery} />
               <Devices k={k} w={w} status={k.status} />
             </div>
             {k.draft && <LightEditor k={k} w={w} draft={k.draft} />}
@@ -97,99 +109,6 @@ export function HomeKnxSetup({ here, discovery, openDevice }: Props) {
           </>
         ))}
     </section>
-  );
-}
-
-function Interface({
-  k,
-  w,
-  status,
-  discovery,
-}: KnxFields & Pick<Props, 'discovery'> & { status: KnxSetupStatus }) {
-  const { tag } = useWebI18n();
-  const addressId = useId();
-  const active = (address: string) => address === status.interface && status.tunnel !== 'off';
-  return (
-    <Card
-      title={w.interface}
-      level={3}
-      extra={
-        <Button icon={RefreshCw} disabled={!!k.busy} onClick={() => void k.refresh()}>
-          {w.refresh}
-        </Button>
-      }
-    >
-      <div className={s.summary}>
-        <HomeBrandMark maker="knx" kind="interface" tile />
-        <div>
-          {status.interface && <div className={s.mono}>{status.interface}</div>}
-          <strong className={k.canMap ? s.connected : undefined}>{w.tunnel[status.tunnel]}</strong>
-        </div>
-      </div>
-      <p className={s.hint}>{w.interfaceHint}</p>
-      {!k.draft && (
-        <>
-          <div className={s.bar}>
-            <div>
-              {!!k.found.length && <h4 className={s.label}>{w.found}</h4>}
-              {k.lastScanAt && (
-                <time dateTime={k.lastScanAt} className={s.hint}>
-                  {fillWords(homeDiscoveryWords(tag).lastScan, {
-                    when: homeSince(k.lastScanAt, { locale: tag }),
-                  })}
-                </time>
-              )}
-            </div>
-            <Button icon={Radar} disabled={!!k.busy} onClick={() => void k.scan()}>
-              {w.scan}
-            </Button>
-          </div>
-          {k.found.map((item) => (
-            <div
-              className={cx(s.bar, s.gateway)}
-              key={item.id}
-              aria-current={item.id === discovery || undefined}
-            >
-              <div>
-                <strong>{item.name}</strong>
-                <div className={s.hint}>
-                  <span className={s.mono}>{item.address}</span>
-                  {item.model && ` · ${item.model}`}
-                </div>
-              </div>
-              <Button
-                icon={item.id === discovery ? Check : undefined}
-                label={`${w.reviewInterface} · ${item.name} · ${item.address}`}
-                disabled={!!k.busy || active(item.address)}
-                onClick={() => void k.previewInterface(item.id)}
-              >
-                {w.reviewInterface}
-              </Button>
-            </div>
-          ))}
-          <div className={s.manual}>
-            <label className={s.field} htmlFor={addressId}>
-              {w.address}
-              <Input
-                id={addressId}
-                value={k.address}
-                autoComplete="off"
-                spellCheck={false}
-                disabled={!!k.busy}
-                onChange={(event) => k.setAddress(event.currentTarget.value)}
-                invalid={k.notice === 'invalid_address'}
-              />
-            </label>
-            <Button
-              disabled={!!k.busy || !k.address.trim() || active(k.address.trim())}
-              onClick={() => void k.previewInterface()}
-            >
-              {w.reviewInterface}
-            </Button>
-          </div>
-        </>
-      )}
-    </Card>
   );
 }
 
@@ -207,7 +126,7 @@ function Devices({ k, w, status }: KnxFields & { status: KnxSetupStatus }) {
             {w.manual}
           </Button>
           <p className={s.hint}>{w.ets.privacy}</p>
-          <ProjectButton k={k} w={w} />
+          <ProjectButton k={k} label={w.ets.pick} />
           {k.projectProblem && (
             <p role="alert" className={s.problem}>
               {w.ets.problem[k.projectProblem]}

@@ -193,6 +193,7 @@ export const Animated = {
   },
   timing: stillAnimation,
   loop: stillAnimation,
+  View,
   createAnimatedComponent: <T>(component: T) => component,
 };
 

@@ -58,14 +58,23 @@
  * otherwise let a person save the flow switch as a valve position switch.
  */
 
+import { HOME_ACCESS_MINOR } from '../access-words.js';
 import { HISTORY_POINTS_MAX } from '../calls.js';
 import { MAKERS_BEFORE_2_8, UNITS_BEFORE_2_8 } from '../common.js';
 import type { HomeApiVersion } from '../version.js';
+import { withoutAccess } from './access-for-minor.js';
+import { runBefore259, withoutAlarmParts } from './alarm-for-minor.js';
+import { HOME_ALARM_LIVE_MINOR } from './alarm-model.js';
 import { HOME_ASSISTANT_CHOICE_MINOR } from './assistant-choice.js';
 import { HOME_BUILD_CANCEL_MINOR, HOME_CLIENT_CHECK_MINOR } from './builder.js';
+import { HOME_BUTTONS_MINOR } from './button-steps.js';
+import { liveWithoutButtonParts, withoutButtonParts } from './buttons-for-minor.js';
 import type { HomeCallName, HomeCallOutput } from './calls.js';
 import { HOME_CAMERA_LIVE_MINOR, withoutCameraLive } from './camera-live.js';
 import { HOME_CAMERAS_MINOR } from './cameras.js';
+import { HOME_SOURCES_SETUP_MINOR } from './connections-setup.js';
+import { HOME_CONNECTOR_ADDRESS_MINOR } from './connector-address.js';
+import { connectorsBeforeAddress, directoryBeforeAddress } from './connector-address-for-minor.js';
 import { HOME_CONNECTOR_REPAIR_MINOR } from './connector-repair.js';
 import { type Build, HOME_CONNECTOR_SETUP_MINOR, HOME_CONNECTORS_MINOR } from './connectors.js';
 import { DASHBOARD_PAGE_LIGHTS_MAX_2_15, HOME_DASHBOARD_LIGHTS_MINOR } from './dashboard-lights.js';
@@ -76,6 +85,7 @@ import {
   type DashboardsList,
   dashboardFitsBefore216,
   dashboardFitsWhole,
+  dashboardNeedsAccess,
   dashboardNeedsLayout,
   dashboardNeedsWidgets,
   dashboardPagesBefore216,
@@ -127,11 +137,14 @@ import {
   ruleWhenUses28,
 } from './rules.js';
 import { HOME_RUN_NOT_FOR_SCENES_MINOR } from './run-not-for-scenes.js';
+import { connectorsBeforeSources, directoryBeforeSources } from './sources-for-minor.js';
 import { HOME_TARGETS_MINOR } from './targets.js';
 import { withoutCameraSources } from './workshop-cameras.js';
 
 const CHANGED_212 = new Set<string>(CHANGED_WHAT_2_12);
 const CHANGED_213 = new Set<string>(CHANGED_WHAT_2_13);
+/** What 2.59 brought: an older reader takes a `changed` only with topics it knows. */
+const CHANGED_259: ReadonlySet<string> = new Set(['alarm', 'safety']);
 /** Dashboards, the AI move and rule checks all came with 2.14. */
 const HOME_2_14_MINOR = Math.min(HOME_DASHBOARDS_MINOR, HOME_MOVE_AI_MINOR, HOME_RULE_CHECKS_MINOR);
 /** The whole list, a page's lights with their level and the “All off” chip, and decide's outcomes came with 2.16. */
@@ -1097,6 +1110,21 @@ export function answerForMinor<N extends HomeCallName>(
   given: HomeCallOutput<N>,
   minor: number,
 ): HomeCallOutput<N> {
+  if (minor < HOME_BUTTONS_MINOR) given = withoutButtonParts(call, given);
+  if (minor < HOME_CONNECTOR_ADDRESS_MINOR) {
+    if (call === 'connectors.directory')
+      given = directoryBeforeAddress(given as HomeCallOutput<'connectors.directory'>) as HomeCallOutput<N>;
+    if (call === 'connectors')
+      given = connectorsBeforeAddress(given as HomeCallOutput<'connectors'>) as HomeCallOutput<N>;
+  }
+  if (minor < HOME_SOURCES_SETUP_MINOR) {
+    if (call === 'connectors.directory')
+      given = directoryBeforeSources(given as HomeCallOutput<'connectors.directory'>) as HomeCallOutput<N>;
+    if (call === 'connectors')
+      given = connectorsBeforeSources(given as HomeCallOutput<'connectors'>) as HomeCallOutput<N>;
+  }
+  if (minor < HOME_ACCESS_MINOR) given = withoutAccess(call, given);
+  if (minor < HOME_ALARM_LIVE_MINOR) given = withoutAlarmParts(call, given);
   if (call === 'energy.prices')
     return energyPricesForMinor(given as HomeCallOutput<'energy.prices'>, minor) as HomeCallOutput<N>;
   if (call === 'targets')
@@ -1253,6 +1281,8 @@ export function dashboardSaveRefusalForMinor(
   minor: number,
   homeBox: HomeApiVersion,
 ): HomeError | null {
+  if (minor < HOME_ACCESS_MINOR && dashboardNeedsAccess(stored))
+    return { code: 'unsupported_version', homeBox, whoMustUpdate: 'whombat' };
   if (minor < HOME_DASHBOARD_LAYOUT_MINOR && dashboardNeedsLayout(stored))
     return { code: 'unsupported_version', homeBox, whoMustUpdate: 'whombat' };
   if (minor < HOME_DASHBOARD_WIDGETS_MINOR && dashboardNeedsWidgets(stored))
@@ -1296,6 +1326,25 @@ function withoutOperation(error: HomeError): HomeError {
 
 /** A live message as an asker at `minor` of major 2 may hear it; null when it shouldn't hear it at all. */
 export function liveForMinor(message: HomeLiveMessage, minor: number): HomeLiveMessage | null {
+  if (minor < HOME_BUTTONS_MINOR) {
+    const older = liveWithoutButtonParts(message);
+    if (older === null) return null;
+    message = older;
+  }
+  if (minor < HOME_ACCESS_MINOR && message.kind === 'changed' && message.what.includes('access')) {
+    // Such an app reads a gate as a contact among the devices: that is what changed for it.
+    const what = [...new Set(message.what.map((w) => (w === 'access' ? ('devices' as const) : w)))];
+    message = { ...message, what };
+  }
+  if (minor < HOME_ALARM_LIVE_MINOR && message.kind === 'changed') {
+    const what = message.what.filter((w) => !CHANGED_259.has(w));
+    if (!what.length) return null;
+    if (what.length !== message.what.length) message = { ...message, what };
+  }
+  if (minor < HOME_ALARM_LIVE_MINOR && message.kind === 'rule_ran') {
+    const run = runBefore259(message.run as Json) as typeof message.run;
+    if (run !== message.run) message = { ...message, run };
+  }
   if (minor < HOME_LIGHTING_MINOR) message = liveWithoutLightingParts(message);
   if (minor < HOME_INCIDENT_ALERTS_MINOR) message = liveWithoutIncidentParts(message);
   if (minor < HOME_MOVE_AI_MINOR && message.kind === 'move_ai') return null;

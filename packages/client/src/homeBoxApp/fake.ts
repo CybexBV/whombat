@@ -11,6 +11,7 @@ import {
   AppSensorsInput,
   answerForMinor,
   type CameraLiveInput,
+  HOME_ACCESS_MINOR,
   HOME_API,
   HOME_APP_SENSORS_MINOR,
   HOME_ASSISTANT_HOST_MINOR,
@@ -47,11 +48,18 @@ import {
   WAYS,
 } from '@whombat/home-api/v2/examples';
 import { createFakeHomeBox, type FakeHomeBox } from '../homeBox/fake';
+import { createFakeAccess, type FakeAccess, type FakeAccessSetup, isAccessCall } from '../homeBox/fakeAccess';
+import { createFakeButtons, type FakeButtons } from '../homeBox/fakeButtons';
 import { createFakeCharger, type FakeChargerSetup } from '../homeBox/fakeCharger';
 import { createFakeDashboardHousehold } from '../homeBox/fakeDashboardHousehold';
 import { createFakeHomeDashboards, FAKE_EXTRA_LIGHTS } from '../homeBox/fakeDashboards';
 import { createFakeHomeEnergy } from '../homeBox/fakeEnergy';
 import type { FakePricePreset } from '../homeBox/fakeEnergyPrices';
+import {
+  createFakeEnergySetup,
+  type FakeEnergySetupSetup,
+  fakeEnergySteersCharger,
+} from '../homeBox/fakeEnergySetup';
 import { createFakeHomeHealth } from '../homeBox/fakeHealth';
 import {
   createFakeMigration,
@@ -70,6 +78,7 @@ import { createFakeAssistantChoices, fakeAssistantDevice } from './agentChoiceFa
 import { createFakeAssistantHost, fakeAssistantHostStatus } from './assistantHostFake';
 import type { HomeConnection, HomeConnectionState } from './connection';
 import { createDemoAlarm, isAlarmCall } from './fakeAlarm';
+import { isAlarmLiveCall } from './fakeAlarmLive';
 import { createDemoAppSensors } from './fakeAppSensors';
 import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
 import { createDemoCameras, isCameraCall, isCameraLiveCall } from './fakeCameras';
@@ -88,11 +97,21 @@ import {
   type FakeRoomPilot,
   type FakeRoomScenario,
 } from './fakeRoomPilot';
-import { createDemoSetup, isDemoSetupCall } from './fakeSetupCalls';
+import { createDemoSafety, isSafetyCall } from './fakeSafety';
+import { createDemoSetup, type FakeSourcesOptions, isDemoSetupCall } from './fakeSetupCalls';
 import { createDemoWorkflows, isWorkflowCall } from './fakeWorkflows';
 import { seedRoomPilotMemory } from './roomPilotMemory';
 import { createFakeWorkshop } from './workshopFake';
 
+export {
+  FAKE_ACCESS_STORIES,
+  FAKE_GARAGE,
+  FAKE_GATE,
+  FAKE_LOCK,
+  type FakeAccessSetup,
+  type FakeAccessStory,
+  fakeAccessSetup,
+} from '../homeBox/fakeAccess';
 /** The made-up dashboards' ids, for tests that open one. */
 export {
   FAKE_CHARGER_STORIES,
@@ -100,6 +119,13 @@ export {
   fakeChargerSetup,
 } from '../homeBox/fakeCharger';
 export { FAKE_DASHBOARD_IDS, FAKE_MANY_LIGHTS } from '../homeBox/fakeDashboards';
+export {
+  FAKE_ENERGY_RULE,
+  FAKE_ENERGY_SETUP_STORIES,
+  FAKE_ENERGY_UNITS,
+  type FakeEnergySetupSetup,
+  fakeEnergySetupSetup,
+} from '../homeBox/fakeEnergySetup';
 export { fakeHaFolderZip } from '../homeBox/fakeMigration';
 /** The Home box's side of each person's assistant choice (2.47), and their devices' sessions with it, for tests. */
 export { createFakeAssistantChoiceBox, createFakeAssistantChoices } from './agentChoiceFake';
@@ -109,7 +135,9 @@ export {
   FAKE_ASSISTANT_HOST_CODE,
   fakeAssistantHostStatus,
 } from './assistantHostFake';
+export { FAKE_ADDRESSES } from './fakeConnectorAddress';
 export { FAKE_TWO_CHANNEL_DASHBOARD, FAKE_TWO_CHANNEL_DASHBOARD_2_15 } from './fakeDashboardChannels';
+export { FAKE_CALENDARS } from './fakeEventsSetup';
 export { FAKE_MOVE_AI_SAFETY_NOW } from './fakeMoveAi';
 
 /** Who the made-up Home box sees: its owner Mara, its admin Ines, or its member Teo. */
@@ -154,6 +182,8 @@ export const FAKE_HOME_OWN_HOST = 'linden.whombat.app';
 
 export interface FakeHomeAppOptions {
   connectors?: FakeConnectorOptions;
+  /** Cameras, players, brokers, weather and triggers the owner set up in the app (2.60). */
+  sources?: FakeSourcesOptions;
   /** Start with Linden Lane's rooms and no devices, like the managed new-home fixture. */
   empty?: boolean;
   readonly assistantHost?: import('@whombat/home-api/v2').AssistantHostStatus;
@@ -180,6 +210,14 @@ export interface FakeHomeAppOptions {
   prices?: FakePricePreset;
   /** The car charger's story (Home API 2.52, `../homeBox/fakeCharger`): a car waiting for tonight's cheap hours. */
   charger?: FakeChargerSetup;
+  /** A gate, a garage door and a lock (Home API 2.55, `../homeBox/fakeAccess`), from a story; none by default. */
+  access?: FakeAccessSetup;
+  /** What Home may do with the energy (Home API 2.56, `../homeBox/fakeEnergySetup`): set up and on by default. */
+  energySetup?: FakeEnergySetupSetup;
+  /** A keypad, a remote and two plugs in the study (Home API 2.54, `../homeBox/fakeButtons`); none by default. */
+  buttons?: boolean;
+  /** How long until the study's remote is heard while someone looks for a button; null: it is never pushed. */
+  buttonHeardMs?: number | null;
   /** Health scenario override; omitted keeps the default Linden Lane fixture unchanged. */
   health?: FakeHomeHealthOption;
   /**
@@ -240,6 +278,8 @@ export interface FakeHomeApp {
   readonly home: FakeHomeBox;
   /** Its automations and scenes (Home API 2.1), to make Home Assistant stop answering in a test. */
   readonly rules: FakeHomeRules;
+  /** Its buttons (Home API 2.54), to push one in a test. */
+  readonly buttons: FakeButtons;
   /** The move from Home Assistant (Home API 2.4). */
   readonly migration: FakeMigration;
   /** The living room's pilot story, when one was asked for. */
@@ -257,6 +297,12 @@ export interface FakeHomeApp {
   emit(message: HomeLiveMessage): void;
   /** The car charger does something else from now on (Home API 2.52), and the apps are told. */
   tellCharger(setup: FakeChargerSetup): void;
+  /** Its gate, garage door and lock (Home API 2.55), for something that happens at the door itself. */
+  readonly access: FakeAccess;
+  /** Another story for what Home does with the energy (Home API 2.56), and the apps are told. */
+  tellEnergySetup(setup: FakeEnergySetupSetup): void;
+  /** Its safety sensors (Home API 2.59), to set one off. */
+  readonly safety: ReturnType<typeof createDemoSafety>;
   /** Remote help (Home API 2.7): support connects, works and leaves. */
   readonly remoteHelp: FakeHomeRemoteHelp['support'];
 }
@@ -325,6 +371,9 @@ function initialJoins(base: readonly JoinRow[], count: number | undefined): Join
   return rows;
 }
 
+/** This fake is one app session, so a draft of the setup calls has one owner. */
+const FAKE_SESSION = Symbol('fake session');
+
 /** A Home box shared by three people, from Home API 2's examples, seen by one of them. */
 export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp {
   const now = options.now ?? (() => new Date());
@@ -338,6 +387,8 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     now,
     owner: PEOPLE.mara.name,
     empty: options.empty,
+    ...(options.buttons && { buttons: true }),
+    ...(options.access && { access: options.access }),
     ...(many && { extraLights: FAKE_EXTRA_LIGHTS }),
   });
   const boxMinor = options.minor ?? (options.wholeDashboards ? 14 : HOME_API.minor);
@@ -354,14 +405,28 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         ? 'off'
         : (options.prices ?? (options.empty ? 'off' : 'contract')),
   });
-  const makeCharger = (setup?: FakeChargerSetup) =>
+  // A charger Home only gives advice about has no choice on its own card either.
+  let energyStory = options.energySetup;
+  let chargerStory = options.charger;
+  const makeCharger = () =>
     createFakeCharger({
       now,
-      setup,
+      setup:
+        fakeEnergySteersCharger(energyStory) || chargerStory?.blocked
+          ? chargerStory
+          : { ...chargerStory, blocked: 'not_linked' },
       here: options.energy !== 'none' && !options.empty,
       prices: energy.quarters,
     });
-  let charger = makeCharger(options.charger);
+  let charger = makeCharger();
+  const makeEnergySetup = (setup?: FakeEnergySetupSetup) =>
+    createFakeEnergySetup({
+      now,
+      setup,
+      here: options.energy !== 'none' && !options.empty,
+      priced: () => energy.quarters().length > 0,
+    });
+  let energySetup = makeEnergySetup(options.energySetup);
 
   // People, from the examples: Mara's own view, then everyone as the owner sees them.
   const examplePeople = CALL_EXAMPLES.people.output.people as unknown as PersonRow[];
@@ -461,7 +526,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
   const workflows = createDemoWorkflows(
     () => now().getTime(),
     (id) => people.find((p) => p.person === id),
-    { flowZones: waterFlowSpoken(reportedApi.minor) },
+    { flowZones: waterFlowSpoken(reportedApi.minor), minor: reportedApi.minor },
   );
   const alarm = createDemoAlarm(
     () => now().getTime(),
@@ -472,6 +537,12 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       member: PEOPLE.teo.person,
     },
   );
+  const alarmAsker = () => ({ person: youPerson, role: role(), way: youWays().find((w) => w.thisOne)?.way });
+  const safety = createDemoSafety({
+    now: () => now().getTime(),
+    people: () => people,
+    changed: () => emit({ kind: 'changed', what: ['safety'] }),
+  });
   const cameras = createDemoCameras(
     () => now().getTime(),
     (id) => people.find((p) => p.person === id),
@@ -497,12 +568,26 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
   // The move is made after the made-up home, which already speaks while the move sets itself up.
   let moving: FakeMigration | null = null;
   let controlPaused = startPaused;
+  const access = createFakeAccess({
+    now,
+    setup: options.access,
+    here: options.access !== undefined && !options.empty,
+    people: () => people,
+    paused: () => controlPaused,
+    home,
+    changed: () => emit({ kind: 'changed', what: ['access'] }),
+  });
   const setup = createDemoSetup(
     () => iso(now()),
     home,
     () => controlPaused || moving?.migration().state === 'shadow',
     emit,
-    { many: options.manyPushCandidates, seeded: !options.empty },
+    {
+      many: options.manyPushCandidates,
+      seeded: !options.empty,
+      sources: options.sources,
+      personName: (id) => people.find((p) => p.person === id)?.name ?? null,
+    },
   );
   home.subscribeLive?.((message) => {
     if (message.kind === 'control') {
@@ -576,6 +661,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
   // Phone messages (2.8): this person's phones and browsers, waiting while its own Link is off.
   const notify = createFakeHomeNotify({
     link: () => ownLink.on,
+    doors: options.access !== undefined && reportedApi.minor >= HOME_ACCESS_MINOR,
     now: () => now().getTime(),
     onChange: () => changed('notify'),
     onAnswer: (run) => rules.windowAnswered(run),
@@ -644,6 +730,8 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     emit,
     link: () => ownLink.on,
     endpoints: setup.endpoints,
+    connections: setup.connections,
+    onvif: options.sources?.onvif,
     references: () => ({ rules, quick }),
     connectors: options.connectors,
     empty: options.empty,
@@ -666,6 +754,9 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     resetMaintenance: () => media.resetImport(),
     now,
     home: home.homeState,
+    buttons: () => buttons,
+    mayOpen: (device, rule) => access.mayOpen(device, rule),
+    doorProblem: (step) => access.stepProblem(step),
     owner: PEOPLE.mara.name,
     emit,
     minor: reportedApi.minor,
@@ -681,6 +772,14 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       if (!answer.ok) throw { error: answer.error };
       return answer.output as never;
     },
+  });
+  const buttons: FakeButtons = createFakeButtons({
+    now,
+    home: home.homeState,
+    minor: reportedApi.minor,
+    emit,
+    rules,
+    ...(options.buttonHeardMs !== undefined && { heardMs: options.buttonHeardMs }),
   });
   const media = createDemoMedia({
     seedMediaScenes: options.seedMediaScenes ?? false,
@@ -1124,6 +1223,9 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         isMediaCall(call) ||
         isWorkflowCall(call) ||
         isAlarmCall(call) ||
+        isAlarmLiveCall(call) ||
+        isSafetyCall(call) ||
+        isAccessCall(call) ||
         isCameraCall(call) ||
         isCameraLiveCall(call) ||
         isEquipmentCall(call) ||
@@ -1134,6 +1236,8 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         call === 'energy.provider.set' ||
         call === 'charger' ||
         call.startsWith('charger.') ||
+        call === 'energy.now' ||
+        call.startsWith('energy.setup') ||
         call.startsWith('notify.') ||
         call.startsWith('presence') ||
         call === 'rules.flows' ||
@@ -1204,13 +1308,24 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         if (refused) refuse(refused);
         return homeAnswerOutput(
           call,
-          workflows.answer(call, parsed.data, youPerson, role(), route, options.lang),
+          workflows.answer(call, parsed.data, youPerson, role(), route, options.lang, reportedApi.minor),
         ) as HomeCallOutput<N>;
       }
       if (isAlarmCall(call))
+        return answerForMinor(
+          call,
+          homeAnswerOutput(call, alarm.answer(call, parsed.data, alarmAsker(), route)),
+          reportedApi.minor,
+        ) as HomeCallOutput<N>;
+      if (isAlarmLiveCall(call)) {
+        const told = homeAnswerOutput(call, alarm.answerLive(call, parsed.data, alarmAsker(), route));
+        if (spec.changes !== 'nothing') emit({ kind: 'changed', what: ['alarm'] });
+        return told as HomeCallOutput<N>;
+      }
+      if (isSafetyCall(call))
         return homeAnswerOutput(
           call,
-          alarm.answer(call, parsed.data, { person: youPerson, role: role() }, route),
+          safety.answer(call, parsed.data, { person: youPerson, role: role() }),
         ) as HomeCallOutput<N>;
       if (isCameraLiveCall(call))
         return homeAnswerOutput(
@@ -1231,7 +1346,15 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       if (isDemoSetupCall(call)) {
         const person = people.find((p) => p.person === youPerson);
         if (!person) return refuse({ code: 'removed' });
-        const result = await setup(call, parsed.data, person, route, workshop, reportedApi.minor);
+        const result = await setup(
+          call,
+          parsed.data,
+          person,
+          route,
+          workshop,
+          reportedApi.minor,
+          FAKE_SESSION,
+        );
         if (!result.ok) return refuse(result.error);
         return homeAnswerOutput(call, result.output) as HomeCallOutput<N>;
       }
@@ -1414,10 +1537,26 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         if (!out.ok) refuse(out.error);
         return (out as { output: unknown }).output as HomeCallOutput<N>;
       }
+      const pushed = buttons.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
+        person: youPerson,
+        role: role(),
+      });
+      if (pushed) return pushed.ok ? (pushed.output as HomeCallOutput<N>) : refuse(pushed.error);
       const healthy = health.answer(call, (parsed.data ?? {}) as Record<string, unknown>);
       if (healthy) return (await healthy) as HomeCallOutput<N>;
+      const doored = access.answer(call, parsed.data ?? {}, {
+        person: youPerson,
+        name: you().name,
+        role: role(),
+        // At home unless the story says otherwise: that is where a door is opened.
+        route: options.route ?? 'home_network',
+      });
+      if (doored) return doored.ok ? (doored.output as HomeCallOutput<N>) : refuse(doored.error);
       const charged = charger.answer(call, (parsed.data ?? {}) as Record<string, unknown>);
       if (charged?.ok && call === 'charger.set') emit({ kind: 'changed', what: ['devices'] });
+      const steered = energySetup.answer(call, (parsed.data ?? {}) as Record<string, unknown>, route);
+      if (steered?.ok && steered.changed) emit({ kind: 'changed', what: ['settings', 'devices', 'rules'] });
+      if (steered) return steered.ok ? (steered.output as HomeCallOutput<N>) : refuse(steered.error);
       if (charged) return charged.ok ? (charged.output as HomeCallOutput<N>) : refuse(charged.error);
       const energized = energy.answer(
         call,
@@ -1570,7 +1709,10 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     linked,
     home,
     rules,
+    buttons,
+    access,
     migration,
+    safety,
     roomPilot,
     household,
     setReachable(on) {
@@ -1588,7 +1730,14 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     },
     emit,
     tellCharger(setup) {
-      charger = makeCharger(setup);
+      chargerStory = setup;
+      charger = makeCharger();
+      emit({ kind: 'changed', what: ['devices', 'settings'] });
+    },
+    tellEnergySetup(setup) {
+      energyStory = setup;
+      energySetup = makeEnergySetup(setup);
+      charger = makeCharger();
       emit({ kind: 'changed', what: ['devices', 'settings'] });
     },
     remoteHelp: remoteHelp.support,

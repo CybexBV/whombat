@@ -1,6 +1,7 @@
 /** Native Settings and its local reviews over one signed-in, made-up Home box. */
 import { homeSetupWords } from '@whombat/client/home-box';
 import {
+  connectorAddressWords,
   connectorDirectoryWords,
   connectorManageWords,
   type DiscoveredDevice,
@@ -20,7 +21,7 @@ import {
   hueGuideWords,
   type TeachingPanel,
 } from '@whombat/client/home-box-app';
-import { createFakeHomeApp, type FakeHomePerson } from '@whombat/client/home-box-app/fake';
+import { createFakeHomeApp, FAKE_ADDRESSES, type FakeHomePerson } from '@whombat/client/home-box-app/fake';
 import type { ComponentProps, ReactNode } from 'react';
 import { AccessibilityInfo, AppState, type AppStateStatus } from 'react-native';
 import { act } from 'react-test-renderer';
@@ -150,7 +151,11 @@ async function back(screen: Screen) {
   await screen.settle();
 }
 
-const element = (here: HomeBoxHere, browser = vi.fn(async (_url: string) => ({ type: 'cancel' }))) => (
+const element = (
+  here: HomeBoxHere,
+  browser = vi.fn(async (_url: string) => ({ type: 'cancel' })),
+  props: Partial<ComponentProps<typeof HomeConnectorDirectory>> = {},
+) => (
   <HomeBoxHereProvider value={here}>
     <HomeWebHostProvider
       value={{
@@ -158,7 +163,7 @@ const element = (here: HomeBoxHere, browser = vi.fn(async (_url: string) => ({ t
         opener: { platform: 'ios', browser, system: vi.fn(), watch: vi.fn() },
       }}
     >
-      <HomeConnectorDirectory here={here} back="Settings" />
+      <HomeConnectorDirectory here={here} back="Settings" {...props} />
     </HomeWebHostProvider>
   </HomeBoxHereProvider>
 );
@@ -274,6 +279,58 @@ it('hands off just the hosted Connectors path after previewing the handoff', asy
   expect(browser).toHaveBeenCalledWith(`https://app.example.com/homebox/${here.box}/connectors`);
   expect(nav.dispatch).not.toHaveBeenCalled();
   expect(requested()).not.toContain('connectors.guide');
+});
+
+describe('adding by address on the phone', () => {
+  const aw = connectorAddressWords('en');
+  const mw = connectorManageWords('en');
+  const states = { 'c-motion-blinds': 'download', 'c-solaredge': 'download' } as const;
+  const field = (screen: Screen, label: string | RegExp) =>
+    screen.all('TextInput').find((n) => String(n.props.accessibilityLabel).match(label));
+  async function type(screen: Screen, label: string | RegExp, value: string) {
+    await until(screen, () => !!field(screen, label));
+    await act(async () => field(screen, label)?.props.onChangeText(value));
+  }
+  const ready = (screen: Screen, label: string) =>
+    until(screen, () => screen.buttons().some((b) => b.label === label && !b.disabled));
+
+  it('asks a connector’s key in its own steps, and comes back filled in after a wrong one', async () => {
+    const { screen } = await draw(fixture({ connectors: { address: { states } } }));
+    await search(screen, 'Motion Blinds');
+    await press(screen, 'Motion Blinds');
+    await press(screen, aw.add);
+    await press(screen, aw.before.next);
+    await type(screen, aw.where.address, FAKE_ADDRESSES.blindsOtherKey);
+    await press(screen, aw.where.look);
+    await ready(screen, aw.found.yesAdd);
+    await press(screen, aw.found.yesAdd);
+    const key = /Key from the Motion app/;
+    await until(screen, () => !!field(screen, key));
+    expect(field(screen, key)?.props.secureTextEntry).toBe(true);
+    await type(screen, key, '12ab-34cd-56ef78');
+    await press(screen, mw.add);
+    await until(screen, () => screen.texts().includes(mw.setupProblem.wrong_answer));
+    await press(screen, mw.again);
+    await until(screen, () => !!field(screen, aw.where.address));
+    expect(field(screen, aw.where.address)?.props.value).toBe(FAKE_ADDRESSES.blindsOtherKey);
+    await back(screen);
+    expect(field(screen, aw.where.address)).toBeUndefined();
+  });
+
+  it('opens the Link settings for the owner while the box can’t fetch the connector', async () => {
+    const { screen } = await draw();
+    await search(screen, 'SolarEdge');
+    await press(screen, 'SolarEdge inverter');
+    expect(screen.texts()).toContain(aw.note.link);
+    expect(screen.buttons().some((b) => b.label === aw.add)).toBe(false);
+    await press(screen, mw.settings);
+    expect(nav.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'HomeBoxSettings',
+        params: expect.objectContaining({ section: 'connections' }),
+      }),
+    );
+  });
 });
 
 describe('Teach Home on the phone', () => {
@@ -1111,4 +1168,17 @@ it('opens a grouped Shelly device and keeps network information behind an explic
   expect(screen.texts()).toContain('Shelly');
   expect(requested()).not.toContain('control');
   expect(requested()).not.toContain('discovery.scan');
+});
+
+it('opens KNX setup on a wall button heard elsewhere, and leaves it closed after Back', async () => {
+  const { here } = fixture({ empty: false });
+  const screen = await renderOnPhone(
+    element(here, undefined, { addKnxButton: { address: '6/1/9', scene: 4 } }),
+  );
+  open.add(screen);
+  const typed = () => screen.all('TextInput').map((field) => field.props.value);
+  await until(screen, () => typed().includes('6/1/9'));
+  expect(typed()).toContain('Scene 4');
+  await back(screen);
+  expect(typed()).not.toContain('6/1/9');
 });

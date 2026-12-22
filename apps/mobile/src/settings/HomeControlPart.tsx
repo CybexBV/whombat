@@ -11,6 +11,7 @@ import { Switch, View } from 'react-native';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { useI18n } from '../i18n';
 import { ErrorLine } from '../managed/ui';
+import { useWaterPause } from '../screens/homeBox/HomeWaterPause';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { tint } from '../ui/glanceColors';
@@ -57,6 +58,8 @@ export function ControlPart({
       onError: (error) => setProblem(homeBoxErrorText(error, { locale: rawLocale })),
     });
   };
+  // While real water runs, a pause first asks to stop it: it would hold back that stop too.
+  const water = useWaterPause(() => set(false));
   return (
     <View
       style={{
@@ -87,7 +90,7 @@ export function ControlPart({
         </View>
         <Switch
           value={on}
-          onValueChange={set}
+          onValueChange={(value) => (value ? set(true) : void water.ask())}
           disabled={!api || !reachable || pause.data === undefined}
           accessibilityLabel={view.label}
           accessibilityRole="switch"
@@ -96,6 +99,7 @@ export function ControlPart({
         />
       </View>
       <ErrorLine text={problem} />
+      {water.question}
     </View>
   );
 }

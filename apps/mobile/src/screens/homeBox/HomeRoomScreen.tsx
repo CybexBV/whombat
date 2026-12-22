@@ -32,6 +32,7 @@ import { Eye, Info } from '../../ui/icons';
 import { ThemedRefreshControl } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { HomePauseCard, useHomeControls } from './controls';
+import { RoomOffHere } from './HomeRuleEditorButtons';
 import { HandoverRoomLine } from './HouseholdHandover';
 import {
   HOME_SIDE,
@@ -145,6 +146,7 @@ export function HomeRoomScreen({ navigation, route }: Props) {
             }
           />
         ) : null}
+        <RoomOffHere room={route.params.room} roomName={view.name} />
         {note ? <HomeQuietLine icon={ctx.switching ? Info : Eye} text={note} /> : null}
       </>
     );

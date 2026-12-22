@@ -8,7 +8,9 @@
  *
  * From 2.40 a scene may also hold player steps: the scenes keep them here, and the made-up players (`sceneMedia`)
  * check, show and run them, so a press runs its values and then its steps, each within the scene's grant.
+ * From 2.54 a rule may start on a push (`./fakeButtons` pushes it and `pressed` runs it) and switch a room off.
  */
+
 import {
   type ControlInput,
   type ControlOutput,
@@ -19,6 +21,8 @@ import {
 } from '@whombat/home-api';
 import {
   answerForMinor,
+  type ButtonPress,
+  type ButtonRef,
   deviceOfValue,
   errorForMinor,
   flowRuleEditError,
@@ -35,7 +39,6 @@ import {
   type ReviewedHold,
   type RuleBody,
   type RuleDetail,
-  type RuleDo,
   RuleDraft,
   type RuleIf,
   type RuleRow,
@@ -50,7 +53,6 @@ import {
   type RuleWhen,
   RunSummary,
   readCall,
-  roleMay,
   ruleEditableForMinor,
   ruleEditRefusal,
   type SceneMediaStep,
@@ -60,11 +62,12 @@ import {
   sceneEditRefusal,
   sceneMediaDraftRefusal,
   sceneMediaRunsFor,
-  type ValueTest,
 } from '@whombat/home-api/v2';
 import { ringRule } from '../homeBoxApp/fakeCameraEvents';
 import { WINDOW_ALERT, windowRule } from '../homeBoxApp/fakeIncidents';
 import type { FakeSceneMedia } from '../homeBoxApp/fakeMedia';
+import { homeAccessRefused, homeRuleOpens, type RuleAccessDo } from './accessRules';
+import { type FakeButtons, fakeStartsOn } from './fakeButtons';
 import { createDemoFlows } from './fakeFlows';
 import type { FakeHomeState } from './fakeHome';
 import { createDemoLighting, exampleDevices, exampleLight, exampleSource, landingRule } from './fakeLighting';
@@ -72,6 +75,16 @@ import { automationGroup, createDemoOperations } from './fakeOperations';
 import { fakeRoomCopy } from './fakeRoomCopy';
 import { fakeRoomReuse } from './fakeRoomReuse';
 import { id16, sceneSeeds, seeds } from './fakeRuleSeeds';
+import {
+  countedId,
+  type Pages,
+  type PersonNames,
+  type PlaceNames,
+  ruleSays,
+  sceneMediaSays,
+  sceneSays,
+} from './fakeRuleWords';
+import { HOME_PRICE_DEVICE, homePriceWay } from './rulePrice';
 
 type RuleDraftInput = HomeCallInput<'rules.draft'>;
 type SceneDraftInput = HomeCallInput<'scenes.draft'>;
@@ -98,6 +111,8 @@ export interface FakeHomeRules {
   importOperations(action: 'preview' | 'commit' | 'clear'): { operations?: ImportOperationCounts };
   /** A room's scene buttons, in the Home box's order. */
   roomScenes(room: string): { scene: string; name: string }[];
+  /** Someone pushed a button (2.54): each automation it starts runs its steps, whatever its conditions say. */
+  pressed(button: ButtonRef, press: ButtonPress): Promise<void>;
   /** Whether Home Assistant answers when an automation switches its version (tests and the demo turn it off). */
   setHaAnswers(on: boolean): void;
   /** The rules as they are now, for tests. */
@@ -127,6 +142,11 @@ export interface FakeHomeRulesOptions {
   home?: FakeHomeState;
   /** Sends one value as the made-up home's `control` does; throws its refusal (`{ code: 'paused' }` …). */
   control: (input: ControlInput) => Promise<ControlOutput>;
+  /** The home's buttons and what goes off with a room (2.54), made after the rules. Without it a draft checks neither. */
+  buttons?: () => FakeButtons;
+  /** Whether the owner let this automation open this gate (2.55). */
+  mayOpen?: (device: string, rule: string) => boolean;
+  doorProblem?: (step: RuleAccessDo) => 'device' | 'action' | null;
   emit?: (message: HomeLiveMessage) => void;
   /** The owner's name, who made the automations. */
   owner?: string;
@@ -152,17 +172,6 @@ export interface FakeHomeRulesOptions {
   sceneMedia?: () => FakeSceneMedia | undefined;
   /** Whether the seeded home also has two scenes with player steps, “Film night” and “Morning radio” (off by default). */
   seedMediaScenes?: boolean;
-}
-
-/** People's names, as a draft's sentence says them. */
-type PersonNames = (person: string) => string | null;
-
-const MODE_WORDS: Record<string, string> = { home: 'Home', away: 'Away', night: 'Night', holiday: 'Holiday' };
-
-function whoWords(who: string, people: PersonNames): string {
-  if (who === 'anyone') return 'someone';
-  if (who === 'everyone') return 'everyone';
-  return people(who) ?? 'someone';
 }
 
 const MIN = 60_000;
@@ -204,205 +213,6 @@ function wantedOf(control: string, value: boolean | number | string): Reading {
 }
 
 /* Drafts: checked as the Home box checks them, and said in one English sentence ----------------------------------- */
-
-type Pages = Map<string, DevicePage | null>;
-
-/** Ids of 16 letters a–z and 2–7 from a counter, as the Home box makes its own. */
-function countedId(prefix: string, word: string, n: number): string {
-  const letters = String(n)
-    .split('')
-    .map((d) => 'abcdefghij'[Number(d)])
-    .join('');
-  return id16(prefix, `${word.replace(/[^a-z]/gi, '').slice(0, 8)}${letters}`);
-}
-
-const lower = (name: string) => name.charAt(0).toLocaleLowerCase() + name.slice(1);
-
-/** How a draft's sentence names a value: its device, and its own name where the device has several. */
-function valueName(pages: Pages, id: string): string {
-  if (id === 'sun.elevation' || id === 'sun.azimuth') return 'the sun';
-  const device = id.slice(0, id.lastIndexOf('.'));
-  const page = pages.get(device);
-  const v = page?.values.find((x) => x.id === id);
-  if (!page) return id;
-  return v && v.name !== page.device.name && page.values.length > 1
-    ? `the ${lower(page.device.name)} ${lower(v.name)}`
-    : `the ${lower(page.device.name)}`;
-}
-
-function testWords(test: ValueTest, becomes: boolean): string {
-  switch (test.is) {
-    case 'above':
-      return `${becomes ? 'goes ' : 'is '}above ${test.than}`;
-    case 'below':
-      return `${becomes ? 'goes ' : 'is '}below ${test.than}`;
-    case 'on':
-      return `${becomes ? 'goes' : 'is'} ${test.on ? 'on' : 'off'}`;
-    case 'open':
-      return becomes ? (test.open ? 'opens' : 'closes') : `is ${test.open ? 'open' : 'closed'}`;
-    case 'present':
-      return test.present ? 'sees someone' : 'sees nobody';
-    case 'state':
-      return `${becomes ? 'becomes' : 'is'} ${test.states.join(' or ')}`;
-  }
-}
-
-const DAY_NAMES: Record<string, string> = {
-  mon: 'Mondays',
-  tue: 'Tuesdays',
-  wed: 'Wednesdays',
-  thu: 'Thursdays',
-  fri: 'Fridays',
-  sat: 'Saturdays',
-  sun: 'Sundays',
-};
-
-function daysWords(days: readonly string[] | undefined): string {
-  if (!days?.length) return '';
-  const set = [...days].sort();
-  if (set.join() === ['fri', 'mon', 'thu', 'tue', 'wed'].join()) return ' on weekdays';
-  if (set.join() === ['sat', 'sun'].join()) return ' at weekends';
-  return ` on ${days.map((d) => DAY_NAMES[d]).join(', ')}`;
-}
-
-function whenWords(w: RuleWhen, pages: Pages, people: PersonNames, steps: readonly RuleDo[]): string {
-  switch (w.on) {
-    case 'value': {
-      const minutes = w.for ? Math.round(w.for / 60) : 0;
-      return `when ${valueName(pages, w.value)} ${testWords(w.test, true)}${minutes ? ` for ${minutes} minutes` : ''}`;
-    }
-    case 'time':
-      return `at ${w.at}${daysWords(w.days)}`;
-    case 'sun': {
-      const at =
-        w.offset === 0
-          ? `at ${w.event}`
-          : `${Math.abs(w.offset)} minutes ${w.offset > 0 ? 'after' : 'before'} ${w.event}`;
-      return `${at}${daysWords(w.days)}`;
-    }
-    case 'every':
-      return `every ${w.minutes} minutes`;
-    case 'alert_answer': {
-      for (const d of steps)
-        if (d.do === 'notify' && d.incident?.key === w.incident) {
-          if (w.action === 'acknowledge') return `when someone acknowledges ‘${d.title}’`;
-          const action = d.incident.actions.find((a) => a.id === w.action);
-          if (action) return `when someone chooses ‘${action.label}’ for ‘${d.title}’`;
-        }
-      return 'when someone answers the alert';
-    }
-    case 'start':
-      return 'when the Home box starts';
-    case 'mode':
-      return `when the home switches to ${MODE_WORDS[w.to]}`;
-    case 'presence':
-      return w.who === 'everyone'
-        ? w.change === 'leaves'
-          ? 'when everyone has left'
-          : 'when everyone is home'
-        : `when ${whoWords(w.who, people)} ${w.change === 'arrives' ? 'arrives' : 'leaves'}`;
-  }
-}
-
-function ifWords(i: RuleIf, pages: Pages, people: PersonNames): string {
-  switch (i.if) {
-    case 'value':
-      return `${valueName(pages, i.value)} ${testWords(i.test, false)}`;
-    case 'time':
-      return `it’s between ${i.from} and ${i.to}${daysWords(i.days)}`;
-    case 'sun':
-      return `the sun is ${i.is}`;
-    case 'mode': {
-      const guests = i.guests === undefined ? '' : i.guests ? ' with guests' : ' with no guests';
-      return `the home is in ${i.is.map((m) => MODE_WORDS[m]).join(' or ')} mode${guests}`;
-    }
-    case 'presence':
-      return `${whoWords(i.who, people)} is ${i.is}`;
-    case 'any':
-      return i.of.map((x) => ifWords(x, pages, people)).join(' or ');
-  }
-}
-
-function setWords(s: { device: string; control: string; value: unknown }, pages: Pages): string {
-  const name = valueName(pages, `${s.device}.${s.control}`);
-  const page = pages.get(s.device);
-  const range = page?.values.find((v) => v.id === `${s.device}.${s.control}`)?.range;
-  if (typeof s.value === 'boolean')
-    return range?.kind === 'open'
-      ? `${name} ${s.value ? 'opens' : 'closes'}`
-      : `${name} goes ${s.value ? 'on' : 'off'}`;
-  if (typeof s.value === 'number') {
-    const unit = range?.kind === 'number' && range.unit ? ` ${range.unit}` : '';
-    return `${name} goes to ${s.value}${unit}`;
-  }
-  return `${name} goes to ${String(s.value)}`;
-}
-
-function stepsWords(
-  steps: readonly RuleDo[],
-  pages: Pages,
-  scenes: Map<string, SceneRow>,
-  people: PersonNames,
-): string {
-  const parts = steps.map((d): string => {
-    if (d.do === 'media') return `ask ${d.player} to ${d.act.kind.replaceAll('_', ' ')}`;
-    if (d.do === 'set') return setWords(d, pages);
-    if (d.do === 'scene') return `${scenes.get(d.scene)?.name ?? 'a scene'} is set`;
-    if (d.do === 'mode') return `the home switches to ${MODE_WORDS[d.to]}`;
-    if (d.do === 'notify') {
-      if (d.incident) {
-        const audience =
-          'everyone' in d.to
-            ? (d.incident.roles ?? (['owner', 'admin', 'member'] as const))
-                .filter((role) => roleMay(role, d.incident?.minRole ?? 'member'))
-                .join(', ')
-            : d.to.people.map((p) => people(p) ?? 'someone').join(' and ');
-        return `send ${d.urgent ? 'an urgent' : 'an'} alert to ${audience || 'no eligible recipients'} (‘${d.title}’)`;
-      }
-      const to =
-        'everyone' in d.to ? 'everyone' : d.to.people.map((p) => people(p) ?? 'someone').join(' and ');
-      return `${to} ${'everyone' in d.to || d.to.people.length > 1 ? 'get' : 'gets'} ${d.urgent ? 'an urgent' : 'a'} message: ‘${d.says.replace(/[.!?]+$/, '')}’`;
-    }
-    return d.seconds % 60 === 0 ? `it waits ${d.seconds / 60} minutes` : `it waits ${d.seconds} seconds`;
-  });
-  if (parts.length < 2) return parts[0] ?? '';
-  return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
-}
-
-const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
-
-/** A draft rule in one sentence, as the Home box writes it (in English here). */
-function ruleSays(
-  body: Extract<RuleBody, { kind: 'steps' }>,
-  pages: Pages,
-  scenes: Map<string, SceneRow>,
-  people: PersonNames,
-): string {
-  const steps = [...body.do, ...(body.until?.do ?? [])];
-  const when = body.when.map((w) => whenWords(w, pages, people, steps)).join(' or ');
-  const onlyIf = body.onlyIf.length
-    ? `, if ${body.onlyIf.map((i) => ifWords(i, pages, people)).join(' and ')}`
-    : '';
-  const until = body.until
-    ? `; ${whenWords(body.until.when, pages, people, steps)}, ${stepsWords(body.until.do, pages, scenes, people)}`
-    : '';
-  return sentence(`${when}${onlyIf}, ${stepsWords(body.do, pages, scenes, people)}${until}`).slice(0, 600);
-}
-
-/** A scene in one sentence: what it sets. */
-function sceneSays(sets: SceneDraftInput['sets'], pages: Pages): string {
-  const parts = sets.map((s) => setWords(s, pages));
-  const said =
-    parts.length < 2 ? (parts[0] ?? '') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
-  return sentence(said).slice(0, 600);
-}
-
-/** A scene's sentence with its player steps (2.40) after its values. */
-function sceneMediaSays(said: string, steps: number): string {
-  if (!steps) return said;
-  const tail = steps === 1 ? 'one player step' : `${steps} player steps`;
-  return (said ? `${said.replace(/\.$/, '')}, then ${tail}.` : sentence(tail)).slice(0, 600);
-}
 
 /** The seeded scenes with player steps, when a test or the demo asks for them. */
 function mediaSceneSeeds(): {
@@ -482,6 +292,10 @@ function peopleOfBody(body: Extract<RuleBody, { kind: 'steps' }>): string[] {
 export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRules {
   const now = options.now;
   const personName: PersonNames = options.person ?? (() => null);
+  const places: PlaceNames = {
+    button: (ref) => options.buttons?.().nameOf(ref) ?? null,
+    room: (room) => options.home?.rooms.find((r) => r.id === room)?.name ?? null,
+  };
   const owner = options.owner ?? 'Mara Okafor';
   const iso = (ms: number) => new Date(now().getTime() + ms).toISOString();
   const emit = options.emit ?? (() => {});
@@ -557,7 +371,7 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
           because: seed.run.because,
           outcome,
           notMet: i === 0 ? (seed.run.notMet ?? null) : null,
-          sent: outcome === 'not_met' || outcome === 'paused' ? [] : sent,
+          sent: ['not_met', 'paused', 'rehearsal'].includes(outcome) ? [] : sent,
         } as RuleRun);
       }
     }
@@ -684,6 +498,7 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
     seeded,
     now: () => iso(0),
     scene: (id) => scenes.get(id),
+    roomOff: (room, what) => options.buttons?.().goesOff(room, what) ?? [],
     subject(of) {
       const flow = flows.subject(of);
       if (flow) return flow;
@@ -791,13 +606,17 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
     const body = input.body;
     // The made-up programs keep their settings; only the Home box's own words change them.
     if (body.kind !== 'steps') return refuse({ code: 'invalid_input', paths: ['body.kind'] });
+    const shut = homeAccessRefused(body, options.doorProblem);
+    if (shut) return refuse({ code: 'invalid_input', paths: [shut] });
     // The workshop examples have their own small equipment catalogue. All other
     // references must still pass the normal device-page checks, even on a mixed rule.
-    const pages = await readPages(devicesOfBody(body).filter((id) => !exampleDevices.has(id)));
+    const pages = await readPages(
+      devicesOfBody(body).filter((id) => !exampleDevices.has(id) && id !== HOME_PRICE_DEVICE),
+    );
     if (!(pages instanceof Map)) return refuse(pages);
     const values: string[] = [];
     const ifValues = (i: RuleIf): void => {
-      if (i.if === 'value') values.push(i.value);
+      if (i.if === 'value' && !homePriceWay(i.value)) values.push(i.value);
       else if (i.if === 'any') i.of.forEach(ifValues);
     };
     for (const w of [...body.when, ...(body.until ? [body.until.when] : [])])
@@ -809,6 +628,11 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
       const problem = checkValue(pages, v);
       if (problem) return refuse(problem);
     }
+    const buttons = options.buttons?.();
+    if (buttons)
+      for (const w of [...body.when, ...(body.until ? [body.until.when] : [])])
+        if (w.on === 'button' && !buttons.nameOf(w.button))
+          return refuse({ code: 'not_found', what: 'value' });
     if (options.person)
       for (const p of peopleOfBody(body))
         if (!options.person(p)) return refuse({ code: 'not_found', what: 'person' } as HomeError);
@@ -825,6 +649,11 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
         if (problem) return refuse(problem);
         sets.add(`${d.device}.${d.control}`);
         setDevices.add(d.device);
+      } else if (d.do === 'room_off') {
+        const off = buttons?.goesOff(d.room, d.what);
+        if (off === null) return refuse({ code: 'not_found', what: 'room' });
+        for (const x of off ?? []) sets.add(`${x.device}.${x.control}`);
+        sceneRooms.add(d.room);
       } else if (d.do === 'media') {
         const room = options.mediaRoom?.(d.player);
         if (room) sceneRooms.add(room);
@@ -849,7 +678,7 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
       draft,
       rule: input.rule ?? null,
       name: input.name,
-      says: ruleSays(body, pages, scenes, personName),
+      says: ruleSays(body, pages, scenes, personName, places),
       body,
       rooms: [...new Set([...roomsOf(pages, [...setDevices]), ...sceneRooms])],
       sets: [...sets],
@@ -978,7 +807,7 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
           id: (prefix) => countedId(prefix, 'copy', ++counted),
           describe: async (body) => {
             const pages = await readPages(devicesOfBody(body));
-            return pages instanceof Map ? ruleSays(body, pages, scenes, personName) : null;
+            return pages instanceof Map ? ruleSays(body, pages, scenes, personName, places) : null;
           },
           changed: copied,
         });
@@ -1171,6 +1000,10 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
           ? operations.check({ of: 'rule', rule: r.rule }, request.reviewed, request.together)
           : null;
         if (check && 'error' in check) return refuse(check.error);
+        // Opening a gate waits for its owner's own yes to this very automation (2.55).
+        const shut = on ? homeRuleOpens(r.body).find((d) => !options.mayOpen?.(d, r.rule)) : undefined;
+        if (shut)
+          return refuse({ code: 'not_controllable', value: `${shut}.state`, why: 'read_only' } as HomeError);
         if (on && group.some((x) => x.takesOver.length) && !haAnswers)
           return refuse({ code: 'home_assistant', problem: 'unreachable' } as HomeError);
         for (const other of group)
@@ -1318,8 +1151,66 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
     }
   };
 
+  /** One automation a push started: every value its steps set, a scene's and a room's too, and its run. */
+  const runPressed = async (r: RuleDetail, when: RuleWhen) => {
+    if (r.body.kind !== 'steps') return;
+    const sets = r.body.do.flatMap(
+      (d): { device: string; control: string; value: ControlInput['value'] }[] => {
+        if (d.do === 'set') return [{ device: d.device, control: d.control, value: d.value }];
+        if (d.do === 'scene') return scenes.get(d.scene)?.sets ?? [];
+        if (d.do === 'room_off')
+          return (options.buttons?.().goesOff(d.room, d.what) ?? []).map((x) => ({ ...x, value: false }));
+        return [];
+      },
+    );
+    const run = runId();
+    const sent = await Promise.all(
+      sets.map(async (s, n): Promise<RuleRun['sent'][number]> => {
+        const request = `${run.replace('_', '-')}-${n}`;
+        const base = {
+          device: s.device,
+          value: `${s.device}.${s.control}`,
+          wanted: wantedOf(s.control, s.value as boolean | number | string),
+          request,
+        };
+        try {
+          await options.control({ device: s.device, control: s.control, value: s.value, request });
+          return { ...base, state: 'confirmed', refused: null };
+        } catch {
+          return { ...base, state: 'refused', refused: 'unreachable' };
+        }
+      }),
+    );
+    const missed = sent.filter((s) => s.state === 'refused').length;
+    const ran: RuleRun = {
+      run,
+      at: iso(0),
+      because: { by: 'when', part: 'do', when, reading: null },
+      outcome: missed === 0 ? 'done' : missed === sent.length ? 'failed' : 'partly',
+      notMet: null,
+      sent,
+    };
+    const runs = [ran, ...(runsOf.get(r.rule) ?? [])];
+    runsOf.set(r.rule, runs);
+    const { sent: _sent, ...summary } = ran;
+    const current = rules.get(r.rule);
+    if (current)
+      rules.set(r.rule, {
+        ...current,
+        lastRun: summary,
+        runs: runs.slice(0, 5).map(({ sent: _s, ...rest }) => rest),
+      });
+    emit({ kind: 'rule_ran', rule: r.rule, run: summary } as HomeLiveMessage);
+  };
+
   const minor = options.minor ?? HOME_API.minor;
   return {
+    async pressed(button, press) {
+      for (const r of [...rules.values()]) {
+        const when = r.on ? fakeStartsOn(r.body, button, press) : null;
+        if (when) await runPressed(r, when);
+      }
+    },
     hasScene: (id) => {
       host();
       return scenes.has(id);
@@ -1465,7 +1356,7 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
         rules.set(rule, {
           rule,
           name,
-          says: ruleSays(body, new Map(), scenes, personName),
+          says: ruleSays(body, new Map(), scenes, personName, places),
           body,
           rooms,
           sets,

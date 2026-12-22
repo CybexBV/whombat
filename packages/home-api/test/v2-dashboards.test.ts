@@ -172,7 +172,7 @@ describe('Home API 2.14: dashboards', () => {
   });
 
   it('names a section of every kind and an icon of every meaning, each once', () => {
-    expect(DASHBOARD_SECTION_KINDS).toHaveLength(41);
+    expect(DASHBOARD_SECTION_KINDS).toHaveLength(42);
     expect(new Set(DASHBOARD_SECTION_KINDS).size).toBe(DASHBOARD_SECTION_KINDS.length);
     expect(DASHBOARD_ICONS).toHaveLength(56);
     expect(new Set(DASHBOARD_ICONS).size).toBe(DASHBOARD_ICONS.length);
