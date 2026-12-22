@@ -10,6 +10,7 @@
  * check, show and run them, so a press runs its values and then its steps, each within the scene's grant.
  * From 2.54 a rule may start on a push (`./fakeButtons` pushes it and `pressed` runs it) and switch a room off.
  */
+
 import {
   type ControlInput,
   type ControlOutput,
@@ -68,6 +69,7 @@ import {
 import { ringRule } from '../homeBoxApp/fakeCameraEvents';
 import { WINDOW_ALERT, windowRule } from '../homeBoxApp/fakeIncidents';
 import type { FakeSceneMedia } from '../homeBoxApp/fakeMedia';
+import { homeRuleOpens } from './accessRules';
 import { type FakeButtons, fakeStartsOn } from './fakeButtons';
 import { createDemoFlows } from './fakeFlows';
 import type { FakeHomeState } from './fakeHome';
@@ -135,6 +137,8 @@ export interface FakeHomeRulesOptions {
   control: (input: ControlInput) => Promise<ControlOutput>;
   /** The home's buttons and what goes off with a room (2.54), made after the rules. Without it a draft checks neither. */
   buttons?: () => FakeButtons;
+  /** Whether the owner let this automation open this gate (2.55). */
+  mayOpen?: (device: string, rule: string) => boolean;
   emit?: (message: HomeLiveMessage) => void;
   /** The owner's name, who made the automations. */
   owner?: string;
@@ -400,6 +404,7 @@ function stepsWords(
     if (d.do === 'room_off')
       return `the lights${d.what === 'lights' ? '' : ' and chosen devices'} in ${places.room(d.room) ?? 'a room'} go off`;
     if (d.do === 'alarm') return `the alarm of ${d.partition} turns on (${d.arm})`;
+    if (d.do === 'access') return `${pages.get(d.device)?.device.name ?? d.device} is asked to ${d.action}`;
     if (d.do === 'media') return `ask ${d.player} to ${d.act.kind.replaceAll('_', ' ')}`;
     if (d.do === 'set') return setWords(d, pages);
     if (d.do === 'scene') return `${scenes.get(d.scene)?.name ?? 'a scene'} is set`;
@@ -1245,6 +1250,10 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
           ? operations.check({ of: 'rule', rule: r.rule }, request.reviewed, request.together)
           : null;
         if (check && 'error' in check) return refuse(check.error);
+        // Opening a gate waits for its owner's own yes to this very automation (2.55).
+        const shut = on ? homeRuleOpens(r.body).find((d) => !options.mayOpen?.(d, r.rule)) : undefined;
+        if (shut)
+          return refuse({ code: 'not_controllable', value: `${shut}.state`, why: 'read_only' } as HomeError);
         if (on && group.some((x) => x.takesOver.length) && !haAnswers)
           return refuse({ code: 'home_assistant', problem: 'unreachable' } as HomeError);
         for (const other of group)

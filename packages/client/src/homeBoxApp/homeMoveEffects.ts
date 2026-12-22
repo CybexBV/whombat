@@ -24,6 +24,7 @@ import {
   type SceneRow,
   type ValueTest,
 } from '@whombat/home-api/v2';
+import { homeAccessRuleText } from '../homeBox/accessRules';
 import { homeAlarmRuleText } from '../homeBox/alarmRules';
 import { homePressText } from '../homeBox/buttons';
 import { formatHomeStateWord } from '../homeBox/format';
@@ -343,6 +344,8 @@ function ruleWords(names: HomeMoveEffectNames, o: HomeViewOptions, body: RuleBod
         });
       case 'alarm':
         return homeAlarmRuleText(x, o.locale);
+      case 'access':
+        return homeAccessRuleText(x, o.locale, names.device);
       case 'wait':
         return fill(w.wait, { time: time(x.seconds) });
       case 'mode':

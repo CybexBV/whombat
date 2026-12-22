@@ -13,6 +13,7 @@ import {
   type RuleWhen,
   type RunReading,
 } from '@whombat/home-api/v2';
+import { homeAccessRuleText } from '../homeBox/accessRules';
 import { homeAlarmRuleText } from '../homeBox/alarmRules';
 import { homePressText } from '../homeBox/buttons';
 import { formatHomeNumber, formatHomeReading, formatHomeStateWord } from '../homeBox/format';
@@ -303,6 +304,8 @@ export function homeWorkshopDoText(step: RuleDo, c: HomeWorkshopContext = {}): s
       });
     case 'alarm':
       return homeAlarmRuleText(step, c.locale);
+    case 'access':
+      return homeAccessRuleText(step, c.locale, (id) => (c.names ?? NO_RULE_NAMES).device(id));
     case 'wait':
       return fillWords(w.wait, { time: homeWorkshopDuration(step.seconds, c.locale) });
     case 'mode':

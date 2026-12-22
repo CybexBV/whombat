@@ -1208,6 +1208,8 @@ export function createFakeAccess(options: {
       show();
       options.changed?.();
     },
+    mayOpen: (device: string, rule: string) =>
+      doors.some((d) => d.device === device && d.automations.some((a) => a.rule === rule && a.holds)),
     /** Which device a value's device belongs to, for the made-up `control`. */
     ownerOf: (value: string) =>
       doors.find((d) => (accessParts(d.setup) as readonly string[]).includes(deviceOfValue(value)))?.device ??

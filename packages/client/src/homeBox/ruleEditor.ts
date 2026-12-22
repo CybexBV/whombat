@@ -27,6 +27,7 @@ import {
   homeRuleChoices,
 } from './ruleWorkshopChoices';
 
+export * from './accessRules';
 export * from './buttons';
 export * from './lightSteps';
 export * from './mediaSteps';

@@ -53,6 +53,8 @@ export const ACCESS_STATE_OLD_MS = 90_000;
 
 /** `calm`: closed or locked. `open`: anything else a person should see at a glance. Grey is only for unknown. */
 export type AccessTone = 'calm' | 'open' | 'bad' | 'unknown';
+/** `none`: a mark that says nothing about how the door stands. */
+export type AccessMarkTone = AccessTone | 'none';
 export type AccessIcon = 'gate' | 'garage' | 'lock' | 'lockOpen';
 
 export interface AccessLine {
@@ -211,7 +213,8 @@ function lineOf(
       : null,
     p.since && answer.clock === 'trusted' ? fillWords(w.since, { when: homeSince(p.since, c) }) : null,
   ].filter((x): x is string => x !== null);
-  return parts.length ? { text: parts.join(' · '), tone: p.door === 'open' ? 'warn' : 'plain' } : null;
+  if (parts.length) return { text: parts.join(' · '), tone: p.door === 'open' ? 'warn' : 'plain' };
+  return state === 'unknown' ? { text: w.why.unknown_state, tone: 'plain' } : null;
 }
 
 const holdLabel = (action: AccessAction, w: HomeAccessWords) =>
@@ -281,7 +284,10 @@ export function accessCard(
     moving: current && accessMoving(p),
     standing,
     buttons,
-    whys: [...new Set(buttons.flatMap((b) => (b.why ? [b.why] : [])))].filter((t) => t !== standing),
+    // What the small line or the standing already says isn't said twice.
+    whys: [...new Set(buttons.flatMap((b) => (b.why ? [b.why] : [])))].filter(
+      (t) => t !== standing && t !== line?.text && t !== `${line?.text}.`,
+    ),
     battery:
       p.battery === null
         ? null

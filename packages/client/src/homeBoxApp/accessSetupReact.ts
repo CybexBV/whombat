@@ -12,6 +12,7 @@ import type {
   HomeCallOutput,
 } from '@whombat/home-api/v2';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { AccessWindow } from '../homeBox/accessRules';
 import { newControlRequest } from '../homeBox/control';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { QUERY_ROOT } from '../query/keys';
@@ -34,6 +35,7 @@ import {
 } from './accessSetup';
 import { homeAccessWords } from './accessView';
 import { type HomeAppApi, homeAppErrorText } from './api';
+import { useHomeOperationReview } from './operationReviewReact';
 import { homeAppQueryKey } from './reactBase';
 
 const once = (failures: number, error: unknown) => !(error instanceof HomeBoxV2Error) && failures < 1;
@@ -282,7 +284,8 @@ export function useAccessRights(place: HomeAccessPlace, device: string, on = tru
           : accessPersonSet(...(input as Parameters<typeof accessPersonSet>)),
       );
       if (said.status === 'refused') {
-        setProblem(homeAccessWords(o.locale).rights.refused[said.why]);
+        const w = homeAccessWords(o.locale).rights.refused;
+        setProblem(w[said.why as keyof typeof w] ?? w.stale);
         await qc.invalidateQueries({ queryKey: RIGHTS_READS });
       } else qc.setQueryData(key, said);
       void qc.invalidateQueries({ queryKey: ACCESS_READS });
@@ -304,5 +307,64 @@ export function useAccessRights(place: HomeAccessPlace, device: string, on = tru
     person: (person: string, from: AccessFrom, days: AccessDays) =>
       void (rights && set(person, [rights, person, from, days])),
     screen: (screen: string, right: AccessScreenRight) => void set(screen, null, right),
+  };
+}
+
+/**
+ * Whether one automation may open a gate, for the owner on the automation's page. The yes is for the steps the owner
+ * can read there: it names the digest of that very review, so a change to the automation ends it.
+ */
+export function useAccessAllow(place: HomeAccessPlace, rule: string, device: string, on: boolean) {
+  const { app, o } = place;
+  const state = useAccessSetup(place, on);
+  const { review } = useHomeOperationReview(app, { of: 'rule', rule }, { enabled: on && place.owner });
+  const qc = useQueryClient();
+  const w = homeAccessWords(o.locale);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const row = state.answer?.points.find((p) => p.device === device) ?? null;
+  const digest = review.state === 'ready' ? review.review.digest : null;
+  const set = async (window: AccessWindow | null) => {
+    if (!app || !state.answer || !digest || busy) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      const said = await app.call('access.automation.set', {
+        revision: state.answer.revision,
+        device,
+        rule,
+        reviewed: digest,
+        window,
+      });
+      if (said.status === 'refused')
+        setProblem(
+          said.why === 'kind'
+            ? w.automation.notHere
+            : said.why === 'no_contact'
+              ? w.automation.noContact
+              : said.why === 'trigger'
+                ? w.automation.trigger
+                : said.why === 'route'
+                  ? w.setup.refused.route
+                  : said.why === 'window'
+                    ? w.automation.window
+                    : w.automation.failed,
+        );
+    } catch (e) {
+      setProblem(homeAppErrorText(e, o));
+    } finally {
+      setBusy(false);
+      void qc.invalidateQueries({ queryKey: SETUP_READS });
+      void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox', { call: 'rule' }] });
+    }
+  };
+  return {
+    row,
+    allowed: row?.automations.find((a) => a.rule === rule) ?? null,
+    /** The steps are read, so a yes can name them. */
+    ready: digest !== null && row !== null,
+    busy,
+    problem: problem ?? (state.wrongRoute ? w.setup.refused.route : null),
+    set: (window: AccessWindow | null) => void set(window),
   };
 }

@@ -31,6 +31,7 @@
  * (`room_off`). A button or room the Home box doesn't list any more stays in the form as it is and is a problem.
  * From 2.59 a rule may start on the alarm, look at it and turn it on (`alarm`, `alarmRules.ts`), never off.
  */
+
 import {
   type ControlValue,
   controlValueFits,
@@ -82,6 +83,7 @@ import {
   setOptionProblems,
   type ValueTest,
 } from '@whombat/home-api/v2';
+import { type HomeAccessStepForm, homeAccessStepSpoken } from './accessRules';
 import { type HomePressForm, homeButtonsSpoken, homeSamePress } from './buttons';
 import {
   type HomeLightOptions,
@@ -230,7 +232,9 @@ export type HomeDoForm =
   /** From 2.54: a room's lights off, and with `lights_and_devices` the devices let go off with it. */
   | HomeRoomOffForm
   /** From 2.59: the alarm on, in a mode its owner opened to automations. */
-  | { do: 'alarm'; partition: string | null; arm: AlarmMode | null };
+  | { do: 'alarm'; partition: string | null; arm: AlarmMode | null }
+  /** From 2.55: a gate, garage door or lock closed or locked, or a gate opened that its owner allowed. */
+  | HomeAccessStepForm;
 
 export interface HomeRoomOffForm {
   do: 'room_off';
@@ -284,6 +288,7 @@ export const HOME_DO_KINDS = [
   'notify',
   'mode',
   'media',
+  'access',
 ] as const satisfies readonly HomeDoForm['do'][];
 
 /** The kinds that came with 2.8: the home's mode, who is home, and phone messages. */
@@ -294,6 +299,8 @@ const KINDS_230: ReadonlySet<string> = new Set(['alert_answer']);
 const KINDS_235: ReadonlySet<string> = new Set(['media']);
 /** The kinds that came with 2.54: a start on a button, and a step that switches a room off. */
 const KINDS_254: ReadonlySet<string> = new Set(['button', 'room_off']);
+/** The kind that came with 2.55: a gate, garage door or lock. */
+const KINDS_255: ReadonlySet<string> = new Set(['access']);
 
 /** Whether a Home box speaking this minor of Home API 2 takes the 2.8 kinds. */
 export function homeRulesPeopleSpoken(minor: number | null | undefined): boolean {
@@ -320,7 +327,8 @@ export function homeRuleKinds(minor: number | null | undefined) {
         (homeRulesPeopleSpoken(minor) || !KINDS_28.has(k)) &&
         (homeIncidentAlertsSpoken(minor) || !KINDS_230.has(k)) &&
         (homeMediaSpoken(minor) || !KINDS_235.has(k)) &&
-        (homeButtonsSpoken(minor) || !KINDS_254.has(k)),
+        (homeButtonsSpoken(minor) || !KINDS_254.has(k)) &&
+        (homeAccessStepSpoken(minor) || !KINDS_255.has(k)),
     );
   return {
     when: keep(HOME_WHEN_KINDS),
@@ -429,6 +437,8 @@ export function homeBlankDo(kind: HomeDoForm['do']): HomeDoForm {
       return { do: 'room_off', room: null, what: 'lights' };
     case 'alarm':
       return { do: 'alarm', partition: null, arm: null };
+    case 'access':
+      return { do: 'access', device: null, action: null };
   }
 }
 
@@ -554,6 +564,8 @@ function doForm(d: RuleDo): HomeDoForm {
       return { do: 'room_off', room: d.room, what: d.what };
     case 'alarm':
       return { do: 'alarm', partition: d.partition, arm: d.arm };
+    case 'access':
+      return { do: 'access', device: d.device, action: d.action };
   }
 }
 
@@ -636,6 +648,8 @@ export type HomeFormWhy =
   | 'pick_partition'
   | 'pick_phase'
   | 'arms_from_presence'
+  /* From 2.55: a step on a gate, garage door or lock. */
+  | 'pick_door'
   /* From 2.35: a step on a media player or display. */
   | HomeMediaWhy;
 
@@ -1126,6 +1140,12 @@ function doInput(d: HomeDoForm, at: string, problems: HomeFormProblem[], ctx: Fo
       else if (partition && d.arm) return { do: 'alarm', partition, arm: d.arm };
       return null;
     }
+    case 'access':
+      if (ctx.minor !== undefined && ctx.minor !== null && !homeAccessStepSpoken(ctx.minor))
+        problems.push({ at, why: 'newer_home' });
+      else if (!d.device || !d.action) problems.push({ at, why: 'pick_door' });
+      else return { do: 'access', device: d.device, action: d.action };
+      return null;
   }
 }
 

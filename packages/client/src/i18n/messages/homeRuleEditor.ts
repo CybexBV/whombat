@@ -100,6 +100,7 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       mode: 'Set the home mode',
       media: 'Use a player or screen',
       alarm: 'Turn the alarm on',
+      access: 'Close or lock a door or gate',
     },
     mode: {
       home: 'Home',
@@ -381,6 +382,7 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       same_press: 'This start is here twice.',
       pick_room: 'Choose a room.',
       pick_partition: 'Choose a part of the alarm.',
+      pick_door: 'Choose a door or gate, and what to do with it.',
       pick_phase: 'Choose at least one.',
       arms_from_presence:
         'Who is home can’t turn the alarm on: a phone that is missing doesn’t mean an empty house. Send a reminder instead.',
@@ -593,6 +595,7 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       mode: 'De thuismodus zetten',
       media: 'Een speler of scherm gebruiken',
       alarm: 'Zet het alarm aan',
+      access: 'Een deur of poort sluiten of op slot doen',
     },
     mode: {
       home: 'Thuis',
@@ -876,6 +879,7 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       same_press: 'Deze start staat er twee keer.',
       pick_room: 'Kies een kamer.',
       pick_partition: 'Kies een deel van het alarm.',
+      pick_door: 'Kies een deur of poort, en wat ermee moet gebeuren.',
       pick_phase: 'Kies er minstens één.',
       arms_from_presence:
         'Wie er thuis is kan het alarm niet aanzetten: een telefoon die weg is betekent geen leeg huis. Stuur liever een herinnering.',

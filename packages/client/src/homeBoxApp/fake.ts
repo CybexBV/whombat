@@ -740,6 +740,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     now,
     home: home.homeState,
     buttons: () => buttons,
+    mayOpen: (device, rule) => access.mayOpen(device, rule),
     owner: PEOPLE.mara.name,
     emit,
     minor: reportedApi.minor,
