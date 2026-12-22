@@ -7,6 +7,7 @@
  */
 
 import { homeBoxWords } from '@whombat/client/home-box';
+import { useHomeRoom } from '@whombat/client/home-box/react';
 import {
   type HomeAppApi,
   homeAppApi,
@@ -340,6 +341,46 @@ describe('Home’s default dashboard for someone without a start, at 2.13', () =
       expect.objectContaining({ room: 'kitchen' }),
     );
     expect(calls.some((c) => c.call === 'control' || c.call === 'lights.off')).toBe(false);
+    await home.screen.unmount();
+  });
+
+  it('switches the one lamp of a room whose page it read, from its bulb; a room it never read opens', async () => {
+    const { here, calls } = hereFor('ready', 'owner');
+    const navigation = navigationStub();
+    /** The person looked at the bedroom before. */
+    const Seen = () => {
+      useHomeRoom(here.api, 'bedroom');
+      return null;
+    };
+    const drawn = await draw(
+      here,
+      <>
+        <Seen />
+        <HomeScreen
+          navigation={navigation as unknown as ComponentProps<typeof HomeScreen>['navigation']}
+          route={{ key: 'home', name: 'Home', params: { back: 'Chat' } }}
+        />
+      </>,
+    );
+    const home = { ...drawn, navigation };
+    const bulb = (room: string) => byId(home, `dash-room-lights-${room}`);
+    await home.until(() => bulb('bedroom')?.props.accessibilityRole === 'switch');
+    expect(bulb('bedroom')?.props.accessibilityState).toMatchObject({ checked: false });
+    await home.press(bulb('bedroom'));
+    await home.until(() => calls.some((c) => c.call === 'control'));
+    expect(calls.find((c) => c.call === 'control')?.input).toMatchObject({
+      device: 'bedroom-lamp',
+      value: true,
+    });
+    expect(navigation.push).not.toHaveBeenCalled();
+    // The living room has one lamp too, but nothing read it: no guess, and no read of its own either.
+    expect(bulb('living-room')?.props.accessibilityRole).toBe('button');
+    expect(calls.filter((c) => c.call === 'room').map((c) => c.input)).toEqual([{ room: 'bedroom' }]);
+    await home.press(bulb('living-room'));
+    expect(navigation.push).toHaveBeenLastCalledWith(
+      'HomeRoom',
+      expect.objectContaining({ room: 'living-room' }),
+    );
     await home.screen.unmount();
   });
 
