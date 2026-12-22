@@ -110,14 +110,16 @@ export function HomeHealthCard({
             target={{ kind: 'device', device: r.device }}
             className={cx(styles.lr, i === 0 && styles.first)}
           >
-            <div className={styles.tx}>
-              <b>{r.name}</b>
-              <small>{r.place}</small>
+            <div className={h.row}>
+              <div className={styles.tx}>
+                <b>{r.name}</b>
+                <small>{r.place}</small>
+              </div>
+              <span className={h.mark} data-home-health={r.state}>
+                <Icon icon={glyph(r.state)} size={13} />
+                {r.detail}
+              </span>
             </div>
-            <span className={h.mark} data-home-health={r.state}>
-              <Icon icon={glyph(r.state)} size={13} />
-              {r.detail}
-            </span>
             <Icon icon={ChevronRight} size={18} />
           </HomeLink>
         ))

@@ -13,6 +13,21 @@
   flex: none;
 }
 
+/* A row of the card: the name keeps a readable width, and its warning goes under it where the two don't fit beside. */
+.row {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  min-width: 0;
+}
+
+.row > :first-child {
+  flex: 1 1 9rem;
+  overflow-wrap: anywhere;
+}
+
 /* After a device's name on the same line. */
 .after {
   margin-left: 8px;
