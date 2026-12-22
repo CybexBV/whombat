@@ -23,6 +23,8 @@ export type DashParams = {
   HomeBoxDashboard: { box: string; dashboard: string; page?: string; back?: string };
   HomeBoxDashboardEdit: { box: string; dashboard: string; page?: string };
   HomeBoxChannels: { box: string; push?: boolean; back?: string };
+  /** What Home may do with the energy (Home API 2.56), opened at one unit with `unit`. */
+  HomeEnergySetup: { box: string; unit?: string; back?: string };
   /** Climate, water and charging (Home API 2.33): rehearsal only, on simulated equipment. */
   HomeBoxWorkflows: { box: string; kind?: 'climate' | 'water' | 'charging'; back?: string };
 };

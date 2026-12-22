@@ -47,6 +47,7 @@ import { SegmentedControl } from '../../components/SegmentedControl';
 import { Tabs } from '../../components/Tabs';
 import { HomeLink } from '../homeBox/homeParts';
 import { DashSlider } from '../homeDashboards/dashParts';
+import { ChargerOffer } from '../homeEnergy/ChargerOffer';
 import { Keys, PriceBars, StackBars } from './ChargerCharts';
 import { SceneCard, SceneWide } from './ChargerScene';
 import { ChargerTile, ChipOf, ChoiceNote, Facts, Lead, Modes } from './chargerParts';
@@ -54,6 +55,8 @@ import s from './HomeCharger.module.css';
 
 /** Where the modal opens: by itself on what matters now, or on the plan with Cheapest already in mind. */
 export interface ChargerOpen {
+  /** Which of the home's chargers; the first one without it. */
+  device?: string;
   tab?: ChargerTab;
   choosing?: boolean;
 }
@@ -93,7 +96,7 @@ function Inside({
 }) {
   const w = homeChargerWords(place.o.locale);
   const id = useId();
-  const [device, setDevice] = useState<string | null>(null);
+  const [device, setDevice] = useState<string | null>(opened.device ?? null);
   const [picked, setPicked] = useState<ChargerTab | null>(opened.tab ?? null);
   const [choosing, setChoosing] = useState(opened.choosing === true);
   // What the modal opened on stays, though the charger may move on meanwhile.
@@ -191,6 +194,15 @@ function Inside({
           ) : null}
           {tab === 'history' ? <History place={place} state={state} /> : null}
         </div>
+        {/* Without hours to plan there is no Plan tab, where why Home doesn't steer the charger stands otherwise. */}
+        {view.choice.blocked && !view.tabs.some((t) => t.tab === 'plan') ? (
+          <div className={s.panel}>
+            <section>
+              <p className={s.only}>{view.choice.blocked}</p>
+              <ChargerOffer charger={charger} o={place.o} />
+            </section>
+          </div>
+        ) : null}
       </div>
       {/* The page behind is another one: the modal goes with the click. */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the link inside is what someone presses */}
@@ -428,6 +440,7 @@ function Plan({
           <p className={s.says}>{chargerModeSays(charger, mode, place.o.locale)}</p>
         ) : null}
         <ChoiceNote wait={choosing ? null : choice.wait} error={state.error} />
+        <ChargerOffer charger={charger} o={place.o} />
       </section>
       {editing ? (
         <section>

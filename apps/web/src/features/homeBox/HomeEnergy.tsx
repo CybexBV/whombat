@@ -23,6 +23,8 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useHomeApi } from '../homeBoxApp/context';
 import { ChargerMore } from '../homeCharger/ChargerMore';
+import { HomeWeatherRow } from '../homeBoxApp/HomeConnectRows';
+import { EnergyNowCard } from '../homeEnergy/EnergyNowCard';
 import { EnergyEmpty, EnergyPeriodPart, useHomeEnergyHere } from './HomeEnergyPeriod';
 import { EquipmentReviewCard } from './HomeEquipmentReview';
 import { useHomeSectionNoteRules } from './HomeRules';
@@ -104,6 +106,8 @@ export function EnergyTab({ o, w }: { o: HomeViewOptions; w: Words }) {
   return (
     <>
       {!periods || e.victron ? <Tiles tiles={view.tiles} icons={{ sun: Sun }} /> : null}
+      <EnergyNowCard o={o} />
+      <HomeWeatherRow />
       {periods ? (
         <EnergyPeriodPart
           app={periods.app}

@@ -2,7 +2,7 @@
  * A shared Home box's addresses (docs/decisions/home.md): `/homebox/<key>` (Home from Home API 2.13, Rooms below it),
  * `/homebox/<key>/<tab>` (Rooms at `rooms` from 2.13), Routines and Activity (2.13), a room's and a device's page, an
  * automation's page (`automations/<rule>`), incident alerts, channels, workflows, Set up Compare, People, its settings and the owner's handover rehearsal
- * under them (`settings/handover`), the person's assistant for the home (`assistant`), optional help under Routines (`routines/help`, the saved routine at
+ * under them (`settings/handover`), what Home may do with the energy (`energy/setup`, from Home API 2.56), the person's assistant for the home (`assistant`), optional help under Routines (`routines/help`, the saved routine at
  * `routines/help/routine`, a new one at `routines/help/new`), the move from Home Assistant (`migrate`, where the old
  * `bring-in`, `dashboards/bring-in` and `automations/switch-over` lead), the wall screen (`wall`) and the dashboards
  * (`dashboards`, `dashboards/<id>` and its editor at `dashboards/<id>/edit`, from Home API 2.14). They sit beside the
@@ -19,6 +19,7 @@ import {
   HomeChannelSetupScreen,
   HomeConnectorsScreen,
   HomeDashboardsScreen,
+  HomeEnergySetupScreen,
   HomeHandoverScreen,
   HomeJoinScreen,
   HomeMigrateScreen,
@@ -197,6 +198,17 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
         : {},
     component: withScreens([HomeWorkflowsScreen], function HomeBoxWorkflowsRoute() {
       return <HomeWorkflowsScreen />;
+    }),
+  });
+
+  // What Home may do with the energy (2.56), opened at one unit from its own card; the page goes back below that.
+  const energySetup = createRoute({
+    getParentRoute: () => shell,
+    path: 'energy/setup',
+    validateSearch: (search: Record<string, unknown>): { unit?: string } =>
+      typeof search.unit === 'string' && /^eu_[a-z0-9]{12}$/.test(search.unit) ? { unit: search.unit } : {},
+    component: withScreens([HomeEnergySetupScreen], function HomeBoxEnergySetupRoute() {
+      return <HomeEnergySetupScreen />;
     }),
   });
 
@@ -381,6 +393,7 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     alert,
     handover,
     workflows,
+    energySetup,
     help,
     helpRoutine,
     helpNew,

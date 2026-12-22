@@ -26,6 +26,7 @@ import { useTheme } from '../../theme/theme';
 import { BatteryMedium, Car, Info, Plug, Sun } from '../../ui/icons';
 import { type HomeControls, HomeValueControlRow } from './controls';
 import { ChargerMore } from './dashboards/ChargerMore';
+import { EnergyNowCard } from './EnergyNowCard';
 import { EnergyEmptyCard, EnergyPeriodPart, useHomeEnergyEmpty, useHomeEnergyScope } from './EnergyPeriod';
 import { EquipmentReviewCard } from './EquipmentReview';
 import { HomeDayChart, HomeLegend, homeDayOf } from './HomeChart';
@@ -109,6 +110,7 @@ export function EnergyTab({
   return (
     <>
       {!periods || e.victron ? <HomeTiles tiles={view.tiles} icons={{ sun: Sun }} /> : null}
+      <EnergyNowCard o={o} back={w.section.backToHome} open={open} />
       {periods ? <EnergyPeriodPart app={periods.app} admin={periods.admin && !periods.prices} o={o} /> : null}
       {flowIds.length ? (
         <HomeCard>
