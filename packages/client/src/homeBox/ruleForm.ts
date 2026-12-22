@@ -263,6 +263,7 @@ export const HOME_WHEN_KINDS = [
   'start',
   'mode',
   'presence',
+  'alarm',
   'alert_answer',
 ] as const satisfies readonly HomeWhenForm['on'][];
 export const HOME_IF_KINDS = [
@@ -271,6 +272,7 @@ export const HOME_IF_KINDS = [
   'sun',
   'mode',
   'presence',
+  'alarm',
   'any',
 ] as const satisfies readonly HomeIfForm['if'][];
 export const HOME_IF_ONE_KINDS = [
@@ -279,6 +281,7 @@ export const HOME_IF_ONE_KINDS = [
   'sun',
   'mode',
   'presence',
+  'alarm',
 ] as const satisfies readonly HomeIfOneForm['if'][];
 export const HOME_DO_KINDS = [
   'set',
@@ -287,6 +290,7 @@ export const HOME_DO_KINDS = [
   'wait',
   'notify',
   'mode',
+  'alarm',
   'media',
   'access',
 ] as const satisfies readonly HomeDoForm['do'][];
@@ -301,6 +305,8 @@ const KINDS_235: ReadonlySet<string> = new Set(['media']);
 const KINDS_254: ReadonlySet<string> = new Set(['button', 'room_off']);
 /** The kind that came with 2.55: a gate, garage door or lock. */
 const KINDS_255: ReadonlySet<string> = new Set(['access']);
+/** The kind that came with 2.59: the alarm as a start, a condition and a step that turns it on. */
+const KINDS_259: ReadonlySet<string> = new Set(['alarm']);
 
 /** Whether a Home box speaking this minor of Home API 2 takes the 2.8 kinds. */
 export function homeRulesPeopleSpoken(minor: number | null | undefined): boolean {
@@ -328,7 +334,8 @@ export function homeRuleKinds(minor: number | null | undefined) {
         (homeIncidentAlertsSpoken(minor) || !KINDS_230.has(k)) &&
         (homeMediaSpoken(minor) || !KINDS_235.has(k)) &&
         (homeButtonsSpoken(minor) || !KINDS_254.has(k)) &&
-        (homeAccessStepSpoken(minor) || !KINDS_255.has(k)),
+        (homeAccessStepSpoken(minor) || !KINDS_255.has(k)) &&
+        ((minor ?? 0) >= HOME_ALARM_LIVE_MINOR || !KINDS_259.has(k)),
     );
   return {
     when: keep(HOME_WHEN_KINDS),

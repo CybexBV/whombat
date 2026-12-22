@@ -284,6 +284,15 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       kindWhen: 'The alarm changes',
       kindIf: 'How the alarm stands',
       kindDo: 'Turn the alarm on',
+      part: 'Part of the alarm',
+      pickPart: 'Choose a part',
+      gone: 'No longer in the alarm',
+      none: 'This home has no alarm yet.',
+      mode: 'Mode',
+      pickMode: 'Choose a mode',
+      armNote:
+        'Works only in modes the owner opened to automations in the alarm setup, and never from who is home. If a door is open the alarm stays off, and its people get a message.',
+      neverOff: 'No automation turns the alarm off.',
       when: {
         disarmed: 'The alarm turns off',
         exit: 'The alarm is being turned on',
@@ -675,6 +684,15 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       kindWhen: 'Het alarm verandert',
       kindIf: 'Hoe het alarm staat',
       kindDo: 'Zet het alarm aan',
+      part: 'Deel van het alarm',
+      pickPart: 'Kies een deel',
+      gone: 'Niet meer in het alarm',
+      none: 'Dit huis heeft nog geen alarm.',
+      mode: 'Stand',
+      pickMode: 'Kies een stand',
+      armNote:
+        'Werkt alleen in standen die de eigenaar in de alarminstellingen voor automatiseringen openzette, en nooit door wie er thuis is. Staat er een deur open, dan blijft het alarm uit en krijgen de mensen ervan bericht.',
+      neverOff: 'Geen enkele automatisering zet het alarm uit.',
       when: {
         disarmed: 'Het alarm gaat uit',
         exit: 'Het alarm wordt aangezet',

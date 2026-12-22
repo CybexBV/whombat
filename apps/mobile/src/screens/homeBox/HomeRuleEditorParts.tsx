@@ -59,6 +59,7 @@ import { PickerRow } from '../../ui/pickerRow';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
 import { AccessStepRows } from './access/AccessStep';
+import { AlarmIfRows, AlarmStepRows, AlarmWhenRows } from './HomeRuleEditorAlarm';
 import { ButtonRows, RoomOffRows } from './HomeRuleEditorButtons';
 import { RuleEventNote } from './HomeRuleEditorChoices';
 import {
@@ -369,6 +370,8 @@ export function WhenRows({
       return <AnswerRows when={when} onChange={onChange} w={w} />;
     case 'button':
       return <ButtonRows when={when} onChange={onChange} choices={choices} w={w} locale={locale} />;
+    case 'alarm':
+      return <AlarmWhenRows when={when} onChange={onChange} choices={choices} locale={locale} />;
   }
 }
 
@@ -565,6 +568,8 @@ export function IfOneRows({
           />
         </>
       );
+    case 'alarm':
+      return <AlarmIfRows cond={cond} onChange={onChange} choices={choices} locale={locale} />;
   }
 }
 
@@ -974,6 +979,8 @@ export function DoRows({
       return <RoomOffRows step={step} onChange={onChange} choices={choices} w={w} locale={locale} />;
     case 'access':
       return <AccessStepRows step={step} onChange={onChange} />;
+    case 'alarm':
+      return <AlarmStepRows step={step} onChange={onChange} choices={choices} locale={locale} />;
   }
 }
 

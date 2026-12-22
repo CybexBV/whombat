@@ -173,7 +173,7 @@ export function homeWorkshopWhenText(when: RuleWhen, c: HomeWorkshopContext = {}
     case 'time':
       return onDays(fillWords(w.at, { time: when.at }), when.days);
     case 'alarm':
-      return homeAlarmRuleText(when, c.locale);
+      return homeAlarmRuleText(when, c.locale, (id) => c.choices?.alarm?.find((p) => p.id === id)?.name);
     case 'sun': {
       if (when.offset === 0) return onDays(when.event === 'sunset' ? w.sunset : w.sunrise, when.days);
       const time = homeWorkshopDuration(Math.abs(when.offset) * 60, c.locale);
@@ -279,7 +279,7 @@ export function homeWorkshopIfText(cond: RuleIf, c: HomeWorkshopContext = {}): s
     case 'presence':
       return fillWords(cond.is === 'home' ? w.isHome : w.isAway, { who: whoText(cond.who, c) });
     case 'alarm':
-      return homeAlarmRuleText(cond, c.locale);
+      return homeAlarmRuleText(cond, c.locale, (id) => c.choices?.alarm?.find((p) => p.id === id)?.name);
     case 'any':
       return w.anyOf(cond.of.length);
   }
@@ -303,7 +303,7 @@ export function homeWorkshopDoText(step: RuleDo, c: HomeWorkshopContext = {}): s
         room: roomText(step.room, c),
       });
     case 'alarm':
-      return homeAlarmRuleText(step, c.locale);
+      return homeAlarmRuleText(step, c.locale, (id) => c.choices?.alarm?.find((p) => p.id === id)?.name);
     case 'access':
       return homeAccessRuleText(step, c.locale, (id) => (c.names ?? NO_RULE_NAMES).device(id));
     case 'wait':

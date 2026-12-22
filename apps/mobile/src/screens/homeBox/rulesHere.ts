@@ -32,6 +32,7 @@ import {
 } from '@whombat/client/home-box-app';
 import {
   homeAppQueryKey,
+  useHomeAlarmPartitions,
   useHomeMe as useHomeBoxMe,
   useHomeButtons,
   useHomeMedia,
@@ -134,6 +135,7 @@ export function useHomeEditorChoices(rules: HomeRulesHere | null): HomeEditorCho
     enabled: !!rules && homeMediaSpoken(rules.minor),
   });
   const buttons = useHomeButtons(rules?.app ?? null, rules?.minor, !!rules?.may);
+  const alarm = useHomeAlarmPartitions(rules?.app ?? null, rules?.minor);
   const spoken = homeButtonsSpoken(rules?.minor);
   const floors = overview.data?.floors;
   return useMemo(() => {
@@ -141,6 +143,7 @@ export function useHomeEditorChoices(rules: HomeRulesHere | null): HomeEditorCho
     const rooms = floors.flatMap((f) => f.rooms);
     const base = homeEditorChoices(devices.data, rooms, scenes.data ?? [], people.data?.people ?? []);
     if (places) base.places = places;
+    if (alarm) base.alarm = alarm;
     if (spoken) {
       base.allRooms = rooms;
       if (!buttons.isError) base.buttons = buttons.data ? homeButtonChoices(buttons.data, rooms) : null;
@@ -154,6 +157,7 @@ export function useHomeEditorChoices(rules: HomeRulesHere | null): HomeEditorCho
     scenes.data,
     people.data,
     places,
+    alarm,
     media.rows,
     media.groups,
     spoken,

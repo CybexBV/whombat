@@ -61,6 +61,7 @@ export type {
   SourceSettings,
 } from '@whombat/home-api';
 export { formatLetters, MAKERS, PAIR_LETTERS_LENGTH, snapToRange } from '@whombat/home-api';
+export * from './alarmRules';
 export * from './api';
 export * from './colour';
 export * from './control';

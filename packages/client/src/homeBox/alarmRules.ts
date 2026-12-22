@@ -4,7 +4,14 @@
  */
 
 import { formatLocaleList } from '@whombat/core/i18n';
-import type { RuleDo, RuleIf, RuleWhen } from '@whombat/home-api/v2';
+import {
+  ALARM_PHASES,
+  type AlarmMode,
+  type AlarmPhase,
+  type RuleDo,
+  type RuleIf,
+  type RuleWhen,
+} from '@whombat/home-api/v2';
 import { clientTree } from '../i18n/catalog';
 import { HOME_ALARM_WORDS } from '../i18n/messages/homeAlarm';
 import { HOME_ALARM_LIVE_WORDS } from '../i18n/messages/homeAlarmLive';
@@ -17,7 +24,7 @@ export type HomeAlarmPartitionName = (id: string) => string | null | undefined;
 
 const fill = (text: string, vars: Record<string, string>) =>
   text.replace(/\{(\w+)\}/g, (all, key: string) => vars[key] ?? all);
-const wordsOf = (locale?: string | null) => clientTree(locale, HOME_ALARM_LIVE_WORDS).rule;
+export const homeAlarmRuleWords = (locale?: string | null) => clientTree(locale, HOME_ALARM_LIVE_WORDS).rule;
 
 /** A start, a condition or a step on the alarm, as one short line. */
 export function homeAlarmRuleText(
@@ -25,7 +32,7 @@ export function homeAlarmRuleText(
   locale?: string | null,
   name?: HomeAlarmPartitionName,
 ): string {
-  const w = wordsOf(locale);
+  const w = homeAlarmRuleWords(locale);
   const of = name?.(part.partition) ?? part.partition;
   if ('on' in part) return fill(w.of, { what: w.when[part.to], name: of });
   if ('if' in part)
@@ -41,4 +48,22 @@ export function homeAlarmRuleText(
     what: fill(w.arm, { mode: clientTree(locale, HOME_ALARM_WORDS).modes[part.arm] }),
     name: of,
   });
+}
+
+/** The phases a start or a condition may name, in the order an evening goes, with their words. */
+export function homeAlarmRulePhases(
+  part: 'when' | 'is',
+  locale?: string | null,
+): { phase: AlarmPhase; label: string }[] {
+  const w = homeAlarmRuleWords(locale)[part];
+  return ALARM_PHASES.map((phase) => ({ phase, label: w[phase] }));
+}
+
+/** The modes a part of the alarm has, by name. */
+export function homeAlarmRuleModes(
+  modes: readonly AlarmMode[],
+  locale?: string | null,
+): { mode: AlarmMode; label: string }[] {
+  const w = clientTree(locale, HOME_ALARM_WORDS).modes;
+  return modes.map((mode) => ({ mode, label: w[mode] }));
 }

@@ -11,10 +11,12 @@ import type {
   AlarmCodesSetInput,
   AlarmEvidenceInput,
   AlarmLogOutput,
+  AlarmMode,
   AlarmPanicOutput,
   AlarmProof,
   AlarmProofInput,
   AlarmStatus,
+  AlarmStatusOutput,
   PasskeyAssertion,
 } from '@whombat/home-api/v2';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -24,6 +26,7 @@ import { canonicalAssertion, PasskeyCancelled, type PasskeyPlatform } from '../m
 import type { HomeAlarmAccess, HomeAlarmRequest } from './alarm';
 import {
   ALARM_LIVE_TERMS,
+  HOME_ALARM_LIVE_MINOR,
   type HomeAlarmStepNames,
   homeAlarmLiveWords,
   homeAlarmLogLines,
@@ -440,6 +443,34 @@ export function useHomeAlarmLog(
     more: query.hasNextPage ? () => void query.fetchNextPage() : null,
     readingMore: query.isFetchingNextPage,
   };
+}
+
+/** The alarm's parts an automation may name (2.59): empty without an alarm, null while they are read or can't be. */
+export function useHomeAlarmPartitions(
+  api: HomeAppApi | null,
+  minor: number | null | undefined,
+): readonly { id: string; name: string; modes: readonly AlarmMode[] }[] | null {
+  const spoken = (minor ?? 0) >= HOME_ALARM_LIVE_MINOR;
+  const query = useQuery({
+    queryKey: HOME_ALARM_KEY,
+    queryFn: async (): Promise<AlarmStatusOutput> => {
+      if (!api) throw unreachable();
+      return api.call('alarm', {});
+    },
+    enabled: api !== null && spoken,
+    retry,
+    staleTime: 30_000,
+  });
+  const data = query.data;
+  return useMemo(
+    () =>
+      data
+        ? data.status === 'alarm'
+          ? data.partitions.map((p) => ({ id: p.id, name: p.name, modes: p.modes }))
+          : []
+        : null,
+    [data],
+  );
 }
 
 /** Calls `onDone` once after `ms` of holding; letting go earlier starts over. */

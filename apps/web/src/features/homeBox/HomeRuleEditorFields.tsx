@@ -50,6 +50,7 @@ import { Icon } from '../../components/Icon';
 import { AccessStepFields } from '../homeAccess/AccessStep';
 import c from './HomeControls.module.css';
 import e from './HomeRuleEditor.module.css';
+import { AlarmIfFields, AlarmStepFields, AlarmWhenFields } from './HomeRuleEditorAlarm';
 import { ButtonFields, RoomOffFields } from './HomeRuleEditorButtons';
 import { RuleEventNote } from './HomeRuleEditorChoices';
 import {
@@ -289,6 +290,8 @@ export function WhenFields({
       return <AnswerFields when={when} onChange={onChange} w={w} />;
     case 'button':
       return <ButtonFields when={when} onChange={onChange} choices={choices} w={w} locale={locale} />;
+    case 'alarm':
+      return <AlarmWhenFields when={when} onChange={onChange} choices={choices} locale={locale} />;
   }
 }
 
@@ -458,6 +461,8 @@ export function IfOneFields({
           </EditorSelect>
         </>
       );
+    case 'alarm':
+      return <AlarmIfFields cond={cond} onChange={onChange} choices={choices} locale={locale} />;
   }
 }
 
@@ -785,6 +790,8 @@ export function DoFields({
       return <RoomOffFields step={step} onChange={onChange} choices={choices} w={w} locale={locale} />;
     case 'access':
       return <AccessStepFields step={step} onChange={onChange} />;
+    case 'alarm':
+      return <AlarmStepFields step={step} onChange={onChange} choices={choices} locale={locale} />;
   }
 }
 

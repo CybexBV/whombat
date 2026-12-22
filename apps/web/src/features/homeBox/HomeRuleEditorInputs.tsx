@@ -36,6 +36,7 @@ import {
   NO_LIGHT_OPTIONS,
 } from '@whombat/client/home-box';
 import {
+  useHomeAlarmPartitions,
   useHomeButtons,
   useHomeMedia,
   useHomePeople,
@@ -110,6 +111,7 @@ export function useEditorChoices(): HomeEditorChoices | null {
     enabled: !!r && homeMediaSpoken(r.minor),
   });
   const buttons = useHomeButtons(r?.app ?? null, r?.minor, !!r?.may);
+  const alarm = useHomeAlarmPartitions(r?.app ?? null, r?.minor);
   const devices = r?.devices;
   const rooms = r?.rooms;
   const spoken = homeButtonsSpoken(r?.minor);
@@ -117,6 +119,7 @@ export function useEditorChoices(): HomeEditorChoices | null {
     if (!devices || !rooms) return null;
     const base = homeEditorChoices(devices, rooms, scenes.data ?? [], people.data?.people ?? []);
     if (places) base.places = places;
+    if (alarm) base.alarm = alarm;
     if (spoken) {
       base.allRooms = rooms;
       if (!buttons.isError) base.buttons = buttons.data ? homeButtonChoices(buttons.data, rooms) : null;
@@ -130,6 +133,7 @@ export function useEditorChoices(): HomeEditorChoices | null {
     scenes.data,
     people.data,
     places,
+    alarm,
     media.rows,
     media.groups,
     spoken,
