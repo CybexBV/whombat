@@ -324,3 +324,55 @@ describe('What can start a routine', () => {
     expect(await screen.findByText(/^Received at/, {}, { timeout: 4000 })).toBeTruthy();
   });
 });
+
+describe('from the places that show it', () => {
+  it('lets a device say who is home, and leaves the yes to that person', async () => {
+    const { services, app, sent } = home();
+    const people = await app.session.call('people', {});
+    const other = people.people.find((p) => p.role !== 'owner');
+    if (!other) throw new Error('nobody else');
+    renderApp(`${path}/people`, services);
+    const part = within(await at(`[data-home-presence-setup="${other.person}"]`));
+    fireEvent.click(part.getByRole('button', { name: fillWords(e.presence.add, { name: other.name }) }));
+    fireEvent.change(part.getByLabelText(e.name), { target: { value: 'Hall keypad' } });
+    fireEvent.click(part.getByRole('button', { name: e.check }));
+    fireEvent.click(await part.findByRole('button', { name: e.save }));
+    fireEvent.click(await part.findByRole('button', { name: e.copied }));
+    expect(await part.findByText(fillWords(e.presence.pending, { name: other.name }))).toBeTruthy();
+    expect(sent('events.setup')).toContainEqual(
+      expect.objectContaining({
+        change: expect.objectContaining({ kind: 'presence.add', via: { by: 'webhook' } }),
+      }),
+    );
+  });
+
+  it.each([
+    ['owner', null, true],
+    ['admin', null, false],
+    ['owner', '2.59', false],
+  ] as const)('shows %s on %s the way to add a camera: %s', async (as, api, there) => {
+    localStorage.setItem('whombat:fixture-home-household', 'ready');
+    const { services, app, calls } = home(null, as, api);
+    calls.mockRestore();
+    const real = app.session.call.bind(app.session);
+    let asked = 0;
+    vi.spyOn(app.session, 'call').mockImplementation((async (name: string, input: unknown) => {
+      if (name !== 'cameras') return real(name as never, input as never);
+      asked++;
+      return { cameras: [], next: null };
+    }) as never);
+    renderApp(path, services);
+    if (there) {
+      const row = await at('[data-home-add-media="cameras"]');
+      expect(row.textContent).toContain(w.empty.cameras);
+      fireEvent.click(row);
+      const media = await screen.findByRole('button', { name: d.category.media });
+      await waitFor(() => expect(media.getAttribute('aria-pressed')).toBe('true'));
+    } else {
+      await at('[data-household-place="home"]');
+      await waitFor(() => expect(asked).toBeGreaterThan(0));
+      await new Promise((done) => setTimeout(done, 50));
+      expect(document.querySelector('[data-home-add-media]')).toBeNull();
+    }
+  });
+});
