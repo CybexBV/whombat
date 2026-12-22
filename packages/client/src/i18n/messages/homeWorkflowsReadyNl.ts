@@ -326,7 +326,7 @@ export const HOME_WORKFLOWS_READY_NL: TranslatedTree<typeof HOME_WORKFLOWS_READY
         opened: 'Open hem met de eigen app of knop, met een timer van één minuut',
         cut_off: 'Haal het netwerk eraf, niet de stroom',
         closed_itself: 'Ging hij vanzelf dicht?',
-        back: 'Sluit hem weer aan',
+        back: 'Sluit hem weer aan zodra hij dicht is. Home moet binnen een halve minuut horen dat hij dicht is, tenzij een meter of contact dat al meldde.',
       },
       power_returns: {
         opened: 'Open hem',

@@ -323,7 +323,7 @@ export const HOME_WORKFLOWS_READY_EN = {
         opened: 'Open it from its own app or button, with a timer of one minute',
         cut_off: 'Unplug its network, not its power',
         closed_itself: 'Did it close by itself?',
-        back: 'Connect it again',
+        back: 'Connect it again as soon as it closes. Home has to hear within half a minute that it’s shut, unless a meter or contact already said so.',
       },
       power_returns: {
         opened: 'Open it',
