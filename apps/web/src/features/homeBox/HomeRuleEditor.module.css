@@ -169,6 +169,11 @@
   gap: 4px;
 }
 
+/* Room for the seven side by side: where it isn't there, they go to a line of their own together. */
+.fields:has(> .days) {
+  flex-basis: 21rem;
+}
+
 .day {
   height: 1.875rem;
   min-width: 44px;
@@ -432,6 +437,20 @@
     flex-basis: 100%;
   }
 
+  /* The seven days share one line. */
+  .days {
+    display: grid;
+    flex: 1 1 100%;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 2px;
+    max-width: 26rem;
+  }
+
+  .days .day {
+    min-width: 0;
+    padding: 0;
+  }
+
   /* Each row's own buttons stay at its right, beside its kind and fields. */
   .partHead {
     display: grid;
@@ -522,7 +541,8 @@
     width: 44px;
   }
 
-  .check {
+  .check,
+  .nameField input {
     min-height: 44px;
   }
 }
