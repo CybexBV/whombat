@@ -326,7 +326,13 @@ export function createDemoAlarm(
         if (blockers.length)
           return refuse(
             'not_ready',
-            blockers.map((b) => (b.kind === 'zone' ? { kind: b.kind, id: b.id, problem: b.problem } : b)),
+            blockers.flatMap((b): AlarmRefusalItem[] =>
+              b.kind === 'zone'
+                ? [{ kind: b.kind, id: b.id, problem: b.problem }]
+                : b.kind === 'home'
+                  ? []
+                  : [b],
+            ),
           );
         const exit = part.delays[mode]?.exitS ?? 0;
         p.phase = exit ? 'exit' : 'armed';

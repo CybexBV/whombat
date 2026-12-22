@@ -126,6 +126,9 @@ function runGlyph(run: NonNullable<RuleRow['lastRun']>): DashRunGlyph {
       return 'alert';
     case 'button':
       return 'button';
+    // Someone's alarm changed: the bell it shares with alerts.
+    case 'alarm':
+      return 'alert';
   }
 }
 

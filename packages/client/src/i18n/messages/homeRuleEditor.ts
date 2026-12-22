@@ -79,6 +79,7 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       mode: 'The home mode changes',
       presence: 'Someone arrives or leaves',
       alert_answer: 'Someone answers an alert',
+      alarm: 'The alarm changes',
     },
     if: {
       value: 'A value',
@@ -86,6 +87,7 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       sun: 'The sun',
       mode: 'The home mode',
       presence: 'Someone is home or away',
+      alarm: 'How the alarm stands',
       any: 'Any of these',
       anySub: 'At least one of these must hold.',
     },
@@ -97,6 +99,7 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       notify: 'Send a message',
       mode: 'Set the home mode',
       media: 'Use a player or screen',
+      alarm: 'Turn the alarm on',
     },
     mode: {
       home: 'Home',
@@ -377,6 +380,10 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       scene_number: 'Fill in a number from 1 to 64.',
       same_press: 'This start is here twice.',
       pick_room: 'Choose a room.',
+      pick_partition: 'Choose a part of the alarm.',
+      pick_phase: 'Choose at least one.',
+      arms_from_presence:
+        'Who is home can’t turn the alarm on: a phone that is missing doesn’t mean an empty house. Send a reminder instead.',
     },
     preview: {
       title: 'How the Home box reads it',
@@ -565,6 +572,7 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       mode: 'De thuismodus verandert',
       presence: 'Iemand komt thuis of vertrekt',
       alert_answer: 'Iemand beantwoordt een melding',
+      alarm: 'Het alarm verandert',
     },
     if: {
       value: 'Een waarde',
@@ -572,6 +580,7 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       sun: 'De zon',
       mode: 'De thuismodus',
       presence: 'Iemand is thuis of weg',
+      alarm: 'Hoe het alarm staat',
       any: 'Een van deze',
       anySub: 'Minstens een hiervan moet kloppen.',
     },
@@ -583,6 +592,7 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       notify: 'Een bericht sturen',
       mode: 'De thuismodus zetten',
       media: 'Een speler of scherm gebruiken',
+      alarm: 'Zet het alarm aan',
     },
     mode: {
       home: 'Thuis',
@@ -865,6 +875,10 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       scene_number: 'Vul een nummer van 1 tot en met 64 in.',
       same_press: 'Deze start staat er twee keer.',
       pick_room: 'Kies een kamer.',
+      pick_partition: 'Kies een deel van het alarm.',
+      pick_phase: 'Kies er minstens één.',
+      arms_from_presence:
+        'Wie er thuis is kan het alarm niet aanzetten: een telefoon die weg is betekent geen leeg huis. Stuur liever een herinnering.',
     },
     preview: {
       title: 'Zo leest de Home-box hem',

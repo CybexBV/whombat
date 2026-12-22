@@ -79,7 +79,16 @@ export type HomeFlowGuardForm =
   | { if: 'rule'; cond: HomeIfForm }
   | { if: 'var'; var: string | null; is: 'above' | 'below' | 'equal'; than: number | null }
   | { if: 'waited'; wait: string | null; came: boolean };
-export type HomeFlowGuardKind = 'value' | 'time' | 'sun' | 'mode' | 'presence' | 'any' | 'var' | 'waited';
+export type HomeFlowGuardKind =
+  | 'value'
+  | 'time'
+  | 'sun'
+  | 'mode'
+  | 'presence'
+  | 'alarm'
+  | 'any'
+  | 'var'
+  | 'waited';
 
 /** What one call gives one input of its script; `none` leaves an optional one as the script has it. */
 export type HomeFlowArgForm =

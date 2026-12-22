@@ -29,6 +29,7 @@
  * From 2.40 a scene may hold player steps (`media`, `mediaScene.ts`), which its form keeps exactly, so no edit drops one.
  * From 2.54 a rule may start on a push on any button (`button`, `buttons.ts`) and a step may switch a room off
  * (`room_off`). A button or room the Home box doesn't list any more stays in the form as it is and is a problem.
+ * From 2.59 a rule may start on the alarm, look at it and turn it on (`alarm`, `alarmRules.ts`), never off.
  */
 import {
   type ControlValue,
@@ -39,6 +40,8 @@ import {
   type ValueRange,
 } from '@whombat/home-api';
 import {
+  type AlarmMode,
+  type AlarmPhase,
   alertAnswerProblems,
   ButtonPress,
   type ButtonRef,
@@ -46,6 +49,7 @@ import {
   CLOCK_DAY_START,
   EVENT_DEVICE,
   HELPER_DEVICE,
+  HOME_ALARM_LIVE_MINOR,
   HOME_RULES_PEOPLE_MINOR,
   type HomeCallInput,
   type HomeRole,
@@ -72,6 +76,7 @@ import {
   RuleDraftInput as RuleDraftSchema,
   type RuleIf,
   type RuleWhen,
+  ruleArmsFromPresence,
   SCENE_SETS_MAX,
   SceneDraftInput as SceneDraftSchema,
   type SceneRow,
@@ -191,6 +196,15 @@ export interface HomeEditorChoices {
   buttons?: HomeButtonChoices | null;
   /** From 2.54: every room, for a step that switches one off, also a room without devices. */
   allRooms?: readonly { id: string; name: string }[];
+  /** From 2.59: the alarm's partitions with their modes; null while it is read or there is none. */
+  alarm?: readonly HomeEditorPartition[] | null;
+}
+
+/** A partition of the alarm an automation may look at or turn on (2.59). */
+export interface HomeEditorPartition {
+  id: string;
+  name: string;
+  modes: readonly AlarmMode[];
 }
 
 /** Where a value is picked: a start reads it, a condition reads it, a step sets it. */
@@ -388,7 +402,9 @@ export type HomeWhenForm =
   /** From 2.30: an answer to one of the rule's own alerts, by the alert's key and the answer's id. */
   | { on: 'alert_answer'; incident: string | null; action: string | null }
   /** From 2.54: a push on a button. `replies` is kept from a rule brought in with it; no editor sets it. */
-  | { on: 'button'; button: ButtonRef | null; press: HomePressForm | null; replies?: true };
+  | { on: 'button'; button: ButtonRef | null; press: HomePressForm | null; replies?: true }
+  /** From 2.59: the alarm came into a phase. */
+  | { on: 'alarm'; partition: string | null; to: AlarmPhase };
 
 /** From 2.30: one of an alert's own answers besides “acknowledge”, and the least role that may give it. */
 export interface HomeIncidentActionForm {
@@ -424,7 +440,9 @@ export type HomeIfOneForm =
   | { if: 'sun'; is: 'up' | 'down' }
   /** `guests` null: either way. */
   | { if: 'mode'; is: HomePlaceMode[]; guests: boolean | null }
-  | { if: 'presence'; who: HomePresenceWho; is: 'home' | 'away' };
+  | { if: 'presence'; who: HomePresenceWho; is: 'home' | 'away' }
+  /** From 2.59: the alarm is in one of these phases. */
+  | { if: 'alarm'; partition: string | null; is: AlarmPhase[] };
 
 export type HomeIfForm = HomeIfOneForm | { if: 'any'; of: HomeIfOneForm[] };
 
@@ -460,7 +478,9 @@ export type HomeDoForm =
   /** From 2.35: one action on a local media player or display. */
   | HomeMediaStepForm
   /** From 2.54: a room's lights off, and with `lights_and_devices` the devices let go off with it. */
-  | HomeRoomOffForm;
+  | HomeRoomOffForm
+  /** From 2.59: the alarm on, in a mode its owner opened to automations. */
+  | { do: 'alarm'; partition: string | null; arm: AlarmMode | null };
 
 export interface HomeRoomOffForm {
   do: 'room_off';
@@ -614,6 +634,8 @@ export function homeBlankWhen(kind: HomeWhenForm['on'], form?: HomeRuleForm | nu
     }
     case 'button':
       return { on: 'button', button: null, press: null };
+    case 'alarm':
+      return { on: 'alarm', partition: null, to: 'triggered' };
   }
 }
 
@@ -629,6 +651,8 @@ export function homeBlankIfOne(kind: HomeIfOneForm['if']): HomeIfOneForm {
       return { if: 'mode', is: ['home'], guests: null };
     case 'presence':
       return { if: 'presence', who: 'anyone', is: 'home' };
+    case 'alarm':
+      return { if: 'alarm', partition: null, is: ['armed'] };
   }
 }
 
@@ -653,6 +677,8 @@ export function homeBlankDo(kind: HomeDoForm['do']): HomeDoForm {
       return homeBlankMediaStep();
     case 'room_off':
       return { do: 'room_off', room: null, what: 'lights' };
+    case 'alarm':
+      return { do: 'alarm', partition: null, arm: null };
   }
 }
 
@@ -703,6 +729,8 @@ function whenForm(w: RuleWhen): HomeWhenForm {
         press: { ...w.press },
         ...(w.replies ? { replies: true as const } : {}),
       };
+    case 'alarm':
+      return { on: 'alarm', partition: w.partition, to: w.to };
   }
 }
 
@@ -719,6 +747,8 @@ function ifOneForm(i: Exclude<RuleIf, { if: 'any' }>): HomeIfOneForm {
       return { if: 'mode', is: [...i.is], guests: i.guests ?? null };
     case 'presence':
       return { if: 'presence', who: i.who, is: i.is };
+    case 'alarm':
+      return { if: 'alarm', partition: i.partition, is: [...i.is] };
   }
 }
 
@@ -772,6 +802,8 @@ function doForm(d: RuleDo): HomeDoForm {
       return homeMediaStepFormOf(d);
     case 'room_off':
       return { do: 'room_off', room: d.room, what: d.what };
+    case 'alarm':
+      return { do: 'alarm', partition: d.partition, arm: d.arm };
   }
 }
 
@@ -850,6 +882,10 @@ export type HomeFormWhy =
   | 'scene_number'
   | 'same_press'
   | 'pick_room'
+  /* From 2.59: a part on the alarm. */
+  | 'pick_partition'
+  | 'pick_phase'
+  | 'arms_from_presence'
   /* From 2.35: a step on a media player or display. */
   | HomeMediaWhy;
 
@@ -897,6 +933,23 @@ const olderThanLighting = (ctx: FormContext) =>
 /** Whether the Home box is known to be older than 2.54, so it would refuse a button or a room-off step. */
 const olderThanButtons = (ctx: FormContext) =>
   ctx.minor !== undefined && ctx.minor !== null && !homeButtonsSpoken(ctx.minor);
+
+/** A partition the alarm has, or null with the problem said; without a list the Home box decides. */
+function partitionInput(
+  id: string | null,
+  at: string,
+  problems: HomeFormProblem[],
+  ctx: FormContext,
+): string | null {
+  if (ctx.minor !== undefined && ctx.minor !== null && ctx.minor < HOME_ALARM_LIVE_MINOR) {
+    problems.push({ at, why: 'newer_home' });
+    return null;
+  }
+  const parts = ctx.choices?.alarm;
+  if (id && (!parts || parts.some((p) => p.id === id))) return id;
+  problems.push({ at, why: 'pick_partition' });
+  return null;
+}
 
 function testInput(
   test: HomeTestForm | null,
@@ -1009,6 +1062,10 @@ function whenInput(
       return { on: 'alert_answer', incident: w.incident, action: w.action };
     case 'button':
       return buttonInput(w, at, problems, ctx);
+    case 'alarm': {
+      const partition = partitionInput(w.partition, at, problems, ctx);
+      return partition ? { on: 'alarm', partition, to: w.to } : null;
+    }
   }
 }
 
@@ -1086,6 +1143,14 @@ function ifOneInput(
     case 'presence': {
       const who = whoInput(i.who, at, problems, choices);
       return who ? { if: 'presence', who, is: i.is } : null;
+    }
+    case 'alarm': {
+      if (!i.is.length) {
+        problems.push({ at, why: 'pick_phase' });
+        return null;
+      }
+      const partition = partitionInput(i.partition, at, problems, ctx);
+      return partition ? { if: 'alarm', partition, is: [...new Set(i.is)] } : null;
     }
   }
 }
@@ -1304,6 +1369,13 @@ function doInput(d: HomeDoForm, at: string, problems: HomeFormProblem[], ctx: Fo
       }
       return { do: 'room_off', room: d.room, what: d.what };
     }
+    case 'alarm': {
+      const partition = partitionInput(d.partition, at, problems, ctx);
+      const modes = choices?.alarm?.find((p) => p.id === partition)?.modes;
+      if (partition && (!d.arm || (modes && !modes.includes(d.arm)))) problems.push({ at, why: 'pick_mode' });
+      else if (partition && d.arm) return { do: 'alarm', partition, arm: d.arm };
+      return null;
+    }
   }
 }
 
@@ -1418,6 +1490,18 @@ export function homeRuleInput(
   }
   if (problems.length) return { ok: false, problems };
   const body = { kind: 'steps' as const, when, onlyIf, do: steps, until };
+  // Nobody seen at home never means an empty home, so the alarm isn't turned on from it.
+  if (ruleArmsFromPresence(body))
+    return {
+      ok: false,
+      problems: steps
+        .flatMap((d, n) => (d.do === 'alarm' ? [{ at: `do.${n}`, why: 'arms_from_presence' as const }] : []))
+        .concat(
+          (until?.do ?? []).flatMap((d, n) =>
+            d.do === 'alarm' ? [{ at: `until.do.${n}`, why: 'arms_from_presence' as const }] : [],
+          ),
+        ),
+    };
   // A start on an answer hears only an answer one of the rule's own alerts offers (`when.1`, `until.when`).
   const unanswered = alertAnswerProblems(body);
   if (unanswered.length) return { ok: false, problems: unanswered.map((at) => ({ at, why: 'pick_answer' })) };

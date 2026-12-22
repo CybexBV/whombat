@@ -24,6 +24,7 @@ import {
   type SceneRow,
   type ValueTest,
 } from '@whombat/home-api/v2';
+import { homeAlarmRuleText } from '../homeBox/alarmRules';
 import { homePressText } from '../homeBox/buttons';
 import { formatHomeStateWord } from '../homeBox/format';
 import { homeSetOptionsText, homeTimeIfWords } from '../homeBox/lightSteps';
@@ -279,6 +280,8 @@ function ruleWords(names: HomeMoveEffectNames, o: HomeViewOptions, body: RuleBod
         const how = homePressText(x.press, homeRuleEditorWords(o.locale));
         return fill(x.replies ? w.buttonReplies : w.button, { button, how });
       }
+      case 'alarm':
+        return homeAlarmRuleText(x, o.locale);
     }
   };
   const cond = (x: RuleIf): string => {
@@ -306,6 +309,8 @@ function ruleWords(names: HomeMoveEffectNames, o: HomeViewOptions, body: RuleBod
       }
       case 'presence':
         return fill(x.is === 'home' ? w.isHome : w.isAway, { who: who(x.who) });
+      case 'alarm':
+        return homeAlarmRuleText(x, o.locale);
       case 'any':
         return fill(w.oneOf, { list: or(x.of.map(cond), o) });
     }
@@ -336,6 +341,8 @@ function ruleWords(names: HomeMoveEffectNames, o: HomeViewOptions, body: RuleBod
         return fill(x.what === 'lights' ? w.roomLights : w.roomDevices, {
           room: names.room?.(x.room) ?? x.room,
         });
+      case 'alarm':
+        return homeAlarmRuleText(x, o.locale);
       case 'wait':
         return fill(w.wait, { time: time(x.seconds) });
       case 'mode':

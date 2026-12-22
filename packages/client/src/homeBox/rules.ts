@@ -259,6 +259,7 @@ function whyOfWhen(
     }
     case 'mode':
     case 'presence':
+    case 'alarm':
       return null;
     case 'value':
       break;
@@ -397,6 +398,7 @@ function whyNotMet(run: RunSummary, o: HomeRulesOptions): string {
     }
     case 'mode':
     case 'presence':
+    case 'alarm':
       return w.something;
     case 'value':
       break;

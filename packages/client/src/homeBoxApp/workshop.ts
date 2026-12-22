@@ -42,6 +42,7 @@ import {
   type WorkshopTemplate,
   workshopRouteAllowed,
 } from '@whombat/home-api/v2';
+import { homeAlarmRuleText } from '../homeBox/alarmRules';
 import { homePressText } from '../homeBox/buttons';
 import { formatHomeNumber, formatHomeReading, formatHomeStateWord } from '../homeBox/format';
 import { homeCapital, homeLightingSpoken, homeSetOptionsText, homeTimeIfWords } from '../homeBox/lightSteps';
@@ -254,6 +255,8 @@ export function homeWorkshopWhenText(when: RuleWhen, c: HomeWorkshopContext = {}
     }
     case 'time':
       return onDays(fillWords(w.at, { time: when.at }), when.days);
+    case 'alarm':
+      return homeAlarmRuleText(when, c.locale);
     case 'sun': {
       if (when.offset === 0) return onDays(when.event === 'sunset' ? w.sunset : w.sunrise, when.days);
       const time = homeWorkshopDuration(Math.abs(when.offset) * 60, c.locale);
@@ -358,6 +361,8 @@ export function homeWorkshopIfText(cond: RuleIf, c: HomeWorkshopContext = {}): s
     }
     case 'presence':
       return fillWords(cond.is === 'home' ? w.isHome : w.isAway, { who: whoText(cond.who, c) });
+    case 'alarm':
+      return homeAlarmRuleText(cond, c.locale);
     case 'any':
       return w.anyOf(cond.of.length);
   }
@@ -380,6 +385,8 @@ export function homeWorkshopDoText(step: RuleDo, c: HomeWorkshopContext = {}): s
       return fillWords(step.what === 'lights' ? w.roomLights : w.roomDevices, {
         room: roomText(step.room, c),
       });
+    case 'alarm':
+      return homeAlarmRuleText(step, c.locale);
     case 'wait':
       return fillWords(w.wait, { time: homeWorkshopDuration(step.seconds, c.locale) });
     case 'mode':

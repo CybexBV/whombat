@@ -340,6 +340,8 @@ function whenWords(
     }
     case 'start':
       return 'when the Home box starts';
+    case 'alarm':
+      return `when the alarm of ${w.partition} becomes ${w.to}`;
     case 'mode':
       return `when the home switches to ${MODE_WORDS[w.to]}`;
     case 'presence':
@@ -365,6 +367,8 @@ function ifWords(i: RuleIf, pages: Pages, people: PersonNames): string {
     }
     case 'presence':
       return `${whoWords(i.who, people)} is ${i.is}`;
+    case 'alarm':
+      return `the alarm of ${i.partition} is ${i.is.join(' or ')}`;
     case 'any':
       return i.of.map((x) => ifWords(x, pages, people)).join(' or ');
   }
@@ -395,6 +399,7 @@ function stepsWords(
   const parts = steps.map((d): string => {
     if (d.do === 'room_off')
       return `the lights${d.what === 'lights' ? '' : ' and chosen devices'} in ${places.room(d.room) ?? 'a room'} go off`;
+    if (d.do === 'alarm') return `the alarm of ${d.partition} turns on (${d.arm})`;
     if (d.do === 'media') return `ask ${d.player} to ${d.act.kind.replaceAll('_', ' ')}`;
     if (d.do === 'set') return setWords(d, pages);
     if (d.do === 'scene') return `${scenes.get(d.scene)?.name ?? 'a scene'} is set`;

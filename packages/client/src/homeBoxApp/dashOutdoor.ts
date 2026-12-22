@@ -24,7 +24,7 @@ import type {
 } from '@whombat/home-api/v2';
 import { type HomeViewOptions, homeClock } from '../homeBox/when';
 import { type DashOutdoorWords, dashOutdoorWords } from '../i18n/messages/dashOutdoor';
-import { type HomeAlarmAccess, homeAlarmFresh, homeAlarmView } from './alarm';
+import { type HomeAlarmAccess, homeAlarmFresh, homeAlarmView, homeAlarmWords } from './alarm';
 import type { HomeAppApi } from './api';
 import { fillWords } from './words';
 import {
@@ -355,7 +355,10 @@ export function dashAlarmCardView(input: {
     const door = b.kind === 'access' ? doors.get(b.id) : undefined;
     return {
       key: `${b.kind}:${b.id}`,
-      name: (b.kind === 'zone' ? zones.get(b.id)?.name : door?.name) ?? b.id,
+      name:
+        b.kind === 'home'
+          ? homeAlarmWords(o.locale).blockers[b.id]
+          : ((b.kind === 'zone' ? zones.get(b.id)?.name : door?.name) ?? b.id),
       problem: w.problem[b.problem],
       tone: WARN_PROBLEMS.has(b.problem) ? 'warn' : 'bad',
       icon: b.kind === 'zone' ? 'zone' : (door?.kind ?? 'lock'),

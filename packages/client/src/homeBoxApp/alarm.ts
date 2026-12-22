@@ -40,6 +40,7 @@ import {
   type AlarmPhase,
   type AlarmRefusal,
   type AlarmRefusalItem,
+  type AlarmRuns,
   type AlarmSaveRefusal,
   AlarmSetup,
   type AlarmSetupPreview,
@@ -297,7 +298,7 @@ export interface HomeAlarmAction {
 
 export interface HomeAlarmBlockerView {
   key: string;
-  kind: 'zone' | 'access';
+  kind: AlarmBlocker['kind'];
   id: string;
   text: string;
   /** Lock or close it here, when the person may and it isn't locked. */
@@ -347,7 +348,7 @@ export interface HomeAlarmNeedView {
 }
 
 export interface HomeAlarmView {
-  operation: 'off' | 'shadow';
+  operation: AlarmRuns;
   /** That nothing is connected: always shown, never hidden. */
   rehearsal: string;
   fault: string | null;
@@ -400,6 +401,7 @@ function blockerText(b: AlarmBlocker, name: string, kind: 'lock' | 'gate', w: Ho
     const words = w.blockers[b.problem];
     return words ? fillWords(words, { name }) : name;
   }
+  if (b.kind === 'home') return w.blockers[b.id];
   const key =
     kind === 'gate'
       ? b.problem === 'stale'
@@ -570,7 +572,7 @@ export function homeAlarmView(
           action: null,
           partition: null,
         };
-      default:
+      case 'review_grants':
         return {
           key,
           text: w.needs.reviewGrants(n.people.length, { count: String(n.people.length) }),
@@ -578,6 +580,9 @@ export function homeAlarmView(
           action: setup,
           partition: null,
         };
+      // The steps, a phone nobody can be warned on and an own code (2.59) have places of their own on the card.
+      default:
+        return { key, text: '', you: true, action: null, partition: null };
     }
   });
 
@@ -603,7 +608,7 @@ export function homeAlarmView(
     fenced: s.fenced,
     fresh: homeAlarmFresh(s, now),
     checked: fillWords(w.checked, { time: clock(s.checked, o) }),
-    needs,
+    needs: needs.filter((n) => n.text),
     partitions,
     access: accessViews,
     rights,
@@ -633,7 +638,7 @@ export function homeAlarmRefusalText(
     }
     const door = doors.get(it.id);
     return blockerText(
-      { kind: 'access', id: it.id, problem: it.problem },
+      { kind: it.kind, id: it.id, problem: it.problem },
       door?.name ?? it.id,
       door?.kind ?? 'lock',
       w,
