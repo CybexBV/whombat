@@ -88,6 +88,12 @@ export const HOME_AGENT_SETUP_WORDS = treeCatalogs(
       changeLabel: 'Change the assistant for this home',
     },
     phone: {
+      identify: 'Connect with your passkey to see a Whombat’s name. Then decide whether to use it.',
+      checkName: 'Check {name}',
+      numbered: 'Whombat {number}',
+      confirmName: 'Use {choice} for {home}?',
+      namesHint: 'Sign in by email or QR code to see all the names on your account.',
+      namesSignIn: 'Sign in to see names',
       native: 'Choose a Whombat and confirm with your passkey.',
       connect: 'Connect in the browser',
       note: 'Your Whombat connects in the browser, where your passkey opens it.',
@@ -181,6 +187,13 @@ export const HOME_AGENT_SETUP_WORDS = treeCatalogs(
       changeLabel: 'De assistent voor dit huis wijzigen',
     },
     phone: {
+      identify:
+        'Verbind met je passkey om de naam van een Whombat te zien. Daarna kies je of je hem wilt gebruiken.',
+      checkName: '{name} controleren',
+      numbered: 'Whombat {number}',
+      confirmName: '{choice} gebruiken voor {home}?',
+      namesHint: 'Log in via e-mail of QR-code om alle namen op je account te zien.',
+      namesSignIn: 'Inloggen om namen te zien',
       native: 'Kies een Whombat en bevestig met je passkey.',
       connect: 'Verbinden in de browser',
       note: 'Je Whombat verbindt in de browser, waar je passkey hem opent.',

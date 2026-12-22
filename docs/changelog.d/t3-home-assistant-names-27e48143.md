@@ -1,0 +1,1 @@
+- [Home] See a Whombat’s name before you choose it as your home’s assistant, even when you signed in with only a passkey.

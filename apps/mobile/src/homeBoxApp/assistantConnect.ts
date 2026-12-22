@@ -8,6 +8,7 @@ import { openPhoneSession } from '../managed/enrollSession';
 import { loadEndpointKey, type ManagedEnvironment, PHONE_PLATFORM } from '../managed/env';
 import { ownAddressOf } from '../managed/yourPasskey';
 import { withHomePasskeyRp } from '../managed/yourPasskeyHome';
+import { listedName } from './assistantNames';
 import type { HomeDevice } from './device';
 
 const DEADLINE = 15_000;
@@ -92,9 +93,11 @@ export function phoneAssistantConnect(
         me.memberships[0]?.role !== 'owner'
       )
         return { kind: 'not_owner' };
+      const name = listedName(candidate) ?? me.memberships[0].burrowName.trim();
+      if (!name) return { kind: 'unsupported' };
       const checked = await checkHomeAgent({
         device: candidate.device ?? peer,
-        name: candidate.name,
+        name,
         owner: true,
         session,
       });
