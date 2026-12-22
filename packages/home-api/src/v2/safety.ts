@@ -210,7 +210,8 @@ export const SafetySaveInput = z
   .refine((s) => unique(s.sensors.flatMap((x) => x.id ?? [])), 'each sensor once');
 export type SafetySaveInput = z.infer<typeof SafetySaveInput>;
 /**
- * `going_off`: a sensor that is going off now can't be removed or changed. `paths` names the sensors (`sensors.2`).
+ * `going_off`: a sensor that is going off now can't be removed or changed until somebody answered its warning, or Home no
+ *   longer hears it. `paths` names the sensors (`sensors.2`).
  */
 export const SAFETY_SAVE_REFUSALS = [
   'stale',
