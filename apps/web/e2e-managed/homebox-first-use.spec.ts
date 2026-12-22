@@ -24,7 +24,7 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { homeRuleEditorWords } from '@whombat/client/home-box';
 import { homeDeviceSetupWords, homeEverydayWords } from '@whombat/client/home-box-app';
-import { claimFresh, claimHomeByLink, fake, fresh, homeBox, signIn } from './support';
+import { claimFresh, claimHomeByLink, connectorFamily, fake, fresh, homeBox, signIn } from './support';
 
 interface Variant {
   lang: 'en' | 'nl';
@@ -60,7 +60,7 @@ async function place(page: Page, id: 'home' | 'rooms') {
 }
 
 async function chooseConnector(page: Page, maker: 'matter' | 'zigbee') {
-  await page.locator(`[data-home-connector-family="${maker}"]`).click();
+  await (await connectorFamily(page, maker)).click();
   await page
     .locator(`[data-home-connector-detail="${maker}"] header [data-home-connector-action="device"]`)
     .click();
