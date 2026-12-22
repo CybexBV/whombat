@@ -276,25 +276,6 @@ describe('Devices', () => {
     expect(only.showing).toContain(String(differs.total));
     expect(only.values).toBeNull();
   });
-
-  it('drops Differs and the comparison while no listed device is compared', () => {
-    const list = buildDevicesList(state(), { limit: 200 });
-    expect(homeDevicesView(list, { kind: 'all' }, null, EN).compared).toBe(true);
-    const none = {
-      ...list,
-      counts: { ...list.counts, differs: 0 },
-      rows: list.rows.map((r) => ({ ...r, compare: 'not_compared' as const })),
-    };
-    const view = homeDevicesView(none, { kind: 'all' }, null, EN);
-    expect(view.compared).toBe(false);
-    expect(view.chips.map((c) => c.id)).not.toContain('differs');
-    // One that is compared brings both back, and so does having chosen Differs: there must be a way out of it.
-    const [first, ...others] = none.rows;
-    const one = { ...none, rows: first ? [{ ...first, compare: 'matches' as const }, ...others] : [] };
-    expect(homeDevicesView(one, { kind: 'all' }, null, EN).compared).toBe(true);
-    const chosen = homeDevicesView({ ...none, rows: [] }, { kind: 'differs' }, null, EN);
-    expect(chosen.chips.find((c) => c.id === 'differs')?.pressed).toBe(true);
-  });
 });
 
 describe('a device', () => {

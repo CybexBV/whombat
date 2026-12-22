@@ -746,8 +746,6 @@ export interface HomeDevicesTableRow extends HomeDeviceRowView {
 
 export interface HomeDevicesView {
   chips: HomeChipView[];
-  /** A listed device is compared with Home Assistant; else the column, the row's word and Differs say nothing. */
-  compared: boolean;
   rows: HomeDevicesTableRow[];
   /** “Showing 14 of 145, by room”. */
   showing: string;
@@ -769,11 +767,6 @@ export function homeDevicesView(
     const c = list.counts.makers.find((m) => m.maker === maker)?.count ?? 0;
     return c > 0 ? [{ maker, count: c }] : [];
   });
-  // While Differs is chosen it stays, so there is a way out of it.
-  const compared =
-    filter.kind === 'differs' ||
-    list.counts.differs > 0 ||
-    list.rows.some((r) => r.compare !== 'not_compared');
   const chips: HomeChipView[] = (
     [
       {
@@ -801,12 +794,9 @@ export function homeDevicesView(
         warn: true,
       },
     ] as HomeChipView[]
-  )
-    .filter((c) => compared || c.filter.kind !== 'differs')
-    .map((c) => ({ ...c, pressed: same(c.filter) }));
+  ).map((c) => ({ ...c, pressed: same(c.filter) }));
   return {
     chips,
-    compared,
     rows: list.rows.map((row) => {
       const view = homeDeviceRowView(row, o);
       return {

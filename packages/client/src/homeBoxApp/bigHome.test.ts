@@ -1,13 +1,15 @@
 /**
  * A home with many rooms and lights: which floors of Rooms start open, what someone's own folds keep, who sees rooms
- * without devices, and what a wall with many lights shows first.
+ * without devices, when Devices speaks of a comparison, and what a wall with many lights shows first.
  */
 import type { Overview } from '@whombat/home-api';
 import type { SharedTargetsPage } from '@whombat/home-api/v2';
 import { describe, expect, it } from 'vitest';
+import { buildDevicesList, createFakeHomeState } from '../homeBox/fakeHome';
 import {
   HOME_ROOMS_ALL_OPEN_MAX,
   type HomeFloorFolds,
+  homeDevicesListView,
   homeFloorFoldsText,
   homeFoldFloorsView,
   readHomeFloorFolds,
@@ -132,6 +134,30 @@ describe('Rooms’ floors', () => {
     const [floor] = homeFoldFloorsView(o, { manage: true, folds: NONE }, { locale: 'nl' });
     expect(floor?.lights).toContain('lamp');
     expect(floor?.empty?.label).toContain('apparaten');
+  });
+});
+
+describe('Devices', () => {
+  it('drops Differs and the comparison while no listed device is compared', () => {
+    const list = buildDevicesList(
+      createFakeHomeState(() => new Date('2026-12-12T14:32:00+01:00')),
+      { limit: 200 },
+    );
+    expect(homeDevicesListView(list, { kind: 'all' }, null, EN).compared).toBe(true);
+    const none = {
+      ...list,
+      counts: { ...list.counts, differs: 0 },
+      rows: list.rows.map((r) => ({ ...r, compare: 'not_compared' as const })),
+    };
+    const view = homeDevicesListView(none, { kind: 'all' }, null, EN);
+    expect(view.compared).toBe(false);
+    expect(view.chips.map((c) => c.id)).not.toContain('differs');
+    // One that is compared brings both back, and so does having chosen Differs: there must be a way out of it.
+    const [first, ...others] = none.rows;
+    const one = { ...none, rows: first ? [{ ...first, compare: 'matches' as const }, ...others] : [] };
+    expect(homeDevicesListView(one, { kind: 'all' }, null, EN).compared).toBe(true);
+    const chosen = homeDevicesListView({ ...none, rows: [] }, { kind: 'differs' }, null, EN);
+    expect(chosen.chips.find((c) => c.id === 'differs')?.pressed).toBe(true);
   });
 });
 

@@ -1,10 +1,16 @@
 /**
  * Home's long pages in a home with many rooms and lights, for the web and the phone: which floors of Rooms are open,
- * which rooms have nothing to show, and what a wall screen shows first. What someone folds or opens is kept on their
+ * which rooms have nothing to show, whether Devices compares anything, and what a wall screen shows first. What someone folds or opens is kept on their
  * own device, per home: floor ids and open or folded, nothing else.
  */
-import type { Overview } from '@whombat/home-api';
-import { type HomeRoomTileView, homeFloorsView } from '../homeBox/views';
+import type { DevicesList, Overview } from '@whombat/home-api';
+import {
+  type HomeDevicesFilter,
+  type HomeDevicesView,
+  type HomeRoomTileView,
+  homeDevicesView,
+  homeFloorsView,
+} from '../homeBox/views';
 import type { HomeViewOptions } from '../homeBox/when';
 import { clientTree } from '../i18n/catalog';
 import { HOME_BIG_HOME_WORDS } from '../i18n/messages/homeBigHome';
@@ -109,6 +115,33 @@ export function homeFoldFloorsView(
       },
     ];
   });
+}
+
+/* Devices -------------------------------------------------------------------------------------------------------- */
+
+export interface HomeDevicesListView extends HomeDevicesView {
+  /** A listed device is compared with Home Assistant; else the column and each row's word would say nothing. */
+  compared: boolean;
+}
+
+/** Devices as both apps list them: without Differs while nothing is compared. */
+export function homeDevicesListView(
+  list: DevicesList,
+  filter: HomeDevicesFilter,
+  valuesInAll: number | null,
+  o: HomeViewOptions = {},
+): HomeDevicesListView {
+  const view = homeDevicesView(list, filter, valuesInAll, o);
+  // While Differs is chosen it stays, so there is a way out of it.
+  const compared =
+    filter.kind === 'differs' ||
+    list.counts.differs > 0 ||
+    list.rows.some((r) => r.compare !== 'not_compared');
+  return {
+    ...view,
+    compared,
+    chips: compared ? view.chips : view.chips.filter((c) => c.filter.kind !== 'differs'),
+  };
 }
 
 /* The wall --------------------------------------------------------------------------------------------------------- */

@@ -11,7 +11,6 @@ import {
   type HomeViewOptions,
   homeDay,
   homeDevicePageView,
-  homeDevicesView,
   homeHeaderView,
   homeList,
   type Maker,
@@ -23,6 +22,7 @@ import {
   type HistoryRange,
   homeChannelSetupOffered,
   homeChannelsWords,
+  homeDevicesListView,
   homeDiscoverySpoken,
   homeDiscoveryWords,
   homePowers,
@@ -156,7 +156,7 @@ export function DevicesTab({
     : search.maker
       ? ({ kind: 'maker', maker: search.maker } as const)
       : ({ kind: 'all' } as const);
-  const view = list ? homeDevicesView(list, filter, values, o) : null;
+  const view = list ? homeDevicesListView(list, filter, values, o) : null;
   const more = list?.next ?? null;
   const loadingMore = pages.some((p) => p.isFetching && !p.data);
   const choose = (next: (typeof filter)['kind'], maker?: Maker) =>
