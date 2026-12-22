@@ -1,7 +1,8 @@
 /**
  * Home's Rooms tab and a room's page (docs/decisions/home.md): tiles, each floor's rooms as cards, a room's devices. On
  * a shared Home box at Home API 2.1 also the scenes (the whole home's on Rooms, a room's on its page) and, closing a
- * room's page, its automations. A room on the room-first pilot (Home API 2.13) leads with its lights instead
+ * room's page, its automations. From Home API 2.13 the rooms come before scenes, favourites and managing the home; a floor
+ * folds by its heading (`RoomsFloors`). A room on the room-first pilot (Home API 2.13) leads with its lights instead
  * (`HomeRoomPilot`).
  */
 

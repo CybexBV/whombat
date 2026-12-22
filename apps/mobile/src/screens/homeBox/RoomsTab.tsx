@@ -6,7 +6,8 @@
  * for someone without a start dashboard), and the quiet line of what Home does with the devices (it only watches, or
  * from 1.2 it switches them; while Home only reads until Take over, the move's line). A Home box that runs automations
  * (2.1) puts the whole home's scenes under the tiles, and its line goes once Home Assistant runs none of what Home
- * brought in.
+ * brought in. From Home API 2.13, where Home has its own start, the rooms come first: scenes, favourites and managing the
+ * home follow them. A floor folds by its heading, and rooms without devices are one line (`RoomsFloors`).
  */
 import {
   type HealthCounts,
@@ -66,9 +67,9 @@ export function RoomsTab({
   rules?: { stillInHa: boolean } | null;
   /** While Home only reads until Take over (Home API 2.23): the move's line, which closes Rooms instead. */
   reads?: string | null;
-  /** The whole home's scenes, under the tiles. */
+  /** The whole home's scenes: under the tiles, or after the rooms where those come first. */
   scenes?: ReactNode;
-  /** The person's favourites, first (2.8). */
+  /** The person's favourites (2.8): first, or after the rooms where those come first. */
   favourites?: ReactNode;
   /** What stands beside a floor's heading where it has lights: its “All off” (2.8). */
   floorEnd?: (floor: { id: string; name: string }) => ReactNode;
