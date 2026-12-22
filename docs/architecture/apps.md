@@ -1151,17 +1151,24 @@ reach on an old answer, asks for a passkey's touch or, on a shared device, a per
 (`useHomeAlarmActing`), and has own codes and the log. Panic (held for two seconds) is there only on a live alarm: in a
 rehearsal it would warn nobody, which the setup explains. A code goes from its field into one
 call and is never in a request, a cache or an error. A shared device's log leaves a duress code out. The tag is green only
-with a fresh answer, a phone that can be reached and no pause. The steps (`HomeAlarmSteps.tsx`,
+with a fresh answer, a phone that can be reached and no pause. Leaving a zone out asks what turning the alarm off asks: the
+touch for that on someone's own phone, the code on a shared device; an incident there takes the code too. While it
+rehearses, every phase, button and line in the log says so (`rehearse` in the words), never “on”. The steps (`HomeAlarmSteps.tsx`,
 `HomeAlarmStepsPart.tsx`) open in place of the setup and are the only way to `alarm.live`; the review and the release have no
 button. While the release is shut (`gaps` on the card, `release` on the page) neither asks to turn the alarm on: they say
-that it can't be yet and show the steps. A passkey's touch (`homeAlarmTouch`) is asked only when the challenge is the one
+that it can't be yet and show the steps. A live alarm whose steps opened again says that it guards, but not as it was
+checked. A passkey's touch (`homeAlarmTouch`) is asked only when the challenge is the one
 the app makes itself (`alarmProofText` with `HomeAppApi.proofSession`: the box's and the app's own keys, this session's
 nonce and the person), for this partition or setup at the revision the call then names. The zone picker reads
 `alarm.sensors`, which says how far Home trusts each sensor and why some can't be chosen; an older Home box keeps the list
-of devices. The setup's new parts are in `alarmSetupMore.ts` (`HomeAlarmSetupMore.tsx`, `HomeAlarmSetupPartMore.tsx`).
+of devices. After the siren a part guards on: the setup sends
+`rearm` whatever was saved (`homeAlarmGuardsOn`), and only an older Home box still offers the other. The setup's new
+parts are in `alarmSetupMore.ts` (`HomeAlarmSetupMore.tsx`, `HomeAlarmSetupPartMore.tsx`).
 Automations may start on the alarm, look at it and turn it on (`homeBox/alarmRules.ts`, `HomeRuleEditorAlarm.tsx`), never
-off and never from who is home. The made-up alarm (`fakeAlarm.ts`, `fakeAlarmLive.ts`) can't become live; its `forScreens`
-only draws a live one for the visual checks and tests. On Android only the alarm's and
+off and never from who is home. One that starts from the alarm, or looks at it, waits while the alarm only rehearses
+(`homeAlarmRuleWaits`): its page and the editor say so, and its history says that it would have run. The made-up alarm (`fakeAlarm.ts`, `fakeAlarmLive.ts`) can't become live; its `forScreens`
+only draws a live one for the visual checks and tests. Like a real one it locks codes on the one shared device that got
+five wrong ones, and nobody else. On Android only the alarm's and
 the detectors' own push (`security` and urgent, as `homeGuardPush` says) sounds on the channel `home.alarm`, with the
 alarm's sound, each time it is repeated; a routine's urgent message goes to `home.alerts`. An iPhone has no sound of its
 own for it. A tap asks `notify.alert.open` whose alert it is: the alarm's and a detector's open their card on Home

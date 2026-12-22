@@ -556,7 +556,10 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   home's own locks and gates, which it checks but never moves. A person sets their own six to eight digit code on their
   own phone, for a shared tablet; never ask for a code or repeat one. There is no **Panic** button while the alarm only
   rehearses, as it would warn nobody; the setup says so. An automation can turn the alarm on in a mode the owner opened
-  in the setup, never off, and never from who is home. The assistant never turns the alarm on or off, or uses panic.
+  in the setup, never off, and never from who is home. A routine that starts from the alarm, or looks at it, doesn't run
+  while the alarm only rehearses; its history says that it would have. Leaving a zone out takes what turning the alarm off
+  takes: a passkey, or the person's own code on a shared tablet. Five wrong codes lock codes on that tablet for a while,
+  not anyone's own phone. After the siren the alarm guards on until a person turns it off. The assistant never turns the alarm on or off, or uses panic.
 - **Safety** (Home API 2.59) sends a message when a smoke, heat, carbon monoxide, gas or water detector goes off, also
   without an alarm and in quiet hours. Owners and admins choose the detectors, who is warned and test each one in
   Settings → Security → **Safety**. A test sends its message only to who asked, unless the detector keeps going for two

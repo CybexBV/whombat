@@ -10,7 +10,7 @@
 - [Home] Home sends you a message when a smoke, carbon monoxide, gas or water detector goes off, day and night. It says
   which room and what to do. Keep your certified detectors: Home doesn't replace them.
 - [Home] The alarm still only rehearses. You can now take the steps towards a real one, set a personal code and see what
-  happened.
+  happened. An automation that starts from the alarm waits until the alarm is real, and its history says so.
 - [Home] Send a test message to your own phone or browser, to hear whether it rings.
 - [Home] Climate shows each room, how warm it is and what Home would do, also for a floor that heats and cools. Choose
   rooms and valves from what Home found, and check them by hand. It still only rehearses.
