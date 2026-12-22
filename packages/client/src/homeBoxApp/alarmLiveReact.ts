@@ -1,0 +1,370 @@
+/**
+ * The alarm's 2.59 calls in React, the same on the web and the phone: a passkey's touch for one disarm or for going
+ * live, a person's own codes, panic, the owner's steps, going live and what happened. A code is never kept in state here,
+ * in the query cache or in an error: it goes from the field into the call. Nothing is sent again by itself; a panic that
+ * got no answer keeps its own id, so asking once more is the same call to Home.
+ */
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import type {
+  AlarmChecks,
+  AlarmCodesOutput,
+  AlarmCodesSetInput,
+  AlarmEvidenceInput,
+  AlarmLogOutput,
+  AlarmPanicOutput,
+  AlarmProof,
+  AlarmProofInput,
+  PasskeyAssertion,
+} from '@whombat/home-api/v2';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { HomeBoxV2Error } from '../homeBox/v2/whombat';
+import type { HomeViewOptions } from '../homeBox/when';
+import { canonicalAssertion, PasskeyCancelled, type PasskeyPlatform } from '../managed/passkeys';
+import type { HomeAlarmAccess } from './alarm';
+import {
+  ALARM_LIVE_TERMS,
+  type HomeAlarmStepNames,
+  homeAlarmLiveWords,
+  homeAlarmLogLines,
+  homeAlarmPanicText,
+  homeAlarmStepRefusal,
+} from './alarmLive';
+import { HOME_ALARM_KEY, HOME_ALARM_SETUP_KEY } from './alarmReact';
+import type { HomeAppApi } from './api';
+import { homeAppErrorText } from './api';
+import { homeAppQueryKey } from './reactBase';
+
+export const HOME_ALARM_CHECKS_KEY = homeAppQueryKey('alarm.checks', {});
+export const HOME_ALARM_CODES_KEY = homeAppQueryKey('alarm.codes', {});
+export const HOME_ALARM_LOG_KEY = homeAppQueryKey('alarm.log', {});
+/** The walk ticks zones as they happen; the other steps are read again when Home says something changed. */
+export const HOME_ALARM_WALK_READ_MS = 2_000;
+export const HOME_ALARM_STEPS_READ_MS = 15_000;
+
+const unreachable = () => new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() });
+const retry = (count: number, error: unknown) => !(error instanceof HomeBoxV2Error) && count < 1;
+
+/* A passkey's touch ---------------------------------------------------------------------------------------------- */
+
+export type HomeAlarmTouch =
+  | { status: 'proof'; proof: AlarmProof }
+  /** No passkey of theirs on this Home box for this app. */
+  | { status: 'none' }
+  /** Dismissed, or the device couldn't: nothing was asked of the alarm. */
+  | { status: 'cancelled' };
+
+/**
+ * One touch for one thing: Home's challenge for exactly this disarm, or for going live with this setup. The touch is
+ * asked only under the app's own address, with the person checked, and used once.
+ */
+export async function homeAlarmTouch(
+  api: HomeAppApi,
+  platform: Pick<PasskeyPlatform, 'get'>,
+  what: AlarmProofInput['for'],
+  rpId: string,
+): Promise<HomeAlarmTouch> {
+  const out = await api.call('alarm.proof', { for: what, rpId: rpId as AlarmProofInput['rpId'] });
+  if (out.status === 'no_passkey') return { status: 'none' };
+  // An answer for another address isn't one this app may sign.
+  if (out.options.rpId !== rpId) return { status: 'cancelled' };
+  try {
+    const raw = await platform.get({ ...out.options, userVerification: 'required' });
+    const assertion = canonicalAssertion(raw) as PasskeyAssertion;
+    return { status: 'proof', proof: { by: 'passkey', nonce: out.nonce, assertion } };
+  } catch (error) {
+    if (error instanceof PasskeyCancelled) return { status: 'cancelled' };
+    throw error;
+  }
+}
+
+/* Codes ---------------------------------------------------------------------------------------------------------- */
+
+export type HomeAlarmCodeState =
+  | { status: 'idle' }
+  | { status: 'sending' }
+  | { status: 'done'; text: string }
+  | { status: 'problem'; text: string };
+
+/** The person's own codes, and for the owner who has one. The digits are never read, only set. */
+export function useHomeAlarmCodes(api: HomeAppApi | null, enabled: boolean, locale?: string | null) {
+  const qc = useQueryClient();
+  const read = api !== null && enabled;
+  const query = useQuery({
+    queryKey: HOME_ALARM_CODES_KEY,
+    queryFn: async (): Promise<AlarmCodesOutput> => {
+      if (!api) throw unreachable();
+      return api.call('alarm.codes', {});
+    },
+    enabled: read,
+    retry,
+  });
+  const [state, setState] = useState<HomeAlarmCodeState>({ status: 'idle' });
+  const busy = useRef(false);
+  const set = useCallback(
+    async (input: AlarmCodesSetInput): Promise<boolean> => {
+      if (!api || busy.current) return false;
+      const w = homeAlarmLiveWords(locale);
+      busy.current = true;
+      setState({ status: 'sending' });
+      try {
+        const out = await api.call('alarm.codes.set', input);
+        if (out.status === 'refused') {
+          setState({ status: 'problem', text: w.codeRefused[out.why] });
+          return false;
+        }
+        const done =
+          input.do === 'clear'
+            ? w.codes.cleared
+            : input.do === 'mine'
+              ? input.code
+                ? w.codes.saved
+                : w.codes.removed
+              : input.code
+                ? w.codes.duressSaved
+                : w.codes.duressRemoved;
+        setState({ status: 'done', text: done });
+        return true;
+      } catch {
+        // The error may carry what was sent: only that no answer came is said.
+        setState({ status: 'problem', text: w.codes.lost });
+        return false;
+      } finally {
+        busy.current = false;
+        void qc.invalidateQueries({ queryKey: HOME_ALARM_CODES_KEY });
+        void qc.invalidateQueries({ queryKey: HOME_ALARM_KEY });
+      }
+    },
+    [api, qc, locale],
+  );
+  return {
+    codes: query.data ?? null,
+    error: query.data === undefined ? query.error : null,
+    state,
+    set,
+    dismiss: useCallback(() => setState((s) => (s.status === 'sending' ? s : { status: 'idle' })), []),
+  };
+}
+
+/* Panic ---------------------------------------------------------------------------------------------------------- */
+
+export type HomeAlarmPanicState =
+  | { status: 'idle' }
+  | { status: 'sending' }
+  | { status: 'said'; bad: boolean; text: string };
+
+/** Panic, by hand. `request` stays the same until Home answers, so holding the button again never raises two. */
+export function useHomeAlarmPanic(api: HomeAppApi | null, o: HomeViewOptions, newId: () => string) {
+  const qc = useQueryClient();
+  const [state, setState] = useState<HomeAlarmPanicState>({ status: 'idle' });
+  const pending = useRef<{ key: string; request: string } | null>(null);
+  const busy = useRef(false);
+  const raise = useCallback(
+    async (partition: string, silent: boolean) => {
+      if (busy.current) return;
+      const key = `${partition}:${silent}`;
+      if (pending.current?.key !== key) pending.current = { key, request: newId() };
+      const { request } = pending.current;
+      busy.current = true;
+      setState({ status: 'sending' });
+      let out: AlarmPanicOutput | null = null;
+      try {
+        if (api) out = await api.call('alarm.panic', { request, partition, silent });
+        if (out) pending.current = null;
+      } catch {
+        out = null;
+      } finally {
+        busy.current = false;
+      }
+      setState({ status: 'said', ...homeAlarmPanicText(out, o) });
+      void qc.invalidateQueries({ queryKey: HOME_ALARM_KEY });
+    },
+    [api, o, newId, qc],
+  );
+  return { state, raise, dismiss: useCallback(() => setState({ status: 'idle' }), []) };
+}
+
+/* The owner's steps ------------------------------------------------------------------------------------------------ */
+
+export type HomeAlarmEvidence = AlarmEvidenceInput extends infer E
+  ? E extends unknown
+    ? Omit<E, 'revision' | 'digest'>
+    : never
+  : never;
+
+export type HomeAlarmStepState =
+  | { status: 'idle' }
+  | { status: 'sending'; what: string }
+  | { status: 'problem'; text: string };
+
+/** The steps to a live alarm, for the owner at home or over the box's own Link; read often while a walk runs. */
+export function useHomeAlarmChecks(api: HomeAppApi | null, access: HomeAlarmAccess, o: HomeViewOptions) {
+  const qc = useQueryClient();
+  const may = access.view === 'shown' && access.setup && access.more;
+  const read = api !== null && may;
+  const query = useQuery({
+    queryKey: HOME_ALARM_CHECKS_KEY,
+    queryFn: async () => {
+      if (!api) throw unreachable();
+      return api.call('alarm.checks', {});
+    },
+    enabled: read,
+    retry,
+    staleTime: 0,
+    refetchInterval: (q) => {
+      if (!read) return false;
+      const c = q.state.data;
+      return c?.status === 'checks' && (c.walk.until !== null || c.handback.since !== null)
+        ? HOME_ALARM_WALK_READ_MS
+        : HOME_ALARM_STEPS_READ_MS;
+    },
+  });
+  const [state, setState] = useState<HomeAlarmStepState>({ status: 'idle' });
+  const busy = useRef(false);
+  const checks: AlarmChecks | null = query.data?.status === 'checks' ? query.data : null;
+  const refused = query.data?.status === 'refused' ? query.data.why : null;
+  const checksRef = useRef(checks);
+  checksRef.current = checks;
+
+  const run = useCallback(
+    async (what: string, ask: (api: HomeAppApi, c: AlarmChecks) => Promise<string | null>) => {
+      const c = checksRef.current;
+      if (!api || !c || busy.current) return false;
+      busy.current = true;
+      setState({ status: 'sending', what });
+      let text: string | null;
+      try {
+        text = await ask(api, c);
+      } catch (error) {
+        text =
+          error instanceof HomeBoxV2Error && error.code !== 'unreachable' && error.code !== 'tunnel'
+            ? homeAppErrorText(error, o)
+            : homeAlarmLiveWords(o.locale).steps.lost;
+      } finally {
+        busy.current = false;
+      }
+      setState(text === null ? { status: 'idle' } : { status: 'problem', text });
+      void qc.invalidateQueries({ queryKey: HOME_ALARM_CHECKS_KEY });
+      void qc.invalidateQueries({ queryKey: HOME_ALARM_KEY });
+      void qc.invalidateQueries({ queryKey: HOME_ALARM_SETUP_KEY });
+      return text === null;
+    },
+    [api, o, qc],
+  );
+
+  const evidence = useCallback(
+    (step: HomeAlarmEvidence) =>
+      run(step.do, async (a, c) => {
+        const out = await a.call('alarm.evidence', {
+          ...step,
+          revision: c.revision,
+          digest: c.digest,
+        } as AlarmEvidenceInput);
+        if (out.status === 'refused') return homeAlarmStepRefusal(out.why, o);
+        qc.setQueryData(HOME_ALARM_CHECKS_KEY, out.checks);
+        return null;
+      }),
+    [run, o, qc],
+  );
+
+  /**
+   * The one way to a live alarm, only with all four agreed. `touch` asks for the owner's passkey where they have one:
+   * Home says so by refusing without it.
+   */
+  const enable = useCallback(
+    (agreed: readonly string[], touch: (digest: string) => Promise<HomeAlarmTouch>) =>
+      run('enable', async (a, c) => {
+        const w = homeAlarmLiveWords(o.locale);
+        if (!ALARM_LIVE_TERMS.every((t) => agreed.includes(t))) return w.agreeFirst;
+        const base = { revision: c.revision, digest: c.digest, agreed: [...ALARM_LIVE_TERMS] };
+        let out = await a.call('alarm.live', base);
+        if (out.status === 'refused' && out.why === 'passkey_needed') {
+          const got = await touch(c.digest);
+          if (got.status !== 'proof') return got.status === 'none' ? w.proof.noPasskey : w.proof.cancelled;
+          out = await a.call('alarm.live', { ...base, proof: got.proof });
+        }
+        return out.status === 'refused' ? homeAlarmStepRefusal(out.why, o) : null;
+      }),
+    [run, o],
+  );
+
+  const refetch = query.refetch;
+  return {
+    may,
+    checks,
+    refused,
+    error: query.data === undefined ? query.error : null,
+    state,
+    evidence,
+    enable,
+    readAgain: useCallback(() => void refetch(), [refetch]),
+    dismiss: useCallback(() => setState((s) => (s.status === 'sending' ? s : { status: 'idle' })), []),
+  };
+}
+
+/* What happened -------------------------------------------------------------------------------------------------- */
+
+/** The alarm's log for owners and admins, a page at a time. */
+export function useHomeAlarmLog(
+  api: HomeAppApi | null,
+  enabled: boolean,
+  o: HomeViewOptions,
+  names: HomeAlarmStepNames,
+  /** Asked from a device more people use: a duress code stays out. */
+  shared: boolean,
+) {
+  const read = api !== null && enabled;
+  const query = useInfiniteQuery({
+    queryKey: HOME_ALARM_LOG_KEY,
+    queryFn: async ({ pageParam }): Promise<AlarmLogOutput> => {
+      if (!api) throw unreachable();
+      return api.call('alarm.log', { limit: 20, ...(pageParam && { before: pageParam }) });
+    },
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => (last.more ? (last.rows.at(-1)?.at ?? null) : null),
+    enabled: read,
+    retry,
+  });
+  const pages = query.data?.pages;
+  const lines = useMemo(
+    () =>
+      pages
+        ? homeAlarmLogLines(
+            pages.flatMap((p) => p.rows),
+            names,
+            o,
+            shared,
+          )
+        : null,
+    [pages, names, o, shared],
+  );
+  return {
+    lines,
+    error: lines === null ? query.error : null,
+    more: query.hasNextPage ? () => void query.fetchNextPage() : null,
+    readingMore: query.isFetchingNextPage,
+  };
+}
+
+/** Calls `onDone` once after `ms` of holding; letting go earlier starts over. */
+export function useHold(ms: number, onDone: () => void) {
+  const [held, setHeld] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const done = useRef(onDone);
+  done.current = onDone;
+  const stop = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    setHeld(false);
+  }, []);
+  const start = useCallback(() => {
+    if (timer.current) return;
+    setHeld(true);
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      setHeld(false);
+      done.current();
+    }, ms);
+  }, [ms]);
+  useEffect(() => stop, [stop]);
+  return { held, start, stop };
+}

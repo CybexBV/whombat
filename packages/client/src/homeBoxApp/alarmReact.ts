@@ -13,6 +13,7 @@ import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-quer
 import type {
   AlarmOperation,
   AlarmOperationRefusal,
+  AlarmProof,
   AlarmRefusal,
   AlarmRefusalItem,
   AlarmSaveRefusal,
@@ -35,6 +36,7 @@ import {
   homeAlarmRequestCall,
   homeAlarmRequestOffered,
 } from './alarm';
+import { homeAlarmHurries } from './alarmLive';
 import type { HomeAppApi } from './api';
 import { homeAppQueryKey } from './reactBase';
 
@@ -45,6 +47,9 @@ const HOME_ALARM_DEVICES_KEY = homeAppQueryKey('devices', { for: 'alarm' });
 export const HOME_ALARM_READ_EVERY_MS = 10_000;
 /** How often the page looks at its clock, so controls go when the answer held is older than Home allows. */
 export const HOME_ALARM_TICK_MS = 5_000;
+/** From 2.59, while it counts down or goes off: read again sooner, and the seconds shown move. */
+export const HOME_ALARM_HURRY_READ_MS = 2_000;
+export const HOME_ALARM_HURRY_TICK_MS = 250;
 /** Devices are read 50 a page for choosing a zone or a siren, at most this many pages. */
 const DEVICE_PAGES_MAX = 4;
 
@@ -83,6 +88,7 @@ export function useHomeAlarm(api: HomeAppApi | null, o: HomeAlarmOptions) {
   const qc = useQueryClient();
   const access: HomeAlarmAccess = homeAlarmAccess(o.version, o);
   const shown = access.view === 'shown';
+  const more = access.view === 'shown' && access.more;
   const read = api !== null && shown && o.connected && o.enabled !== false;
   // Another person or role in the session: what Home told the one before goes with them.
   const who = o.connected ? `${o.person ?? ''}|${o.role ?? ''}` : null;
@@ -104,17 +110,24 @@ export function useHomeAlarm(api: HomeAppApi | null, o: HomeAlarmOptions) {
     enabled: read,
     retry: retryReadOnce,
     staleTime: 0,
-    refetchInterval: read ? HOME_ALARM_READ_EVERY_MS : false,
+    refetchInterval: (q) => {
+      if (!read) return false;
+      const s = q.state.data;
+      return more && s?.status === 'alarm' && homeAlarmHurries(s)
+        ? HOME_ALARM_HURRY_READ_MS
+        : HOME_ALARM_READ_EVERY_MS;
+    },
   });
+  const hurry = more && query.data?.status === 'alarm' && homeAlarmHurries(query.data);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (query.dataUpdatedAt > 0) setNow(Date.now());
   }, [query.dataUpdatedAt]);
   useEffect(() => {
     if (!shown) return;
-    const id = setInterval(() => setNow(Date.now()), HOME_ALARM_TICK_MS);
+    const id = setInterval(() => setNow(Date.now()), hurry ? HOME_ALARM_HURRY_TICK_MS : HOME_ALARM_TICK_MS);
     return () => clearInterval(id);
-  }, [shown]);
+  }, [shown, hurry]);
   const refetch = query.refetch;
   const readAgain = useCallback(() => {
     setNow(Date.now());
@@ -124,6 +137,8 @@ export function useHomeAlarm(api: HomeAppApi | null, o: HomeAlarmOptions) {
     access,
     /** The last answer; null before the first. */
     status: query.data ?? null,
+    /** When it came, by this device's clock: a countdown is measured from then. */
+    readAt: query.dataUpdatedAt,
     loading: read && query.isPending && query.fetchStatus !== 'idle',
     /** The read failed and nothing is held to show. */
     error: query.data === undefined ? query.error : null,
@@ -178,6 +193,8 @@ export function useHomeAlarmRequest(api: HomeAppApi | null, o: HomeAlarmRequestO
     async (
       request: HomeAlarmRequest,
       held: { status: AlarmStatusOutput | null; access: HomeAlarmAccess },
+      /** From 2.59: goes into the call alone; no state here ever holds a code. */
+      proof?: AlarmProof,
     ): Promise<HomeAlarmRequestState> => {
       if (!api || inFlight.current || o.session === null) return { status: 'idle' };
       const from = whereRef.current;
@@ -192,7 +209,7 @@ export function useHomeAlarmRequest(api: HomeAppApi | null, o: HomeAlarmRequestO
       setState({ status: 'sending', request });
       let next: HomeAlarmRequestState;
       try {
-        const ask = homeAlarmRequestCall(request, s.revision);
+        const ask = homeAlarmRequestCall(request, s.revision, proof);
         let out:
           | { status: 'done' | 'withheld' }
           | { status: 'refused'; why: AlarmRefusal; items: AlarmRefusalItem[] };

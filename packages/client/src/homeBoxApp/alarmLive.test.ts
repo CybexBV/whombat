@@ -1,0 +1,328 @@
+import {
+  ALARM_CODE_REFUSALS,
+  ALARM_FINDINGS,
+  ALARM_FIT_WHYS,
+  ALARM_LIVE_TERMS,
+  ALARM_LOG_WHAT,
+  ALARM_REFUSALS,
+  ALARM_SETUP_ISSUES,
+  ALARM_TRANSFER_GAPS,
+  type AlarmChecks,
+  AlarmLatchRow,
+  type AlarmLogRow,
+  AlarmPanicOutput,
+  type AlarmStatus,
+  HOME_CALLS,
+} from '@whombat/home-api/v2';
+import { HERON_CHECKS, HERON_LIVE_STATUS } from '@whombat/home-api/v2/examples';
+import { describe, expect, it } from 'vitest';
+import {
+  type HomeAlarmAccess,
+  homeAlarmAccess,
+  homeAlarmArmChoice,
+  homeAlarmControls,
+  homeAlarmDoneText,
+  homeAlarmRequestCall,
+  homeAlarmRequestOffered,
+  homeAlarmView,
+  homeAlarmWords,
+} from './alarm';
+import {
+  homeAlarmCodeProblem,
+  homeAlarmDigits,
+  homeAlarmLiveWords,
+  homeAlarmLogLines,
+  homeAlarmPanicText,
+  homeAlarmSecondsLeft,
+  homeAlarmSensors,
+  homeAlarmStepRefusal,
+  homeAlarmStepsView,
+  homeAlarmTag,
+} from './alarmLive';
+import { createDemoAlarm } from './fakeAlarm';
+
+const LIVE = HOME_CALLS.alarm.output.parse(HERON_LIVE_STATUS) as AlarmStatus;
+const CHECKS = HOME_CALLS['alarm.checks'].output.parse(HERON_CHECKS) as AlarmChecks;
+const AT = Date.parse(LIVE.checked);
+const o = { locale: 'en', timeZone: 'Europe/Amsterdam', now: new Date(AT) };
+const NAMES = { item: () => null, person: () => null };
+const asker = (minor = 59, over: Partial<Parameters<typeof homeAlarmAccess>[1]> = {}) =>
+  homeAlarmAccess({ major: 2, minor }, { role: 'owner', route: 'home_network', connected: true, ...over });
+const part = (s: AlarmStatus, over: Partial<AlarmStatus['partitions'][number]>): AlarmStatus => ({
+  ...s,
+  partitions: s.partitions.map((p, i) => (i === 0 ? { ...p, ...over } : p)),
+});
+const view = (s: AlarmStatus, a: HomeAlarmAccess = asker(), now = AT) => homeAlarmView(s, a, now, o);
+
+describe('words', () => {
+  it('has a text for every word of the contract, in both languages', () => {
+    const causes = AlarmLatchRow.shape.cause.unwrap().options;
+    for (const lang of ['en', 'nl']) {
+      const w = homeAlarmWords(lang);
+      const l = homeAlarmLiveWords(lang);
+      const texts = [
+        ...ALARM_REFUSALS.map((x) => w.refused[x]),
+        ...ALARM_SETUP_ISSUES.map((x) => w.setup.issues[x]),
+        ...ALARM_TRANSFER_GAPS.map((x) => w.setup.gaps[x]),
+        ...(Object.keys(ALARM_FINDINGS) as (keyof typeof ALARM_FINDINGS)[]).map((x) => l.findings[x]),
+        ...ALARM_FIT_WHYS.map((x) => l.fitWhy[x]),
+        ...ALARM_CODE_REFUSALS.map((x) => l.codeRefused[x]),
+        ...ALARM_LIVE_TERMS.map((x) => l.agree[x]),
+        ...ALARM_LOG_WHAT.map((x) => l.logs[x]),
+        ...causes.map((x) => l.cause[x]),
+      ];
+      for (const t of texts) expect(typeof t === 'string' && t.length > 0).toBe(true);
+    }
+    // Each reason a step or going live may be refused for has its own text, never the fallback.
+    const whys = [
+      'route',
+      'stale',
+      'no_setup',
+      'disarm_first',
+      'not_shadow',
+      'release',
+      'not_saved',
+      'fenced',
+    ];
+    for (const why of [
+      ...whys,
+      'too_soon',
+      'unknown_target',
+      'link_off',
+      'steps',
+      'passkey_needed',
+      'passkey_failed',
+    ])
+      expect(homeAlarmStepRefusal(why, o)).not.toBe(homeAlarmLiveWords('en').evidence.busy);
+  });
+});
+
+describe('a live alarm on the card', () => {
+  it('loses the rehearsal only when it is live', () => {
+    expect(view(LIVE).rehearsal).toBeNull();
+    expect(JSON.stringify(view(LIVE))).not.toContain(homeAlarmWords('en').rehearsal.tag);
+    const shadow: AlarmStatus = { ...LIVE, operation: 'shadow', outputs: 'disconnected' };
+    expect(view(shadow).rehearsal).toBe(homeAlarmWords('en').rehearsal.shadow);
+    expect(view(shadow).tag).toEqual({ text: homeAlarmWords('en').rehearsal.tag, tone: 'lilac' });
+  });
+
+  it('is green only when it could really do its work', () => {
+    const w = homeAlarmLiveWords('en').tag;
+    const armed = (s: AlarmStatus): AlarmStatus => ({
+      ...s,
+      partitions: s.partitions.map((p) => ({ ...p, phase: 'armed', mode: 'armed_away', deadline: null })),
+    });
+    const GUARD = armed(LIVE);
+    expect(homeAlarmTag(GUARD, true, o)).toEqual({ text: w.on, tone: 'sage' });
+    expect(homeAlarmTag(LIVE, true, o)).toEqual({ text: homeAlarmLiveWords('en').phases.entry, tone: 'bad' });
+    expect(homeAlarmTag(GUARD, false, o)).toEqual({ text: w.unknown, tone: 'bad' });
+    expect(homeAlarmTag({ ...GUARD, reach: { link: true, people: 0, of: 2 } }, true, o).tone).toBe('bad');
+    expect(homeAlarmTag({ ...GUARD, reach: { link: false, people: 2, of: 2 } }, true, o).tone).toBe('bad');
+    const paused = part(GUARD, { blocking: [{ kind: 'home', id: 'paused', problem: 'home' }] });
+    expect(homeAlarmTag(paused, true, o)).toEqual({ text: w.paused, tone: 'bad' });
+    const off = part(GUARD, { phase: 'disarmed', mode: null });
+    expect(homeAlarmTag(off, true, o)).toEqual({ text: w.partly, tone: null });
+    const all = {
+      ...off,
+      partitions: off.partitions.map((p) => ({ ...p, phase: 'disarmed' as const, mode: null })),
+    };
+    expect(homeAlarmTag(all, true, o)).toEqual({ text: w.off, tone: null });
+  });
+
+  it('counts down by Home’s clock, whatever this device’s says', () => {
+    const p = LIVE.partitions[0] as AlarmStatus['partitions'][number];
+    const wrong = AT + 3 * 3_600_000;
+    expect(homeAlarmSecondsLeft(p, LIVE.checked, wrong, wrong)).toBe(30);
+    expect(homeAlarmSecondsLeft(p, LIVE.checked, wrong, wrong + 12_400)).toBe(18);
+    expect(homeAlarmSecondsLeft(p, LIVE.checked, wrong, wrong + 90_000)).toBe(0);
+    expect(homeAlarmSecondsLeft({ phase: 'armed', deadline: null }, LIVE.checked, AT, AT)).toBeNull();
+  });
+
+  it('keeps the disarm in reach while it counts down, however old the answer', () => {
+    const request = { kind: 'disarm', partition: 'house' } as const;
+    const late = AT + 5 * 60_000;
+    expect(homeAlarmRequestOffered(LIVE, asker(), late, request)).toBe(true);
+    expect(
+      homeAlarmRequestOffered(part(LIVE, { phase: 'armed', deadline: null }), asker(), late, request),
+    ).toBe(false);
+    expect(homeAlarmRequestOffered(LIVE, asker(59, { connected: false }), late, request)).toBe(false);
+    // An older Home box keeps the older rule.
+    expect(homeAlarmRequestOffered(LIVE, asker(58), late, request)).toBe(false);
+  });
+
+  it('offers the code pad on a shared device to whoever stands there, and no one else’s phone', () => {
+    const none = { arm: [], disarm: [], access: [] };
+    const tablet = part({ ...LIVE, you: none, mine: { code: false, shared: true } }, { proof: 'code' });
+    const house = (s: AlarmStatus) =>
+      homeAlarmControls(s, asker(), AT).partitions.find((p) => p.partition === 'house');
+    expect(house(tablet)?.disarm).toBe(true);
+    expect(house({ ...LIVE, you: none })?.disarm).toBe(false);
+  });
+
+  it('puts sensors that don’t watch where they stand out', () => {
+    const zones = LIVE.zones.map((z, i) =>
+      i === 0
+        ? { ...z, now: 'unknown' as const }
+        : i === 1
+          ? { ...z, confirmed: false }
+          : i === 2
+            ? { ...z, battery: 'low' as const }
+            : z,
+    );
+    expect(homeAlarmSensors({ ...LIVE, zones }, o).map((s) => s.kind)).toEqual([
+      'lost',
+      'unconfirmed',
+      'battery',
+    ]);
+    expect(homeAlarmSensors(LIVE, o)).toEqual([]);
+  });
+
+  it('arms with a sensor nobody heard only after the person looked', () => {
+    const zones = LIVE.zones.map((z) => (z.id === 'front_door' ? { ...z, confirmed: false } : z));
+    const s = part({ ...LIVE, zones }, { phase: 'disarmed', mode: null, deadline: null });
+    const controls = { arm: ['armed_away'] as const, bypass: [] };
+    const draft = { mode: 'armed_away' as const, bypass: [] };
+    expect(homeAlarmArmChoice(s, 'house', draft, controls)).toMatchObject({ ok: false, missing: ['look'] });
+    const looked = homeAlarmArmChoice(s, 'house', { ...draft, looked: ['front_door'] }, controls);
+    expect(looked).toMatchObject({ ok: true, request: { unconfirmed: ['front_door'] } });
+  });
+});
+
+describe('codes and duress', () => {
+  it('takes six to eight digits typed twice, and never an easy one', () => {
+    const w = homeAlarmLiveWords('en').codes;
+    expect(homeAlarmDigits('12-34 56789')).toBe('12345678');
+    expect(homeAlarmCodeProblem('4821', '4821', o)).toBe(w.length);
+    expect(homeAlarmCodeProblem('123456', '123456', o)).toBe(w.weak);
+    expect(homeAlarmCodeProblem('482913', '482914', o)).toBe(w.differ);
+    expect(homeAlarmCodeProblem('482913', '482913', o)).toBeNull();
+  });
+
+  it('puts the code in the call alone, not in the request the page keeps', () => {
+    const request = { kind: 'disarm', partition: 'house' } as const;
+    const proof = { by: 'code', person: 'hp_mmmmmmmmmmmmmmmm', code: '482913' } as const;
+    expect(homeAlarmRequestCall(request, 7, proof).input).toMatchObject({ proof });
+    expect(JSON.stringify(request)).not.toContain('482913');
+  });
+
+  it('leaves a duress code out on a shared screen without a trace, and shows it to the others', () => {
+    const row = (what: AlarmLogRow['what']): AlarmLogRow => ({
+      at: LIVE.checked,
+      what,
+      partition: 'house',
+      item: null,
+      by: 'code',
+      person: null,
+      why: null,
+      until: null,
+    });
+    const rows = [row('duress'), row('disarmed')];
+    expect(homeAlarmLogLines(rows, NAMES, o, false)).toHaveLength(2);
+    const shared = homeAlarmLogLines(rows, NAMES, o, true);
+    expect(shared).toHaveLength(1);
+    expect(JSON.stringify(shared).toLowerCase()).not.toContain('duress');
+  });
+
+  it('answers a duress code exactly as the other one', () => {
+    const [owner, admin, member] = [
+      'hp_oooooooooooooooo',
+      'hp_aaaaaaaaaaaaaaaa',
+      'hp_mmmmmmmmmmmmmmmm',
+    ] as const;
+    const run = (code: string) => {
+      const at = AT;
+      const demo = createDemoAlarm(
+        () => at,
+        () => true,
+        { owner, admin, member },
+        { ready: true, shared: () => true },
+      );
+      demo.giveCode(owner, '482913', '739201');
+      demo.forScreens({ partition: 'house', phase: 'entry' });
+      const viewer = { person: member, role: 'member' as const };
+      const ask = (call: 'alarm' | 'alarm.disarm', input: unknown) =>
+        HOME_CALLS[call].output.parse(demo.answer(call, input, viewer, 'home_network'));
+      const said = ask('alarm.disarm', {
+        revision: 1,
+        partition: 'house',
+        proof: { by: 'code', person: owner, code },
+      });
+      return JSON.stringify([said, ask('alarm', {})]);
+    };
+    expect(run('739201')).toBe(run('482913'));
+    expect(run('482914')).toContain('code_wrong');
+  });
+});
+
+describe('panic', () => {
+  it('never says that help is coming, and in a rehearsal that nobody was warned', () => {
+    const w = homeAlarmLiveWords('en').panic;
+    expect(homeAlarmPanicText({ status: 'withheld' }, o)).toEqual({ bad: true, text: w.withheld });
+    expect(homeAlarmPanicText({ status: 'raised', alerted: 0 }, o)).toEqual({ bad: true, text: w.nobody });
+    expect(homeAlarmPanicText(null, o)).toEqual({ bad: true, text: w.lost });
+    expect(homeAlarmPanicText({ status: 'raised', alerted: 2 }, o).text).toContain('Home can’t tell');
+    for (const why of AlarmPanicOutput.options[2].shape.why.options)
+      expect(homeAlarmPanicText({ status: 'refused', why }, o).bad).toBe(true);
+  });
+});
+
+describe('the steps', () => {
+  it('stand at the first the owner can do, and never offer the last before the release', () => {
+    const v = homeAlarmStepsView(CHECKS, NAMES, o);
+    expect(v.steps.map((s) => s.n)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(v.at).toBe('walk');
+    expect(v.mayEnable).toBe(false);
+    expect(v.release).toBe(homeAlarmLiveWords('en').release);
+    expect(v.review).toBe(homeAlarmLiveWords('en').review.none);
+    expect(v.warns).toHaveLength(1);
+    expect(v.walk.zones.map((z) => z.seen)).toEqual(['seen', 'seen', 'now', 'todo', 'todo']);
+    expect(v.alerts.people.map((p) => p.state)).toEqual(['opened', 'waiting']);
+  });
+
+  it('go through the made-up home up to the release, and no further', () => {
+    let at = AT;
+    const owner = { person: 'hp_oooooooooooooooo', role: 'owner' as const };
+    const people = { owner: owner.person, admin: 'hp_aaaaaaaaaaaaaaaa', member: 'hp_mmmmmmmmmmmmmmmm' };
+    const demo = createDemoAlarm(
+      () => at,
+      () => true,
+      people,
+      { ready: true },
+    );
+    const checks = () =>
+      HOME_CALLS['alarm.checks'].output.parse(
+        demo.answerLive('alarm.checks', {}, owner, 'home_network'),
+      ) as AlarmChecks;
+    const ask = (step: Record<string, unknown>) => {
+      const { revision, digest } = checks();
+      return HOME_CALLS['alarm.evidence'].output.parse(
+        demo.answerLive('alarm.evidence', { ...step, revision, digest }, owner, 'home_network'),
+      );
+    };
+    expect(ask({ do: 'walk', on: true }).status).toBe('done');
+    at += 30_000;
+    expect(checks().walk.state).toBe('done');
+    expect(ask({ do: 'handback', before: 'none' }).status).toBe('done');
+    expect(ask({ do: 'handback_done', passed: true })).toMatchObject({ why: 'too_soon' });
+    at += 61_000;
+    expect(ask({ do: 'handback_done', passed: true }).status).toBe('done');
+    expect(ask({ do: 'siren', siren: 'hall_siren' })).toMatchObject({ why: 'release' });
+    const { revision, digest } = checks();
+    const live = demo.answerLive(
+      'alarm.live',
+      { revision, digest, agreed: [...ALARM_LIVE_TERMS] },
+      owner,
+      'home_network',
+    );
+    expect(live).toMatchObject({ status: 'refused', why: 'release' });
+    expect(checks().operation).toBe('shadow');
+  });
+
+  it('say what a live alarm did in its own words', () => {
+    const request = { kind: 'disarm', partition: 'house' } as const;
+    expect(homeAlarmDoneText(request, LIVE, o)).toContain('the alarm is off');
+    expect(
+      homeAlarmDoneText({ kind: 'arm', partition: 'house', mode: 'armed_away', bypass: [] }, LIVE, o),
+    ).not.toContain('rehearsal');
+  });
+});

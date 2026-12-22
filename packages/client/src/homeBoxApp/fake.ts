@@ -73,6 +73,7 @@ import { createFakeAssistantChoices, fakeAssistantDevice } from './agentChoiceFa
 import { createFakeAssistantHost, fakeAssistantHostStatus } from './assistantHostFake';
 import type { HomeConnection, HomeConnectionState } from './connection';
 import { createDemoAlarm, isAlarmCall } from './fakeAlarm';
+import { isAlarmLiveCall } from './fakeAlarmLive';
 import { createDemoAppSensors } from './fakeAppSensors';
 import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
 import { createDemoCameras, isCameraCall, isCameraLiveCall } from './fakeCameras';
@@ -1205,6 +1206,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         isMediaCall(call) ||
         isWorkflowCall(call) ||
         isAlarmCall(call) ||
+        isAlarmLiveCall(call) ||
         isSafetyCall(call) ||
         isAccessCall(call) ||
         isCameraCall(call) ||
@@ -1289,22 +1291,23 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         if (refused) refuse(refused);
         return homeAnswerOutput(
           call,
-          workflows.answer(
-            call,
-            parsed.data,
-            youPerson,
-            role(),
-            route,
-            options.lang,
-            reportedApi.minor,
-          ),
+          workflows.answer(call, parsed.data, youPerson, role(), route, options.lang, reportedApi.minor),
         ) as HomeCallOutput<N>;
       }
       if (isAlarmCall(call))
-        return homeAnswerOutput(
+        return answerForMinor(
           call,
-          alarm.answer(call, parsed.data, { person: youPerson, role: role() }, route),
+          homeAnswerOutput(call, alarm.answer(call, parsed.data, { person: youPerson, role: role() }, route)),
+          reportedApi.minor,
         ) as HomeCallOutput<N>;
+      if (isAlarmLiveCall(call)) {
+        const told = homeAnswerOutput(
+          call,
+          alarm.answerLive(call, parsed.data, { person: youPerson, role: role() }, route),
+        );
+        if (spec.changes !== 'nothing') emit({ kind: 'changed', what: ['alarm'] });
+        return told as HomeCallOutput<N>;
+      }
       if (isSafetyCall(call))
         return homeAnswerOutput(
           call,

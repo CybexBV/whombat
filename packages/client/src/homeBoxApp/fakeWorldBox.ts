@@ -75,6 +75,7 @@ import { decodeBase64 } from '../homeBox/v2/tunnel-pipe';
 import { createFakeAssistantChoices, fakeAssistantDevice } from './agentChoiceFake';
 import { createFakeAssistantHost, fakeAssistantHostStatus } from './assistantHostFake';
 import { createDemoAlarm, isAlarmCall } from './fakeAlarm';
+import { isAlarmLiveCall } from './fakeAlarmLive';
 import { createDemoAppSensors } from './fakeAppSensors';
 import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
 import { boxId, randomBytes } from './fakeBoxIds';
@@ -884,6 +885,8 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
       };
     }
     if (isAlarmCall(call)) return { ok: true, output: alarm.answer(call, input, person, who.route) };
+    if (isAlarmLiveCall(call))
+      return { ok: true, output: alarm.answerLive(call, input, person, who.route) };
     if (isSafetyCall(call)) return { ok: true, output: safety.answer(call, input, person) };
     if (isCameraLiveCall(call))
       return {

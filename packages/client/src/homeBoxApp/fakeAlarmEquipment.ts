@@ -18,9 +18,11 @@ const channels = new Map<string, Channel>([
   ['front-door-contact.tamper', { sense: 'on', reading: false }],
   ['hall-motion.presence', { sense: 'presence', reading: false }],
   ['living-window.open', { sense: 'open', reading: true }],
+  ['living-window.tamper', { sense: 'state', reading: 'clear' }],
   ['panic-button.pressed', { sense: 'on', reading: false }],
   ['shed-door.open', { sense: 'open', reading: false }],
   ['hall-siren.on', { commands: ['switch'] }],
+  ['hall-buzzer.on', { commands: ['switch'] }],
   ['front-lock.bolt', { commands: ['switch'] }],
   ['front-lock.state', { sense: 'state', reading: 'locked' }],
   ['drive-gate.position', { commands: ['position', 'move'] }],
@@ -29,8 +31,12 @@ const channels = new Map<string, Channel>([
 ]);
 const devices = new Set([...channels.keys()].map((id) => id.split('.')[0]));
 
-export function active(binding: AlarmBinding) {
-  return channels.get(binding.valueId)?.reading === true;
+/** The home's own lock and gate, as access knows them (2.55). */
+const DOORS: ReadonlySet<string> = new Set(['front-lock', 'drive-gate']);
+
+export function active(binding: AlarmBinding & { activeWhen?: readonly string[] }) {
+  const reading = channels.get(binding.valueId)?.reading;
+  return typeof reading === 'string' ? !!binding.activeWhen?.includes(reading) : reading === true;
 }
 
 export function outputs(setup: AlarmSetup | null): AlarmOwnedOutput[] {
@@ -38,6 +44,11 @@ export function outputs(setup: AlarmSetup | null): AlarmOwnedOutput[] {
     ? [
         ...setup.sirens.map(({ id, output }) => ({ kind: 'siren' as const, id, valueId: output.valueId })),
         ...setup.access.map(({ id, output }) => ({ kind: 'access' as const, id, valueId: output.valueId })),
+        ...(setup.sounders ?? []).map(({ id, output }) => ({
+          kind: 'sounder' as const,
+          id,
+          valueId: output.valueId,
+        })),
       ]
     : [];
 }
@@ -55,7 +66,7 @@ export function review(setup: AlarmSetup, present: (person: string) => boolean) 
   }
   setup.zones.forEach((zone, i) => {
     check(`zones[${i}].input`, zone.input, zone.input.sense);
-    if (zone.tamper) check(`zones[${i}].tamper`, zone.tamper, 'on');
+    if (zone.tamper) check(`zones[${i}].tamper`, zone.tamper, zone.tamper.activeWhen ? 'state' : 'on');
   });
   setup.sirens.forEach((s, i) => {
     check(`sirens[${i}].output`, s.output, ['switch']);
@@ -64,6 +75,15 @@ export function review(setup: AlarmSetup, present: (person: string) => boolean) 
     check(`access[${i}].output`, a.output, [a.release.kind, a.secure.kind]);
     check(`access[${i}].feedback`, a.feedback, a.feedback.sense);
     if (a.obstruction) check(`access[${i}].obstruction`, a.obstruction, a.obstruction.sense);
+  });
+  setup.sounders?.forEach((s, i) => {
+    check(`sounders[${i}].output`, s.output, ['switch']);
+  });
+  setup.doors?.forEach((d, i) => {
+    if (!DOORS.has(d.device)) issues.push({ path: `doors[${i}]`, code: 'not_a_door' });
+  });
+  setup.duressTo?.forEach((person, i) => {
+    if (!present(person)) issues.push({ path: `duressTo[${i}]`, code: 'no_way' });
   });
   setup.grants.forEach((g, i) => {
     if (!present(g.person)) issues.push({ path: `grants[${i}].person`, code: 'not_on_box' });

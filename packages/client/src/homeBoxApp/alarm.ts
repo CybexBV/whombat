@@ -5,7 +5,8 @@
  * Home, a save that is always switched off, undo and rehearsing in shadow. Pure and shared by the web and the phone;
  * `alarmReact.ts` reads and asks.
  *
- * The alarm's outputs are disconnected in 2.34: every view says so, and nothing here claims a siren, lock or gate moved.
+ * While the alarm rehearses its outputs are disconnected: every view says so, and nothing here claims a siren, lock or
+ * gate moved. From 2.59 it may be live, behind the steps and the release of `alarmLive.ts`; only then the rehearsal goes.
  * A request is offered only when the contract's own `alarmControls` offers it for the answer held now, and it is checked
  * again just before it is sent (`homeAlarmRequestOffered`): the answer's age, the person's role and route, and their
  * own rights. Home still decides. Nothing here keeps a code, a credential or another person's rights.
@@ -38,6 +39,7 @@ import {
   type AlarmPartitionSetup,
   type AlarmPersonGrant,
   type AlarmPhase,
+  type AlarmProof,
   type AlarmRefusal,
   type AlarmRefusalItem,
   type AlarmRuns,
@@ -61,6 +63,16 @@ import {
 import { type HomeViewOptions, homeClock } from '../homeBox/when';
 import { clientTree } from '../i18n/catalog';
 import { HOME_ALARM_WORDS } from '../i18n/messages/homeAlarm';
+import {
+  type HomeAlarmNames,
+  type HomeAlarmTag,
+  homeAlarmCauseText,
+  homeAlarmLiveSpoken,
+  homeAlarmLiveWords,
+  homeAlarmTag,
+  homeAlarmTriggeredText,
+  homeAlarmUnconfirmed,
+} from './alarmLive';
 import {
   HOME_ALARM_COMMAND_CHOICES,
   HOME_ALARM_ROLES,
@@ -135,6 +147,8 @@ export type HomeAlarmAccess =
       connected: boolean;
       role: HomeRole;
       route: HomeRoute;
+      /** From 2.59: codes, passkeys, panic, countdowns and the steps to a live alarm. */
+      more: boolean;
     };
 
 /**
@@ -157,6 +171,7 @@ export function homeAlarmAccess(
     connected: asker.connected,
     role,
     route,
+    more: homeAlarmLiveSpoken(api),
   };
 }
 
@@ -181,13 +196,53 @@ export function homeAlarmControls(
   readonly access: readonly AlarmAccessControls[];
 } {
   if (!s || access.view !== 'shown' || !access.connected) return NO_CONTROLS;
-  return alarmControls(s, { role: access.role, route: access.route }, now);
+  const offered = alarmControls(s, { role: access.role, route: access.route }, now);
+  if (!access.more || s.status !== 'alarm' || s.operation === 'off' || s.fenced) return offered;
+  const partitions = s.partitions.map((p): AlarmPartitionControls => {
+    const c = offered.partitions.find((x) => x.partition === p.id) ?? {
+      partition: p.id,
+      arm: [],
+      bypass: [],
+      disarm: false,
+      acknowledge: false,
+      reset: false,
+    };
+    return c.disarm || !mayAskDisarm(s, p, access.route, now) ? c : { ...c, disarm: true };
+  });
+  return { partitions, access: offered.access };
+}
+
+/**
+ * Two ways a disarm is offered that the plain rule leaves out (2.59). Someone at a door with a live alarm counting down
+ * or sounding isn't kept waiting for a fresh answer: Home decides, and never calls it stale. And on a device more people
+ * use, the code says who it is, so the device's own person needs no right to it.
+ */
+function mayAskDisarm(
+  s: AlarmStatus,
+  p: AlarmStatus['partitions'][number],
+  route: HomeRoute,
+  now: number,
+): boolean {
+  if (p.phase === 'disarmed' || p.phase === 'fault') return false;
+  if (p.lockedUntil !== null && Date.parse(p.lockedUntil) > now) return false;
+  if (route !== 'home_network' && !p.remoteDisarm) return false;
+  if (p.proof !== 'code' && !s.you.disarm.includes(p.id)) return false;
+  return (
+    (s.operation === 'live' && (p.phase === 'entry' || p.phase === 'triggered')) || homeAlarmFresh(s, now)
+  );
 }
 
 /* A person's requests ------------------------------------------------------------------------------------------- */
 
 export type HomeAlarmRequest =
-  | { kind: 'arm'; partition: string; mode: AlarmMode; bypass: readonly string[] }
+  | {
+      kind: 'arm';
+      partition: string;
+      mode: AlarmMode;
+      bypass: readonly string[];
+      /** From 2.59: zones not heard since Home restarted that the person looked at themselves. */
+      unconfirmed?: readonly string[];
+    }
   | { kind: 'disarm'; partition: string }
   | { kind: 'acknowledge'; partition: string }
   | { kind: 'reset'; partition: string }
@@ -226,16 +281,36 @@ export function homeAlarmRequestOffered(
 
 type RequestCall =
   | { call: 'alarm.arm'; input: HomeCallInput<'alarm.arm'> }
-  | { call: 'alarm.disarm' | 'alarm.acknowledge' | 'alarm.reset'; input: HomeCallInput<'alarm.disarm'> }
+  | { call: 'alarm.disarm'; input: HomeCallInput<'alarm.disarm'> }
+  | { call: 'alarm.acknowledge' | 'alarm.reset'; input: HomeCallInput<'alarm.reset'> }
   | { call: 'alarm.access.release' | 'alarm.access.secure'; input: HomeCallInput<'alarm.access.release'> };
 
-/** The call a request makes, naming the revision `alarm` answered. */
-export function homeAlarmRequestCall(request: HomeAlarmRequest, revision: number): RequestCall {
+/**
+ * The call a request makes, naming the revision `alarm` answered. `proof` (a code or a passkey's touch) goes only into
+ * the call: a request is kept while its outcome shows, and a code never is.
+ */
+export function homeAlarmRequestCall(
+  request: HomeAlarmRequest,
+  revision: number,
+  proof?: AlarmProof,
+): RequestCall {
   switch (request.kind) {
     case 'arm':
       return {
         call: 'alarm.arm',
-        input: { revision, partition: request.partition, mode: request.mode, bypass: [...request.bypass] },
+        input: {
+          revision,
+          partition: request.partition,
+          mode: request.mode,
+          bypass: [...request.bypass],
+          ...(request.unconfirmed?.length && { unconfirmed: [...request.unconfirmed] }),
+          ...(proof && { proof }),
+        },
+      };
+    case 'disarm':
+      return {
+        call: 'alarm.disarm',
+        input: { revision, partition: request.partition, ...(proof && { proof }) },
       };
     case 'release':
       return { call: 'alarm.access.release', input: { revision, access: request.access } };
@@ -250,9 +325,11 @@ export function homeAlarmRequestCall(request: HomeAlarmRequest, revision: number
 export interface HomeAlarmArmDraft {
   mode: AlarmMode | null;
   bypass: readonly string[];
+  /** From 2.59: zones not heard since a restart that the person says they looked at. */
+  looked?: readonly string[];
 }
 
-export type HomeAlarmArmMissing = 'mode' | 'too_many';
+export type HomeAlarmArmMissing = 'mode' | 'too_many' | 'look';
 
 /**
  * The arm request from the sheet, or what is missing, and what keeps the partition from arming in that mode with those
@@ -268,12 +345,32 @@ export function homeAlarmArmChoice(
   | { ok: false; missing: readonly HomeAlarmArmMissing[]; blockers: readonly AlarmBlocker[] } {
   const row = s.partitions.find((p) => p.id === partition);
   const bypass = draft.bypass.filter((z) => controls.bypass.includes(z));
-  const blockers = draft.mode ? alarmArmBlockers(s, partition, draft.mode, bypass) : [];
+  // A zone the person looked at after a restart no longer stands in the way for being quiet.
+  const looked = new Set(
+    homeAlarmUnconfirmed(s, partition, draft.mode, bypass)
+      .map((z) => z.id)
+      .filter((z) => draft.looked?.includes(z)),
+  );
+  const blockers = (draft.mode ? alarmArmBlockers(s, partition, draft.mode, bypass) : []).filter(
+    (b) => !(b.kind === 'zone' && b.problem === 'stale' && looked.has(b.id)),
+  );
   const missing: HomeAlarmArmMissing[] = [];
   if (!draft.mode || !controls.arm.includes(draft.mode)) missing.push('mode');
   if (!row || bypass.length > row.maxBypass) missing.push('too_many');
+  const unconfirmed = homeAlarmUnconfirmed(s, partition, draft.mode, bypass).map((z) => z.id);
+  if (draft.mode && unconfirmed.some((z) => !draft.looked?.includes(z))) missing.push('look');
   if (missing.length || !draft.mode) return { ok: false, missing, blockers };
-  return { ok: true, request: { kind: 'arm', partition, mode: draft.mode, bypass }, blockers };
+  return {
+    ok: true,
+    request: {
+      kind: 'arm',
+      partition,
+      mode: draft.mode,
+      bypass,
+      ...(unconfirmed.length && { unconfirmed }),
+    },
+    blockers,
+  };
 }
 
 /* Words for the status ------------------------------------------------------------------------------------------ */
@@ -325,6 +422,12 @@ export interface HomeAlarmPartitionView {
   /** What the person may ask now, in the order the card draws them. */
   actions: readonly HomeAlarmAction[];
   controls: AlarmPartitionControls;
+  /** From 2.59: what goes off now for real, with what set it off; null in a rehearsal. */
+  alarm: { text: string; items: readonly string[] } | null;
+  /** From 2.59: what turning it off here takes besides the right. */
+  proof: 'none' | 'passkey' | 'code';
+  /** From 2.59: panic from the app, `off` where it isn't offered. */
+  panic: 'off' | 'silent' | 'audible';
 }
 
 export interface HomeAlarmAccessView {
@@ -349,8 +452,10 @@ export interface HomeAlarmNeedView {
 
 export interface HomeAlarmView {
   operation: AlarmRuns;
-  /** That nothing is connected: always shown, never hidden. */
-  rehearsal: string;
+  /** What stands at the right of the title: a rehearsal, or how a live alarm really is. */
+  tag: HomeAlarmTag;
+  /** That nothing is connected: always shown, never hidden, until the alarm is live. */
+  rehearsal: string | null;
   fault: string | null;
   fenced: boolean;
   /** Fresh enough to offer requests. */
@@ -425,8 +530,11 @@ export function homeAlarmView(
   access: HomeAlarmAccess,
   now: number,
   o: HomeViewOptions,
+  names: HomeAlarmNames = {},
 ): HomeAlarmView {
   const w = homeAlarmWords(o.locale);
+  const wl = homeAlarmLiveWords(o.locale);
+  const live = s.operation === 'live';
   const controls = homeAlarmControls(s, access, now);
   const zones = new Map(s.zones.map((z) => [z.id, z]));
   const doors = new Map(s.access.map((a) => [a.id, a]));
@@ -443,12 +551,14 @@ export function homeAlarmView(
       acknowledge: false,
       reset: false,
     };
-    const parts1: string[] = [w.phases[p.phase]];
+    const phaseText = live ? wl.phases[p.phase] : w.phases[p.phase];
+    const parts1: string[] = [phaseText];
     if (p.mode) parts1.push(w.modes[p.mode]);
     if (p.phase === 'exit' && p.deadline)
       parts1.push(fillWords(w.partition.exitUntil, { time: clock(p.deadline, o) }));
     else if (p.phase === 'entry' && p.deadline)
       parts1.push(fillWords(w.partition.entryUntil, { time: clock(p.deadline, o) }));
+    else if (live && p.phase === 'triggered') parts1.push(homeAlarmTriggeredText(p, o));
     else if (p.phase === 'triggered' && p.sirenUntil)
       parts1.push(
         fillWords(p.audible ? w.partition.sirenUntil : w.partition.silentUntil, {
@@ -471,7 +581,10 @@ export function homeAlarmView(
         key: `${b.kind}:${b.id}`,
         kind: b.kind,
         id: b.id,
-        text: blockerText(b, name(b.id), door?.kind ?? 'lock', w),
+        text:
+          b.kind === 'door'
+            ? fillWords(wl.door[b.problem], { name: names.door?.(b.id) ?? b.id })
+            : blockerText(b, name(b.id), door?.kind ?? 'lock', w),
         secure: door && sec?.secure ? action('secure', door.name, w, door.kind === 'gate') : null,
       };
     });
@@ -482,6 +595,7 @@ export function homeAlarmView(
         const items = l.items.map((r) => name(r.id));
         const when = fillWords(w.latches.line, { kind, time: clock(l.openedAt, o) });
         const what = [
+          homeAlarmCauseText(l, o),
           items.length ? list(items, o) : null,
           w.latches.count(l.count, { count: String(l.count) }),
         ]
@@ -505,7 +619,7 @@ export function homeAlarmView(
       id: p.id,
       name: p.name,
       phase: p.phase,
-      phaseText: w.phases[p.phase],
+      phaseText,
       tone: PHASE_TONE[p.phase],
       detail: parts1.join(' · '),
       notes,
@@ -513,6 +627,20 @@ export function homeAlarmView(
       latches,
       actions,
       controls: c,
+      alarm:
+        live && p.phase === 'triggered'
+          ? {
+              text: homeAlarmTriggeredText(p, o),
+              items: s.latches
+                .filter((l) => l.partition === p.id && l.acknowledgedAt === null && l.kind !== 'trouble')
+                .flatMap((l) => {
+                  const cause = homeAlarmCauseText(l, o);
+                  return [...(cause ? [cause] : []), ...l.items.map((r) => name(r.id))];
+                }),
+            }
+          : null,
+      proof: p.proof ?? 'none',
+      panic: access.view === 'shown' && access.more && s.operation !== 'off' ? (p.panic ?? 'off') : 'off',
     };
   });
 
@@ -603,7 +731,8 @@ export function homeAlarmView(
 
   return {
     operation: s.operation,
-    rehearsal: s.operation === 'off' ? w.rehearsal.off : w.rehearsal.shadow,
+    tag: homeAlarmTag(s, access.view === 'shown' && access.connected && homeAlarmFresh(s, now), o),
+    rehearsal: live ? null : s.operation === 'off' ? w.rehearsal.off : w.rehearsal.shadow,
     fault: s.fault ? w.fault[s.fault] : null,
     fenced: s.fenced,
     fresh: homeAlarmFresh(s, now),
@@ -624,8 +753,10 @@ export function homeAlarmRefusalText(
   items: readonly AlarmRefusalItem[],
   s: AlarmStatus | null,
   o: HomeViewOptions,
+  names: HomeAlarmNames = {},
 ): { text: string; items: readonly string[] } {
   const w = homeAlarmWords(o.locale);
+  const wl = homeAlarmLiveWords(o.locale);
   const zones = new Map((s?.zones ?? []).map((z) => [z.id, z.name]));
   const doors = new Map((s?.access ?? []).map((a) => [a.id, a]));
   const lines = items.map((it) => {
@@ -636,15 +767,18 @@ export function homeAlarmRefusalText(
       const words = it.problem === 'not_bypassable' ? w.items.not_bypassable : w.blockers[it.problem];
       return words ? fillWords(words, { name }) : name;
     }
+    if (it.kind === 'door') return fillWords(wl.door[it.problem], { name: names.door?.(it.id) ?? it.id });
     const door = doors.get(it.id);
     return blockerText(
-      { kind: it.kind, id: it.id, problem: it.problem },
+      { kind: 'access', id: it.id, problem: it.problem },
       door?.name ?? it.id,
       door?.kind ?? 'lock',
       w,
     );
   });
-  return { text: w.refused[why], items: lines };
+  // From 2.59 wrong codes lock one device for a while, not the partition for everyone.
+  const locked = why === 'locked_out' && s?.mine !== undefined;
+  return { text: locked ? wl.proof.lockedSoon : w.refused[why], items: lines };
 }
 
 /** What a request that went through says: done in the alarm's own state, or recorded and held back. */
@@ -659,6 +793,8 @@ export function homeAlarmDoneText(
     return fillWords(w.done.withheld, { name });
   }
   const name = s?.partitions.find((p) => p.id === request.partition)?.name ?? request.partition;
+  if (s?.operation === 'live' && (request.kind === 'arm' || request.kind === 'disarm'))
+    return fillWords(homeAlarmLiveWords(o.locale).done[request.kind], { name });
   return fillWords(w.done[request.kind], { name });
 }
 
