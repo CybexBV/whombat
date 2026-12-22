@@ -179,7 +179,7 @@ function Bar({ place, onPick }: { place: HouseholdPlace; onPick: (place: Househo
                 minWidth: 48,
                 minHeight: 54,
                 paddingVertical: 5,
-                paddingHorizontal: 2,
+                paddingHorizontal: 3,
                 gap: 4,
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -188,7 +188,8 @@ function Bar({ place, onPick }: { place: HouseholdPlace; onPick: (place: Househo
               }}
             >
               <Icon size={20} color={color} strokeWidth={on ? 2 : 1.75} />
-              {/* Large text grows until the word fills its fifth of the bar, then it is drawn smaller, never cut. */}
+              {/* Large text grows a little, so the five stay one size and apart; a word too wide for its fifth of the
+                  bar is drawn smaller, never cut. */}
               <Text
                 size={12}
                 weight={on ? 600 : 500}
@@ -197,6 +198,7 @@ function Bar({ place, onPick }: { place: HouseholdPlace; onPick: (place: Househo
                 numberOfLines={1}
                 adjustsFontSizeToFit
                 minimumFontScale={0.6}
+                maxFontSizeMultiplier={1.3}
               >
                 {nav[id]}
               </Text>
