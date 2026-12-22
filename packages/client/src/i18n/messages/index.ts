@@ -40,6 +40,7 @@ import { HOME_ALERTS_WORDS } from './homeAlerts';
 import { HOME_APP_SENSORS_WORDS } from './homeAppSensors';
 import { HOME_ASK_GATE_WORDS } from './homeAskGate';
 import { HOME_ASSISTANCE_WORDS } from './homeAssistance';
+import { HOME_BIG_HOME_WORDS } from './homeBigHome';
 import { HOME_BOX_WORDS } from './homeBox';
 import { HOME_BOX_APP_WORDS } from './homeBoxApp';
 import { HOME_RULES_WORDS } from './homeBoxRules';
@@ -157,6 +158,7 @@ const AREAS = [
   HOME_ENERGY_PROVIDER_WORDS,
   HOME_MODES_WORDS,
   HOME_QUICK_WORDS,
+  HOME_BIG_HOME_WORDS,
   DASH_HOUSEHOLD_WORDS,
   DASH_CONTROLS_WORDS,
   DASH_INSIGHTS_WORDS,

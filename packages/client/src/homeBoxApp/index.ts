@@ -93,6 +93,7 @@ export * from './assistanceJourney';
 export * from './assistantHost';
 export * from './assistantPageWords';
 export { HOME_KIT_MAX_BYTES } from './backupKit';
+export * from './bigHome';
 export * from './cameraLive';
 export * from './cameras';
 export * from './chargerCharts';
