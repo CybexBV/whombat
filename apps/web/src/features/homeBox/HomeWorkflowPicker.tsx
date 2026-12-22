@@ -249,7 +249,9 @@ function FoundPick({
           ))}
           {found.hasMore ? <Button onClick={found.more}>{p.more}</Button> : null}
           <details className={f.fold}>
-            <summary>{p.byHand}</summary>
+            <summary>
+              <span>{p.byHand}</span>
+            </summary>
             <p className={f.note}>{p.byHandLine}</p>
             <div className={f.field}>
               <label htmlFor={`${id}-hand`}>{p.byHandLabel}</label>

@@ -113,7 +113,8 @@ type Rows = Record<string, unknown>;
 function readyHome(lang: string | undefined): HomeAppApi {
   const { session } = createFakeHomeApp({
     as: here.role === 'member' ? 'member' : 'owner',
-    route: here.route,
+    // The made-up box has no relay; which controls a Whombat's route opens is the app's to know.
+    route: here.route === 'whombat' ? 'own_link' : here.route,
     lang: lang?.startsWith('nl') ? 'nl' : 'en',
   });
   const ask = session.call as unknown as Call;

@@ -54,6 +54,7 @@ import {
   homeWorkflowReadyWords,
   homeWorkflowRequest,
   homeWorkflowRowControls,
+  homeWorkflowStateText,
   homeWorkflowSummaryView,
   homeWorkflowsWords,
   WORKFLOW_KINDS,
@@ -495,6 +496,10 @@ export function HomeWorkflows({
         state={state}
         names={names}
         o={o}
+        // What it does in the rehearsal reads like the real thing here, so the card says it isn't.
+        stamp={
+          ready && simulated && (part === 'zones' || part === 'equipment') ? w.rehearsal.simulated : null
+        }
         open={openParts.has(part)}
         titleRef={(el) => {
           partRefs.current[part] = el;
@@ -555,7 +560,7 @@ export function HomeWorkflows({
                   <span className={f.familyWords}>
                     <span>{w.families[k]}</span>
                     <span className={f.familyState}>
-                      {fam?.summary ? w.state[fam.summary.setup] : fam?.loading ? w.loading : '—'}
+                      {fam?.summary ? homeWorkflowStateText(fam.summary, o) : fam?.loading ? w.loading : '—'}
                     </span>
                   </span>
                 </button>
@@ -684,6 +689,7 @@ export function HomeWorkflows({
                     onAsk={ask}
                     onSay={say}
                     outcome={false}
+                    simulated={simulated}
                     o={o}
                   />
                   {ready === 'climate' ? (
@@ -1073,6 +1079,7 @@ function ControlsCard({
   labels,
   onAsk,
   outcome = true,
+  simulated = true,
   o,
 }: {
   w: HomeWorkflowsWords;
@@ -1087,6 +1094,7 @@ function ControlsCard({
   onSay: (text: string) => void;
   /** Whether what the last control came to shows here, or elsewhere on the page. */
   outcome?: boolean;
+  simulated?: boolean;
   o: HomeViewOptions;
 }) {
   if (access.view !== 'shown') return null;
@@ -1094,7 +1102,7 @@ function ControlsCard({
   const granted = family.zones.some((z) => z.controls.some((c) => c.by === 'grant'));
   return (
     <Card title={w.control.title} className={f.cardGap} data="workflows-controls">
-      <p>{w.control.lead}</p>
+      {simulated ? <p>{w.control.lead}</p> : null}
       {state !== 'on' && state !== 'none' ? <p className={f.note}>{w.control.notOn}</p> : null}
       {outcome ? <ControlOutcome w={w} control={control} labels={labels} o={o} /> : null}
       {family.family.some((c) => c.stop) ? <p className={f.note}>{w.control.stopAllLine}</p> : null}
@@ -1208,6 +1216,7 @@ function PartCard({
   state,
   names,
   o,
+  stamp,
   open,
   titleRef,
   onToggle,
@@ -1226,6 +1235,7 @@ function PartCard({
   state: WorkflowsSummary['setup'] | null;
   names: HomeWorkflowNames;
   o: HomeViewOptions;
+  stamp: string | null;
   open: boolean;
   titleRef: (el: HTMLHeadingElement | null) => void;
   onToggle: () => void;
@@ -1268,6 +1278,12 @@ function PartCard({
       <div className={cx(s.cardHead, s.cardHeadExtra)}>
         <h2 ref={titleRef} tabIndex={-1} className={s.cardTitle}>
           {title}
+          {stamp ? (
+            <>
+              {' '}
+              <Tag>{stamp}</Tag>
+            </>
+          ) : null}
         </h2>
         <MoreButton onClick={onToggle}>{open ? w.hide : w.show}</MoreButton>
       </div>

@@ -820,7 +820,9 @@ function Fields({
       {draw(shown.filter((x) => !x.more))}
       {fine.length && pick ? (
         <details className={f.fold} open={fine.some(wrong) || undefined} data-fine="">
-          <summary>{pick.r.setup.more}</summary>
+          <summary>
+            <span>{pick.r.setup.more}</span>
+          </summary>
           <p className={f.note}>{pick.r.setup.moreLine}</p>
           {draw(fine)}
         </details>

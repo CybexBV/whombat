@@ -32,6 +32,7 @@ export const HOME_WORKFLOWS_EN = {
     },
     ready: 'This Home box can use real equipment, once the owner switches it on.',
     real: 'This works with the real equipment in this home.',
+    inUse: 'In use',
     simulated: 'Simulated',
   },
   state: {

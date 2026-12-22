@@ -612,6 +612,17 @@ export interface HomeWorkflowSummaryView {
   digest: string | null;
 }
 
+/** How a family stands, in a word: never “rehearsing” where it works with real equipment. */
+export function homeWorkflowStateText(
+  summary: Pick<WorkflowsSummary, 'setup' | 'live'>,
+  o: HomeViewOptions,
+): string {
+  const w = homeWorkflowsWords(o.locale);
+  return summary.setup === 'on' && summary.live.effects === 'real'
+    ? w.rehearsal.inUse
+    : w.state[summary.setup];
+}
+
 /** A family's summary as its page and the Home card draw it. */
 export function homeWorkflowSummaryView(
   summary: WorkflowsSummary,
@@ -641,8 +652,11 @@ export function homeWorkflowSummaryView(
   return {
     kind: summary.kind,
     state: summary.setup,
-    stateLabel: w.state[summary.setup],
-    stateLine: w.stateLine[summary.setup],
+    stateLabel: homeWorkflowStateText(summary, o),
+    stateLine:
+      summary.setup === 'on' && summary.live.effects === 'real'
+        ? w.rehearsal.real
+        : w.stateLine[summary.setup],
     tone:
       summary.setup === 'on'
         ? needs > 0

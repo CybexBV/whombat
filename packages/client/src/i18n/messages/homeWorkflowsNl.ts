@@ -36,6 +36,7 @@ export const HOME_WORKFLOWS_NL: TranslatedTree<typeof HOME_WORKFLOWS_EN> = {
     },
     ready: 'Deze Home-box kan echte apparatuur gebruiken, zodra de eigenaar dat aanzet.',
     real: 'Dit werkt met de echte apparatuur in dit huis.',
+    inUse: 'In gebruik',
     simulated: 'Gesimuleerd',
   },
   state: {

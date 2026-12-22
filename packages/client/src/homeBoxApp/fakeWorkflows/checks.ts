@@ -203,7 +203,7 @@ export function createChecks(find: (kind: WorkflowReadyKind) => Family) {
         ...n,
         kind,
         verdict: 'passed',
-        by: 'hp_marademohomeabc',
+        by: 'hp_marademohomeabcd',
         witness: null,
         note: null,
         started: iso(day),

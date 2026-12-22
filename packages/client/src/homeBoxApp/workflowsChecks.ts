@@ -70,6 +70,18 @@ function stepText(w: CheckWords, check: string, step: string): string {
   return steps[check]?.[step] ?? homeWorkflowWord(step);
 }
 
+/** An item by name; a pump has its supply's, so it says that it is the pump. */
+function itemText(
+  ref: WorkflowItemRef,
+  kind: WorkflowReadyKind,
+  names: HomeWorkflowNames,
+  o: HomeViewOptions,
+): string {
+  if (ref.item !== 'pump') return homeWorkflowItemLabel(ref, kind, names, o);
+  const supply = homeWorkflowItemLabel({ item: 'supply', id: ref.id }, kind, names, o);
+  return `${homeWorkflowsWords(o.locale).item.kinds.pump} · ${supply}`;
+}
+
 function sensorText(
   valueId: string,
   among: readonly string[],
@@ -138,7 +150,7 @@ export function homeWorkflowChecksView(
       continue;
     }
     const key = homeWorkflowItemKey(r.item);
-    const item = homeWorkflowItemLabel(r.item, kind, names, o);
+    const item = itemText(r.item, kind, names, o);
     const group = groups.get(key) ?? { title: item, rows: [] };
     const sensors = rows.flatMap((x) =>
       x.check === r.check && homeWorkflowItemKey(x.item) === key && x.valueId ? [x.valueId] : [],
@@ -245,7 +257,7 @@ export function homeWorkflowCheckSheet(
   const reading = session.readings.find((r) => r.reading !== null)?.reading ?? null;
   return {
     title: homeWorkflowCheckName(session.check, o),
-    item: homeWorkflowItemLabel(session.item, session.kind, names, o),
+    item: itemText(session.item, session.kind, names, o),
     now: step
       ? {
           step: step.step,
@@ -416,10 +428,8 @@ export function homeWorkflowLiveView(
   const w = homeWorkflowReadyWords(o.locale).live;
   const released = state.release.outstanding.length === 0;
   const blockers = pages.flatMap((p) => p.blockers).filter((b) => !RELEASE.has(b.blocker));
-  const itemText = (b: WorkflowLiveBlocker) =>
-    b.item
-      ? homeWorkflowItemLabel(b.item, state.kind, names, o)
-      : homeWorkflowsWords(o.locale).item.system[state.kind];
+  const about = (b: WorkflowLiveBlocker) =>
+    b.item ? itemText(b.item, state.kind, names, o) : homeWorkflowsWords(o.locale).item.system[state.kind];
   const text = (b: WorkflowLiveBlocker): string => {
     switch (b.blocker) {
       case 'check_missing':
@@ -427,17 +437,17 @@ export function homeWorkflowLiveView(
       case 'check_changed':
         return fillWords(w.blocker[b.blocker], {
           check: homeWorkflowCheckName(b.check ?? '', o),
-          item: itemText(b),
+          item: about(b),
         });
       case 'box_check':
-        return b.item ? fillWords(w.blocker.box_check_at, { item: itemText(b) }) : w.blocker.box_check;
+        return b.item ? fillWords(w.blocker.box_check_at, { item: about(b) }) : w.blocker.box_check;
       case 'not_set_up':
       case 'switched_off':
         return w.blocker[b.blocker];
       case 'other_writer':
       case 'no_own_protection':
       case 'no_device_limit':
-        return fillWords(w.blocker[b.blocker], { item: itemText(b) });
+        return fillWords(w.blocker[b.blocker], { item: about(b) });
       default:
         return w.release;
     }
@@ -480,7 +490,7 @@ export function homeWorkflowLiveView(
                 {
                   key: homeWorkflowItemKey(b.item),
                   ref: b.item,
-                  label: fillWords(w.accept, { item: itemText(b) }),
+                  label: fillWords(w.accept, { item: about(b) }),
                 },
               ]
             : [],

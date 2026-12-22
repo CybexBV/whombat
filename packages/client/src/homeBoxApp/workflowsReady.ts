@@ -39,6 +39,7 @@ import {
   homeWorkflowMay,
   homeWorkflowPersonLabel,
   homeWorkflowReasonText,
+  homeWorkflowsWords,
   homeWorkflowWhen,
 } from './workflows';
 
@@ -384,7 +385,8 @@ export function homeClimateCircuits(
     const changing = at >= 0 && want !== null;
     const lines: string[] = [];
     if (!r.changes && r.now) lines.push(w.fixed[r.now]);
-    if (!changing) lines.push(w.nowLine[r.now ?? 'unknown']);
+    // Why it waits says it already when the mode itself is what can't be told.
+    if (!changing && r.waits !== 'mode_unknown') lines.push(w.nowLine[r.now ?? 'unknown']);
     if (r.phase === 'steady' && r.phaseSince && r.now)
       lines.push(fillWords(w.since, { date: homeWorkflowDay(r.phaseSince, now, o) }));
     if (r.changes) {
@@ -503,6 +505,7 @@ export function homeWaterGarden(
   o: HomeViewOptions,
 ): HomeWaterZoneView[] {
   const w = homeWorkflowReadyWords(o.locale).garden;
+  const noMinutes = fillWords(homeWorkflowsWords(o.locale).duration.min, { n: '0' });
   return (rowsOf(pages, 'garden') as readonly WaterZoneRow[]).map((r) => {
     const words = r.simulated ? w.would : w.state;
     return {
@@ -522,7 +525,8 @@ export function homeWaterGarden(
               ? 'good'
               : 'calm',
       today: fillWords(w.today, {
-        time: homeWorkflowDuration(r.todayS, o),
+        // None yet is said in the limit's own minutes, not as no seconds.
+        time: r.todayS === 0 ? noMinutes : homeWorkflowDuration(r.todayS, o),
         limit: homeWorkflowDuration(r.dayLimitS, o),
       }),
       last: r.last

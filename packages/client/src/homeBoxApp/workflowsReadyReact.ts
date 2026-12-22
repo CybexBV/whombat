@@ -22,11 +22,13 @@ import {
   type WorkflowsLiveInput,
   WorkflowsLiveOutput,
   type WorkflowsOutput,
+  workflowReadySpoken,
 } from '@whombat/home-api/v2';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HomeAppApi } from './api';
 import { homeAppQueryKey } from './reactBase';
 import type { HomeWorkflowLiveState } from './workflowsChecks';
+import { homeWorkflowRequest } from './workflowsControls';
 import {
   HOME_WORKFLOWS_KEY,
   HOME_WORKFLOWS_READ_EVERY_MS,
@@ -34,7 +36,7 @@ import {
   homeWorkflowAnswerLost,
   homeWorkflowsRead,
 } from './workflowsReact';
-import { HOME_WORKFLOW_CARD_PARTS } from './workflowsReady';
+import { HOME_WORKFLOW_CARD_PARTS, homeWaterPauseAsks } from './workflowsReady';
 import type { HomeWorkflowUse } from './workflowsSetup';
 
 /** How often an open walkthrough is asked how it stands. */
@@ -431,6 +433,84 @@ export function useHomeWorkflowCandidates(
       if (read && query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage();
     },
     readAgain: () => void query.refetch(),
+  };
+}
+
+/* A pause while water runs ----------------------------------------------------------------------------------------- */
+
+/** How long stopping may take before the person is told to look at the valve themselves. */
+export const HOME_WATER_STOP_WAIT_MS = 60_000;
+
+export type HomeWaterPauseAsk =
+  | { ask: 'no' }
+  /** Real water runs: the person chooses. `stuck`: it was told to stop and still runs. */
+  | { ask: 'asking'; stuck: boolean }
+  | { ask: 'stopping' };
+
+/**
+ * Asked before Home is paused: when a real watering run is under way it holds the pause back, so the person can stop the
+ * water first (a pause also holds back Home's own stop). Anything that can't be read pauses at once: a pause is the stop
+ * for when something goes wrong and never waits for an answer that may not come. A rehearsal never asks.
+ */
+export function useHomeWaterPause(api: HomeAppApi | null, minor: number, pause: () => void) {
+  const [state, setState] = useState<HomeWaterPauseAsk>({ ask: 'no' });
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const real = useCallback(async (): Promise<boolean> => {
+    if (!api || !workflowReadySpoken('water', minor)) return false;
+    const read = homeWorkflowsRead(api, { kind: 'water', part: 'summary' });
+    const late = new Promise<null>((resolve) => setTimeout(() => resolve(null), 1_500));
+    try {
+      const out = await Promise.race([read, late]);
+      return out?.part === 'summary' && homeWaterPauseAsks(out);
+    } catch {
+      return false;
+    }
+  }, [api, minor]);
+  const set = (next: HomeWaterPauseAsk) => {
+    if (alive.current) setState(next);
+  };
+  return {
+    state,
+    /** Pauses, or asks about the water first. */
+    ask: async () => {
+      if (await real()) set({ ask: 'asking', stuck: false });
+      else pause();
+    },
+    pauseOnly: () => {
+      set({ ask: 'no' });
+      pause();
+    },
+    cancel: () => set({ ask: 'no' }),
+    /** Stops the water, waits until nothing runs, measured, and only then pauses. */
+    stopAndPause: async () => {
+      set({ ask: 'stopping' });
+      try {
+        await api?.call('workflows.control', { action: 'water.stop_all', request: homeWorkflowRequest() });
+      } catch {
+        // Whether it stopped shows below, by what is measured.
+      }
+      const until = Date.now() + HOME_WATER_STOP_WAIT_MS;
+      while (alive.current && Date.now() < until) {
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        try {
+          const out = api ? await homeWorkflowsRead(api, { kind: 'water', part: 'summary' }) : null;
+          if (out?.part === 'summary' && !homeWaterPauseAsks(out)) {
+            set({ ask: 'no' });
+            pause();
+            return;
+          }
+        } catch {
+          // Asked again until its time is over.
+        }
+      }
+      set({ ask: 'asking', stuck: true });
+    },
   };
 }
 
