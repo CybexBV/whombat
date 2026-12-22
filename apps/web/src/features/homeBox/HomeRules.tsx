@@ -1,8 +1,9 @@
 /**
- * A shared Home box's automations and scenes on the web (Home API 2.1; the design in
- * docs/design-handoff/home-automations/): the Automations tab with the move's line while Home Assistant still runs
- * some, its groups and each automation as a sentence with its last run, where it stands with Home Assistant and its
- * switch; an automation's own page; a room's automations; and the Scenes card in a room and on Rooms. Everything here
+ * A shared Home box's routines and scenes on the web (Home API 2.1; the design in
+ * docs/design-handoff/home-automations/): the list with the move's line while Home Assistant still runs some, its
+ * groups and each routine as a sentence with its last run, where it stands with Home Assistant and its switch, on the
+ * Routines page (`HouseholdRoutines.tsx`) and below Home API 2.13 on the Automations tab; a routine's own page; a
+ * room's routines; and the Scenes card in a room and on Rooms. Everything here
  * reads the Home box over the person's own session (`useHomeBoxHere().app`), so a Whombat's own Home (Home API 1)
  * never shows any of it.
  */
@@ -13,11 +14,16 @@ import {
   type HomeBoxApi,
   type HomeRuleNames,
   type HomeRulePageRunView,
+  type HomeRulesOptions,
   type HomeRulesShow,
   type HomeRunMark,
   type HomeViewOptions,
   homeMediaScenesSpoken,
   homeRoomRulesCount,
+  homeRoutineFolded,
+  homeRoutinesListView,
+  homeRoutinesPaged,
+  homeRoutineWords,
   homeRuleBurstAllows,
   homeRuleBurstView,
   homeRuleCheckLine,
@@ -36,9 +42,10 @@ import {
   homeRulesMoveLine,
   homeRulesSpoken,
   homeRulesStanding,
-  homeRulesTabView,
   homeRulesWords,
   homeSceneLine,
+  keepRoutineFolds,
+  keptRoutineFolds,
   NO_RULE_NAMES,
   type Overview,
 } from '@whombat/client/home-box';
@@ -72,6 +79,8 @@ import {
   ArrowLeftRight,
   Bell,
   Check,
+  ChevronDown,
+  ChevronLeft,
   ChevronRight,
   CircleMinus,
   Clock,
@@ -139,7 +148,6 @@ import ws from './HomeWorkshop.module.css';
 import { HomeWorkshopHelpers } from './HomeWorkshopHelpers';
 import { useHomeControls } from './homeControls';
 import {
-  BackLink,
   HomeLink,
   homeRuleEditPath,
   homeRulePath,
@@ -156,6 +164,19 @@ const NO_DEVICES: never[] = [];
 /* What every automation screen shares ----------------------------------------------------------------------------- */
 
 export { useHomeRulesHere };
+
+/** The words around Home's own routines: “automation” on a Home box that keeps its Automations tab. */
+function useRoutineWords() {
+  const { tag } = useWebI18n();
+  const here = useHomeBoxHere();
+  const minor = here?.version?.minor ?? null;
+  return useMemo(() => homeRoutineWords(tag, minor), [tag, minor]);
+}
+
+/** Where every routine is listed: Routines, or the Automations tab of a Home box below 2.13. */
+function rulesListPath(r: Pick<HomeRulesHere, 'base' | 'minor'>): string {
+  return `${r.base}/${homeRoutinesPaged(r.minor) ? 'routines' : 'automations'}`;
+}
 
 /** Whether the Home box open now runs automations and scenes (Home API 2.1). */
 export function useHomeRulesSpoken(): boolean {
@@ -252,7 +273,7 @@ export function HomeRulesProvider({
       minor: here.version?.minor ?? 1,
       may,
       home,
-      o: { ...o, names, agent: null },
+      o: { ...o, names, agent: null, minor: here.version?.minor ?? 1 },
       roomOrder: rooms.map((r) => r.id),
       rooms,
       devices: devices.data?.rows ?? NO_DEVICES,
@@ -365,13 +386,24 @@ function EditLink({ rule, label }: { rule: string; label: string }) {
 
 /* A row ---------------------------------------------------------------------------------------------------------- */
 
-/** One automation as its sentence, with its last run and why, where it stands with Home Assistant, and its switch. */
-function RuleRow({ row, first }: { row: HomeRulesAll['rules'][number]; first: boolean }) {
+/**
+ * One automation as its sentence, with its last run and why, where it stands with Home Assistant, and its switch.
+ * `haSaid`: what the list already says of Home Assistant above its rows.
+ */
+function RuleRow({
+  row,
+  first,
+  haSaid,
+}: {
+  row: HomeRulesAll['rules'][number];
+  first: boolean;
+  haSaid?: HomeRulesOptions['haSaid'];
+}) {
   const r = useHomeRulesHere() as HomeRulesHere;
   const rw = useLocaleWords(homeRulesWords);
   const pending = r.switching.pending.get(row.rule) ?? null;
   const failed = r.switching.failed.has(row.rule);
-  const view = homeRuleRowView(row, { ...r.o, switching: pending, failed });
+  const view = homeRuleRowView(row, { ...r.o, switching: pending, failed, ...(haSaid && { haSaid }) });
   // A Take over Home paused (2.46): its own note says why and what next, in place of the problem's or the refusal's.
   const doubt = homeRuleOwnershipDoubt(row, r.minor);
   // Handed back and not taken yet: the note says where it stands, so the Home Assistant line would only repeat it.
@@ -453,29 +485,55 @@ function RuleRow({ row, first }: { row: HomeRulesAll['rules'][number]; first: bo
   );
 }
 
-/* The tab -------------------------------------------------------------------------------------------------------- */
+/* The list ------------------------------------------------------------------------------------------------------- */
 
+/** The Automations tab of a Home box below Home API 2.13: the list and what makes routines, as one page. */
 export function AutomationsTab({ w }: { w: Words }) {
-  const r = useHomeRulesHere();
+  return (
+    <>
+      <RoutinesList w={w} />
+      <RoutinesMore />
+    </>
+  );
+}
+
+/** Whether Flows and Scripts show for this person, exactly as their cards decide it; the way to them follows it. */
+function useFlowsHere(r: HomeRulesHere | null): boolean {
   const here = useHomeBoxHere();
-  const rw = useLocaleWords(homeRulesWords);
-  const ew = useLocaleWords(homeRuleEditorWords);
+  return (
+    !!r &&
+    !!here &&
+    homeFlowsShown({ minor: r.minor, role: r.role, connected: here.state.phase === 'open' }).view === 'shown'
+  );
+}
+
+/**
+ * Every routine by room, with the move's line, Find, All · On · Off and the ways to templates, flows and a new one. On
+ * the Routines page (2.13) a room's heading folds it, a long list starts folded, and the Home Assistant line many
+ * routines share is said once above them. `quiet`: the page says itself that Home didn't reply.
+ */
+export function RoutinesList({ w, quiet = false }: { w: Words; quiet?: boolean }) {
+  const r = useHomeRulesHere();
+  const rw = useRoutineWords();
   const fw = useLocaleWords(homeFlowsWords);
-  const ow = useLocaleWords(homeOperationWords);
-  const [importsOpen, setImportsOpen] = useState(false);
   const [find, setFind] = useState('');
   const [show, setShow] = useState<HomeRulesShow>('all');
+  const app = r?.app ?? null;
+  const [folds, setFolds] = useState(() => keptRoutineFolds(app));
+  const flows = useFlowsHere(r);
   if (!r) return null;
-  if (r.rules.isError)
-    return <Problem w={w} text={rw.tab.loadError} onRetry={() => void r.rules.refetch()} />;
+  // The Routines page says when what it shows is a saved read, so the list stays; the Automations tab says it failed.
+  if (r.rules.isError && !(r.rules.data && homeRoutinesPaged(r.minor)))
+    return quiet ? null : <Problem w={w} text={rw.tab.loadError} onRetry={() => void r.rules.refetch()} />;
   const all = r.rules.data?.rules;
   if (!all) return null;
   const move = homeRulesMoveLine(all, { ...r.o, role: r.role });
-  const view = homeRulesTabView(all, { ...r.o, show, find, roomOrder: r.roomOrder });
-  // Flows and Scripts show for this person exactly as their cards decide it; the way to them follows the same rule.
-  const flows =
-    !!here &&
-    homeFlowsShown({ minor: r.minor, role: r.role, connected: here.state.phase === 'open' }).view === 'shown';
+  const view = homeRoutinesListView(all, { ...r.o, show, find, roomOrder: r.roomOrder, folds });
+  const fold = (group: string, open: boolean) => {
+    const next = homeRoutineFolded(folds, group, open, { show, find });
+    keepRoutineFolds(r.app, next);
+    setFolds(next);
+  };
   const option = (value: HomeRulesShow, label: string, count: number) => ({
     value,
     label: (
@@ -523,11 +581,21 @@ export function AutomationsTab({ w }: { w: Words }) {
               data-home-rule-new=""
             >
               <Icon icon={Plus} size={16} />
-              {ew.open.newRule}
+              {rw.newRule}
             </Link>
           </span>
         ) : null}
       </div>
+      {view.shared.length ? (
+        <div className={x.shared} data-home-rules-shared="">
+          {view.shared.map((s) => (
+            <p key={s.line} data-home-rules-said={s.line}>
+              <Icon icon={ArrowLeftRight} size={16} />
+              <span>{s.text}</span>
+            </p>
+          ))}
+        </div>
+      ) : null}
       {all.length === 0 ? (
         <section className={styles.card}>
           <div className={styles.notice}>
@@ -542,18 +610,55 @@ export function AutomationsTab({ w }: { w: Words }) {
         </section>
       ) : null}
       {view.groups.map((g) => (
-        <section key={g.key} className={styles.stack} aria-labelledby={`home-rules-${g.key}`}>
-          <div className={styles.floor}>
-            <h2 id={`home-rules-${g.key}`}>{g.title}</h2>
-            <span>{rw.tab.count(g.rules.length)}</span>
-          </div>
-          <div className={styles.card} data-home-rules-group={g.key}>
-            {g.rules.map((row, i) => (
-              <RuleRow key={row.rule} row={row} first={i === 0} />
-            ))}
-          </div>
+        <section
+          key={g.key}
+          className={view.folds ? x.fold : styles.stack}
+          aria-labelledby={`home-rules-${g.key}`}
+          data-home-rules-open={view.folds ? g.open : undefined}
+        >
+          {view.folds ? (
+            <h2 className={x.foldHead}>
+              <button
+                type="button"
+                id={`home-rules-${g.key}`}
+                aria-expanded={g.open}
+                aria-controls={g.open ? `home-rules-in-${g.key}` : undefined}
+                onClick={() => fold(g.key, !g.open)}
+                data-home-rules-fold={g.key}
+              >
+                <span className={x.foldName}>{g.title}</span> <small>{g.count}</small>
+                <Icon icon={ChevronDown} size={18} />
+              </button>
+            </h2>
+          ) : (
+            <div className={styles.floor}>
+              <h2 id={`home-rules-${g.key}`}>{g.title}</h2>
+              <span>{g.count}</span>
+            </div>
+          )}
+          {g.open ? (
+            <div id={`home-rules-in-${g.key}`} className={styles.card} data-home-rules-group={g.key}>
+              {g.rules.map((row, i) => (
+                <RuleRow key={row.rule} row={row} first={i === 0} haSaid={view.haSaid} />
+              ))}
+            </div>
+          ) : null}
         </section>
       ))}
+    </>
+  );
+}
+
+/** After the list: templates, helpers and groups, flows and scripts, what Bring in left, and the closing line. */
+export function RoutinesMore() {
+  const r = useHomeRulesHere();
+  const fw = useLocaleWords(homeFlowsWords);
+  const ow = useLocaleWords(homeOperationWords);
+  const [importsOpen, setImportsOpen] = useState(false);
+  const flows = useFlowsHere(r);
+  if (!r?.rules.data || (r.rules.isError && !homeRoutinesPaged(r.minor))) return null;
+  return (
+    <>
       <HomeWorkshopArea
         helpers={
           <>
@@ -621,10 +726,10 @@ function FlowsJump({ label }: { label: string }) {
 
 /* A room's automations ------------------------------------------------------------------------------------------- */
 
-/** Automations here, at the end of a room's page: that room's automations as the tab shows them, and All automations. */
+/** Routines here, at the end of a room's page: that room's routines as the list shows them, and All routines. */
 export function RoomRules({ room }: { room: string }) {
   const r = useHomeRulesHere();
-  const rw = useLocaleWords(homeRulesWords);
+  const rw = useRoutineWords();
   const q = useHomeRules(r?.app ?? null, { room, enabled: !!r });
   if (!r || !q.data?.rules.length) return null;
   const rows = [...q.data.rules].sort((a, b) => a.name.localeCompare(b.name, r.o.locale ?? undefined));
@@ -639,12 +744,9 @@ export function RoomRules({ room }: { room: string }) {
           <small>{homeRoomRulesCount(rows, r.o)}</small>
         </div>
         <div className={x.chEnd}>
-          <HomeLink
-            target={{ kind: 'tab', tab: 'automations' }}
-            className={cx(styles.btn, styles.small, styles.ghost)}
-          >
+          <Link to={rulesListPath(r) as never} className={cx(styles.btn, styles.small, styles.ghost)}>
             {rw.room.all}
-          </HomeLink>
+          </Link>
         </div>
       </div>
       {rows.map((row, i) => (
@@ -737,7 +839,7 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
   const r = useHomeRulesHere();
   const here = useHomeBoxHere();
   const { language } = useWebI18n();
-  const rw = useLocaleWords(homeRulesWords);
+  const rw = useRoutineWords();
   const navigate = useNavigate();
   const [all, setAll] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -798,7 +900,10 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
       : false;
   return (
     <>
-      <BackLink target={{ kind: 'tab', tab: 'automations' }} label={rw.page.back} />
+      <Link to={rulesListPath(r) as never} className={styles.back} data-home-rule-back="">
+        <Icon icon={ChevronLeft} size={16} />
+        {rw.page.back}
+      </Link>
       <div className={styles.top}>
         <h1 className={cx(styles.title, styles.titleSmall)}>{d?.name ?? ' '}</h1>
         {d ? (
@@ -1086,7 +1191,7 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
                     remove.mutate(d.rule, {
                       onSuccess: () => {
                         setAsking(false);
-                        void navigate({ to: `${r.base}/automations` } as never);
+                        void navigate({ to: rulesListPath(r) } as never);
                       },
                       onError: () => toast.show(rw.note.failed),
                     })

@@ -248,7 +248,7 @@ function Paired({
     page = !household ? (
       <ToStart />
     ) : view.place === 'routines' ? (
-      <HouseholdRoutines o={o} />
+      <HouseholdRoutines o={o} w={w} />
     ) : (
       <HouseholdActivity o={o} />
     );
@@ -270,6 +270,8 @@ function Paired({
   else if (view.kind === 'home') page = <HomeDashboardStart o={o} fallback={tabPage('rooms')} />;
   // Rooms has an address of its own only where Home is the start.
   else if (view.tab === 'rooms' && !household) page = <ToStart />;
+  // Routines has every automation there, so the tab's address leads to it.
+  else if (view.tab === 'automations' && household) page = <ToRoutines />;
   else if (view.tab === 'energy' && household)
     page = <HouseholdEnergy o={o} existing={<EnergyTab o={o} w={w} />} fallback={tabPage('energy')} />;
   // From Home API 2.23 the move has no Compare: Home only reads until Take over.
@@ -354,6 +356,12 @@ function ToStart() {
   const base = useHomeBase();
   if (!here || here.version === null) return null;
   return <Navigate to={base as never} replace />;
+}
+
+/** From the Automations tab's address to Routines, with what follows it (`#…`, `?…`) kept. */
+function ToRoutines() {
+  const base = useHomeBase();
+  return <Navigate to={`${base}/routines` as never} search={true as never} hash={true} replace />;
 }
 
 /* Header ------------------------------------------------------------------------------------------------------- */

@@ -1,17 +1,16 @@
 /**
- * Routines on a Home box at Home API 2.13 (docs/design-handoff/home-everywhere/, `?view=routines`): the person's own
- * preference (private) and the household's goals before the Home box's routines, then Advanced rules with what Home
- * plans and the way to the existing Automations. Home 2.13 has no call that saves a household preference, so choosing a
- * temperature only previews it: the preview says nothing was saved, notes a conflict with the household's goal, and
- * ends with Done. There is never a Save here. Where the app was handed optional help, its own cards come first
- * (`AssistanceEntry`).
+ * Routines on a Home box at Home API 2.13 (docs/design-handoff/home-everywhere/, `?view=routines`), the one page for
+ * them: every routine by room (`RoutinesList`), then the person's own preference (private) and the household's goals,
+ * what Home plans, and what makes routines (`RoutinesMore`: templates, helpers, groups, flows). Home 2.13 has no call
+ * that saves a household preference, so choosing a temperature only previews it: the preview says nothing was saved,
+ * notes a conflict with the household's goal, and ends with Done. There is never a Save here. Where the app was handed
+ * optional help, its own cards come first (`AssistanceEntry`).
  */
-import { formatHomeNumber, type HomeViewOptions, homeRulesWords } from '@whombat/client/home-box';
+import { formatHomeNumber, type HomeViewOptions } from '@whombat/client/home-box';
 import {
   householdComfortGoal,
   householdPreferencePreview,
   householdPreferenceStep,
-  householdRoutineRow,
   householdRoutinesView,
   houseTargetList,
 } from '@whombat/client/home-box-app';
@@ -20,7 +19,10 @@ import { useMemo, useRef, useState } from 'react';
 import { Icon } from '../../components/Icon';
 import { useHomeBase } from '../homeBoxApp/context';
 import { AssistanceEntry } from './AssistanceEntry';
+import { RoutinesList, RoutinesMore } from './HomeRules';
+import x from './HomeRules.module.css';
 import s from './Household.module.css';
+import type { Words } from './homeParts';
 import { useHomeRulesHere } from './homeRulesContext';
 import {
   Announcer,
@@ -28,7 +30,6 @@ import {
   Button,
   Card,
   GLYPHS,
-  More,
   MoreButton,
   Notice,
   PlaceHead,
@@ -45,7 +46,7 @@ import {
 
 type Picking = { step: 'pick' | 'preview'; celsius: number };
 
-export function HouseholdRoutines({ o }: { o: HomeViewOptions }) {
+export function HouseholdRoutines({ o, w: homeWords }: { o: HomeViewOptions; w: Words }) {
   const w = useHouseholdWords(o);
   const base = useHomeBase();
   const rulesHere = useHomeRulesHere();
@@ -56,13 +57,6 @@ export function HouseholdRoutines({ o }: { o: HomeViewOptions }) {
   const [picking, setPicking] = useState<Picking | null>(null);
   const input = read.status === 'ready' ? read.input : null;
   const view = useMemo(() => (input ? householdRoutinesView(input) : null), [input]);
-  const routines = useMemo(
-    () =>
-      (rulesHere?.rules.data?.rules ?? []).map((r) =>
-        householdRoutineRow({ id: r.rule, name: r.name, enabled: r.on }, o.locale),
-      ),
-    [rulesHere?.rules.data, o.locale],
-  );
 
   // The room the preference is for: the first room with its own comfort goal, else the first with a thermostat; and
   // the comfort goal that holds there (the room's own, else the whole home's).
@@ -85,13 +79,13 @@ export function HouseholdRoutines({ o }: { o: HomeViewOptions }) {
   const goalRow = comfort ? (view?.goals.find((g) => g.id === `goal:${comfort.goal}`) ?? null) : null;
 
   const retry = async () => {
-    const ok = await read.retry();
+    const rules = rulesHere?.rules;
+    const [ok] = await Promise.all([read.retry(), rules?.isError ? rules.refetch() : null]);
     titleRef.current?.focus();
     say(ok ? w.state.fresh : w.state.error);
   };
   const preview =
     picking?.step === 'preview' && input ? householdPreferencePreview(input, room, picking.celsius) : null;
-  const empty = view && !view.goals.length && !view.plans.length && !routines.length;
   const stamp = useStamp(read);
   const degrees = (n: number) => `${formatHomeNumber(n, 0, o.locale)} °C`;
   const close = () => setPicking(null);
@@ -101,57 +95,49 @@ export function HouseholdRoutines({ o }: { o: HomeViewOptions }) {
       <PlaceHead title={w.nav.routines} stamp={stamp} cached={read.cached} titleRef={titleRef} />
       {view ? <Banner read={read} w={w} onRetry={retry} /> : null}
       <AssistanceEntry o={o} />
-      {!view || empty ? (
-        <StateNotice read={read} w={w} empty={empty ? w.empty.routines : null} onRetry={retry} />
-      ) : (
-        <>
+      {read.status === 'lost' ? null : (
+        <div className={x.part} data-household-part="routines">
+          {/* Home's reply that it can't be reached is the page's, below: not said twice. */}
+          <RoutinesList w={homeWords} quiet={read.status === 'error'} />
+        </div>
+      )}
+      {view ? (
+        <div className={x.more}>
           <div className={s.columns}>
-            <div className={s.column}>
-              <Card
-                title={w.routines.preferences}
-                extra={<Tag tone="sage">{w.routines.private}</Tag>}
-                data="preference"
-              >
-                <Row
-                  icon={Thermometer}
-                  tone="amber"
-                  title={roomName ?? w.routines.pickTitle}
-                  detail={view.preference}
-                />
-                {read.cached ? null : (
-                  <MoreButton
-                    buttonRef={chooseRef}
-                    onClick={() => setPicking({ step: 'pick', celsius: Math.round(goal?.maxC ?? 21) })}
-                  >
-                    {w.act.choose}
-                  </MoreButton>
-                )}
-              </Card>
-              <Card title={w.routines.goals} data="goals">
-                {view.goals.length ? (
-                  <Rows rows={view.goals} base={base} />
-                ) : (
-                  <p className={s.quiet}>{w.routines.noGoals}</p>
-                )}
-              </Card>
-            </div>
-            <div className={s.column}>
-              <Card title={w.routines.routines} data="routines">
-                {routines.length ? (
-                  <Rows rows={routines} base={base} />
-                ) : (
-                  <p className={s.quiet}>{w.routines.noRoutines}</p>
-                )}
-              </Card>
-            </div>
+            <Card
+              title={w.routines.preferences}
+              extra={<Tag tone="sage">{w.routines.private}</Tag>}
+              data="preference"
+            >
+              <Row
+                icon={Thermometer}
+                tone="amber"
+                title={roomName ?? w.routines.pickTitle}
+                detail={view.preference}
+              />
+              {read.cached ? null : (
+                <MoreButton
+                  buttonRef={chooseRef}
+                  onClick={() => setPicking({ step: 'pick', celsius: Math.round(goal?.maxC ?? 21) })}
+                >
+                  {w.act.choose}
+                </MoreButton>
+              )}
+            </Card>
+            <Card title={w.routines.goals} data="goals">
+              {view.goals.length ? (
+                <Rows rows={view.goals} base={base} />
+              ) : (
+                <p className={s.quiet}>{w.routines.noGoals}</p>
+              )}
+            </Card>
           </div>
           <details className={s.details} data-household-advanced="">
             <summary className={s.summary}>
               <Icon icon={SlidersHorizontal} size={20} />
-              {w.act.advanced}
+              {w.routines.plans}
             </summary>
             <div className={s.advanced}>
-              <h3>{w.routines.plans}</h3>
               {view.plans.length ? (
                 <Rows rows={view.plans} base={base} links={false} />
               ) : (
@@ -164,10 +150,17 @@ export function HouseholdRoutines({ o }: { o: HomeViewOptions }) {
                 detail={w.routines.lastDecisionDetail}
                 href={`${base}/activity`}
               />
-              <More href={`${base}/automations`}>{homeRulesWords(o.locale).tab.label}</More>
             </div>
           </details>
-        </>
+        </div>
+      ) : read.status === 'unknown' ? null : (
+        // A Home box that doesn't answer the household's read has no goals to show, and asking again won't change it.
+        <StateNotice read={read} w={w} onRetry={retry} />
+      )}
+      {read.status === 'lost' ? null : (
+        <div className={x.part}>
+          <RoutinesMore />
+        </div>
       )}
       <Announcer said={said} />
       {picking ? (
