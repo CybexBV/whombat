@@ -35,6 +35,7 @@ import h from '../homeBox/HomeSection.module.css';
 import { HomeLink, homeRulePath } from '../homeBox/homeParts';
 import { useHouseholdOptions } from '../homeBox/householdParts';
 import { type HomeBoxHere, useHomeBoxHere } from '../homeBoxApp/context';
+import { EnergyProblems } from './EnergyProblems';
 import { CheckPart } from './EnergySetupCheck';
 import { EquipmentPart } from './EnergySetupEquipment';
 import { FunctionsPart } from './EnergySetupFunctions';
@@ -159,11 +160,18 @@ function Parts({
     el?.focus({ preventScroll: true });
   }, [guided]);
 
+  // The page says at a device itself what is wrong with it; the rest stands on top.
+  const problems = useHomeEnergyNow(place).view?.problems.filter((p) => !p.atDevice) ?? [];
   const on = (part: EnergyPart) => guided !== null && guided !== part;
   const props = { place, state, setup, view, o, go };
   const top = <Top {...props} here={here} />;
   return (
     <div ref={root}>
+      {problems.length ? (
+        <div className={s.onPage} data-home-energy-problems="">
+          <EnergyProblems problems={problems} place={place} o={o} />
+        </div>
+      ) : null}
       {guided ? null : top}
       <div className={s.parts}>
         <div hidden={on('equipment')}>
@@ -224,7 +232,10 @@ function Top({ here, place, state, setup, view, o, go }: EnergyPartProps & { her
   const [asking, setAsking] = useState(false);
   const { does, advises, next } = view.glance;
   // What someone gets for setting it up: the advice as it is right now.
-  const preview = useHomeEnergyNow(place).view?.advice.slice(0, 3) ?? [];
+  const now = useHomeEnergyNow(place).view;
+  const preview = now?.advice.slice(0, 3) ?? [];
+  // Off isn't the whole story while something Home switched on wasn't seen off.
+  const sub = (!setup.on && now?.problems.some((p) => p.stop) && now.sub) || view.state.sub;
   const { advice } = view;
   const problem = state.problem?.at === 'on' ? state.problem.text : null;
   return (
@@ -234,7 +245,7 @@ function Top({ here, place, state, setup, view, o, go }: EnergyPartProps & { her
           <b id="home-energy-on" tabIndex={-1} data-energy-at="top">
             {view.switch}
           </b>
-          <small>{setup.rule ? w.byRule : view.state.sub}</small>
+          <small>{setup.rule ? w.byRule : sub}</small>
           {problem ? (
             <small className={s.warn} role="alert">
               {problem}

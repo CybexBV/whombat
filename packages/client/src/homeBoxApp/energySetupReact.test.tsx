@@ -234,6 +234,38 @@ describe('a device its owner switched off', () => {
     expect(result.current.now.view?.problems).toHaveLength(1);
   });
 
+  it('stays said while it is off, also to the household', async () => {
+    const w0 = world({ story: 'notstopping', off: true }, { role: 'member' });
+    const result = draw(w0);
+    await waitFor(() => expect(result.current.now.view?.problems[0]?.stop).toEqual(stop));
+    expect(result.current.now.now?.state).toBe('off');
+    expect(result.current.now.view?.sub).toBe(w.now.switchedOff.whileOff);
+    expect(result.current.off.may).toBe(false);
+  });
+
+  it('names the device Home first has to see off when it can’t turn off, or let it go', async () => {
+    const w0 = world({ story: 'notstopping' });
+    const { result } = renderHook(
+      () => ({ now: useHomeEnergyNow(w0.place), setup: useHomeEnergySetup(w0.place) }),
+      { wrapper: w0.wrapper },
+    );
+    await waitFor(() => expect(result.current.now.view?.problems).toHaveLength(1));
+    const first = 'Home first has to see that Car charger is off.';
+    act(() => result.current.setup.turn(false));
+    await waitFor(() => expect(result.current.setup.problem?.text).toContain(first));
+    expect(result.current.setup.setup?.on).toBe(true);
+    const car = result.current.setup.setup?.units.find((u) => u.role === 'car_charger') as EnergyUnit;
+    act(() => result.current.setup.use(car, false));
+    await waitFor(() => expect(result.current.setup.problem?.at).toBe(`use:${car.id}`));
+    expect(result.current.setup.problem?.text).toContain(first);
+    // Busy with something nobody can do anything about says only that.
+    const w1 = world({ story: 'on', refuse: 'busy' });
+    const other = renderHook(() => useHomeEnergySetup(w1.place), { wrapper: w1.wrapper }).result;
+    await waitFor(() => expect(other.current.setup).not.toBeNull());
+    act(() => other.current.turn(false));
+    await waitFor(() => expect(other.current.problem?.text).toBe(w.puttingBack));
+  });
+
   it('goes out again when somebody saved meanwhile, and is the owner’s alone', async () => {
     const w0 = world({ story: 'notstopping', refuse: 'expired' });
     const result = draw(w0);

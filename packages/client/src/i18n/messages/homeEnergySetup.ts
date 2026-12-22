@@ -119,6 +119,7 @@ export const HOME_ENERGY_SETUP_WORDS = treeCatalogs(
     cancel: 'Cancel',
     changedElsewhere: 'Someone changed this just now. Look again and save once more.',
     failed: 'Couldn’t save. Try again.',
+    puttingBack: 'Home is still putting back what it set. Try again in half a minute.',
     equipment: {
       lead: 'This is what Home found. Say what it may use.',
       use: 'Use',
@@ -491,6 +492,8 @@ export const HOME_ENERGY_SETUP_WORDS = treeCatalogs(
         button: 'I switched it off',
         ask: 'Is {name} really off? Home then stops trying to switch it off.',
         stillOn: '{name} still says it is on.',
+        first: 'Home first has to see that {name} is off. Switch it off and press “I switched it off”.',
+        whileOff: 'This is off, but something Home switched on may still be on.',
       },
     },
     settingsLink: 'Your equipment and limits',
@@ -614,6 +617,7 @@ export const HOME_ENERGY_SETUP_WORDS = treeCatalogs(
     cancel: 'Annuleren',
     changedElsewhere: 'Iemand heeft dit net veranderd. Kijk nog even en bewaar opnieuw.',
     failed: 'Bewaren lukte niet. Probeer het opnieuw.',
+    puttingBack: 'Thuis zet nog terug wat het had ingesteld. Probeer het over een halve minuut opnieuw.',
     equipment: {
       lead: 'Dit heeft Thuis gevonden. Zeg wat het mag gebruiken.',
       use: 'Gebruiken',
@@ -996,6 +1000,8 @@ export const HOME_ENERGY_SETUP_WORDS = treeCatalogs(
         button: 'Ik heb hem uitgezet',
         ask: 'Staat {name} echt uit? Thuis probeert hem dan niet meer uit te zetten.',
         stillOn: '{name} zegt zelf dat hij nog aan staat.',
+        first: 'Thuis moet eerst zien dat {name} uit staat. Zet hem uit en druk op “Ik heb hem uitgezet”.',
+        whileOff: 'Dit staat uit, maar iets dat Thuis had aangezet staat misschien nog aan.',
       },
     },
     settingsLink: 'Je apparaten en grenzen',

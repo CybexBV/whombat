@@ -3,7 +3,7 @@
  * 2.56): its reads, saving a part at a time, looking whether a reading is right and letting a device show it listens.
  * The screens only draw what comes out.
  */
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   type EnergyChoice,
   energyTestRouteAllowed,
@@ -34,6 +34,7 @@ import {
   energyTestView,
   energyUnitTries,
   energyUnitUsed,
+  type HomeEnergySetupWords,
   homeEnergySetupSpoken,
   homeEnergySetupWords,
 } from './energySetup';
@@ -177,6 +178,20 @@ interface SaveVars {
   at: string;
 }
 
+/** Why Home can't turn off or let go yet: the device it has to see off first, else that it is still putting back. */
+function busyText(
+  { input }: SaveVars,
+  problems: EnergyNow['problems'] | undefined,
+  setup: EnergySetup | null,
+  w: HomeEnergySetupWords,
+): string {
+  const about = input.units?.flatMap((c) => setup?.units.find((u) => u.id === c.id)?.device ?? []);
+  const stop = problems?.find(
+    (p) => p.problem === 'does_not_stop' && p.name && (!about || (p.device && about.includes(p.device))),
+  );
+  return stop?.name ? fillWords(w.now.switchedOff.first, { name: stop.name }) : w.puttingBack;
+}
+
 export interface EnergySaveProblem {
   at: string;
   text: string;
@@ -217,10 +232,18 @@ export function useHomeEnergySetup(place: HomeEnergySetupPlace) {
         predicate: (q) => Object.keys(q.queryKey[3] ?? {}).length > 0,
       });
     },
-    onError: () => void qc.invalidateQueries(readsOf('energy.setup')),
+    // Busy usually means a device: what it says about itself is read again too.
+    onError: () => {
+      for (const call of ['energy.setup', 'energy.now']) void qc.invalidateQueries(readsOf(call));
+    },
   });
   const { mutate, isPending, variables, error, isSuccess } = change;
 
+  // What Home didn't see stop yet, as the card and the page read it.
+  const stops = useQuery<EnergyNow>({
+    queryKey: homeAppQueryKey('energy.now'),
+    queryFn: skipToken,
+  }).data?.problems;
   const problem = useMemo((): EnergySaveProblem | null => {
     if (!error || !variables) return null;
     const refused = homeAppError(error);
@@ -230,11 +253,13 @@ export function useHomeEnergySetup(place: HomeEnergySetupPlace) {
         ? w.changedElsewhere
         : refused?.code === 'invalid_input'
           ? w.refused
-          : refused
-            ? homeAppErrorText(error, { locale: o.locale })
-            : w.failed;
+          : refused?.code === 'busy'
+            ? busyText(variables, stops, setup, w)
+            : refused
+              ? homeAppErrorText(error, { locale: o.locale })
+              : w.failed;
     return { at: variables.at, text, field };
-  }, [error, variables, w, o.locale]);
+  }, [error, variables, stops, setup, w, o.locale]);
 
   const save = useCallback(
     (at: string, input: SaveInput, done?: () => void) => {

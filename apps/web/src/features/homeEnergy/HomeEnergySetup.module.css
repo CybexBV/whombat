@@ -86,6 +86,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
+  min-width: 0;
   max-width: 100%;
 }
 
@@ -370,6 +371,15 @@ button.row:hover {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.onPage {
+  margin-top: 20px;
+}
+
+.onPage > .problem {
+  margin-right: 0;
+  margin-left: 0;
 }
 
 .parts {

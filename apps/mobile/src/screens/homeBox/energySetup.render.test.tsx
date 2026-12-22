@@ -182,6 +182,20 @@ describe('the card', () => {
     expect(other.says(w.now.switchedOff.button)).toBe(false);
   });
 
+  it('says while it is off that something may still be on, on the card and the screen', async () => {
+    const button = w.now.switchedOff.button;
+    for (const ui of [card, page]) {
+      const { until, says } = await draw('notstopping off', ui);
+      await until(() => says(button));
+      await until(() => says(w.now.switchedOff.whileOff));
+      expect(says(w.stateSub.off)).toBe(false);
+    }
+    const theirs = await draw('notstopping off', card, { as: 'member' });
+    await theirs.until(() => theirs.says('Switch it off yourself'));
+    expect(theirs.says(button)).toBe(false);
+    expect(theirs.says(w.open)).toBe(false);
+  });
+
   it('isn’t there for the household while it is off, nor on an older box', async () => {
     const off = await draw('fresh', card, { as: 'member' });
     await off.until(() => off.asked('energy.now') > 0);

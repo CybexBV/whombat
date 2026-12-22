@@ -51,6 +51,8 @@ export interface FakeEnergySetupSetup {
   refuse?: 'expired' | 'busy' | 'invalid';
   /** The device that Home couldn't see stop still says itself that it is on. */
   stillOn?: boolean;
+  /** The energy manager is off meanwhile. */
+  off?: boolean;
   /** That device is no longer in the setup. */
   left?: boolean;
   /** Control is paused for the whole home. */
@@ -71,7 +73,7 @@ export function fakeEnergySetupSetup(text: string): FakeEnergySetupSetup {
   for (const part of rest) {
     const [key = '', value = ''] = part.split('=');
     setup[key] =
-      key === 'stepMs' ? Number(value) : ['paused', 'stillOn', 'left'].includes(key) ? true : value;
+      key === 'stepMs' ? Number(value) : ['paused', 'stillOn', 'left', 'off'].includes(key) ? true : value;
   }
   return setup as FakeEnergySetupSetup;
 }
@@ -419,6 +421,8 @@ export function createFakeEnergySetup(options: {
     edit(ID.charger, proven('untested'));
   }
 
+  if (setup.off) running = false;
+
   /** What one unit still needs. Home can't try what it doesn't steer yet. */
   function missingOf(u: EnergyUnit): EnergyMissing[] {
     const s = u.settings;
@@ -685,13 +689,14 @@ export function createFakeEnergySetup(options: {
               state: story === 'overload' ? 'over' : 'fine',
             },
       doing,
+      // A stop that is still open is said whatever the state.
       problems:
-        !running || state === 'paused'
-          ? []
-          : story === 'overload'
-            ? [problem('over_fuse')]
-            : stuck && charging
-              ? [{ ...problem('does_not_stop', charging), ...(setup.left && { unit: null }) }]
+        stuck && charging
+          ? [{ ...problem('does_not_stop', charging), ...(setup.left && { unit: null }) }]
+          : !running || state === 'paused'
+            ? []
+            : story === 'overload'
+              ? [problem('over_fuse')]
               : first?.problem === 'ignores'
                 ? [problem('ignores', first)]
                 : first?.problem === 'changed'
@@ -756,6 +761,9 @@ export function createFakeEnergySetup(options: {
       if (setup.stillOn) return refuse({ code: 'invalid_input', paths: ['stopped.0'] });
       stuck = false;
     }
+    // Home first has to see it off.
+    const lets = input.on === false || input.units?.some((c) => c.id === ID.charger && c.use === false);
+    if (stuck && lets) return refuse({ code: 'busy', until: iso(at() + 30_000) });
     for (const [i, change] of (input.units ?? []).entries()) {
       const unit = units.find((u) => u.id === change.id);
       if (!unit) return refuse({ code: 'not_found', what: 'device' });

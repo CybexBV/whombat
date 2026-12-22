@@ -217,7 +217,9 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   main fuse, contract, what to keep free; an installer knows them) and checks that the meters count the right way. Then
   the page and Energy show when to charge, heat water or save the battery. The charger's page shows what the cheapest
   hours cost. Admins can switch functions, except the weekly heating. When Home can't see that a device stopped, the
-  owner switches it off and presses **I switched it off**.
+  owner switches it off and presses **I switched it off**. That also shows while the energy manager is off, and Home can't
+  be turned off here before it saw the device off. A charger that stopped listening, or that was taken out of the setup,
+  stays closed for automations and scenes from before that: open the automation and save it again.
 - Energy, from Home 2.8: Day, Week, Month and Year with previous and next show what came from and went to the grid,
   the sun, the battery, the car and the gas, with the cost from the home's tariff (parts without a meter don't show).
   Owners and admins open Energy settings there to say which device is the grid, the solar panels, the home battery, the

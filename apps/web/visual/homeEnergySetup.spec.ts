@@ -324,6 +324,33 @@ for (const theme of THEMES)
     });
   }
 
+for (const theme of THEMES)
+  for (const [width, lang] of SCREENS) {
+    const phone = width < 720;
+    const screen = `${phone ? 'phone' : 'desktop'}-${theme}-${lang}`;
+    test(`something may still be on: off, and turning it off · ${screen}`, async ({ page }) => {
+      const w = homeEnergySetupWords(lang);
+      const at = { theme, width, lang };
+      await open(page, ENERGY, 'notstopping off', at);
+      await expect(page.locator(`${CARD} [data-home-energy-stop]`)).toBeVisible({ timeout: 45_000 });
+      expect.soft(await inspect(page, CARD, phone), 'card').toEqual([]);
+      await page
+        .locator(CARD)
+        .screenshot({ path: resolve(SHOTS, `stop-off-card-${screen}.png`), animations: 'disabled' });
+      await page.locator('[data-home-energy-setup-open]').click();
+      await expect(page.locator('[data-home-energy-problems] [data-home-energy-stop]')).toBeVisible();
+      await settle(page);
+      expect.soft(await inspect(page, PAGE, phone), 'page').toEqual([]);
+      await page.screenshot({ path: resolve(SHOTS, `stop-off-page-${screen}.png`), animations: 'disabled' });
+      await tell(page, 'notstopping', '[data-home-energy-problems]');
+      await page.locator('[data-home-energy-on]').click();
+      await page.getByRole('dialog').getByRole('button', { name: w.turnOffNow }).click();
+      await expect(page.locator('[data-home-energy-glance] [role="alert"]')).toContainText('Car charger');
+      expect.soft(await inspect(page, PAGE, phone), 'busy').toEqual([]);
+      await page.screenshot({ path: resolve(SHOTS, `stop-busy-${screen}.png`), animations: 'disabled' });
+    });
+  }
+
 test('a home that only gets advice has nothing in the colour of control', async ({ page }) => {
   await open(page, ENERGY, 'rehearsal');
   await expect(page.locator('[data-home-energy-advice]')).toBeVisible({ timeout: 45_000 });

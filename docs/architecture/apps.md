@@ -682,7 +682,8 @@ equipment, limits, check, and what Home may do. A home where the box steers noth
 the page in words of its own (`homeEnergySetupWords(locale, true)`, the catalog's `advice` and `adviceSub`): it says once
 that steering comes in a later version, promises nothing, and shows the advice of `energy.now` on top as soon as it is
 on. A device that is `changed` is used again only after its owner said so (`use: true`). At a problem `does_not_stop` the
-owner can say that they switched the device off (`stopped` in a save, after a confirmation). With `revision` 0 the owner gets the parts one at a time. No field is
+owner can say that they switched the device off (`stopped` in a save, after a confirmation), also while the state is `off`; `busy` on
+turning off names that device. With `revision` 0 the owner gets the parts one at a time. No field is
 filled in beforehand; `suggested` is a tap beside it. A save carries the `revision` that was read, `expired` reads
 again and keeps what was typed. `energy.setup.check` is asked every three seconds for the open unit only, while the
 page is in sight; `energy.setup.test` starts only on a press, by the owner on the home network. Sentences, the next

@@ -34,6 +34,7 @@ import { BackBar, Screen } from '../../ui/headers';
 import { Button } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { type EnergySettingsPage, EnergySettingsSheet } from './EnergyPeriod';
+import { EnergyProblems } from './EnergyProblems';
 import {
   EnergyChip,
   EnergyDot,
@@ -215,6 +216,8 @@ function Parts({
     scrollTo(0);
   }, [guided]);
 
+  // The screen says at a device itself what is wrong with it; the rest stands on top.
+  const problems = useHomeEnergyNow(place).view?.problems.filter((p) => !p.atDevice) ?? [];
   const props: EnergyPartProps = { place, state, setup, view, o, go, anchors };
   // A part that isn't on the screen stays, with what someone typed in it.
   const part = (name: EnergyPart, body: ReactNode) => (
@@ -225,6 +228,11 @@ function Parts({
   const top = <Top {...props} />;
   return (
     <>
+      {problems.length ? (
+        <View>
+          <EnergyProblems problems={problems} place={place} o={o} />
+        </View>
+      ) : null}
       {guided ? null : top}
       {part(
         'equipment',
@@ -275,7 +283,10 @@ function Top({ place, setup, view, state, o, go }: EnergyPartProps) {
   const { does, advises, next } = view.glance;
   const { advice } = view;
   // What someone gets for setting it up: the advice as it is right now.
-  const preview = useHomeEnergyNow(place).view?.advice.slice(0, 3) ?? [];
+  const now = useHomeEnergyNow(place).view;
+  const preview = now?.advice.slice(0, 3) ?? [];
+  // Off isn't the whole story while something Home switched on wasn't seen off.
+  const sub = (!setup.on && now?.problems.some((p) => p.stop) && now.sub) || view.state.sub;
   const problem = state.problem?.at === 'on' ? state.problem.text : null;
   const rule = setup.rule;
   const line = {
@@ -312,7 +323,7 @@ function Top({ place, setup, view, state, o, go }: EnergyPartProps) {
         <View style={{ alignItems: 'flex-start' }}>
           <EnergyChip text={view.state.word} tone={view.state.tone} />
         </View>
-        <EnergySmall>{rule ? w.byRule : view.state.sub}</EnergySmall>
+        <EnergySmall>{rule ? w.byRule : sub}</EnergySmall>
         {problem ? (
           <EnergySmall color={colors.bad} live>
             {problem}

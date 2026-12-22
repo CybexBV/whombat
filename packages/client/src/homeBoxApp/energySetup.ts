@@ -754,6 +754,8 @@ export interface EnergyNowProblem {
   text: string;
   /** The device its owner may say they switched off themselves. */
   stop: { device: string; name: string } | null;
+  /** The setup page says it at the device itself. */
+  atDevice: boolean;
 }
 
 export interface EnergyNowView {
@@ -834,7 +836,13 @@ export function energyNowView(now: EnergyNow, o: HomeViewOptions, advice?: boole
     now.state === 'attention' || now.state === 'paused' || now.state === 'starting' || now.state === 'off';
   return {
     state: { word: w.state[now.state], tone: energyStateTone(now.state) },
-    sub: loud ? w.stateSub[now.state] : null,
+    // Off doesn't leave everything alone while something Home switched on wasn't seen off yet.
+    sub:
+      now.state === 'off' && now.problems.some((p) => p.problem === 'does_not_stop')
+        ? w.now.switchedOff.whileOff
+        : loud
+          ? w.stateSub[now.state]
+          : null,
     problems: now.problems.flatMap((p, i) => {
       const text = wordOf(w.now.problem, p.problem);
       if (!text || (text.includes('{name}') && !p.name)) return [];
@@ -844,6 +852,7 @@ export function energyNowView(now: EnergyNow, o: HomeViewOptions, advice?: boole
           key: `${p.problem}:${p.device ?? p.unit ?? i}`,
           text: fillWords(text, { name: name ?? '' }),
           stop: p.problem === 'does_not_stop' && device && name ? { device, name } : null,
+          atDevice: ['changed', 'gone', 'ignores'].includes(p.problem),
         },
       ];
     }),
@@ -887,10 +896,13 @@ export function energyNowView(now: EnergyNow, o: HomeViewOptions, advice?: boole
   };
 }
 
-/** Whether the Energy tab shows the card at all: the household only once Home does something with its energy. */
+/**
+ * Whether the Energy tab shows the card at all: the household only once Home does something with its energy, or when
+ * something it switched on may still be on.
+ */
 export function energyCardShown(now: EnergyNow | null | undefined, role: HomeRole | null): boolean {
   if (!now || role === null) return false;
-  return now.state !== 'off' || role === 'owner' || role === 'admin';
+  return now.state !== 'off' || now.problems.length > 0 || role === 'owner' || role === 'admin';
 }
 
 /* The charger's card ------------------------------------------------------------------------------------------------ */

@@ -131,6 +131,25 @@ describe('the card', () => {
     expect(card.querySelector('[data-home-energy-stop]')).toBeNull();
   });
 
+  it('says while it is off that something may still be on, on the card and the page', async () => {
+    open('notstopping off', <EnergyNowCard o={O} />);
+    const card = await at('[data-home-energy-now="off"]');
+    await waitFor(() => expect(card.querySelector('[data-home-energy-stop]')).not.toBeNull());
+    expect(card.textContent).toContain(w.now.switchedOff.whileOff);
+    expect(card.textContent).not.toContain(w.stateSub.off);
+    cleanup();
+    open('notstopping off', <EnergySetupPage />);
+    const page = await at('[data-home-energy-problems]');
+    await waitFor(() => expect(page.querySelector('[data-home-energy-stop]')).not.toBeNull());
+    expect(document.body.textContent).not.toContain(w.stateSub.off);
+    cleanup();
+    // The household is told as well, without a way in.
+    open('notstopping off', <EnergyNowCard o={O} />, 'member');
+    const theirs = await at('[data-home-energy-now="off"]');
+    expect(theirs.querySelector('[role="alert"]')).not.toBeNull();
+    expect(theirs.querySelector('a, button')).toBeNull();
+  });
+
   it('stays away from the household while Home does nothing, and has no way in for them', async () => {
     const off = open('fresh', <EnergyNowCard o={O} />, 'member');
     await waitFor(() => expect(off.asked('energy.now')).toBeGreaterThan(0));
