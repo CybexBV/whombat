@@ -278,6 +278,14 @@ interface Test {
   presses: { action: AccessAction; state: 'waiting' | 'agrees' | 'disagrees'; seconds: number | null }[];
 }
 
+/** Each part is a device of its own on the network: the next free address after those the home's other devices have. */
+function partAddress(state: Pick<FakeHomeState, 'devices'>): string {
+  const used = new Set(state.devices.map((d) => ('address' in d.source ? d.source.address : null)));
+  let last = 150;
+  while (used.has(`10.100.20.${last}`)) last += 1;
+  return `10.100.20.${last}`;
+}
+
 /** Adds the doors and what they are made of, before the home is upgraded to control. */
 export function addFakeAccessDevices(state: FakeHomeState, setup: FakeAccessSetup = {}): void {
   const since = new Date(state.now().getTime() - 3 * 3_600_000).toISOString();
@@ -293,7 +301,7 @@ export function addFakeAccessDevices(state: FakeHomeState, setup: FakeAccessSetu
       moreIds: values.slice(1).map((v) => v.id),
       values,
       valueGroups: [],
-      source: { via: 'shelly', address: '10.100.20.71', model: rest.where, every: 10, sends: 'nothing' },
+      source: { via: 'shelly', address: partAddress(state), model: rest.where, every: 10, sends: 'nothing' },
       comparison: null,
       chart: [],
     });
@@ -940,7 +948,13 @@ export function createFakeAccess(options: {
         },
       ],
       valueGroups: [],
-      source: { via: 'shelly', address: '10.100.20.71', model: 'Shelly', every: 10, sends: 'nothing' },
+      source: {
+        via: 'shelly',
+        address: partAddress(home?.homeState ?? { devices: [] }),
+        model: 'Shelly',
+        every: 10,
+        sends: 'nothing',
+      },
       comparison: null,
       chart: [],
     });
