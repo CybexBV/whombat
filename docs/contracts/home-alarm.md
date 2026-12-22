@@ -14,6 +14,13 @@ Refusals are answers of the calls with fixed words, so 2.34 adds no error code a
 eleven calls are `unknown_call`. No call carries a code, a PIN, a credential, a device's address or free text from the
 Home box.
 
+From 2.59 the alarm has what a live one needs, still behind the release: a status may say `live`, `alarm.disarm` and
+`alarm.arm` may carry a proof (a passkey's touch, or a person and their code on a shared device), and there are eight more
+calls in `v2/alarm-live.ts`: `alarm.proof`, `alarm.panic`, `alarm.codes`, `alarm.codes.set`, `alarm.checks`,
+`alarm.evidence`, `alarm.live` and `alarm.log`. A code goes in and never comes out. Rules may use the alarm as
+`v2/alarm-steps.ts` says. What an older app hears is in `v2/alarm-for-minor.ts`. The safety sensors, which send messages
+only, are their own five calls in `v2/safety.ts`. The rest of this page is about 2.34.
+
 ## Who may ask what
 
 | Call | Who | Routes | Changes |

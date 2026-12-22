@@ -1106,6 +1106,28 @@ The web and phone editors share `homeBoxApp/alarmSetupParts.ts` for lock and gat
 beams, tamper inputs, zone supervision, siren assignments and notification settings. Adding an output gives
 nobody permission to release it.
 
+From Home API 2.59 ([HOM-330](../decisions/home.md)) two things stand beside that alarm. **Safety sensors** (smoke, heat,
+carbon monoxide, gas, water) are messages only and need no alarm: views and the setup's draft in `homeBoxApp/safety.ts`,
+reads and calls in `safetyReact.ts`, words in `i18n/messages/homeSafety.ts`. A detector that goes off stands at the top of
+every page of the home (web `HomeSafety.tsx` in `HomeBoxShell.tsx`; phone `HomeSafetyFrame` in `scope.tsx`, drawn by each
+`Screen` as its strip), room first, then what to do. It stays while the session or the detector is lost. The card on Home
+counts only detectors Home hears from. The setup (`HomeSafetySetup.tsx`, `HomeSafetySetupPart.tsx`) is an owner's or
+admin's. No view says a message arrived: it says how many people one was sent to.
+
+**The alarm** gets the parts a live one needs, in `homeBoxApp/alarmLive.ts` and `alarmLiveReact.ts` (words
+`homeAlarmLive.ts`), while the release keeps it rehearsing. `HomeAlarmAccess.more` gates all of it on 2.59, so an older Home
+box looks as before. The card (`HomeAlarmLive.tsx` in both apps) counts down from Home's own clock, keeps a live disarm in
+reach on an old answer, asks for a passkey's touch or, on a shared device, a person and their code
+(`useHomeAlarmActing`), and has panic (held for two seconds), own codes and the log. A code goes from its field into one
+call and is never in a request, a cache or an error. A shared device's log leaves a duress code out. The tag is green only
+with a fresh answer, a phone that can be reached and no pause. The steps (`HomeAlarmSteps.tsx`,
+`HomeAlarmStepsPart.tsx`) open in place of the setup and are the only way to `alarm.live`; the review and the release have no
+button. The setup's new parts are in `alarmSetupMore.ts` (`HomeAlarmSetupMore.tsx`, `HomeAlarmSetupPartMore.tsx`).
+Automations may start on the alarm, look at it and turn it on (`homeBox/alarmRules.ts`, `HomeRuleEditorAlarm.tsx`), never
+off and never from who is home. The made-up alarm (`fakeAlarm.ts`, `fakeAlarmLive.ts`) can't become live; its `forScreens`
+only draws a live one for the visual checks and tests. On Android an urgent push of a home sounds on the channel
+`home.alarm`, with the alarm's sound, each time it is repeated.
+
 From Home API 2.54 an automation may start on any button Home knows and switch a room off
 ([HOM-325](../decisions/home.md)), for owners and admins. The form's `button` start and `room_off` step are in
 `homeBox/ruleForm.ts`; everything else about buttons is pure in `homeBox/buttons.ts` (the picker by room, a press in
