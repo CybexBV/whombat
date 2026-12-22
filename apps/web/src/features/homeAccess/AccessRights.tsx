@@ -3,6 +3,7 @@
  * while, and what each screen that shows it may do. Opening without unlocking asks once more, because anyone who can
  * reach the screen can then open it.
  */
+import { Link } from '@tanstack/react-router';
 import {
   ACCESS_DAYS,
   ACCESS_FROMS,
@@ -15,11 +16,13 @@ import {
   fillWords,
   homeAccessWords,
 } from '@whombat/client/home-box-app';
-import { type HomeAccessPlace, useAccessRights } from '@whombat/client/home-box-app/react';
+import { type HomeAccessPlace, useAccessOfPerson, useAccessRights } from '@whombat/client/home-box-app/react';
 import { CircleAlert, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
 import { Choice } from '../homeBox/HomeAlarmSetupSheets';
 import { Button, Notice, Sheet } from '../homeBox/householdParts';
+import { useHomeBase } from '../homeBoxApp/context';
+import { useAccessPlace } from './accessParts';
 import s from './HomeAccess.module.css';
 
 export function AccessRightsSheet({
@@ -216,5 +219,22 @@ function ScreenRow({
         {wr.screenClose}
       </Choice>
     </div>
+  );
+}
+
+/** On the owner's People page: the doors this person may open, with a way to where that is decided. */
+export function AccessOfPerson({ person }: { person: string }) {
+  const place = useAccessPlace();
+  const base = useHomeBase();
+  const lines = useAccessOfPerson(place, person);
+  if (!lines.length) return null;
+  return (
+    <p className={s.ofPerson} data-access-of={person}>
+      <b>{homeAccessWords(place.o.locale).mayOpen}</b>
+      <span>{lines.join(', ')}</span>
+      <Link to={`${base}/settings` as never} search={{ section: 'security' } as never} className={s.link}>
+        {homeAccessWords(place.o.locale).setup.edit}
+      </Link>
+    </p>
   );
 }

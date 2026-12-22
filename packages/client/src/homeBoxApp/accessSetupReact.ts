@@ -3,7 +3,7 @@
  * guided test and who may open them. Every save and right names the revision it saw; one that is no longer the newest is
  * read again and said, never put over someone else's change.
  */
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   AccessAction,
   AccessSetup,
@@ -23,6 +23,7 @@ import {
   type AccessFrom,
   type AccessRights,
   type AccessScreenRight,
+  accessPersonLine,
   accessPersonSet,
   accessScreenSet,
 } from './accessRights';
@@ -367,4 +368,24 @@ export function useAccessAllow(place: HomeAccessPlace, rule: string, device: str
     problem: problem ?? (state.wrongRoute ? w.setup.refused.route : null),
     set: (window: AccessWindow | null) => void set(window),
   };
+}
+
+/** Which doors one person may open, as short lines for the owner's People page; empty while nothing is known. */
+export function useAccessOfPerson(place: HomeAccessPlace, person: string): string[] {
+  const { app, connected, spoken, owner, o } = place;
+  const setup = useAccessSetup(place);
+  const points = setup.answer?.points ?? [];
+  const reads = useQueries({
+    queries: points.map((p) => ({
+      queryKey: homeAppQueryKey('access.rights', { device: p.device }),
+      queryFn: () => (app as HomeAppApi).call('access.rights', { device: p.device }),
+      enabled: app !== null && spoken && owner && connected,
+      retry: once,
+      staleTime: 30_000,
+    })),
+  });
+  return points.flatMap((p, i) => {
+    const rights = reads[i]?.data;
+    return rights?.status === 'rights' ? (accessPersonLine(rights, person, p.setup.name, o) ?? []) : [];
+  });
 }

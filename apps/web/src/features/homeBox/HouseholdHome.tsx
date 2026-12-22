@@ -28,6 +28,7 @@ import {
 import { type ReactNode, useMemo, useRef } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { AccessLookHere } from '../homeAccess/AccessRow';
 import { useHomeBase } from '../homeBoxApp/context';
 import { HomeOverviewRooms } from '../homeDashboards/DashboardLights';
 import { RoomsAndDevices, useDashboardsHere } from '../homeDashboards/HomeDashboard';
@@ -227,6 +228,7 @@ export function HouseholdHome({
               <span className={s.small}>{n.detail}</span>
             </Notice>
           ))}
+          <AccessLookHere />
           {dashboard}
           <div className={s.columns}>
             <div className={s.column}>

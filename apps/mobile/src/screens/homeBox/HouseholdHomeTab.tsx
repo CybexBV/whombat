@@ -22,6 +22,7 @@ import { View } from 'react-native';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { CircleAlert, CircleCheck } from '../../ui/icons';
+import { AccessLookHere } from './access/DoorsHere';
 import { LightsHero, type RoomActions, RoomGroups, useWholeHomeOff } from './dashboards/luminous';
 import { HomeAlarmHere } from './HomeAlarm';
 import { HomeSafetyHere } from './HomeSafety';
@@ -91,6 +92,7 @@ export function HouseholdHomeTab({
             .slice(1)
             .map((notice) => <HouseholdNoticeRow key={notice.id} notice={notice} onOpen={go} />)
         : null}
+      {shown ? <AccessLookHere back={w.nav.home} /> : null}
       {live && summary ? (
         <LightsHero
           summary={summary}

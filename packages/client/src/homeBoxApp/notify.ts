@@ -14,6 +14,7 @@ import {
   type HomeApiVersion,
   type HomePushToken,
   type NotifyRegisterOutput,
+  type NotifySettings,
 } from '@whombat/home-api/v2';
 import { pushFromCode } from '../managed/push';
 import type { HomeAppApi } from './api';
@@ -253,12 +254,19 @@ export function homeNotifyLinkLine(
 export function homeNotifyKinds(
   home: string,
   words: HomeNotifyWords,
-): { key: 'rules' | 'deviceProblems' | 'boxProblems' | 'urgent'; title: string; line: string }[] {
+  /** What the Home box answered: from 2.55 it has a switch for gates, garage doors and locks. */
+  settings: Pick<NotifySettings, 'doors'> = {},
+): {
+  key: 'rules' | 'deviceProblems' | 'boxProblems' | 'doors' | 'urgent';
+  title: string;
+  line: string;
+}[] {
   const k = words.kinds;
   return [
     { key: 'rules', title: k.rules, line: k.rulesLine },
     { key: 'deviceProblems', title: k.deviceProblems, line: k.deviceProblemsLine },
     { key: 'boxProblems', title: fillWords(k.boxProblems, { home }), line: k.boxProblemsLine },
+    ...(settings.doors === undefined ? [] : [{ key: 'doors' as const, title: k.doors, line: k.doorsLine }]),
     { key: 'urgent', title: k.urgent, line: k.urgentLine },
   ];
 }

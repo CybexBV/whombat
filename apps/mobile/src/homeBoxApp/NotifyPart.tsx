@@ -228,7 +228,7 @@ export function HomeNotifyPart({ here, part }: { here: HomeBoxHere; part: 'alert
       ) : null}
       {part === 'alerts' && settings.isError ? <ErrorLine text={words.line.failed} /> : null}
       {part === 'alerts' && settings.data
-        ? homeNotifyKinds(here.name, words).map((kind) => (
+        ? homeNotifyKinds(here.name, words, settings.data).map((kind) => (
             <SwitchLine
               key={kind.key}
               title={kind.title}

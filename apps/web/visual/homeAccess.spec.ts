@@ -26,6 +26,7 @@ async function open(page: Page, path: string, story: string, theme: Theme, width
   await page.addInitScript((told) => {
     localStorage.setItem('whombat:fixture-homeboxes', 'owner');
     localStorage.setItem('whombat:fixture-home-access', told);
+    localStorage.setItem('whombat:fixture-home-household', 'ready');
   }, story);
   const at = `${HOME}${path}`;
   await openApp(page, { path: `${at}${at.includes('?') ? '&' : '?'}lang=${lang}`, theme, width });
@@ -176,6 +177,71 @@ for (const theme of THEMES)
       await settle(page);
       expect(await inspect(page, '[role="dialog"]')).toEqual([]);
       await page.screenshot({ path: resolve(SHOTS, `rights-${tag}.png`), animations: 'disabled' });
+    });
+
+    test(`home, a dashboard and people ${tag}`, async ({ page }) => {
+      await open(page, '', 'openLong', theme, width, lang);
+      const look = page.locator('[data-household-card="access-look"]');
+      await expect(look.locator(`[data-access="${FAKE_GARAGE}"]`)).toBeVisible({ timeout: 20_000 });
+      await settle(page);
+      await look.screenshot({ path: resolve(SHOTS, `home-look-${tag}.png`) });
+      // A dashboard of one page with only the doors, saved the way the editor saves it.
+      const id = await page.evaluate(async () => {
+        const hub = window.__WHOMBAT__?.services.homeBoxes as unknown as {
+          app: { session: { call: (call: string, input: unknown) => Promise<{ dashboard: { id: string } }> } };
+        };
+        const page = { key: 'home', title: 'Doors', icon: 'home', accent: 'blue', room: null, bar: true };
+        const dashboard = { name: 'Doors', shared: false, pages: [{ ...page, sections: [{ kind: 'access' }] }] };
+        const saved = await hub.app.session.call('dashboards.save', { dashboard });
+        return (saved as unknown as { id?: string }).id ?? saved.dashboard.id;
+      });
+      await page.evaluate((to) => {
+        history.pushState({}, '', to);
+        dispatchEvent(new PopStateEvent('popstate'));
+      }, `${HOME}/dashboards/${id}?lang=${lang}`);
+      await expect(page.locator('[data-dash-access] [data-access]')).toHaveCount(3, { timeout: 20_000 });
+      await settle(page);
+      expect(await inspect(page, '[data-dash-access]')).toEqual([]);
+      await page.screenshot({ path: resolve(SHOTS, `dashboard-${tag}.png`), animations: 'disabled' });
+    });
+
+    test(`an automation that opens a gate ${tag}`, async ({ page }) => {
+      await open(page, '/automations/new', 'closed', theme, width, lang);
+      const step = page.locator('[data-home-rule-editor-card="do"]');
+      await expect(step).toBeVisible({ timeout: 20_000 });
+      await step.locator('select').first().selectOption('access');
+      await step.locator('[data-access-step-door]').selectOption(FAKE_GATE);
+      // Closing is what it starts with; opening is chosen on purpose.
+      await expect(step.locator('[data-access-step-action]')).toHaveValue('close');
+      await step.locator('[data-access-step-action]').selectOption('open');
+      await expect(step).toContainText(w.automation.trigger);
+      await settle(page);
+      await step.screenshot({ path: resolve(SHOTS, `rule-step-${tag}.png`) });
+      const rule = await page.evaluate(async (gate) => {
+        const hub = window.__WHOMBAT__?.services.homeBoxes as unknown as {
+          app: { session: { call: (call: string, input: unknown) => Promise<Record<string, string>> } };
+        };
+        const { call } = hub.app.session;
+        const when = [{ on: 'time', at: '08:00', days: ['mon', 'tue', 'wed', 'thu', 'fri'] }];
+        const open = [{ do: 'access', device: gate, action: 'open' }];
+        const body = { kind: 'steps', when, onlyIf: [], do: open, until: null };
+        const draft = await call('rules.draft', { name: 'Open for school', body, takesOver: [] });
+        const saved = await call('rules.save', { draft: draft.draft });
+        return saved.rule as unknown as string | { rule: string };
+      }, FAKE_GATE);
+      const id = typeof rule === 'string' ? rule : rule.rule;
+      await page.evaluate((to) => {
+        history.pushState({}, '', to);
+        dispatchEvent(new PopStateEvent('popstate'));
+      }, `${HOME}/automations/${id}?lang=${lang}`);
+      const card = page.locator(`[data-access-allow="${FAKE_GATE}"]`);
+      await expect(card.getByRole('button', { name: w.automation.allow })).toBeEnabled({ timeout: 20_000 });
+      await settle(page);
+      expect(await inspect(page, `[data-access-allow="${FAKE_GATE}"]`)).toEqual([]);
+      await card.screenshot({ path: resolve(SHOTS, `rule-allow-${tag}.png`) });
+      await card.getByRole('button', { name: w.automation.allow }).click();
+      await expect(card.getByRole('button', { name: w.automation.take })).toBeVisible();
+      await expect(card).toContainText('07:45');
     });
   }
 

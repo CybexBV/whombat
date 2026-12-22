@@ -66,6 +66,7 @@ import { SegmentedControl } from '../../components/SegmentedControl';
 import { useToast } from '../../components/Toast';
 import { Toggle } from '../../components/Toggle';
 import { useWebI18n } from '../../i18n/provider';
+import { AccessOfPerson } from '../homeAccess/AccessRights';
 import { useHomeAlarmPlace } from '../homeBox/HomeAlarm';
 import { PeoplePhoto } from '../homeDashboards/PeoplePhoto';
 import { type HomeBoxHere, useHomeBoxHere } from './context';
@@ -646,6 +647,7 @@ function PersonRow({
         </ul>
       ) : null}
       {presence ? <div className={s.presence}>{presence}</div> : null}
+      <AccessOfPerson person={p.person} />
     </div>
   );
 }

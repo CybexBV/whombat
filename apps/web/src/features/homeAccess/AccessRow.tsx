@@ -1,11 +1,25 @@
 /** Gates, garage doors and locks as rows, on a room page and on a dashboard: each says its state and has its buttons. */
-import { homeAccessWords } from '@whombat/client/home-box-app';
-import { type HomeDoor, useHomeDoors } from '@whombat/client/home-box-app/react';
+import { accessNeedsLook, homeAccessWords } from '@whombat/client/home-box-app';
+import { type HomeDoor, useHomeAccess, useHomeDoors } from '@whombat/client/home-box-app/react';
 import { cx } from '../../components/cx';
 import { useWebI18n } from '../../i18n/provider';
 import { HomeLink } from '../homeBox/homeParts';
+import { Card } from '../homeBox/householdParts';
 import { AccessActions, AccessConfirm, AccessMark, AccessNotes, useAccessPlace } from './accessParts';
 import s from './HomeAccess.module.css';
+
+/** On Home: only a door left open or in trouble, with its buttons; nothing while all is well. */
+export function AccessLookHere() {
+  const { tag } = useWebI18n();
+  const points = useHomeAccess(useAccessPlace()).data?.points;
+  const devices = points ? accessNeedsLook(points) : [];
+  if (!devices.length) return null;
+  return (
+    <Card title={homeAccessWords(tag).look} data="access-look">
+      <AccessRows devices={devices} columns />
+    </Card>
+  );
+}
 
 export function AccessRows({
   devices,

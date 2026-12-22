@@ -223,13 +223,13 @@ export function HomeNotifySection({
           </dd>
         </div>
         {scope === 'alerts' && settings.data
-          ? homeNotifyKinds(home, words).map((kind) => (
+          ? homeNotifyKinds(home, words, settings.data).map((kind) => (
               <SettingRow
                 key={kind.key}
                 id={`${ids}-${kind.key}`}
                 title={kind.title}
                 line={kind.line}
-                checked={(settings.data as NotifySettings)[kind.key]}
+                checked={(settings.data as NotifySettings)[kind.key] ?? false}
                 onChange={(next) =>
                   setSettings.mutate({ [kind.key]: next }, { onError: () => toast.show(words.setFailed) })
                 }

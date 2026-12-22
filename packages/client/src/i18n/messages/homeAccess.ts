@@ -6,6 +6,8 @@ export const HOME_ACCESS_WORDS = treeCatalogs(
   {
     title: 'Doors and gates',
     none: 'No gate, garage door or lock here yet.',
+    look: 'Take a look',
+    mayOpen: 'May open',
     kinds: { gate: 'Gate', garage: 'Garage door', lock: 'Lock' },
     states: {
       closed: 'Closed',
@@ -398,13 +400,13 @@ export const HOME_ACCESS_WORDS = treeCatalogs(
       didNotCloseText: 'Home tried once and won’t try again. Go and look.',
       jammedTitle: '{name} is jammed',
       jammedText: 'The lock is neither locked nor unlocked.',
-      setting: 'Doors and gates',
-      settingLine: 'A gate, garage door or lock stays open, or doesn’t close.',
     },
   },
   {
     title: 'Deuren en poorten',
     none: 'Hier is nog geen poort, garagedeur of slot.',
+    look: 'Kijk even',
+    mayOpen: 'Mag openen',
     kinds: { gate: 'Poort', garage: 'Garagedeur', lock: 'Slot' },
     states: {
       closed: 'Dicht',
@@ -801,8 +803,6 @@ export const HOME_ACCESS_WORDS = treeCatalogs(
       didNotCloseText: 'Home heeft het één keer geprobeerd en doet het niet nog eens. Ga even kijken.',
       jammedTitle: '{name} is geblokkeerd',
       jammedText: 'Het slot is niet op slot en niet van het slot.',
-      setting: 'Deuren en poorten',
-      settingLine: 'Een poort, garagedeur of slot blijft open staan of gaat niet dicht.',
     },
   },
 );

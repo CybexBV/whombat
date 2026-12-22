@@ -440,3 +440,14 @@ export function accessHistoryView(events: readonly AccessEvent[], o: HomeViewOpt
     };
   });
 }
+
+/** The doors that ask for a look on Home: left open and still so, or something went wrong. In no other case any. */
+export function accessNeedsLook(points: readonly AccessPoint[]): string[] {
+  return points
+    .filter(
+      (p) =>
+        (p.last?.what === 'left_open' && !SAFE.has(p.state) && p.state !== 'unknown') ||
+        (p.problem !== null && p.problem !== 'no_report'),
+    )
+    .map((p) => p.device);
+}

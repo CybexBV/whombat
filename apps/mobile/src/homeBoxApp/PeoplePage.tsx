@@ -46,6 +46,7 @@ import { Share, Switch, View } from 'react-native';
 import { useI18n, useMobileT } from '../i18n';
 import { ErrorLine, Field } from '../managed/ui';
 import { useAppNavigation } from '../navigation/appNavigation';
+import { AccessOfPerson } from '../screens/homeBox/access/AccessOfPerson';
 import { PortraitPicker, usePortraitDraft } from '../screens/homeBox/dashboards/PeopleSharing';
 import { SettingsPage } from '../settings/SettingsPageFrame';
 import { Text } from '../theme/Text';
@@ -711,6 +712,7 @@ function PersonRow({
         </View>
       ) : null}
       {presence ? <View style={{ paddingHorizontal: 16, paddingBottom: 14 }}>{presence}</View> : null}
+      <AccessOfPerson person={person.person} />
     </View>
   );
 }

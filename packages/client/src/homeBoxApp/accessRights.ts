@@ -101,3 +101,16 @@ export function accessDaysText(days: AccessDays, o: HomeViewOptions): string {
   const w = homeAccessWords(o.locale).rights;
   return days === null ? w.forGood : w.days[`d${days}`];
 }
+
+/** “Driveway gate: At home, until 24 December”; null when this person may not open it. */
+export function accessPersonLine(
+  rights: AccessRights,
+  person: string,
+  door: string,
+  o: HomeViewOptions,
+): string | null {
+  const row = accessPeopleRows(rights, o).find((r) => r.person === person);
+  if (!row || row.from === 'no') return null;
+  const w = homeAccessWords(o.locale).rights;
+  return `${door}: ${[w[row.from], row.line].filter(Boolean).join(' · ')}`;
+}

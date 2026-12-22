@@ -11,6 +11,7 @@ import {
   AppSensorsInput,
   answerForMinor,
   type CameraLiveInput,
+  HOME_ACCESS_MINOR,
   HOME_API,
   HOME_APP_SENSORS_MINOR,
   HOME_ASSISTANT_HOST_MINOR,
@@ -647,6 +648,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
   // Phone messages (2.8): this person's phones and browsers, waiting while its own Link is off.
   const notify = createFakeHomeNotify({
     link: () => ownLink.on,
+    doors: options.access !== undefined && reportedApi.minor >= HOME_ACCESS_MINOR,
     now: () => now().getTime(),
     onChange: () => changed('notify'),
     onAnswer: (run) => rules.windowAnswered(run),

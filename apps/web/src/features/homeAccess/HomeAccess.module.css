@@ -714,3 +714,20 @@
   outline: 3px solid var(--brand);
   outline-offset: 2px;
 }
+
+/* On the People page. */
+.ofPerson {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  margin: 0;
+  padding: 0 20px 6px;
+  color: var(--mut);
+  font-size: 0.84375rem;
+}
+
+.window button {
+  min-width: 44px;
+  min-height: 44px;
+}
