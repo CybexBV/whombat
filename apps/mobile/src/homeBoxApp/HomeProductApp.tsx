@@ -48,6 +48,8 @@ import { useHomePasskeySignIn } from '../managed/YourPasskeySignInHome';
 import { phoneNotifications } from '../push/phoneNotifications';
 import { initialNotificationUrl, onNotificationTap } from '../push/taps';
 import { pushAddress } from '../push/useElsewhere';
+import { PhoneAssistantConnect } from './agentLinks';
+import { phoneAssistantConnect } from './assistantConnect';
 import { HomeLinkClaim } from './HomeLinkClaim';
 import { HomeLinkCode } from './HomeLinkCode';
 import { HomeWelcome } from './HomeWelcome';
@@ -411,6 +413,10 @@ export function HomeProductApp() {
     return () => sub.remove();
   }, [linkStep, signingIn]);
 
+  const connectAssistant = useMemo(
+    () => phoneAssistantConnect(env, nativeHomeDevice(), rawLocale),
+    [env, rawLocale],
+  );
   const passkey = useHomePasskeySignIn({ env, onOpenHome: (box) => open({ screen: 'box', box }) });
 
   const body = (() => {
@@ -515,7 +521,9 @@ export function HomeProductApp() {
 
   return (
     <>
-      <PhoneFrameContext.Provider value={frame}>{body}</PhoneFrameContext.Provider>
+      <PhoneFrameContext.Provider value={frame}>
+        <PhoneAssistantConnect.Provider value={connectAssistant}>{body}</PhoneAssistantConnect.Provider>
+      </PhoneFrameContext.Provider>
       {/* A newer Home app, said once per version over whatever screen is open. */}
       <AppUpdatePrompt control={env.control} />
     </>

@@ -1,6 +1,6 @@
 /**
  * What a Home box's own pages on the phone have of the person's Whombats (docs/decisions/product-apps.md): nothing.
- * Whombat Home holds no session with a Whombat, and the host hides a Whombat's own context from the pages under it, so
+ * Whombat Home keeps no Whombat session after the assistant picker closes its connection, and the host hides a Whombat's own context from the pages under it, so
  * no Home page reads a Whombat's client or session. What only a Whombat can do (asking private Chat, finding Home
  * Assistant through one) opens the website instead, in one browser tab, after the person read what happens there:
  * `useHomeWebHandoff`. Back in Home, the page reads the home again.

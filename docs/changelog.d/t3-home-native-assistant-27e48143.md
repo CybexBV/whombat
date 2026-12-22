@@ -1,0 +1,1 @@
+- [Home] Choose your Whombat with your passkey in the Home app. A link to your home in a new browser now offers to open it with your passkey.

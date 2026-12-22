@@ -28,6 +28,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PhoneFrameContext } from '../managed/phoneFrame';
 import { renderOnPhone } from '../test/render';
 import { HomeAssistantSettingsCard, HomeBoxAssistantPage } from './AssistantPage';
+import { PhoneAssistantConnect } from './agentLinks';
 import { type HomeDevice, HomeDeviceContext } from './device';
 import { type HomeBoxHere, HomeBoxHereProvider } from './here';
 import { HomeWebHostProvider } from './questionHost';
@@ -226,6 +227,68 @@ beforeEach(() => {
 });
 
 describe('a home’s assistant on the phone', () => {
+  it('selects one account Whombat in the app, retries offline and saves on the Home box', async () => {
+    const home = homeFor('owner');
+    const dev = device(home.here.box);
+    const linkAccount = async () => ({
+      boxes: [{ device: PIN.device, kind: 'whombat', peerId: OFFICE, name: 'Office' }],
+    });
+    const account = {
+      email: 'a@example.com',
+      control: { linkAccount } as unknown as ControlApi,
+      signOut: vi.fn(),
+    };
+    const connect = vi
+      .fn()
+      .mockResolvedValueOnce({ kind: 'offline' })
+      .mockResolvedValue({ kind: 'ready', pin: PIN });
+    const screen = await renderOnPhone(
+      <PhoneFrameContext.Provider value={{ account, onSignIn: vi.fn() }}>
+        <PhoneAssistantConnect.Provider value={connect}>
+          <Around home={home} dev={dev}>
+            <HomeBoxAssistantPage />
+          </Around>
+        </PhoneAssistantConnect.Provider>
+      </PhoneFrameContext.Provider>,
+    );
+    const use = fillWords(w.use, { assistant: 'Office' });
+    await until(screen, () => shows(screen, p.now.manual) && shows(screen, use));
+    expect(connect).not.toHaveBeenCalled();
+    expect(shows(screen, p.phone.connect)).toBe(false);
+    await button(screen, use).press();
+    await until(screen, () => shows(screen, w.problem.offline));
+    expect((await home.held()).kind).toBe('unset');
+    await button(screen, use).press();
+    expect(connect).toHaveBeenLastCalledWith(
+      { app: 'home', only: [OFFICE], integration: [OFFICE] },
+      expect.objectContaining({ device: PIN.device }),
+      expect.anything(),
+    );
+    await until(screen, () => shows(screen, 'Dusty on Office'));
+    expect(await home.held()).toMatchObject({ kind: 'chosen', pin: PIN, rights: { control: false } });
+    expect(browser).not.toHaveBeenCalled();
+  });
+
+  it('does not replace a newer choice while the phone waits for the passkey', async () => {
+    const home = homeFor('owner');
+    const connect = vi.fn(async () => {
+      await home.setElsewhere({ kind: 'off' });
+      return { kind: 'ready' as const, pin: { ...PIN, device: OFFICE } };
+    });
+    const screen = await renderOnPhone(
+      <PhoneAssistantConnect.Provider value={connect}>
+        <Around home={home}>
+          <HomeBoxAssistantPage />
+        </Around>
+      </PhoneAssistantConnect.Provider>,
+    );
+    await until(screen, () => shows(screen, p.now.manual));
+    await button(screen, /^Use /).press();
+    await until(screen, () => shows(screen, w.problem.changed));
+    expect((await home.held()).kind).toBe('off');
+    expect(browser).not.toHaveBeenCalled();
+  });
+
   it('on Android lists the signed-in account’s Whombats without a saved passkey and opens the page in one tap', async () => {
     const home = homeFor('owner');
     const dev = { ...device(home.here.box), passkeys: null };

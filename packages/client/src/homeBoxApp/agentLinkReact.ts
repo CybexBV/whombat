@@ -5,8 +5,7 @@
  *
  * It reads the person's Whombats over the sessions the app holds while it is mounted, and opens none: `look` asks the
  * app to open its sessions with the person's own Whombats (only on the person's tap) and reads the account's list
- * again, and `connect` lets this device in at the one Whombat the person tapped, with a passkey touch the app makes (web
- * only: the Home phone app never holds a session with a Whombat, so it shows Connect as a hand-off to the website).
+ * again, and `connect` lets this device in at the one Whombat the person tapped, with a passkey touch the app makes.
  *
  * Given the person's `connection` to the Home box, an owner's or admin's choice on a Home box at Home API 2.47 or newer
  * is the Home box's (`agentChoice.ts`): every action writes it there at the revision the person saw, and a choice
@@ -53,6 +52,7 @@ import {
   type HomeAgentLink,
   type HomeAgentLinkKey,
   type HomeAgentLinkStore,
+  type HomeAgentPin,
   type HomeAgentRight,
   type HomeAgentRights,
   withHomeAgentRight,
@@ -109,11 +109,17 @@ export interface HomeAgentLinkProps {
   hold?: () => void;
   /**
    * Lets this device in at the one Whombat of `scope.only` with the person's passkey (the web's sign-in with that scope).
-   * Left out where the app can't (the Home phone app): Connect is then the website's. Offered for a Whombat the kept
+   * Offered for a Whombat the kept
    * signed passkey list names, or, where this device keeps none, one the account's list names
    * (`homeAgentConnectScopeFor`); called only on the person's tap.
    */
   connect?: (scope: PersonalSignInScope, candidate: HomeAgentCandidate) => Promise<PersonalSignIn>;
+  /** A one-use connection. Verify ownership and the private Chat, then close it before returning the pin. */
+  connectForPick?: (
+    scope: PersonalSignInScope,
+    candidate: HomeAgentCandidate,
+    signal: AbortSignal,
+  ) => Promise<{ kind: 'ready'; pin: HomeAgentPin } | { kind: HomeAgentProblem }>;
   /** This device was let in at the picked Whombat: the app opens its session with it (on the web, the page again). */
   onConnected?: (outcome: Extract<HomeAgentConnectOutcome, { kind: 'connected' }>) => void;
   /**
@@ -290,10 +296,12 @@ export function useHomeAgentLink(props: HomeAgentLinkProps): HomeAgentLinkView {
   const [checks, setChecks] = useState<ReadonlyMap<string, HomeAgentCheckFor>>(new Map());
   const asking = useRef(new Map<string, ApplianceSession>());
   const mounted = useRef(true);
+  const connecting = useRef<AbortController | null>(null);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      connecting.current?.abort();
     };
   }, []);
   // Each Whombat the person owns whose session is open is read once per session, while this is mounted.
@@ -463,6 +471,37 @@ export function useHomeAgentLink(props: HomeAgentLinkProps): HomeAgentLinkView {
     [who, store],
   );
 
+  // Every picker writes against the choice and person from the tap, with the same rights rules.
+  const savePick = useCallback(
+    async (p: HomeAgentPin, saw: Seen, asked: string | null) => {
+      if (!who || !mounted.current || whoRef.current !== asked) return false;
+      // Neither where the choice is kept nor the choice itself may change under the person's tap (here, in another tab
+      // or on another device) while the Whombat was read again.
+      if (!stillSeen(saw)) {
+        setProblem('changed');
+        return false;
+      }
+      const shown = recordRef.current;
+      const before = saw.sync === 'home' && shown ? shown.link : store.get(who);
+      // The rights stay with the same Whombat, account and assistant; another one doesn't inherit setting things.
+      const rights: HomeAgentRights =
+        before.kind === 'chosen'
+          ? sameHomeAgent(before.pin, p)
+            ? before.rights
+            : withHomeAgentRight(before.rights, 'control', false)
+          : HOME_AGENT_FIRST_RIGHTS;
+      const next: HomeAgentLink = { kind: 'chosen', pin: p, rights, at: now() };
+      if (saw.sync === 'device') store.put(who, next);
+      else {
+        if (!choices || !shown) return false;
+        const result = await choices.write(who.person, next, shown.revision);
+        if (!mounted.current || whoRef.current !== asked || !settle(result)) return false;
+      }
+      return true;
+    },
+    [who, store, choices, settle, stillSeen],
+  );
+
   /** Pick a `ready` Whombat over the choice the person saw (`seen`, else the one shown now), never over a newer one. */
   const pick = useCallback(
     async (id: string, seen?: Seen): Promise<boolean> => {
@@ -501,28 +540,7 @@ export function useHomeAgentLink(props: HomeAgentLinkProps): HomeAgentLinkView {
           setProblem('changed');
           return false;
         }
-        // Neither where the choice is kept nor the choice itself may change under the person's tap (here, in another tab
-        // or on another device) while the Whombat was read again.
-        if (syncRef.current !== mode || !stillSeen(saw)) {
-          setProblem('changed');
-          return false;
-        }
-        const shown = recordRef.current;
-        const before = mode === 'home' && shown ? shown.link : store.get(who);
-        // The rights stay with the same Whombat, account and assistant; another one doesn't inherit setting things.
-        const rights: HomeAgentRights =
-          before.kind === 'chosen'
-            ? sameHomeAgent(before.pin, p)
-              ? before.rights
-              : withHomeAgentRight(before.rights, 'control', false)
-            : HOME_AGENT_FIRST_RIGHTS;
-        const next: HomeAgentLink = { kind: 'chosen', pin: p, rights, at: now() };
-        if (mode === 'device') store.put(who, next);
-        else {
-          if (!choices || !shown) return false;
-          const result = await choices.write(who.person, next, shown.revision);
-          if (!mounted.current || whoRef.current !== asked || !settle(result)) return false;
-        }
+        if (!(await savePick(p, saw, asked))) return false;
         setChecks((had) =>
           new Map(had).set(source.device, { session: fresh.destination.session, check: fresh }),
         );
@@ -532,7 +550,7 @@ export function useHomeAgentLink(props: HomeAgentLinkProps): HomeAgentLinkView {
         if (mounted.current) setBusy(false);
       }
     },
-    [who, store, discovery, choices, settle, seenNow, stillSeen],
+    [who, discovery, savePick, seenNow, stillSeen],
   );
 
   // The Whombat connected on the person's tap, picked for that same person as soon as it reads `ready`.
@@ -557,7 +575,8 @@ export function useHomeAgentLink(props: HomeAgentLinkProps): HomeAgentLinkView {
     [],
   );
   const canConnect = useCallback(
-    (candidate: HomeAgentCandidate) => !!current.current.connect && !!scopeFor(candidate),
+    (candidate: HomeAgentCandidate) =>
+      !!(current.current.connectForPick ?? current.current.connect) && !!scopeFor(candidate),
     [scopeFor],
   );
 
@@ -566,8 +585,9 @@ export function useHomeAgentLink(props: HomeAgentLinkProps): HomeAgentLinkView {
       if (!who || lock.current) return;
       const candidate = discovery.candidates.find((c) => c.id === id);
       const port = current.current.connect;
+      const once = current.current.connectForPick;
       const scope = candidate ? scopeFor(candidate) : null;
-      if (!candidate?.appliance || !scope || !port) {
+      if (!candidate?.appliance || !scope || (!once && !port)) {
         setProblem('not_listed');
         return;
       }
@@ -588,6 +608,27 @@ export function useHomeAgentLink(props: HomeAgentLinkProps): HomeAgentLinkView {
       try {
         let result: PersonalSignIn;
         try {
+          if (once) {
+            const controller = new AbortController();
+            connecting.current = controller;
+            const checked = await once(scope, candidate, controller.signal);
+            if (!mounted.current || whoRef.current !== asked || controller.signal.aborted) return;
+            if (checked.kind !== 'ready') {
+              setProblem(checked.kind);
+              return;
+            }
+            if (
+              checked.pin.appliance !== candidate.appliance ||
+              checked.pin.device !== (candidate.device ?? candidate.appliance) ||
+              current.current.homes?.().includes(checked.pin.appliance)
+            ) {
+              setProblem('unexpected');
+              return;
+            }
+            await savePick(checked.pin, seen, asked);
+            return;
+          }
+          if (!port) return;
           result = await port(scope, candidate);
         } catch (error) {
           if (mounted.current && whoRef.current === asked && !(error instanceof PasskeyCancelled))
@@ -606,11 +647,12 @@ export function useHomeAgentLink(props: HomeAgentLinkProps): HomeAgentLinkView {
           setPending({ who: asked, appliance: candidate.appliance, seen });
         current.current.onConnected?.(outcome);
       } finally {
+        connecting.current = null;
         lock.current = false;
         if (mounted.current) setBusy(false);
       }
     },
-    [who, discovery, scopeFor, seenNow],
+    [who, discovery, scopeFor, seenNow, savePick],
   );
   useEffect(() => {
     if (!pending) return;
@@ -641,6 +683,7 @@ export function useHomeAgentLink(props: HomeAgentLinkProps): HomeAgentLinkView {
   useEffect(() => {
     setPending(null);
     setProblem(null);
+    return () => connecting.current?.abort();
   }, [whoKey]);
 
   const check = useCallback(

@@ -12,32 +12,47 @@ export function openEnrollSession(
   /** Given up after this long (a Whombat that never answers mustn't hold anything up); none by default. */
   deadlineMs?: number,
 ): Promise<ApplianceSession> {
+  return openPhoneSession(env, { ...target, channel: 'enroll', key: keyPair }, deadlineMs);
+}
+
+/** Wait for the pinned handshake on either channel. The caller owns the returned session. */
+export function openPhoneSession(
+  env: ManagedEnvironment,
+  target: ConnectTarget,
+  deadlineMs?: number,
+  signal?: AbortSignal,
+): Promise<ApplianceSession> {
   const session = createSecureSession({
-    connector: env.connector({ ...target, channel: 'enroll', key: keyPair }),
+    connector: env.connector(target),
     client: phoneClient(APP_BUILD),
-    expect: 'any',
+    expect: target.channel === 'app' ? 'app' : 'any',
     backoff: { initialMs: 500, maxMs: 5000 },
   });
   return new Promise<ApplianceSession>((resolve, reject) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = () => {
+      off();
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
+    };
+    const abort = () => {
+      stop();
+      session.close();
+      reject(new PasskeyError('unreachable'));
+    };
     const off = session.onState((s) => {
       if (s.status === 'open') {
-        off();
-        clearTimeout(timer);
+        stop();
         resolve(session);
       } else if (s.status === 'closed' || (s.status === 'reconnecting' && s.attempt >= 2)) {
-        off();
-        clearTimeout(timer);
+        stop();
         session.close();
         reject(new ConnectError(s.reason));
       }
     });
-    if (deadlineMs)
-      timer = setTimeout(() => {
-        off();
-        session.close();
-        reject(new PasskeyError('unreachable'));
-      }, deadlineMs);
+    if (signal?.aborted) return abort();
+    signal?.addEventListener('abort', abort);
+    if (deadlineMs) timer = setTimeout(abort, deadlineMs);
     session.connect();
   });
 }

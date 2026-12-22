@@ -20,7 +20,7 @@ Each app owns its local keys, sign-in callbacks, last selection, push registrati
 channel. The web offers the Production APK. If Home has none, it checks Home’s Beta channel and labels that
 download as Beta. This choice leaves automatic updates alone. Whombat handles shares. Home owns presence, phone sensors
 and local home discovery. Each product verifies
-the entire signed passkey list and limits enrolment to its own boxes. Adding an installation leaves other entries intact.
+the entire signed passkey list and limits ordinary sign-in to its own boxes. Adding an installation leaves other entries intact.
 Whombat clears the cached list when its signed-in account leaves the phone. It compares the saved account with
 the incoming session before showing the Inbox. Home keeps its local access when the Link account signs out.
 
@@ -44,12 +44,12 @@ only. The phone offers that check and links to Home. Only Home delivers househol
 Home's optional assistant uses two independent app sessions (PAPP-18 and PAPP-19). At
 `/homebox/<key>/assistant`, `homeBoxApp/agentDiscovery.ts` combines known sessions with the account directory
 and signed passkey list. The Home phone app lists Whombats from the signed-in Link account and the local
-passkey list. It opens no Whombat sessions. Android opens the assistant page directly in an explicit browser
-tab so the verified Home link cannot return to the app. A directory entry cannot establish ownership. Connecting a single candidate restricts
-the passkey touch to that Whombat. Without a cached list, an account entry can prompt for a passkey.
-Only the freshly verified list can authorize opening a Whombat. Its session must establish the owner and
-private Chat. Reloading after sign-in never changes a choice. A separate tap to choose it pins the
-device, appliance, account and assistant for this person and home. Home API 2.47 adds `assistant.choice` for the
+passkey list. Tapping Use requests a passkey for that one Whombat. Only the freshly verified list can authorize
+opening it. The phone uses a separate endpoint key, verifies ownership and the private Chat, closes the session
+and saves the choice at the revision shown before the tap. The website offers the same checks with separate
+Connect and Use buttons. Both pin the device, appliance, account and assistant for this person and home.
+A hosted link to a home the browser hasn't joined offers a Home-key passkey sign-in scoped to that home,
+keeping the requested page. Wall links stay restricted. Home API 2.47 adds `assistant.choice` for the
 owner's or admin's preference across devices. Other preferences stay on this device. A missing or changed destination needs
 the person's attention. An offline Whombat never causes automatic selection or installation.
 
