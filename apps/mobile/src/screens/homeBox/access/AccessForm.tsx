@@ -47,18 +47,18 @@ import {
 } from '@whombat/client/home-box-app/react';
 import { useMemo, useState } from 'react';
 import { View } from 'react-native';
-import { Pick } from '../../../homeBoxApp/HomeAlarmSetupPartForms';
 import { Tick } from '../../../homeBoxApp/HomeChoices';
 import { useHomeBoxScope } from '../../../homeBoxApp/here';
-import { foldIcon } from '../../../homeBoxApp/parts';
 import { useAppNavigation } from '../../../navigation/appNavigation';
 import { Text } from '../../../theme/Text';
 import { useTheme } from '../../../theme/theme';
 import { FormField } from '../../../ui/formField';
+import { ChevronDown, ChevronUp } from '../../../ui/icons';
 import { Touchable } from '../../../ui/Touchable';
 import { HomeSmallButton } from '../parts';
 import { PilotActions, PilotButton } from '../roomPilotParts';
-import { AccessNote, AccessPills, AccessProblem, AccessQuiet, AccessSelect } from './accessFields';
+import { AccessPick, AccessPills, AccessSelect } from './accessFields';
+import { AccessNote, AccessProblem, AccessQuiet } from './accessLines';
 
 const KINDS: readonly AccessKind[] = ['gate', 'garage', 'lock'];
 type Set = (change: Partial<AccessDraft>) => void;
@@ -136,7 +136,7 @@ export function AccessForm({
   const rooms = (overview.data?.floors ?? []).flatMap((f) =>
     f.rooms.map((r) => ({ value: r.id, label: r.name })),
   );
-  const Fold = foldIcon(more);
+  const Fold = more ? ChevronUp : ChevronDown;
   return (
     <View style={{ gap: 12, marginTop: 8 }} testID="access-form">
       {!driven && draft.kind ? (
@@ -171,7 +171,7 @@ export function AccessForm({
         <View accessibilityRole="radiogroup" accessibilityLabel={ws.drive} style={{ gap: 2 }}>
           <Head>{ws.drive}</Head>
           {accessDrivesFor(draft.kind).map((by) => (
-            <Pick
+            <AccessPick
               key={by}
               label={ws.drives[by]}
               under={ws.drives[`${by}Line`]}
@@ -503,7 +503,7 @@ function SenseField({
           onChange={(when) => onChange({ ...sense, when })}
         />
       ) : null}
-      {at === 'beam' ? <AccessQuiet>{ws.beamLine}</AccessQuiet> : null}
+      {at === 'beam' ? <AccessQuiet>{sense ? ws.beamLine : ws.noBeam}</AccessQuiet> : null}
       {unsure ? <AccessQuiet>{ws.noClosed}</AccessQuiet> : null}
       <AccessProblem text={issue} />
     </View>

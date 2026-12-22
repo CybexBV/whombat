@@ -157,7 +157,6 @@ export const HOME_ACCESS_WORDS = treeCatalogs(
       line: 'Garage doors, gates and locks, who may open them and what they tell you.',
       add: 'Add a gate, door or lock',
       none: 'None yet. Add your gate, garage door or lock.',
-      ownerOnly: 'Only the owner sets these up, on the home network.',
       wrongRoute: 'Set these up on your home network, or through Home’s own Link.',
       notDriven: {
         all: 'This version of Home doesn’t move gates, garage doors or locks yet. You can set them up, check their contacts and rehearse. Nothing is sent, and what moves them stays the ordinary switch it is now.',
@@ -279,11 +278,7 @@ export const HOME_ACCESS_WORDS = treeCatalogs(
         pin_needed: 'This lock wants a code from Home. Turn that off in the lock’s own app.',
         not_on_box: 'Someone you chose no longer lives here.',
       },
-      note: {
-        state_unknown: 'Nothing tells Home whether it’s open or closed.',
-        no_beam: 'Home can’t see whether something is in the way.',
-        lets_go_by_home: 'This relay can’t let go by itself, so Home does that.',
-      },
+      noBeam: 'Home can’t see whether something is in the way.',
     },
     testing: {
       title: 'Test {name}',
@@ -390,16 +385,6 @@ export const HOME_ACCESS_WORDS = treeCatalogs(
       notHere: 'Automations never open a garage door or a lock.',
       trigger: 'Only a fixed time of day may open a gate.',
       again: 'Changed since you allowed it. Allow it again.',
-    },
-    message: {
-      openTitle: '{name} is still open',
-      openText: 'Open for {time}.',
-      closedTitle: '{name} is closed',
-      closedText: 'Closed at {time}.',
-      didNotCloseTitle: '{name} didn’t close',
-      didNotCloseText: 'Home tried once and won’t try again. Go and look.',
-      jammedTitle: '{name} is jammed',
-      jammedText: 'The lock is neither locked nor unlocked.',
     },
   },
   {
@@ -557,7 +542,6 @@ export const HOME_ACCESS_WORDS = treeCatalogs(
       line: 'Garagedeuren, poorten en sloten, wie ze mag openen en wat ze je melden.',
       add: 'Poort, deur of slot toevoegen',
       none: 'Nog geen. Voeg je poort, garagedeur of slot toe.',
-      ownerOnly: 'Alleen de eigenaar stelt deze in, op het thuisnetwerk.',
       wrongRoute: 'Stel deze in op je thuisnetwerk, of via Homes eigen Link.',
       notDriven: {
         all: 'Deze versie van Home beweegt nog geen poorten, garagedeuren of sloten. Je kunt ze wel instellen, hun contacten controleren en oefenen. Er wordt niets verstuurd, en wat ze beweegt blijft de gewone schakelaar die het nu is.',
@@ -680,11 +664,7 @@ export const HOME_ACCESS_WORDS = treeCatalogs(
         pin_needed: 'Dit slot wil een code van Home. Zet dat uit in de app van het slot.',
         not_on_box: 'Iemand die je koos woont hier niet meer.',
       },
-      note: {
-        state_unknown: 'Niets vertelt Home of hij open of dicht is.',
-        no_beam: 'Home ziet niet of er iets in de weg staat.',
-        lets_go_by_home: 'Dit relais kan niet zelf loslaten, dus dat doet Home.',
-      },
+      noBeam: 'Home ziet niet of er iets in de weg staat.',
     },
     testing: {
       title: '{name} testen',
@@ -793,16 +773,6 @@ export const HOME_ACCESS_WORDS = treeCatalogs(
       notHere: 'Automatiseringen openen nooit een garagedeur of slot.',
       trigger: 'Alleen een vaste tijd mag een poort openen.',
       again: 'Gewijzigd sinds je het toestond. Sta het opnieuw toe.',
-    },
-    message: {
-      openTitle: '{name} staat nog open',
-      openText: 'Al {time} open.',
-      closedTitle: '{name} is dicht',
-      closedText: 'Gesloten om {time}.',
-      didNotCloseTitle: '{name} ging niet dicht',
-      didNotCloseText: 'Home heeft het één keer geprobeerd en doet het niet nog eens. Ga even kijken.',
-      jammedTitle: '{name} is geblokkeerd',
-      jammedText: 'Het slot is niet op slot en niet van het slot.',
     },
   },
 );

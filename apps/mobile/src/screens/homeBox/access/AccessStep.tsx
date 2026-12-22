@@ -31,7 +31,7 @@ import { useTheme } from '../../../theme/theme';
 import { Choice, DaysRow, Hint, TimeRow } from '../HomeRuleEditorInputs';
 import { HomeCard, HomeCardHead } from '../parts';
 import { PilotButton } from '../roomPilotParts';
-import { AccessProblem } from './accessFields';
+import { AccessProblem } from './accessLines';
 import { useAccessPlace } from './accessParts';
 
 export function AccessStepRows({

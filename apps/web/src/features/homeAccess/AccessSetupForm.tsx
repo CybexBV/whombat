@@ -503,7 +503,7 @@ function SenseField({
           onChange={(when) => onChange({ ...sense, when })}
         />
       ) : null}
-      {at === 'beam' ? <p className={a.note}>{ws.beamLine}</p> : null}
+      {at === 'beam' ? <p className={a.note}>{sense ? ws.beamLine : ws.noBeam}</p> : null}
       {unsure ? <p className={a.note}>{ws.noClosed}</p> : null}
       <Lacking text={issue} />
     </div>

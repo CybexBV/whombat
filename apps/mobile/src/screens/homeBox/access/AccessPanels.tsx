@@ -34,7 +34,8 @@ import { Sheet } from '../../../ui/sheet';
 import { Frame } from '../RoomPilotSheets';
 import { PilotActions, PilotButton } from '../roomPilotParts';
 import { AccessForm } from './AccessForm';
-import { AccessNote, AccessProblem, AccessSelect } from './accessFields';
+import { AccessSelect } from './accessFields';
+import { AccessNote, AccessProblem } from './accessLines';
 
 export type AccessPanel =
   | { kind: 'form'; device: string | null; suggestion?: AccessSuggestion }

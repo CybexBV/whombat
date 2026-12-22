@@ -22,7 +22,6 @@ import { useI18n } from '../../../i18n';
 import { Text } from '../../../theme/Text';
 import { useTheme } from '../../../theme/theme';
 import { tint } from '../../../ui/glanceColors';
-import { haptic } from '../../../ui/haptics';
 import { Fence, Lock, LockOpen, type LucideIcon, TriangleAlert, Warehouse } from '../../../ui/icons';
 import { Sheet } from '../../../ui/sheet';
 import { Touchable } from '../../../ui/Touchable';
@@ -152,7 +151,6 @@ function HoldButton({
       onPressOut={stop}
       onLongPress={() => {
         stop();
-        haptic('success');
         onHeld();
       }}
       onPress={onAsk}

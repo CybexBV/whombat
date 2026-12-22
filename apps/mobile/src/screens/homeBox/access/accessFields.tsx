@@ -1,12 +1,10 @@
-/** The fields of a door's sheets on the phone: a choice that unfolds in place, two words, a notice and a problem. */
-import type { ReactNode } from 'react';
+/** The fields of a door's sheets on the phone: a choice that unfolds in place, and a few words side by side. */
 import { useState } from 'react';
 import { View } from 'react-native';
 import { Pill } from '../../../homeBoxApp/HomeChoices';
-import { SelectField } from '../../../homeBoxApp/parts';
 import { Text } from '../../../theme/Text';
 import { useTheme } from '../../../theme/theme';
-import { Check, Info, TriangleAlert } from '../../../ui/icons';
+import { Check, ChevronDown, ChevronUp } from '../../../ui/icons';
 import { Touchable } from '../../../ui/Touchable';
 
 export interface AccessOption<T> {
@@ -41,6 +39,7 @@ export function AccessSelect<T extends string | number | null>({
   const theme = useTheme();
   const [open, setOpen] = useState(false);
   const chosen = options.find((x) => x.value === value);
+  const Fold = open ? ChevronUp : ChevronDown;
   return (
     <View style={{ gap: 6, opacity: disabled ? 0.55 : 1 }} testID={testID}>
       {hideLabel ? null : (
@@ -48,14 +47,30 @@ export function AccessSelect<T extends string | number | null>({
           {label}
         </Text>
       )}
-      <View style={{ flexDirection: 'row' }}>
-        <SelectField
-          label={label}
-          value={chosen?.label ?? none}
-          open={open}
-          onPress={() => !disabled && setOpen((x) => !x)}
-        />
-      </View>
+      <Touchable
+        onPress={() => setOpen((x) => !x)}
+        disabled={disabled}
+        feedback="wash"
+        ringRadius={theme.radii.button}
+        accessibilityLabel={`${label}: ${chosen?.label ?? none}`}
+        accessibilityState={{ expanded: open, disabled }}
+        style={{
+          minHeight: 44,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 8,
+          paddingHorizontal: 12,
+          borderRadius: theme.radii.button,
+          borderWidth: 1,
+          borderColor: theme.colors.line2,
+          backgroundColor: theme.colors.sf,
+        }}
+      >
+        <Text size={14.5} weight={500} style={{ flex: 1, paddingVertical: 8 }}>
+          {chosen?.label ?? none}
+        </Text>
+        <Fold size={16} color={theme.colors.mut} strokeWidth={2} />
+      </Touchable>
       {open && !disabled ? (
         <View
           accessibilityRole="radiogroup"
@@ -147,53 +162,27 @@ export function AccessPills<T extends string | boolean>({
   );
 }
 
-export function AccessNote({ children, testID }: { children: ReactNode; testID?: string }) {
+/** A choice with a quieter line under it, saying what it means. */
+export function AccessPick({
+  label,
+  under,
+  chosen,
+  onPress,
+  testID,
+}: {
+  label: string;
+  under: string;
+  chosen: boolean;
+  onPress: () => void;
+  testID?: string;
+}) {
   const theme = useTheme();
   return (
-    <View
-      testID={testID}
-      style={{
-        flexDirection: 'row',
-        gap: 10,
-        padding: 12,
-        marginTop: 12,
-        borderRadius: 12,
-        backgroundColor: theme.colors.sf2,
-      }}
-    >
-      <Info size={16} color={theme.colors.mut} strokeWidth={1.75} style={{ marginTop: 2 }} />
-      <Text size={13.5} lh={1.45} color={theme.colors.ink2} style={{ flex: 1 }}>
-        {children}
+    <View>
+      <Pill label={label} role="radio" chosen={chosen} onPress={onPress} testID={testID} />
+      <Text size={12.5} lh={1.4} color={theme.colors.mut}>
+        {under}
       </Text>
     </View>
-  );
-}
-
-export function AccessProblem({ text }: { text: string | null | undefined }) {
-  const theme = useTheme();
-  if (!text) return null;
-  return (
-    <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }} testID="access-problem">
-      <TriangleAlert size={16} color={theme.colors.warnText} strokeWidth={1.9} style={{ marginTop: 2 }} />
-      <Text
-        size={14}
-        lh={1.45}
-        color={theme.colors.warnText}
-        accessibilityRole="alert"
-        accessibilityLiveRegion="assertive"
-        style={{ flex: 1 }}
-      >
-        {text}
-      </Text>
-    </View>
-  );
-}
-
-export function AccessQuiet({ children }: { children: string }) {
-  const theme = useTheme();
-  return (
-    <Text size={13} lh={1.45} color={theme.colors.mut}>
-      {children}
-    </Text>
   );
 }

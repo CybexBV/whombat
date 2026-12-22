@@ -9,7 +9,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import { Card } from '../managed/ui';
 import { type AccessPanel, AccessPanels } from '../screens/homeBox/access/AccessPanels';
-import { AccessNote, AccessProblem, AccessQuiet } from '../screens/homeBox/access/accessFields';
+import { AccessNote, AccessProblem, AccessQuiet } from '../screens/homeBox/access/accessLines';
 import { AccessMark, useAccessPlace } from '../screens/homeBox/access/accessParts';
 import { HomeSmallButton } from '../screens/homeBox/parts';
 import { Text } from '../theme/Text';
