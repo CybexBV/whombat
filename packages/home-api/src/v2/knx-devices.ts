@@ -488,7 +488,7 @@ export const KnxDevicesOutput = z.discriminatedUnion('status', [
     now: KnxMappedDevice.nullable(),
     issues: z.array(KnxDeviceIssue).max(256),
     shared: z.array(KnxSharedUse).max(256),
-    /** For `change` and `remove`: what uses this device and would miss it. */
+    /** For `change` and `remove`: what uses this device and would miss it. For `enable`: what will set it from then on. */
     used: z.strictObject({ rules: z.array(RuleId).max(64), scenes: z.array(SceneId).max(64) }).nullable(),
     confirm: Confirm.nullable(),
     expires: Timestamp.nullable(),
