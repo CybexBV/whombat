@@ -309,7 +309,7 @@ export function PanicSheet({
           <>
             <HoldButton
               label={w.silent}
-              line={w.silentLine}
+              line={status.operation === 'live' ? w.silentLine : null}
               hold={w.hold}
               busy={state.status === 'sending'}
               onDone={() => void panic.raise(shown.id, true)}
@@ -317,7 +317,7 @@ export function PanicSheet({
             {shown.panic === 'audible' ? (
               <HoldButton
                 label={w.audible}
-                line={w.audibleLine}
+                line={status.operation === 'live' ? w.audibleLine : null}
                 hold={w.hold}
                 busy={state.status === 'sending'}
                 onDone={() => void panic.raise(shown.id, false)}
@@ -342,7 +342,8 @@ function HoldButton({
   onDone,
 }: {
   label: string;
-  line: string;
+  /** What it does; null in a rehearsal, where it does nothing. */
+  line: string | null;
   hold: string;
   busy: boolean;
   onDone: () => void;
@@ -357,7 +358,7 @@ function HoldButton({
       <Touchable
         accessibilityRole="button"
         accessibilityLabel={label}
-        accessibilityHint={`${hold}. ${line}`}
+        accessibilityHint={[hold, line].filter(Boolean).join('. ')}
         accessibilityActions={[{ name: 'activate' }]}
         onAccessibilityAction={onDone}
         disabled={busy}
@@ -391,9 +392,11 @@ function HoldButton({
           </Text>
         </View>
       </Touchable>
-      <Text size={14} lh={1.45} color={theme.colors.ink2}>
-        {line}
-      </Text>
+      {line ? (
+        <Text size={14} lh={1.45} color={theme.colors.ink2}>
+          {line}
+        </Text>
+      ) : null}
     </View>
   );
 }

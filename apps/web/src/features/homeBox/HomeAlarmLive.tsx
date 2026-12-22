@@ -354,7 +354,7 @@ export function PanicSheet({
         <div className={c.panics}>
           <HoldButton
             label={w.panic.silent}
-            line={w.panic.silentLine}
+            line={status.operation === 'live' ? w.panic.silentLine : null}
             hold={w.panic.hold}
             busy={state.status === 'sending'}
             onDone={() => void panic.raise(p.id, true)}
@@ -362,7 +362,7 @@ export function PanicSheet({
           {p.panic === 'audible' ? (
             <HoldButton
               label={w.panic.audible}
-              line={w.panic.audibleLine}
+              line={status.operation === 'live' ? w.panic.audibleLine : null}
               hold={w.panic.hold}
               busy={state.status === 'sending'}
               onDone={() => void panic.raise(p.id, false)}
@@ -383,7 +383,8 @@ function HoldButton({
   onDone,
 }: {
   label: string;
-  line: string;
+  /** What it does; null in a rehearsal, where it does nothing. */
+  line: string | null;
   hold: string;
   busy: boolean;
   onDone: () => void;
@@ -397,7 +398,7 @@ function HoldButton({
         className={cx(c.hold, held && c.held)}
         style={{ '--hold': `${HOME_ALARM_PANIC_HOLD_MS}ms` } as React.CSSProperties}
         disabled={busy}
-        aria-describedby={under}
+        aria-describedby={line ? under : undefined}
         onPointerDown={start}
         onPointerUp={stop}
         onPointerLeave={stop}
@@ -415,9 +416,11 @@ function HoldButton({
           <small className={c.holdHint}>{hold}</small>
         </span>
       </button>
-      <p id={under} className={a.note}>
-        {line}
-      </p>
+      {line ? (
+        <p id={under} className={a.note}>
+          {line}
+        </p>
+      ) : null}
     </div>
   );
 }

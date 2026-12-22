@@ -399,9 +399,9 @@ export function HomeAlarm({
                       ))}
                     </ul>
                   </>
-                ) : (
+                ) : p.ready ? (
                   <p className={a.note}>{w.partition.ready}</p>
-                )
+                ) : null
               ) : null}
               {p.latches.length ? (
                 <>

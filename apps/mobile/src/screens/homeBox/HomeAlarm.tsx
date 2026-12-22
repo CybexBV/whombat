@@ -351,9 +351,9 @@ export function HomeAlarm({
                       </View>
                     ))}
                   </>
-                ) : (
+                ) : p.ready ? (
                   <Text {...small}>{w.partition.ready}</Text>
-                )
+                ) : null
               ) : null}
               {p.latches.length ? (
                 <>

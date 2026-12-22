@@ -422,6 +422,8 @@ export interface HomeAlarmPartitionView {
   notes: readonly string[];
   blockers: readonly HomeAlarmBlockerView[];
   latches: readonly HomeAlarmLatchView[];
+  /** Nothing is in the way, and from 2.59 every sensor it watches is heard from. */
+  ready: boolean;
   /** What the person may ask now, in the order the card draws them. */
   actions: readonly HomeAlarmAction[];
   controls: AlarmPartitionControls;
@@ -628,6 +630,9 @@ export function homeAlarmView(
       notes,
       blockers,
       latches,
+      ready:
+        !blockers.length &&
+        !s.zones.some((z) => z.partition === p.id && (z.now === 'unknown' || z.confirmed === false)),
       actions,
       controls: c,
       alarm:

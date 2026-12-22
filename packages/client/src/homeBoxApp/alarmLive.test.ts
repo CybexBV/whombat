@@ -175,6 +175,10 @@ describe('a live alarm on the card', () => {
       'battery',
     ]);
     expect(homeAlarmSensors(LIVE, o)).toEqual([]);
+    // Nobody reads that all is well beside a sensor that isn't watching.
+    const house = (s: AlarmStatus) => view(s).partitions.find((p) => p.id === 'house');
+    expect(house(LIVE)?.ready).toBe(true);
+    expect(house({ ...LIVE, zones })?.ready).toBe(false);
   });
 
   it('arms with a sensor nobody heard only after the person looked', () => {

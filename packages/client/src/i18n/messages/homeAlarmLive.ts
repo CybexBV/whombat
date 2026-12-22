@@ -28,7 +28,7 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
     },
     lead: {
       off: 'The alarm is switched off. It watches nothing.',
-      live: 'The alarm is on for real. It isn’t a certified alarm.',
+      live: 'This is a real alarm: sirens sound and people get messages. It isn’t a certified one.',
     },
     done: { arm: '{name}: the alarm is on.', disarm: '{name}: the alarm is off.' },
     arm: {
@@ -427,7 +427,7 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
     },
     lead: {
       off: 'Het alarm staat uit. Het bewaakt niets.',
-      live: 'Het alarm staat echt aan. Het is geen gecertificeerd alarm.',
+      live: 'Dit is een echt alarm: sirenes klinken en mensen krijgen bericht. Het is geen gecertificeerd alarm.',
     },
     done: { arm: '{name}: het alarm staat aan.', disarm: '{name}: het alarm is uit.' },
     arm: {
