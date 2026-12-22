@@ -125,7 +125,7 @@ export const AlarmPartitionRow = z
     proof: z.enum(['none', 'passkey', 'code']).optional(),
     panic: z.enum(['off', 'silent', 'audible']).optional(),
     blocking: z.array(AlarmBlocker).max(ALARM_ZONES_MAX + ALARM_ACCESS_MAX + ALARM_DOORS_MAX + 2),
-    /** Disarming is locked until then after repeated refusals. */
+    /** From 2.59: codes on the asking device don't work until then, after wrong ones. Before it: disarming here is locked. */
     lockedUntil: Timestamp.nullable(),
   })
   .refine(
@@ -420,7 +420,8 @@ export type AlarmAccessInput = z.infer<typeof AlarmAccessInput>;
  * - `stale`: the alarm moved since the revision named.
  * - `not_granted`: no grant of theirs allows this (arming, disarming, bypassing, acknowledging, resetting, releasing).
  * - `remote_not_allowed`: disarming or releasing here only from the home network.
- * - `locked_out`: refused three times in ten minutes; locked for five.
+ * - `locked_out`: after too many wrong codes on this device, for a while (`lockedUntil`). Below 2.59: refused three times in
+ *   ten minutes.
  * - `owner_only`: only an owner or admin takes a partition out of fault.
  * - `unknown_target`: no such partition, mode, lock or gate.
  * - `not_ready`: arming criteria (`items`), a zone that can't be bypassed, more bypasses than allowed, or a reset whose

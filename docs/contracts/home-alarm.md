@@ -55,7 +55,9 @@ Every power is its own grant to a named person in the owner's setup. No role imp
 - **Release** one lock or gate (unlock, open). Anyone may secure one.
 
 Resetting a partition needs the disarm grant and the owner or admin role. So does taking a partition out of fault.
-Three refused attempts in ten minutes lock that partition or access point for five minutes (`lockedUntil`).
+From 2.59 five wrong codes in ten minutes lock codes on that one device (`lockedUntil`), longer each time. Nobody else is
+locked out, and refused attempts only warn people. Below 2.59 three refused attempts in ten minutes lock that partition or
+access point for five minutes.
 
 ## Status
 
