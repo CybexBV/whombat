@@ -626,7 +626,9 @@ export function RoutinesList({ w, quiet = false }: { w: Words; quiet?: boolean }
                 onClick={() => fold(g.key, !g.open)}
                 data-home-rules-fold={g.key}
               >
-                <span className={x.foldName}>{g.title}</span> <small>{g.count}</small>
+                <span className={x.foldWords}>
+                  <span>{g.title}</span> <small>{g.count}</small>
+                </span>
                 <Icon icon={ChevronDown} size={18} />
               </button>
             </h2>

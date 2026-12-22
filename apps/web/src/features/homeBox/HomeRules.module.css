@@ -100,8 +100,8 @@
 
 .foldHead button {
   display: flex;
-  align-items: baseline;
-  gap: 4px 10px;
+  align-items: center;
+  gap: 10px;
   width: 100%;
   min-height: 44px;
   padding: 10px 2px;
@@ -130,7 +130,13 @@
   border-radius: var(--radius-button);
 }
 
-.foldName {
+/* With large text the count goes under a long name instead of squeezing it. */
+.foldWords {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -144,8 +150,6 @@
 
 .foldHead svg {
   flex: none;
-  align-self: center;
-  margin-left: auto;
   color: var(--mut);
   transition: transform 160ms ease;
 }
@@ -689,8 +693,8 @@
   .name {
     position: relative;
     z-index: 1;
-    margin: -11px 0;
-    padding: 11px 0;
+    margin: -12px 0;
+    padding: 12px 0;
   }
 
   .seg small {
