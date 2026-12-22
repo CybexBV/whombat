@@ -1162,7 +1162,9 @@ reach on an old answer, asks for a passkey's touch or, on a shared device, a per
 rehearsal it would warn nobody, which the setup explains. A code goes from its field into one
 call and is never in a request, a cache or an error. A shared device's log leaves a duress code out. The tag is green only
 with a fresh answer, a phone that can be reached and no pause. Leaving a zone out asks what turning the alarm off asks: the
-touch for that on someone's own phone, the code on a shared device; an incident there takes the code too. While it
+touch for that on someone's own phone, the code on a shared device; an incident there takes the code too, and so does
+opening a lock or gate, never locking or closing one. What turning off takes is the partition's `proof`, not `mine.shared`:
+away from home a shared device asks the touch as well, and says why (`homeAlarmAwayNote`). While it
 rehearses, every phase, button and line in the log says so (`rehearse` in the words), never “on”. The steps (`HomeAlarmSteps.tsx`,
 `HomeAlarmStepsPart.tsx`) open in place of the setup and are the only way to `alarm.live`; the review and the release have no
 button. While the release is shut (`gaps` on the card, `release` on the page) neither asks to turn the alarm on: they say
