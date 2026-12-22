@@ -59,8 +59,8 @@ import {
   type SecureConnection,
 } from '@whombat/secure-channel';
 import { createFakeHomeBox } from '../homeBox/fake';
-import { createFakeButtons, type FakeButtons } from '../homeBox/fakeButtons';
 import { createFakeAccess } from '../homeBox/fakeAccess';
+import { createFakeButtons, type FakeButtons } from '../homeBox/fakeButtons';
 import { createFakeCharger } from '../homeBox/fakeCharger';
 import { createFakeHomeDashboards } from '../homeBox/fakeDashboards';
 import { createFakeHomeEnergy } from '../homeBox/fakeEnergy';
@@ -154,6 +154,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   const workflows = createDemoWorkflows(
     () => now().getTime(),
     (id) => home.people.find((p) => p.person === id),
+    { minor: HOME_API.minor },
   );
   const { ines, teo } = FAKE_WORLD_HOME_OTHERS;
   const present = (id: string) => home.people.some((p) => p.person === id);
@@ -871,7 +872,15 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
       if (refused) return { ok: false, error: refused };
       return {
         ok: true,
-        output: workflows.answer(call, input, person.person, person.role, who.route, who.lang),
+        output: workflows.answer(
+          call,
+          input,
+          person.person,
+          person.role,
+          who.route,
+          who.lang,
+          minor,
+        ),
       };
     }
     if (isAlarmCall(call)) return { ok: true, output: alarm.answer(call, input, person, who.route) };

@@ -16,7 +16,7 @@ it('keeps workflow drafts inside the box and checks grants and routes on every s
     name: 'Lena Waters',
     joiner: { kind: 'phone', device: 'Olive phone' },
   });
-  const owner = await session(box, app, 'home_network', 'phone', 33, 'nl');
+  const owner = await session(box, app, 'home_network', 'phone', undefined, 'nl');
   const link = await session(box, app, 'own_link', 'phone');
   const relay = await session(box, app);
   const old = await session(box, app, 'home_network', 'phone', 32);
@@ -37,6 +37,12 @@ it('keeps workflow drafts inside the box and checks grants and routes on every s
     const kind = 'water';
     const open = { kind, action: 'open', from: 'saved' } as const;
     const draft = await owner.call('workflows.setup', open);
+    // An app that can't show this garden whole (2.58) hears that it must be updated, and changes nothing.
+    const before = await session(box, app, 'home_network', 'phone', 57);
+    await expect(before.call('workflows.setup', open)).rejects.toMatchObject({
+      error: { code: 'unsupported_version', whoMustUpdate: 'whombat' },
+    });
+    await before.close();
     if (draft.status !== 'draft') throw Error(draft.status);
     const read = { kind, action: 'read', section: 'zone' } as const;
     const rows = await link.call('workflows.setup', read);

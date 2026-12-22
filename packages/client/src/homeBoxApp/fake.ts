@@ -47,8 +47,8 @@ import {
   WAYS,
 } from '@whombat/home-api/v2/examples';
 import { createFakeHomeBox, type FakeHomeBox } from '../homeBox/fake';
-import { createFakeButtons, type FakeButtons } from '../homeBox/fakeButtons';
 import { createFakeAccess, type FakeAccess, type FakeAccessSetup, isAccessCall } from '../homeBox/fakeAccess';
+import { createFakeButtons, type FakeButtons } from '../homeBox/fakeButtons';
 import { createFakeCharger, type FakeChargerSetup } from '../homeBox/fakeCharger';
 import { createFakeDashboardHousehold } from '../homeBox/fakeDashboardHousehold';
 import { createFakeHomeDashboards, FAKE_EXTRA_LIGHTS } from '../homeBox/fakeDashboards';
@@ -97,12 +97,6 @@ import { createDemoWorkflows, isWorkflowCall } from './fakeWorkflows';
 import { seedRoomPilotMemory } from './roomPilotMemory';
 import { createFakeWorkshop } from './workshopFake';
 
-/** The made-up dashboards' ids, for tests that open one. */
-export {
-  FAKE_CHARGER_STORIES,
-  type FakeChargerSetup,
-  fakeChargerSetup,
-} from '../homeBox/fakeCharger';
 export {
   FAKE_ACCESS_STORIES,
   FAKE_GARAGE,
@@ -112,6 +106,12 @@ export {
   type FakeAccessStory,
   fakeAccessSetup,
 } from '../homeBox/fakeAccess';
+/** The made-up dashboards' ids, for tests that open one. */
+export {
+  FAKE_CHARGER_STORIES,
+  type FakeChargerSetup,
+  fakeChargerSetup,
+} from '../homeBox/fakeCharger';
 export { FAKE_DASHBOARD_IDS, FAKE_MANY_LIGHTS } from '../homeBox/fakeDashboards';
 export {
   FAKE_ENERGY_RULE,
@@ -512,7 +512,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
   const workflows = createDemoWorkflows(
     () => now().getTime(),
     (id) => people.find((p) => p.person === id),
-    { flowZones: waterFlowSpoken(reportedApi.minor) },
+    { flowZones: waterFlowSpoken(reportedApi.minor), minor: reportedApi.minor },
   );
   const alarm = createDemoAlarm(
     () => now().getTime(),
@@ -1289,7 +1289,15 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         if (refused) refuse(refused);
         return homeAnswerOutput(
           call,
-          workflows.answer(call, parsed.data, youPerson, role(), route, options.lang),
+          workflows.answer(
+            call,
+            parsed.data,
+            youPerson,
+            role(),
+            route,
+            options.lang,
+            reportedApi.minor,
+          ),
         ) as HomeCallOutput<N>;
       }
       if (isAlarmCall(call))

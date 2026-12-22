@@ -69,7 +69,10 @@ type Receipt = {
 };
 
 // Draft items are immutable. Replacing a draft or an item never edits the saved document or an undo snapshot.
-export function createSetup(replace: (state: Family, items: Item[], now: number) => void) {
+export function createSetup(
+  replace: (state: Family, items: Item[], now: number) => void,
+  found: (kind: WorkflowKind) => Item[] = () => [],
+) {
   let version = 0;
   const drafts = new Map<string, Draft>();
   const pending = new Map<string, Pending>();
@@ -124,7 +127,11 @@ export function createSetup(replace: (state: Family, items: Item[], now: number)
     };
     if (input.action === 'open') {
       const saved = input.from === 'saved';
-      return edit(saved ? state.items : [], { revision, digest: saved ? state.digest : null }, !!draft);
+      return edit(
+        saved ? state.items : input.from === 'found' ? found(kind) : [],
+        { revision, digest: saved ? state.digest : null },
+        !!draft,
+      );
     }
     if (input.action === 'undo') {
       const ticket = tickets.get(input.undo) ?? null;

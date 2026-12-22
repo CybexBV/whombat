@@ -16,9 +16,28 @@ import type {
   WorkflowWrite,
 } from '@whombat/home-api/v2';
 import { DRIVE_CHARGER } from '@whombat/home-api/v2/examples';
-import { type Family, fixtures, type Item, iso, type Reading, same, sensors, system } from './fixtures';
+import {
+  type Family,
+  fixtures,
+  type Item,
+  iso,
+  sensors as plainSensors,
+  type Reading,
+  same,
+  system,
+} from './fixtures';
+import { readyClimate, readySensors, readyWater } from './ready';
 
-const inventory = fixtures(false);
+const plain = fixtures(false);
+// Both homes' devices exist on the bench: the one of 2.33 and the one of 2.57 and 2.58.
+const inventory = {
+  ...plain,
+  climate: [...plain.climate, ...readyClimate(false)],
+  water: [...plain.water, ...readyWater(plain.water)],
+};
+const sensors = new Map([...plainSensors, ...readySensors]);
+/** What a value of the bench reads now. */
+export const readingOf = (valueId: string): Reading | null => sensors.get(valueId) ?? null;
 const off = { kind: 'on', on: false } as const;
 const level = (value: number) => ({ kind: 'number', value, unit: '%' }) as const;
 const watts = (value: number) => ({ kind: 'number', value, unit: 'W' }) as const;
@@ -58,6 +77,8 @@ export function inspect(state: Family, items: Item[], now: number, preview = fal
     temperature: '°C',
     humidity: '%',
     surface: '°C',
+    supply_temperature: '°C',
+    setpoint: '°C',
     outdoor: '°C',
     phase_current: 'A',
     meter: 'm³',
@@ -146,17 +167,23 @@ export function inspect(state: Family, items: Item[], now: number, preview = fal
     const settings = setup.find((s) => s.section === 'settings')?.item;
     required('equipment', 'zone', 'circuit', 'settings');
     if (settings?.useWeather) feed('weather', false);
-    const role = (id: string, want: string, path: string) => {
+    const role = (id: string, want: string, path: string, shared = false) => {
       if (!devices.some((d) => d.id === id && d.role === want)) issue(path, 'unknown_ref');
-      claim(`device:${id}`, path);
+      if (!shared) claim(`device:${id}`, path);
     };
     for (const c of circuits) {
       role(c.source, 'source', `circuit.${c.id}.source`);
       if (c.circulator) role(c.circulator, 'circulator', `circuit.${c.id}.circulator`);
+      const ref = { item: 'circuit', id: c.id } as const;
+      for (const id of c.changeover?.selectors ?? []) role(id, 'selector', `circuit.${c.id}.selectors`);
+      if (c.changeover) input(c.changeover.mode.valueId, 'mode', ref);
+      if (c.supply) input(c.supply.valueId, 'supply_temperature', ref);
     }
     const demand = new Map<string, { reason: string; protective: boolean }>();
     for (const s of setup) {
       if (s.section === 'exercise') checkTime(s.item.timeZone, 'exercise.timeZone');
+      if (s.section === 'schedule') checkTime(s.item.timeZone, `schedule.${s.item.id}.timeZone`);
+      if (s.section === 'group') role(s.item.supplyValve, 'valve', `group.${s.item.id}.supplyValve`);
       if (s.section === 'interlock') {
         const lock = s.item;
         for (const id of lock.appliesTo)
@@ -175,9 +202,12 @@ export function inspect(state: Family, items: Item[], now: number, preview = fal
       for (const mode of ['heating', 'cooling'] as const) {
         const band = z[mode];
         if (!band) continue;
-        if (!circuits.some((c) => c.id === band.circuit && c.mode === mode))
+        if (!circuits.some((c) => c.id === band.circuit && (c.mode === mode || c.mode === 'changeover')))
           issue(`zone.${z.id}.${mode}.circuit`, 'unknown_ref');
-        for (const v of band.valves) role(v, 'valve', `zone.${z.id}.${mode}.valves`);
+        // One loop may heat and cool the same room.
+        const both = mode === 'cooling' && !!z.heating;
+        for (const v of band.valves)
+          role(v, 'valve', `zone.${z.id}.${mode}.valves`, both && !!z.heating?.valves.includes(v));
       }
       const temperatures = z.temperatures.flatMap((id) => {
         const reading = input(id, 'temperature', ref);
@@ -187,6 +217,12 @@ export function inspect(state: Family, items: Item[], now: number, preview = fal
         high = Math.max(...temperatures);
       const humidity = z.humidity ? input(z.humidity, 'humidity', ref) : null;
       const surface = z.surface ? input(z.surface, 'surface', ref) : null;
+      if (z.target?.from === 'thermostat') input(z.target.setpointValueId, 'setpoint', ref);
+      if (z.target?.from === 'schedule') {
+        const { schedule } = z.target;
+        if (!setup.some((i) => i.section === 'schedule' && i.item.id === schedule))
+          issue(`zone.${z.id}.target.schedule`, 'unknown_ref');
+      }
       const sensors =
         temperatures.length !== z.temperatures.length
           ? 'unknown'
@@ -214,6 +250,17 @@ export function inspect(state: Family, items: Item[], now: number, preview = fal
         !dewBlocked &&
         low > coolBand.comfortC + coolBand.hysteresisC / 2;
       zones.push({ zone: z.id, sensors, heat, cool, frost, overheat, dewBlocked });
+      // Behind a supply valve, and on a source with a pump, the first room that asks brings the rest along.
+      if (heat || cool) {
+        const why = { reason: heat ? (frost ? 'frost' : 'comfort_heat') : 'comfort_cool', protective: frost };
+        for (const g of setup)
+          if (g.section === 'group' && g.item.zones.includes(z.id)) demand.set(g.item.supplyValve, why);
+        const c = circuits.find((x) => x.id === (heat ? heatBand : coolBand)?.circuit);
+        if (c?.changeover) {
+          if (c.circulator) demand.set(c.circulator, { reason: 'sequence', protective: false });
+          demand.set(c.source, { reason: 'sequence', protective: false });
+        }
+      }
       if (heat)
         for (const id of heatBand?.valves ?? [])
           demand.set(id, { reason: frost ? 'frost' : 'comfort_heat', protective: frost });
@@ -237,21 +284,30 @@ export function inspect(state: Family, items: Item[], now: number, preview = fal
     for (const [index, d] of devices.entries()) {
       const ref = { item: 'equipment', id: d.id } as const,
         path = `equipment[${index}]`;
-      const known = inventory.climate.find(
+      // One device may be two pieces: a heat pump's own switch, and what it is told to do.
+      const parts = inventory.climate.filter(
         (s) => s.section === 'equipment' && s.item.deviceId === d.deviceId,
       );
+      const known = parts.find((s) => s.section === 'equipment' && s.item.valueId === d.valueId) ?? parts[0];
       if (known?.section !== 'equipment') issue(`${path}.deviceId`, 'device_missing');
       else if (known.item.valueId !== d.valueId || known.item.role !== d.role)
         issue(`${path}.valueId`, 'not_writable');
       else if (d.feedbackValueId !== known.item.feedbackValueId && d.feedbackValueId !== d.valueId)
         issue(`${path}.feedbackValueId`, 'value_missing');
       const isLevel = d.role === 'fan' || d.role === 'valve';
-      write(path, ref, d.valueId, isLevel ? 'level' : 'switch', [d.feedbackValueId]);
-      input(d.feedbackValueId, 'feedback', ref, isLevel ? level(0) : off);
+      const switched = !isLevel || (d.role === 'valve' && d.drive !== undefined);
+      const tellsMode = d.role === 'selector' && d.write.as === 'heat_cool';
+      write(path, ref, d.valueId, tellsMode ? 'mode' : switched ? 'switch' : 'level', [d.feedbackValueId]);
+      input(
+        d.feedbackValueId,
+        'feedback',
+        ref,
+        d.role === 'selector' ? (sensors.get(d.feedbackValueId) ?? null) : switched ? off : level(0),
+      );
       const until = hold(ref)?.until;
       const lock = blocked(ref);
       const action = demand.get(d.id);
-      const target = d.role === 'valve' ? d.openPercent : fan;
+      const target = d.role === 'valve' ? d.openPercent : d.role === 'fan' ? fan : true;
       const pending =
         on &&
         action &&
@@ -259,7 +315,12 @@ export function inspect(state: Family, items: Item[], now: number, preview = fal
         (!until || action.protective) &&
         dryRun.length < (settings?.commandsPerTick ?? 0);
       if (pending && action)
-        dryRun.push({ item: ref, valueId: d.valueId, command: { op: 'level', percent: target }, ...action });
+        dryRun.push({
+          item: ref,
+          valueId: d.valueId,
+          command: switched ? { op: 'switch', on: true } : { op: 'level', percent: Number(target) },
+          ...action,
+        });
       equipment.push({
         equipment: d.id,
         role: d.role,
@@ -289,8 +350,11 @@ export function inspect(state: Family, items: Item[], now: number, preview = fal
     const outlets = inventory.water.flatMap((s) =>
       s.section === 'zone' && 'output' in s.item
         ? [s.item.output]
-        : s.section === 'supply' && 'pump' in s.item && s.item.pump
-          ? [s.item.pump.output]
+        : s.section === 'supply' && 'pump' in s.item
+          ? [
+              ...(s.item.pump ? [s.item.pump.output] : []),
+              ...('mainValve' in s.item && s.item.mainValve ? [s.item.mainValve.output] : []),
+            ]
           : [],
     );
     function outlet(
@@ -328,6 +392,10 @@ export function inspect(state: Family, items: Item[], now: number, preview = fal
             p.power.valueId === 'well-pump.power' ? watts(running ? 510 : 0) : null,
           );
         outlet({ item: 'pump', id: s.id }, p.output, [p.power?.valueId, s.meter?.valueId], running);
+      }
+      if (s.mainValve) {
+        input(s.mainValve.feedback.valueId, 'feedback', ref, { kind: 'open', open: running });
+        outlet(ref, s.mainValve.output, [s.mainValve.feedback.valueId], running);
       }
     }
     for (const z of beds) {

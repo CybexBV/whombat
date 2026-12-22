@@ -356,6 +356,8 @@ export interface HomeWorkflowDraft {
   /** Items per section, as Home counted (open, put, remove) or as read. */
   counts: Readonly<Record<string, number>>;
   replaced: boolean;
+  /** Filled in by Home from what it found (2.57, 2.58), for the owner to check. */
+  found?: boolean;
 }
 
 export type HomeWorkflowSetupStep =
@@ -592,7 +594,7 @@ export function useHomeWorkflowSetup(
   );
 
   const open = useCallback(
-    (from: 'saved' | 'empty') =>
+    (from: 'saved' | 'empty' | 'found') =>
       run('opening', async () => {
         const out = await ask({ kind: o.kind, action: 'open', from });
         if (out.status === 'refused') return refused('opening', out);
@@ -601,7 +603,13 @@ export function useHomeWorkflowSetup(
         setNone(false);
         setPreview(null);
         setReviewed(null);
-        setDraft({ draft: out.draft, base: out.base, counts, replaced: out.replaced });
+        setDraft({
+          draft: out.draft,
+          base: out.base,
+          counts,
+          replaced: out.replaced,
+          found: from === 'found',
+        });
         const filled = sectionsOf(o.kind).filter((s) => (counts[s] ?? 0) > 0);
         const got = await readSections(filled);
         if ('status' in got) return got;
@@ -628,6 +636,7 @@ export function useHomeWorkflowSetup(
       setDraft((d) => ({
         draft: out.draft,
         base: d?.base ?? out.base,
+        found: d?.found ?? false,
         counts: Object.fromEntries(out.counts.map((c) => [c.section, c.items])),
         replaced: false,
       }));
