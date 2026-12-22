@@ -241,12 +241,15 @@ import {
 import { NativeControlInput } from './native-control.js';
 import {
   HOME_NOTIFY_MINOR,
+  HOME_NOTIFY_TEST_MINOR,
   HomeNotifyNothing,
   NotifyDevicesOutput,
   NotifyRegisterInput,
   NotifyRegisterOutput,
   NotifySettings,
   NotifySettingsSetInput,
+  NotifyTestInput,
+  NotifyTestOutput,
   NotifyUnregisterInput,
   NotifyUnregisterOutput,
 } from './notify.js';
@@ -1134,6 +1137,8 @@ const earlierCalls = {
     since: NOTIFY,
   },
   'notify.settings': { ...read(HomeNotifyNothing, NotifySettings), since: NOTIFY },
+  /** From 2.59. One marked message to the phone or browser that asks. */
+  'notify.test': { ...read(NotifyTestInput, NotifyTestOutput), since: HOME_NOTIFY_TEST_MINOR },
   'notify.settings.set': {
     ...read(NotifySettingsSetInput, NotifySettings),
     changes: 'people',

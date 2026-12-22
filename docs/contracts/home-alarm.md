@@ -15,11 +15,12 @@ eleven calls are `unknown_call`. No call carries a code, a PIN, a credential, a 
 Home box.
 
 From 2.59 the alarm has what a live one needs, still behind the release: a status may say `live`, `alarm.disarm` and
-`alarm.arm` may carry a proof (a passkey's touch, or a person and their code on a shared device), and there are eight more
+`alarm.arm` may carry a proof (a passkey's touch, or a person and their code on a shared device), and there are nine more
 calls in `v2/alarm-live.ts`: `alarm.proof`, `alarm.panic`, `alarm.codes`, `alarm.codes.set`, `alarm.checks`,
-`alarm.evidence`, `alarm.live` and `alarm.log`. A code goes in and never comes out. Rules may use the alarm as
+`alarm.evidence`, `alarm.live`, `alarm.log` and `alarm.sensors`. A code goes in and never comes out. Rules may use the alarm as
 `v2/alarm-steps.ts` says. What an older app hears is in `v2/alarm-for-minor.ts`. The safety sensors, which send messages
-only, are their own five calls in `v2/safety.ts`. The rest of this page is about 2.34.
+only, are their own five calls in `v2/safety.ts`. [From 2.59](#from-259) below says more; the rest of this page is about
+2.34.
 
 ## Who may ask what
 
@@ -184,3 +185,24 @@ siren, lock, gate and alert. Refusals: `route`, `stale`, `no_setup`, `disarm_fir
 - Below 2.34 the eleven calls are `unknown_call`, and `alarmView` answers `older`: an app shows nothing of the alarm.
 - From 2.34 an app shows the status and the person's own requests, and the setup only to the owner on the home network
   or the box's own Link.
+
+## From 2.59
+
+**A touch.** `alarm.proof` says what the touch is `for`: disarming one partition, or going live with one setup, at the
+revision the next call names. The challenge is the SHA-256, as base64url without padding, of `alarmProofText`: a JSON
+array of `whombat-home-alarm/1`, the Home box's PeerId, the app's own PeerId, the `nonce` of this session's `app_ready`,
+the person, the answer's `nonce`, and what it is for. The app makes that text from what it knows itself, and asks for no
+touch when `options.challenge` or `options.rpId` is anything else. It then sends the same revision in `alarm.disarm` or
+`alarm.live`. A challenge holds for two minutes and one try. While a delay runs or the alarm goes off, a revision that
+moved meanwhile doesn't stop a disarm.
+
+**Steps.** `alarmStepsLeft` lists the home's own steps: the setup check, the walk, the test alert, the handback, the
+sirens and the independent review. The `steps` need in `alarm` counts exactly those. The release and the owner's
+approval are neither: `checks.release` and `checks.enable` say how they stand.
+
+**Choosing sensors.** `alarm.sensors` answers, in pages, every reading a zone may watch, with how far Home would trust it
+(`fit`), why no further, its own tamper switch and the silence limit Home proposes. A `fit` of null is a sensor anyone on
+the home network can write to: no zone may watch it, and a setup that does is refused with `open_network`.
+
+**Messages.** What the alarm and the safety sensors send reaches a phone as push kind `security` and `urgent`
+(`homeGuardPush`). Nothing else from a Home box is both. The opened alert says what it is `about`.

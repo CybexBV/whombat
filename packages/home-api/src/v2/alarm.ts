@@ -32,6 +32,7 @@ import { AlarmProof } from './alarm-live.js';
 import {
   ALARM_ACCESS_MAX,
   ALARM_DOORS_MAX,
+  ALARM_FIT_WHYS,
   ALARM_GRANTS_MAX,
   ALARM_LATCH_KINDS,
   ALARM_MODES,
@@ -40,6 +41,8 @@ import {
   ALARM_ZONES_MAX,
   AlarmAccessKind,
   AlarmDigest,
+  AlarmFit,
+  AlarmFitWhy,
   AlarmItemId,
   AlarmItemRef,
   AlarmLatchKind,
@@ -145,25 +148,6 @@ export const AlarmPartitionRow = z
   .refine((p) => unique(p.blocking.map((b) => `${b.kind}:${b.id}`)), 'each item once');
 export type AlarmPartitionRow = z.infer<typeof AlarmPartitionRow>;
 
-/**
- * From 2.59: how far a sensor can be trusted as a zone, as the Home box judges it. `strong`: supervised, and nobody can
- * imitate it from the network or the air. `basic`: supervised, but without encryption or a tamper switch. `extra`: it
- * may set the alarm off, but never counts as watching a door or window, never starts an entry delay and never keeps
- * the alarm from arming.
- */
-export const ALARM_FITS = ['strong', 'basic', 'extra'] as const;
-export const AlarmFit = z.enum(ALARM_FITS);
-export type AlarmFit = z.infer<typeof AlarmFit>;
-/** Why it isn't better. */
-export const ALARM_FIT_WHYS = [
-  'silent',
-  'open_network',
-  'open_bus',
-  'no_tamper',
-  'third_party',
-  'unmeasured',
-] as const;
-
 export const AlarmZoneRow = z.strictObject({
   id: AlarmItemId,
   name: AlarmName,
@@ -181,7 +165,7 @@ export const AlarmZoneRow = z.strictObject({
   confirmed: z.boolean().optional(),
   battery: z.enum(['ok', 'low', 'unknown']).optional(),
   fit: AlarmFit.optional(),
-  fitWhy: z.array(z.enum(ALARM_FIT_WHYS)).max(ALARM_FIT_WHYS.length).refine(unique, 'each once').optional(),
+  fitWhy: z.array(AlarmFitWhy).max(ALARM_FIT_WHYS.length).refine(unique, 'each once').optional(),
 });
 export type AlarmZoneRow = z.infer<typeof AlarmZoneRow>;
 
@@ -250,8 +234,11 @@ export const AlarmNeed = z.discriminatedUnion('need', [
     need: z.literal('review_grants'),
     people: z.array(PersonId).min(1).max(ALARM_GRANTS_MAX).refine(unique, 'each once'),
   }),
-  /* From 2.59: the steps before it can be live (the owner), a phone nobody can be warned on, and an own code. */
-  z.strictObject({ need: z.literal('steps'), left: z.int().min(1).max(8) }),
+  /*
+   * From 2.59: the steps before it can be live (the owner), a phone nobody can be warned on, and an own code. `left` is
+   * the length of `alarmStepsLeft`: neither counts the release or the owner's own approval.
+   */
+  z.strictObject({ need: z.literal('steps'), left: z.int().min(1).max(6) }),
   z.strictObject({ need: z.literal('reach') }),
   z.strictObject({ need: z.literal('code') }),
 ]);
@@ -572,6 +559,13 @@ function grantIn(
   };
 }
 
+/** What `alarm.live` waits for besides the home's own steps: the release (twice) and the owner's approval. */
+const NOT_A_STEP: ReadonlySet<string> = new Set([
+  'release_not_cleared',
+  'outputs_disconnected',
+  'owner_enable',
+]);
+
 /**
  * What needs doing, as `viewer` may hear it, with whether they can do it themselves (`you`, from their grants and
  * role). The owner alone also hears the setup's needs, from `gaps`.
@@ -600,10 +594,9 @@ export function alarmNeeds(s: Omit<AlarmStatus, 'needed'>, role: HomeRole): Alar
     if (s.operation === 'shadow' && gaps && gaps.walkTestPending.length > 0)
       out.push({ need: 'walk_test', zones: [...gaps.walkTestPending] });
     if (gaps && gaps.peopleGone.length > 0) out.push({ need: 'review_grants', people: [...gaps.peopleGone] });
-    // From 2.59 (`reach` says so): the steps left, counted without the two the release alone can close.
-    const left = (gaps?.missing ?? []).filter(
-      (m) => m !== 'release_not_cleared' && m !== 'outputs_disconnected',
-    );
+    // From 2.59 (`reach` says so): as many as `alarmStepsLeft` lists. Neither counts what only the release can close,
+    // nor the owner's own approval, which comes after them.
+    const left = (gaps?.missing ?? []).filter((m) => !NOT_A_STEP.has(m));
     if (s.reach && s.operation === 'shadow' && left.length > 0)
       out.push({ need: 'steps', left: left.length });
   }

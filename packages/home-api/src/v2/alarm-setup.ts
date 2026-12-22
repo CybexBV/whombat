@@ -140,6 +140,8 @@ export const ALARM_SETUP_ISSUES = [
   /* From 2.59: a door that is no lock or gate of this home; a shared device or duress contact nobody has. */
   'not_a_door',
   'no_way',
+  /* Anyone on the home network can write this reading (a broker without a login or encryption): no zone may watch it. */
+  'open_network',
 ] as const;
 export const AlarmSetupIssueCode = z.enum(ALARM_SETUP_ISSUES);
 export type AlarmSetupIssueCode = z.infer<typeof AlarmSetupIssueCode>;

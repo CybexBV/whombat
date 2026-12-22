@@ -12,7 +12,7 @@
  *   shared screen, assistant or support session changes anything.
  */
 import { z } from 'zod';
-import { Count, DeviceId, deviceOfValue, Name, StateWord, Timestamp, ValueId } from '../common.js';
+import { Count, DeviceId, deviceOfValue, Name, RuleId, StateWord, Timestamp, ValueId } from '../common.js';
 import type { HomeCallSpec } from './call-spec.js';
 import { PersonId } from './people.js';
 import { fitsHomePage } from './targets.js';
@@ -26,6 +26,7 @@ export type SafetyKind = z.infer<typeof SafetyKind>;
 export const SAFETY_SENSORS_MAX = 64;
 export const SAFETY_PEOPLE_MAX = 32;
 export const SAFETY_ALARMS_MAX = 64;
+export const SAFETY_ROUTINES_MAX = 64;
 /** The longest silence an owner may allow before a sensor counts as lost: an hour to eight days. */
 export const SAFETY_SILENCE_MIN_S = 3_600;
 export const SAFETY_SILENCE_MAX_S = 691_200;
@@ -90,6 +91,13 @@ export type SafetyTo = z.infer<typeof SafetyTo>;
 export const SafetySensorState = z.enum(['ok', 'active', 'lost', 'fault', 'unknown']);
 export type SafetySensorState = z.infer<typeof SafetySensorState>;
 
+/**
+ * Someone on the home network, or on the bus's cable, could read what it says or say it in its place: a broker without
+ * encryption or a login (`plain`, `open`), a device that talks in the clear, a wired bus. It still warns; people read
+ * beside it that a warning, or its absence, could be faked.
+ */
+const SafetyImitable = z.boolean();
+
 export const SafetySensorRow = z.strictObject({
   id: SafetySensorId,
   name: Name,
@@ -103,6 +111,7 @@ export const SafetySensorRow = z.strictObject({
   /** When it last went off in a test here; null when never. */
   testedAt: Timestamp.nullable(),
   testingUntil: Timestamp.nullable(),
+  canBeImitated: SafetyImitable,
 });
 export type SafetySensorRow = z.infer<typeof SafetySensorRow>;
 
@@ -152,8 +161,16 @@ export const SafetyFound = z.strictObject({
   kind: SafetyKind.nullable(),
   active: SafetyActive,
   silentAfterS: z.int().min(SAFETY_SILENCE_MIN_S).max(SAFETY_SILENCE_MAX_S).nullable(),
+  canBeImitated: SafetyImitable,
 });
 export type SafetyFound = z.infer<typeof SafetyFound>;
+
+/**
+ * A routine that is on, starts when this detector's reading changes, and sends a message: with a safety sensor on the
+ * same reading, people hear it twice. The Home box changes nothing about it; the app offers to switch it off.
+ */
+export const SafetyRoutine = z.strictObject({ valueId: ValueId, rule: RuleId, name: Name });
+export type SafetyRoutine = z.infer<typeof SafetyRoutine>;
 export const SAFETY_NOT_CERTIFIED = 'not_certified';
 
 export const SafetySetupInput = z.strictObject({});
@@ -165,6 +182,8 @@ export const SafetySetupOutput = z
     to: SafetyTo,
     /** A detector paired later whose kind Home recognises is added by itself. */
     addNew: z.boolean(),
+    /** For the sensors and for what was found. */
+    routines: z.array(SafetyRoutine).max(SAFETY_ROUTINES_MAX),
     notice: z.literal(SAFETY_NOT_CERTIFIED),
   })
   .refine(fitsHomePage);

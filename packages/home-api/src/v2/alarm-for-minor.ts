@@ -7,6 +7,8 @@
  *   `unsupported_version` in every alarm call: an older app says “rehearsal, nothing sounds” in fixed words, which would
  *   be untrue. The Home box checks `alarmNeeds259` before it answers (`alarm-api/calls.ts`); nothing here can turn a live
  *   alarm into a rehearsal, so `withoutAlarmParts` throws on one.
+ * - A refusal keeps its items in the words an older app has: a sensor nobody heard since the restart is `stale` to it.
+ * - An opened alert doesn't say what it is `about`; an older app opens it as an automation's, with the same words.
  * - Rules lose their alarm triggers, conditions and steps and say `editable: false`, as media steps do.
  */
 import type { AlarmStatus } from './alarm.js';
@@ -133,6 +135,13 @@ function rulesBefore259(value: Json, depth: number): Json {
   return changed ? out : value;
 }
 
+/** What stops an older app's draft in words it has: Home can't vouch for what stands behind the value. */
+const OLD_ISSUES: Readonly<Record<string, string>> = {
+  open_network: 'unknown_channel',
+  not_a_door: 'no_device',
+  no_way: 'not_on_box',
+};
+
 /** An answer as an asker below 2.59 hears it. */
 export function withoutAlarmParts<N extends HomeCallName>(
   call: N,
@@ -141,6 +150,30 @@ export function withoutAlarmParts<N extends HomeCallName>(
   if (call === 'alarm') {
     const s = given as HomeCallOutput<'alarm'>;
     return (s.status === 'alarm' ? statusBefore259(s) : s) as HomeCallOutput<N>;
+  }
+  if (call === 'alarm.arm' || call === 'alarm.disarm') {
+    const o = given as HomeCallOutput<'alarm.arm'>;
+    if (o.status !== 'refused') return given;
+    const items = o.items.flatMap((i) =>
+      i.kind === 'door'
+        ? []
+        : i.kind === 'zone' && i.problem === 'unconfirmed'
+          ? [{ ...i, problem: 'stale' as const }]
+          : [i],
+    );
+    return { ...o, items } as HomeCallOutput<N>;
+  }
+  if (call === 'alarm.setup.preview') {
+    const o = given as HomeCallOutput<'alarm.setup.preview'>;
+    if (o.status !== 'preview') return given;
+    const issues = o.issues.map((i) => ({ ...i, code: OLD_ISSUES[i.code] ?? i.code }));
+    return { ...o, issues } as HomeCallOutput<N>;
+  }
+  if (call === 'notify.alert.open') {
+    const o = given as HomeCallOutput<'notify.alert.open'>;
+    if (o.status !== 'alert') return given;
+    const { about: _about, ...alert } = o.alert;
+    return { ...o, alert } as HomeCallOutput<N>;
   }
   if (call === 'notify.settings' || call === 'notify.settings.set') {
     const { alarm: _alarm, safety: _safety, ...rest } = given as HomeCallOutput<'notify.settings'>;

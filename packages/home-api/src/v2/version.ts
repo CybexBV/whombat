@@ -314,8 +314,9 @@ export {
  *
  * 2.59 lets the local alarm run for real once its steps are done (`alarm-live.ts`: `alarm.checks`, `alarm.evidence`,
  * `alarm.live`), adds personal codes, passkey proof, panic and its log (`alarm.codes`, `alarm.proof`, `alarm.panic`,
- * `alarm.log`), sensor quality, sounds and the home's own locks and gates in its setup, an alarm trigger, condition and
- * arming step for routines, and safety sensors that warn at any time (`safety.ts`). Below 2.59 a rehearsing alarm reads
+ * `alarm.log`), sensor quality, also before a sensor is chosen (`alarm.sensors`), sounds and the home's own locks and
+ * gates in its setup, an alarm trigger, condition and arming step for routines, safety sensors that warn at any time
+ * (`safety.ts`), what an opened alert is about, and a test of one's own phone (`notify.test`). Below 2.59 a rehearsing alarm reads
  * as before; a live one, or a setup that uses any of this, is `unsupported_version` in every alarm call.
  *
  * 2.60 lets the owner set up in the app what an operator used to place on the box: cameras, players and screens, an MQTT

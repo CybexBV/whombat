@@ -146,6 +146,31 @@ const ids = (max: number) => z.array(AlarmItemId).max(max).refine(unique, 'each 
 const modes = (min: number) =>
   z.array(AlarmMode).min(min).max(ALARM_MODES.length).refine(unique, 'each mode once');
 
+/**
+ * From 2.59: how far a sensor can be trusted as a zone, as the Home box judges it. `strong`: supervised, and nobody can
+ * imitate it from the network or the air. `basic`: supervised, but without encryption or a tamper switch. `extra`: it
+ * may set the alarm off, but never counts as watching a door or window, never starts an entry delay and never keeps
+ * the alarm from arming.
+ */
+export const ALARM_FITS = ['strong', 'basic', 'extra'] as const;
+export const AlarmFit = z.enum(ALARM_FITS);
+export type AlarmFit = z.infer<typeof AlarmFit>;
+/**
+ * Why it isn't better. `silent`: it may be quiet for longer than Home can wait. `open_network`, `open_bus`: someone on the
+ * home network or the cable can imitate it. `no_tamper`: it doesn't say when it is opened. `third_party`: it comes
+ * through a connector. `unmeasured`: Home hasn't followed it for three days yet.
+ */
+export const ALARM_FIT_WHYS = [
+  'silent',
+  'open_network',
+  'open_bus',
+  'no_tamper',
+  'third_party',
+  'unmeasured',
+] as const;
+export const AlarmFitWhy = z.enum(ALARM_FIT_WHYS);
+export type AlarmFitWhy = z.infer<typeof AlarmFitWhy>;
+
 /* The setup ------------------------------------------------------------------------------------------------------ */
 
 /** A value of a device on the Home box. */

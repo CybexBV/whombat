@@ -57,6 +57,7 @@ export const SAFETY_CALL_EXAMPLES = {
           battery: 'ok',
           testedAt: '2026-12-01T10:05:00+01:00',
           testingUntil: null,
+          canBeImitated: false,
         },
         {
           id: boiler.id,
@@ -70,6 +71,7 @@ export const SAFETY_CALL_EXAMPLES = {
           battery: 'low',
           testedAt: null,
           testingUntil: null,
+          canBeImitated: false,
         },
         {
           id: bathroom.id,
@@ -83,6 +85,7 @@ export const SAFETY_CALL_EXAMPLES = {
           battery: 'ok',
           testedAt: '2026-12-01T10:12:00+01:00',
           testingUntil: null,
+          canBeImitated: false,
         },
       ],
       alarms: [
@@ -117,10 +120,14 @@ export const SAFETY_CALL_EXAMPLES = {
           kind: null,
           active: { is: 'on', on: true },
           silentAfterS: null,
+          canBeImitated: true,
         },
       ],
       to: { everyone: true },
       addNew: true,
+      routines: [
+        { valueId: 'bathroom-leak.water-leak', rule: 'hr_leakmessageaaaaa', name: 'Leak in the bathroom' },
+      ],
       notice: 'not_certified',
     },
   },

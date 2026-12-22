@@ -12,17 +12,26 @@
  *   own code. The Home box checks both itself.
  */
 import { z } from 'zod';
-import { Timestamp } from '../common.js';
+import { DeviceId, Name, Timestamp, ValueId } from '../common.js';
 import { RequestId } from '../control.js';
 import {
+  ALARM_FIT_WHYS,
   ALARM_GRANTS_MAX,
   ALARM_SIRENS_MAX,
+  ALARM_SUPERVISION_MAX_SECONDS,
+  ALARM_SUPERVISION_MIN_SECONDS,
   ALARM_ZONES_MAX,
+  AlarmActiveWhen,
   AlarmDigest,
+  AlarmFit,
+  AlarmFitWhy,
   AlarmItemId,
   AlarmItemRef,
+  AlarmRevision,
   AlarmRuns,
   AlarmSetupRevision,
+  AlarmTamperBinding,
+  AlarmZoneSense,
   HOME_ALARM_LIVE_MINOR,
 } from './alarm-model.js';
 import { PasskeyAssertion } from './app-session.js';
@@ -59,15 +68,43 @@ export type AlarmProof = z.infer<typeof AlarmProof>;
 /** How long a challenge of `alarm.proof` holds. */
 export const ALARM_PROOF_SECONDS = 120;
 
-export const AlarmProofInput = z.strictObject({
-  /** What it is for: disarming this partition, or going live. A touch for one never counts for the other. */
-  for: z.discriminatedUnion('what', [
-    z.strictObject({ what: z.literal('disarm'), partition: AlarmItemId }),
-    z.strictObject({ what: z.literal('live'), digest: AlarmDigest }),
-  ]),
-  rpId: PersonalPasskeyRpId.optional(),
-});
+/**
+ * What a touch is for: disarming this partition, or going live with this setup, at the revision the call that carries it
+ * will name. A touch for one never counts for another, nor for another revision.
+ */
+export const AlarmProofFor = z.discriminatedUnion('what', [
+  z.strictObject({ what: z.literal('disarm'), partition: AlarmItemId, revision: AlarmRevision }),
+  z.strictObject({ what: z.literal('live'), digest: AlarmDigest, revision: AlarmSetupRevision.min(1) }),
+]);
+export type AlarmProofFor = z.infer<typeof AlarmProofFor>;
+
+export const AlarmProofInput = z.strictObject({ for: AlarmProofFor, rpId: PersonalPasskeyRpId.optional() });
 export type AlarmProofInput = z.infer<typeof AlarmProofInput>;
+
+/** The purpose no other challenge of Whombat or Home has, so a touch asked here can sign nothing else. */
+export const ALARM_PROOF_PURPOSE = 'whombat-home-alarm/1';
+/** What both sides know of the session a touch is asked in. */
+export interface AlarmProofSession {
+  /** The Home box's PeerId and the app's own: the two keys of the sealed channel. */
+  readonly box: string;
+  readonly app: string;
+  /** The `nonce` of this session's `app_ready`. */
+  readonly session: string;
+  /** Who is signed in (`app_welcome`'s `you.person`). */
+  readonly person: string;
+}
+/**
+ * The text a touch signs: `options.challenge` is base64url, without padding, of the SHA-256 of these UTF-8 bytes. The
+ * Home box makes it from what it knows of the session, never from what an app sent; the app makes it again from what it
+ * knows itself and asks for no touch unless `options.challenge` is exactly that. So a touch is one person's, in one
+ * session, for one purpose, partition or setup and revision, once (`nonce`).
+ */
+export function alarmProofText(at: AlarmProofSession, what: AlarmProofFor, nonce: string): string {
+  const about =
+    what.what === 'disarm' ? ['disarm', what.partition, what.revision] : ['live', what.digest, what.revision];
+  // An array of plain ASCII strings and whole numbers: every JSON writer gives the same bytes.
+  return JSON.stringify([ALARM_PROOF_PURPOSE, at.box, at.app, at.session, at.person, nonce, ...about]);
+}
 export const AlarmProofOutput = z.discriminatedUnion('status', [
   z.strictObject({
     status: z.literal('challenge'),
@@ -273,11 +310,15 @@ export const AlarmChecks = z
   .refine(fitsHomePage);
 export type AlarmChecks = z.infer<typeof AlarmChecks>;
 
-/** The steps still in the way of `alarm.live`, in order. Pure: apps and the made-up home use the same list. */
-export const ALARM_STEPS = ['setup', 'walk', 'alerts', 'handback', 'sirens', 'review', 'release'] as const;
+/** The steps of the home itself, in order: what `alarm`'s `steps` need counts and `alarmStepsLeft` lists. */
+export const ALARM_HOME_STEPS = ['setup', 'walk', 'alerts', 'handback', 'sirens', 'review'] as const;
+export type AlarmHomeStep = (typeof ALARM_HOME_STEPS)[number];
+/** Those and the release's own, as the app walks them; the owner's approval (`enable`) comes last, with `alarm.live`. */
+export const ALARM_STEPS = [...ALARM_HOME_STEPS, 'release'] as const;
 export type AlarmStep = (typeof ALARM_STEPS)[number];
-export function alarmStepsLeft(c: AlarmChecks): AlarmStep[] {
-  return ALARM_STEPS.filter((s) => c[s].state !== 'done');
+/** The home's steps still to take. `alarm.live` also needs the release (`c.release`), which nobody at home can take. */
+export function alarmStepsLeft(c: AlarmChecks): AlarmHomeStep[] {
+  return ALARM_HOME_STEPS.filter((s) => c[s].state !== 'done');
 }
 
 export const AlarmChecksInput = z.strictObject({});
@@ -292,8 +333,6 @@ const LIVE_WHYS = [
   'fenced',
   'busy',
 ] as const;
-const refused = <W extends readonly [string, ...string[]]>(why: W) =>
-  z.strictObject({ status: z.literal('refused'), why: z.enum(why), revision: AlarmSetupRevision });
 
 export const AlarmChecksOutput = z.discriminatedUnion('status', [
   AlarmChecks,
@@ -322,10 +361,22 @@ export const AlarmEvidenceInput = z.discriminatedUnion('do', [
   z.strictObject({ do: z.literal('siren_heard'), siren: AlarmItemId, heard: z.boolean(), ...at }),
 ]);
 export type AlarmEvidenceInput = z.infer<typeof AlarmEvidenceInput>;
+/**
+ * Why a step wasn't taken; nothing changed. `route`: not from the home network or the box's own Link. `stale`: another
+ * setup than the one named. `no_setup`. `disarm_first`: a partition is on. `not_shadow`: only while it rehearses, or no
+ * handback runs. `release`: this release doesn't let it sound anything. `too_soon`: a handback of under a minute proves
+ * nothing. `unknown_target`: no such siren. `link_off`: no message can leave the home. `not_saved`, `fenced`, `busy`.
+ */
+export const ALARM_EVIDENCE_REFUSALS = [...LIVE_WHYS, 'too_soon', 'unknown_target', 'link_off'] as const;
+export const AlarmEvidenceRefusal = z.enum(ALARM_EVIDENCE_REFUSALS);
+export type AlarmEvidenceRefusal = z.infer<typeof AlarmEvidenceRefusal>;
 export const AlarmEvidenceOutput = z.discriminatedUnion('status', [
   z.strictObject({ status: z.literal('done'), checks: AlarmChecks }),
-  /** `too_soon`: a handback of under a minute proves nothing. `unknown_target`: no such siren. */
-  refused([...LIVE_WHYS, 'too_soon', 'unknown_target', 'link_off']),
+  z.strictObject({
+    status: z.literal('refused'),
+    why: AlarmEvidenceRefusal,
+    revision: AlarmSetupRevision,
+  }),
 ]);
 export type AlarmEvidenceOutput = z.infer<typeof AlarmEvidenceOutput>;
 
@@ -345,11 +396,57 @@ export const AlarmLiveInput = z.strictObject({
   proof: AlarmProof.optional(),
 });
 export type AlarmLiveInput = z.infer<typeof AlarmLiveInput>;
+/** As for a step, and: `steps`: some are still to take (`alarmStepsLeft`). `passkey_needed`, `passkey_failed`. */
+export const ALARM_LIVE_REFUSALS = [...LIVE_WHYS, 'steps', 'passkey_needed', 'passkey_failed'] as const;
+export const AlarmLiveRefusal = z.enum(ALARM_LIVE_REFUSALS);
+export type AlarmLiveRefusal = z.infer<typeof AlarmLiveRefusal>;
 export const AlarmLiveOutput = z.discriminatedUnion('status', [
   z.strictObject({ status: z.literal('live'), revision: AlarmSetupRevision.min(1), since: Timestamp }),
-  refused([...LIVE_WHYS, 'steps', 'passkey_needed', 'passkey_failed']),
+  z.strictObject({ status: z.literal('refused'), why: AlarmLiveRefusal, revision: AlarmSetupRevision }),
 ]);
 export type AlarmLiveOutput = z.infer<typeof AlarmLiveOutput>;
+
+/* `alarm.sensors` ---------------------------------------------------------------------------------------------------- */
+
+/**
+ * What could be a zone, judged before it is one, for the setup's picker: every reading of this home a zone may watch,
+ * with how far Home would trust it (`fit`) and why no further. The Home box judges it the same way once it is a zone.
+ */
+export const AlarmSensorRow = z.strictObject({
+  deviceId: DeviceId,
+  valueId: ValueId,
+  /** The device's name, or the device and the value where a device has more than one. */
+  name: Name,
+  roomName: Name.nullable(),
+  sense: AlarmZoneSense,
+  activeWhen: AlarmActiveWhen.optional(),
+  /** The same sensor's tamper switch, ready to use; null when it has none. */
+  tamper: AlarmTamperBinding.nullable(),
+  /** The silence limit Home proposes, with which `fit` holds; null when its kind needs none. */
+  supervisionS: z.int().min(ALARM_SUPERVISION_MIN_SECONDS).max(ALARM_SUPERVISION_MAX_SECONDS).nullable(),
+  /** Null: no zone may watch it, whatever the owner thinks of it (`why`): anyone on the home network can write it. */
+  fit: AlarmFit.nullable(),
+  why: z.array(AlarmFitWhy).max(ALARM_FIT_WHYS.length).refine(unique, 'each once'),
+});
+export type AlarmSensorRow = z.infer<typeof AlarmSensorRow>;
+export const ALARM_SENSORS_MAX = 60;
+
+/** `after`: the last row's value, for the next page. */
+export const AlarmSensorsInput = z.strictObject({ after: ValueId.optional() });
+export type AlarmSensorsInput = z.infer<typeof AlarmSensorsInput>;
+export const AlarmSensorsOutput = z.discriminatedUnion('status', [
+  z
+    .strictObject({
+      status: z.literal('sensors'),
+      /** By value id. */
+      sensors: z.array(AlarmSensorRow).max(ALARM_SENSORS_MAX),
+      more: z.boolean(),
+    })
+    .refine((o) => unique(o.sensors.map((s) => s.valueId)), 'each value once')
+    .refine(fitsHomePage),
+  z.strictObject({ status: z.literal('refused'), why: z.literal('route'), revision: AlarmSetupRevision }),
+]);
+export type AlarmSensorsOutput = z.infer<typeof AlarmSensorsOutput>;
 
 /* `alarm.log` -------------------------------------------------------------------------------------------------------- */
 
@@ -430,6 +527,7 @@ export const ALARM_LIVE_CALL_NAMES = [
   'alarm.evidence',
   'alarm.live',
   'alarm.log',
+  'alarm.sensors',
 ] as const;
 export type AlarmLiveCallName = (typeof ALARM_LIVE_CALL_NAMES)[number];
 /** The owner's steps come on the home network or the box's own Link, as the setup does; the rest by any route. */
@@ -437,6 +535,7 @@ export const ALARM_LIVE_LOCAL_CALLS = [
   'alarm.checks',
   'alarm.evidence',
   'alarm.live',
+  'alarm.sensors',
 ] as const satisfies readonly AlarmLiveCallName[];
 
 export const ALARM_LIVE_CALL_SPECS = {
@@ -448,4 +547,5 @@ export const ALARM_LIVE_CALL_SPECS = {
   'alarm.evidence': spec(AlarmEvidenceInput, AlarmEvidenceOutput, { need: 'owner', changes: 'devices' }),
   'alarm.live': spec(AlarmLiveInput, AlarmLiveOutput, { need: 'owner', changes: 'devices' }),
   'alarm.log': spec(AlarmLogInput, AlarmLogOutput, { need: 'admin' }),
+  'alarm.sensors': spec(AlarmSensorsInput, AlarmSensorsOutput, { need: 'owner' }),
 } as const satisfies Record<AlarmLiveCallName, HomeCallSpec>;

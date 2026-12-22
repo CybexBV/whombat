@@ -87,6 +87,21 @@ export const HomePushToken = HomePushTokenShape.refine(
 );
 export type HomePushToken = z.infer<typeof HomePushToken>;
 
+/* How a phone tells the alarm's and the detectors' messages (2.59) ------------------------------------------------- */
+
+/**
+ * The push kind of what the home's alarm and its smoke, gas and water detectors send (`PushKind`). The Home box sends
+ * those as `security` and `urgent`; a routine's message is `run`, urgent or not; its other `security` pushes (someone
+ * wants to join, support visits) are never urgent. Both words already reach every phone, so nothing in between changes.
+ *
+ * So a phone sounds its alarm only for a push that is both. A tap on any `security` push first asks
+ * `notify.alert.open` with its ref: `alert` says what it is `about`; `unknown` is one of the others.
+ */
+export const HOME_GUARD_PUSH_KIND = 'security';
+export function homeGuardPush(push: { readonly kind: string; readonly urgent: boolean }): boolean {
+  return push.kind === HOME_GUARD_PUSH_KIND && push.urgent;
+}
+
 /* Calls ---------------------------------------------------------------------------------------------------------- */
 
 export const HomeNotifyNothing = z.strictObject({});
@@ -209,3 +224,30 @@ export const NotifySettingsSetInput = z
     'set one device preview or one or more personal settings',
   );
 export type NotifySettingsSetInput = z.infer<typeof NotifySettingsSetInput>;
+
+/* `notify.test` (2.59) ------------------------------------------------------------------------------------------------ */
+
+/** The minor that brings `notify.test`. */
+export const HOME_NOTIFY_TEST_MINOR = 59;
+
+/**
+ * Test this phone: one message to the phone or browser that asks and no other, sent exactly as the alarm's and the
+ * detectors' are (`homeGuardPush`), marked as a test, whatever its owner's own choices and quiet hours are. Anyone may, a
+ * few times in ten minutes.
+ */
+export const NotifyTestInput = z.strictObject({});
+export type NotifyTestInput = z.infer<typeof NotifyTestInput>;
+/**
+ * `not_registered`: this phone gets no messages from this home yet (`notify.register`). `link_off`: nothing leaves the
+ * home now. `too_soon`: tested a few times just now. `unreachable`: the message service didn't answer.
+ */
+export const NOTIFY_TEST_REFUSALS = ['not_registered', 'link_off', 'too_soon', 'unreachable'] as const;
+export const NotifyTestOutput = z.discriminatedUnion('status', [
+  /**
+   * The message service took it: no more is known. It arrived once this phone gets a push with this `ref`, or the
+   * person says so.
+   */
+  z.strictObject({ status: z.literal('sent'), ref: z.string().regex(/^[A-Za-z0-9_-]{22}$/) }),
+  z.strictObject({ status: z.literal('refused'), why: z.enum(NOTIFY_TEST_REFUSALS) }),
+]);
+export type NotifyTestOutput = z.infer<typeof NotifyTestOutput>;

@@ -67,6 +67,7 @@ describe('people and roles', () => {
         'alarm.evidence',
         'alarm.live',
         'alarm.operation',
+        'alarm.sensors',
         'alarm.setup',
         'alarm.setup.preview',
         'alarm.setup.save',

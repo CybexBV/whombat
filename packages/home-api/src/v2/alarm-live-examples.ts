@@ -148,7 +148,7 @@ export const HERON_CHECKS = {
 
 export const ALARM_LIVE_CALL_EXAMPLES = {
   'alarm.proof': {
-    input: { for: { what: 'disarm', partition: 'house' } },
+    input: { for: { what: 'disarm', partition: 'house', revision: 1_204 } },
     output: { status: 'no_passkey' },
   },
   'alarm.panic': {
@@ -182,6 +182,48 @@ export const ALARM_LIVE_CALL_EXAMPLES = {
       agreed: ['not_certified', 'needs_power_and_internet', 'warnings_read', 'old_alarm'],
     },
     output: { status: 'refused', why: 'release', revision: 6 },
+  },
+  'alarm.sensors': {
+    input: {},
+    output: {
+      status: 'sensors',
+      sensors: [
+        {
+          deviceId: 'front-door',
+          valueId: 'front-door.open',
+          name: 'Front door',
+          roomName: 'Hall',
+          sense: 'open',
+          tamper: { deviceId: 'front-door', valueId: 'front-door.tamper', activeWhen: ['tampered'] },
+          supervisionS: 14_400,
+          fit: 'strong',
+          why: [],
+        },
+        {
+          deviceId: 'porch-camera',
+          valueId: 'porch-camera.motion',
+          name: 'Porch camera',
+          roomName: null,
+          sense: 'on',
+          tamper: null,
+          supervisionS: null,
+          fit: null,
+          why: ['open_network'],
+        },
+        {
+          deviceId: 'study-window',
+          valueId: 'study-window.open',
+          name: 'Study window',
+          roomName: 'Study',
+          sense: 'open',
+          tamper: null,
+          supervisionS: 3_600,
+          fit: 'basic',
+          why: ['open_bus', 'no_tamper'],
+        },
+      ],
+      more: false,
+    },
   },
   'alarm.log': {
     input: { limit: 20 },
