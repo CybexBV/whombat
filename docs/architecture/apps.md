@@ -363,6 +363,25 @@ form with the address and scene it heard (`addKnxButton`). The box keeps each re
 minutes and one use, and the app never sends one twice. A box below 2.53 keeps the screen that maps lights
 only (`homeBoxApp/knxSetup*.ts`, `knx.mapping`).
 
+On Home API 2.60 the owner connects cameras, players and screens, MQTT brokers and ESPHome nodes there
+(`connections.setup`, when `connectors` says `setup.connections`). `homeBoxApp/connectionsGuide.ts` is one state machine
+for both apps: where it is, who answers, the login, what to use, the check, the save and undo. Nobody signs in before the
+owner saw who answered, unless that is the identity already trusted. A login lives in the field it is typed in
+(`useLoginFields`) and goes into one `signIn` call. The field empties as it is sent, when the page goes out of sight and
+when the form closes. The query cache holds reads only, which never carry one, and the error of a failed call is dropped
+because it could repeat its input. A draft belongs to one app session. When that ends, the address and choices are kept
+in memory for the next guide, and the login is asked again. The directory reads `summary` too, so a family shows only
+where the box offers it (`limits`). A connection's own page tests, changes, switches off and removes it. After a restore
+`held` connections wait at the top for one press.
+
+**Settings → Weather** (`weather.setup`, `homeBoxApp/weatherSetup*.ts`) previews each edit after a moment and confirms
+exactly that preview. Its map is a drawing of the square the box names: the app asks no map service. **What can start a
+routine** (`events.setup`, `homeBoxApp/eventsSetup*.ts`) sits in the automation workshop above who may hear a source. An
+`.ics` file is read on the person's device (`icsTimes.ts`) and only times go to the box. A webhook's key stays in the
+open card's memory and goes when the owner says they saved it. All three share preview, confirm once and undo
+(`connectionsSetupChange.ts`). They ask nothing unless the owner is on the home network or the box's own Link. A box
+below 2.60 shows what it did.
+
 Home API 2.9 adds connectors. The negotiated minor controls device visibility, including individual reads and deletes.
 From Home API 2.11, **Found on your network** offers **Teach Home** for learnable devices. The web and phone
 screens share a flow in `homeBoxApp/teachingFlow.ts` over the person's sealed Home session. Only the owner can
@@ -1007,7 +1026,7 @@ page keeps what it read and offers nothing to change. Lists are read a page at a
 when the revision moves under them. Channel review shows each value's protocol identity, writer and freshness, the ties
 between devices that claim the same output (choose one writer, or revoke the choice), and the automations held until
 the owner acts, each with its next step on a page that already exists. Local push setup shows each family's budget,
-what was found with the fields Home can't use, what was added and how to repair it, and the operator's broker
+what was found with the fields Home can't use, what was added and how to repair it, and the broker
 connections, nodes and keys by name only, never a key, address or topic. Every change is a preview first
 (`writer.preview`, `preview`) that says what it touches and the capacity it leaves; only a preview that fits carries a
 confirmation token. `useHomeSetupChange` keeps the token in memory, never on the page or in a link, and sends it once

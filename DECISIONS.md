@@ -532,6 +532,7 @@ decision gets a row in the section it belongs to.
 | HOM-324 | Any KNX device is set up in the app. It listens first; Home sets a point only after it saw it change and a person approved its addresses. (`home.md`) |
 | HOM-325 | Any button starts an automation. Room off means the room's lights, now and later, and only the plugs someone let go with it. (`home.md`) |
 | HOM-327 | Home's energy setup goes by role, not brand. The owner fills in every limit, and advice about equipment Home doesn't steer never looks like control. (`home.md`) |
+| HOM-331 | The owner connects cameras, players, brokers, weather and triggers in the app. Home shows who answers before a login goes there, and a login never comes back. (`home.md`) |
 
 ## Conversations and behaviour
 

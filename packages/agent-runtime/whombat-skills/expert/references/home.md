@@ -388,6 +388,26 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   Doors and gates (from Home 2.55; before that, don’t add one). When Push the button now hears a KNX button Home
   doesn’t know, Add this button opens this form filled in.
   A Home box before 2.53 sets up KNX lights only.
+- Cameras, players, brokers and ESPHome (from Home 2.60, the owner alone, on the home network or the box’s own Link):
+  Settings → Connectors → Add connector → Cameras & media, or MQTT or ESPHome. It takes UniFi Protect, Frigate, HEOS
+  speakers, AV receivers, PJLink projectors, a screen on a switch or motor, MQTT brokers and ESPHome devices. Other
+  ONVIF cameras show only on a box that offers them. First Home says who answers and the owner checks it. Only then does
+  the login go to that device. Nobody sees pictures until the owner gives access, and a player starts at Ask me.
+  Nobody can read a saved login back; Change login sets a new one. Never ask for a login, key or fingerprint in Chat.
+  An MQTT broker without encryption asks for “I understand”: others at home can read the login and the messages. If it
+  does ask for a login, lights, plugs and blinds can be allowed later. A broker without a login never gets past Ask me.
+  Neither is ever used for the alarm, locks or gates. After a backup is restored these wait at the top of Connectors
+  until the owner presses Use again. Removing or changing one can be undone for 30 minutes.
+- Weather (from Home 2.60, the owner): Settings → Weather. Choose your own outdoor sensors, switch on Area forecast,
+  enter your solar panels and say what may use it. Home fetches the forecast of a whole square of five by five degrees;
+  the home’s position stays on the box. The forecast needs the home’s place in Settings first. Climate uses your own
+  sensors only.
+- What can start a routine (from Home 2.60, the owner): Automations → What can start a routine. Add a calendar (one on a
+  dashboard, an .ics file, or a file on a server at home), a message from another device (a webhook), an MQTT message or
+  a camera. Of a calendar file Home gets the times only, and the file has to be added again before it runs out. A
+  webhook works on the home network only and shows its key once; lost means Make a new key. Nothing may start with a new
+  one until the owner chooses that under it. For a button or remote, use the button itself in the routine. On People the
+  owner can let a router or keypad say when someone is home; it counts only after that person says yes in their own app.
 - Teach Home (Home API 2.11). In the Connectors catalogue → Learning devices, only the home owner can turn on Let Home learn
   devices and sign in to Claude with their subscription or an Anthropic API key. The owner and home admins
   can then choose Teach Home beside a device in Found on your network. Before every attempt they agree to send

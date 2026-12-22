@@ -3,3 +3,5 @@
   by itself; where Home doesn't steer your equipment yet, it says so and only gives advice.
 - [Home] Set up any KNX device in the app: lights, plugs, blinds, thermostats, floor valves, sensors and wall buttons.
   Pick addresses by name from your ETS project, or use the device and Home shows its address.
+- [Home] Connect cameras, speakers, receivers, projectors, an MQTT broker and ESPHome devices yourself, set up the weather
+  and your solar panels, and let a calendar or another device start a routine.
