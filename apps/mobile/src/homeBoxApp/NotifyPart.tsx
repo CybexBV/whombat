@@ -562,7 +562,7 @@ function TestPart({ here, words }: { here: HomeBoxHere; words: ReturnType<typeof
       ) : null}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         <Button
-          label={test.status === 'idle' ? words.test.go : words.test.again}
+          label={test.status === 'sent' ? words.test.again : words.test.go}
           variant="secondary"
           disabled={test.status === 'sending' || here.state.phase !== 'open'}
           onPress={() => void send()}

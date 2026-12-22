@@ -43,7 +43,10 @@ test('this browser can be sent a test message, which says no more than that it w
     await row.getByRole('button').first().click();
     await expect(row.locator('[data-home-notify-test]')).not.toBeEmpty();
     await expect(row).not.toContainText('It arrived');
-    expectClean(await inspect(page, '[data-home-notify]', true), `the test of this browser, ${theme}`);
+    expectClean(
+      await inspect(page, '[data-home-notify-row="test"]', true),
+      `the test of this browser, ${theme}`,
+    );
     await settle(page);
     await page.screenshot({ path: resolve(OUT, 'home-settings-energy', `test-this-browser-${theme}.png`) });
   }

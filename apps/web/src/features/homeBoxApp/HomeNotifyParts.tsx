@@ -325,7 +325,7 @@ function TestRow({
             disabled={test.status === 'sending' || here.state.phase !== 'open'}
             onClick={() => void send()}
           >
-            {test.status === 'idle' ? words.test.go : words.test.again}
+            {test.status === 'sent' ? words.test.again : words.test.go}
           </Button>
           {line?.turnOn ? (
             <Button
