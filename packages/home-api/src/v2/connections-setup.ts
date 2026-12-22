@@ -324,8 +324,9 @@ export type ConnectionState = z.infer<typeof ConnectionState>;
 /**
  * How well a connection keeps others out. `pinned`: Home speaks only to the certificate or key the owner checked.
  * `plain`: the login and messages can be read on the home network. `open`: a broker that lets anyone in without a
- * login, so anyone at home can write to it. From a `plain` or `open` broker Home takes readings and Ask me at most,
- * and no alarm, lock, gate or safety check may rest on them. `none_needed`: it takes no login, or never sends one that
+ * login, so anyone at home can write to it. From an `open` broker Home takes readings and Ask me at most. On a `plain`
+ * one whose owner accepted that (`understood`), a light, plug or blind can become Allowed as elsewhere, and nothing else.
+ * No alarm zone, lock, gate or safety check of climate and water may rest on either. `none_needed`: it takes no login, or never sends one that
  * can be read (`heos`, `avr_ip`, `pjlink`, `home_screen`).
  */
 export const ConnectionProtection = z.enum(['pinned', 'plain', 'open', 'none_needed']);
