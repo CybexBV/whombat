@@ -19,7 +19,7 @@ import {
   readDashNoticeHidden,
 } from '@whombat/client/home-box-app';
 import { type useHomeDashboard, useHomeJoins } from '@whombat/client/home-box-app/react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect } from 'react';
 import { View } from 'react-native';
 import type { HomeBoxHere } from '../../../homeBoxApp/here';
 import type { KeyValueStore } from '../../../lib/kv';
@@ -37,6 +37,7 @@ import {
 } from '../../../ui/icons';
 import { Touchable } from '../../../ui/Touchable';
 import { warnWash } from '../controls';
+import { homeKeptStore, useHomeKept } from '../homeKept';
 import { HomeCard } from '../parts';
 
 const ICON: Record<DashNoticeId, LucideIcon> = {
@@ -47,47 +48,10 @@ const ICON: Record<DashNoticeId, LucideIcon> = {
   batteries: BatteryLow,
 };
 
-const hiddenKey = (box: string) => `whombat.home-notice.${box.replace(/[^A-Za-z0-9._-]/g, '-')}`;
-
-/** The phone's own store, loaded only when a page asks (the tests have none). */
-function hiddenStore(): KeyValueStore | null {
-  try {
-    return (require('../../../lib/storage') as typeof import('../../../lib/storage')).secureStore;
-  } catch {
-    return null;
-  }
-}
-
-// Read once, then known at once on every page of the dashboard.
-const known = new Map<string, DashNoticeHidden>();
-
 /** What this phone keeps hidden for this home, coming down with the home's own numbers; null until it is read. */
 function useHidden(box: string, health: HealthCounts | null, store: KeyValueStore | null) {
-  const kept = useRef(store);
-  const [, changed] = useState(0);
-  useEffect(() => {
-    if (known.has(box)) return;
-    let alive = true;
-    const read = (text: string | null) => {
-      if (!known.has(box)) known.set(box, readDashNoticeHidden(text));
-      if (alive) changed((n) => n + 1);
-    };
-    if (!kept.current) read(null);
-    else
-      kept.current.get(hiddenKey(box)).then(
-        (text) => read(text),
-        () => read(null),
-      );
-    return () => {
-      alive = false;
-    };
-  }, [box]);
-  const hidden = known.get(box) ?? null;
-  const keep = (next: DashNoticeHidden) => {
-    known.set(box, next);
-    changed((n) => n + 1);
-    void kept.current?.set(hiddenKey(box), dashNoticeHiddenText(next)).catch(() => {});
-  };
+  const { kept: hidden, keep: write } = useHomeKept('home-notice', box, readDashNoticeHidden, store);
+  const keep = (next: DashNoticeHidden) => write(next, dashNoticeHiddenText(next));
   const now = hidden && health ? dashNoticeKept(hidden, health) : hidden;
   // biome-ignore lint/correctness/useExhaustiveDependencies: written once for each number that came down
   useEffect(() => {
@@ -96,18 +60,13 @@ function useHidden(box: string, health: HealthCounts | null, store: KeyValueStor
   return { hidden: now, keep };
 }
 
-/** For a test: forgets what was read. */
-export function forgetDashNoticeHidden() {
-  known.clear();
-}
-
 export function DashboardNotice({
   here,
   overview,
   read,
   open,
   o,
-  store = hiddenStore(),
+  store = homeKeptStore(),
 }: {
   here: HomeBoxHere;
   overview: ReturnType<typeof useHomeOverview>;

@@ -1,6 +1,6 @@
 /**
- * Forgetting a home on the phone: on the phone's own device it clears the home's widget, its messages and who's home
- * from the phone's own geofencing; on the demo's device it changes only the demo's own state (its list, its circles in
+ * Forgetting a home on the phone: on the phone's own device it clears the home's widget, its messages, what was folded
+ * or hidden on its pages and who's home from the phone's own geofencing; on the demo's device it changes only the demo's own state (its list, its circles in
  * memory, its session) and nothing of the phone's.
  */
 import { type HomeAppApi, memoryOwnHomeBoxStore, type OwnHomeBox } from '@whombat/client/home-box-app';
@@ -21,11 +21,13 @@ const phone = vi.hoisted(() => ({
   start: vi.fn(),
   ask: vi.fn(),
   drop: vi.fn(),
+  kept: vi.fn(),
 }));
 vi.mock('../../modules/whombat-live', () => ({ WhombatLive: { clearHomeWidget: phone.widget } }));
 vi.mock('./notify', () => ({ forgetHomePhonePush: phone.push }));
 vi.mock('./held', () => ({ dropHomeBox: phone.drop }));
 vi.mock('../homePresence/live', () => ({ forgetLive: phone.stopLive }));
+vi.mock('../screens/homeBox/homeKept', () => ({ forgetHomeKept: phone.kept }));
 vi.mock('../homePresence/runtime', () => ({
   homeGeofence: () => ({ stop: phone.stop, start: phone.start }),
 }));
@@ -79,6 +81,8 @@ describe('forgetting a home', () => {
     expect(device.own.list().map((h) => h.box)).toEqual([]);
     // The demo's own session goes; its pool keeps nothing on the phone (`held.test.ts`).
     expect(phone.drop).toHaveBeenCalledWith(BOX, device);
+    // What was folded or hidden on its pages goes too, as in any home.
+    expect(phone.kept).toHaveBeenCalledWith(BOX);
     expect(phone.widget).not.toHaveBeenCalled();
     expect(phone.push).not.toHaveBeenCalled();
     expect(phone.stop).not.toHaveBeenCalled();
@@ -97,6 +101,7 @@ describe('forgetting a home', () => {
     expect(phone.stopLive).toHaveBeenCalledWith(BOX, HOME);
     await vi.waitFor(() => expect(phone.stop).toHaveBeenCalledWith(BOX));
     expect(device.own.list().map((h) => h.box)).toEqual([]);
+    expect(phone.kept).toHaveBeenCalledWith(BOX);
     expect(phone.drop).toHaveBeenCalledWith(BOX, device);
   });
 });

@@ -117,6 +117,20 @@ describe('what a dashboard says needs someone', () => {
     expect(row('devices')).toBeNull();
   });
 
+  it('keeps the keyboard’s place when a row is hidden: on the row that stays, else at the page’s top', async () => {
+    open('attention');
+    await shown('joins');
+    await userEvent.click((await shown('devices')).querySelector('button') as HTMLButtonElement);
+    expect(row('joins')?.contains(document.activeElement)).toBe(true);
+    cleanup();
+    localStorage.clear();
+    // A member has no one waiting to join on their page: the card goes with its only row.
+    open('attention', 'member');
+    await userEvent.click((await shown('devices')).querySelector('button') as HTMLButtonElement);
+    expect(document.querySelector('[data-dash-notice]')).toBeNull();
+    expect((document.activeElement as HTMLElement).dataset.dashMenu).toBe('');
+  });
+
   it('says from when a page is that couldn’t be read again', async () => {
     const app = open('fine');
     await waitFor(() => expect(document.querySelector('[data-dash-room]')).not.toBeNull(), {

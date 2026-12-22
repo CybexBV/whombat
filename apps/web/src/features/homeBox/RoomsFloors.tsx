@@ -13,19 +13,12 @@ import { ChevronDown } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { homeKept, keepForHome } from '../homeBoxApp/homeKept';
 import styles from './HomeSection.module.css';
 import { HomeLink } from './homeParts';
 import f from './RoomsFloors.module.css';
 
-const foldsKey = (box: string) => `whombat:home:floors:${box}`;
-
-function keptFolds(box: string): HomeFloorFolds {
-  try {
-    return readHomeFloorFolds(localStorage.getItem(foldsKey(box)));
-  } catch {
-    return new Map();
-  }
-}
+const keptFolds = (box: string): HomeFloorFolds => readHomeFloorFolds(homeKept('floors', box));
 
 /** The floors this person folded or opened in this home, and how to change one. */
 export function useFloorFolds(box: string, floors: readonly { id: string }[]) {
@@ -34,11 +27,7 @@ export function useFloorFolds(box: string, floors: readonly { id: string }[]) {
   const set = (floor: string, open: boolean) => {
     const next = new Map(folds).set(floor, open);
     setKept({ box, folds: next });
-    try {
-      localStorage.setItem(foldsKey(box), homeFloorFoldsText(next, floors));
-    } catch {
-      // A browser that keeps nothing keeps it for this visit only.
-    }
+    keepForHome('floors', box, homeFloorFoldsText(next, floors));
   };
   return { folds, set };
 }

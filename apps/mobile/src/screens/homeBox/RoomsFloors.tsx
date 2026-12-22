@@ -9,65 +9,30 @@ import {
   homeFloorFoldsText,
   readHomeFloorFolds,
 } from '@whombat/client/home-box-app';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { View } from 'react-native';
 import type { KeyValueStore } from '../../lib/kv';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { ChevronDown, ChevronUp } from '../../ui/icons';
 import { Touchable } from '../../ui/Touchable';
+import { homeKeptStore, useHomeKept } from './homeKept';
 
-const foldsKey = (box: string) => `whombat.home-floors.${box.replace(/[^A-Za-z0-9._-]/g, '-')}`;
-
-/** The phone's own store, loaded only when the page asks (the tests have none). */
-function foldsStore(): KeyValueStore | null {
-  try {
-    return (require('../../lib/storage') as typeof import('../../lib/storage')).secureStore;
-  } catch {
-    return null;
-  }
-}
-
-// Read once, then known at once: coming back from a room finds its floor as it was left.
-const known = new Map<string, HomeFloorFolds>();
 const NONE: HomeFloorFolds = new Map();
 
 /** The floors this person folded or opened in this home, and how to change one. */
 export function useFloorFolds(
   box: string,
   floors: readonly { id: string }[],
-  store: KeyValueStore | null = foldsStore(),
+  store: KeyValueStore | null = homeKeptStore(),
 ) {
-  const kept = useRef(store);
-  const [, changed] = useState(0);
-  useEffect(() => {
-    if (known.has(box)) return;
-    let alive = true;
-    kept.current?.get(foldsKey(box)).then(
-      (text) => {
-        // What was pressed while it was being read is newer.
-        if (!known.has(box)) known.set(box, readHomeFloorFolds(text));
-        if (alive) changed((n) => n + 1);
-      },
-      () => {},
-    );
-    return () => {
-      alive = false;
-    };
-  }, [box]);
-  const folds = known.get(box) ?? NONE;
+  const { kept, keep } = useHomeKept('home-floors', box, readHomeFloorFolds, store);
+  const folds = kept ?? NONE;
   const set = (floor: string, open: boolean) => {
     const next = new Map(folds).set(floor, open);
-    known.set(box, next);
-    changed((n) => n + 1);
-    void kept.current?.set(foldsKey(box), homeFloorFoldsText(next, floors)).catch(() => {});
+    keep(next, homeFloorFoldsText(next, floors));
   };
   return { folds, set };
-}
-
-/** For a test: forgets what was read. */
-export function forgetFloorFolds() {
-  known.clear();
 }
 
 export function FloorSection({

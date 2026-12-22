@@ -28,8 +28,9 @@ import { renderOnPhone } from '../../test/render';
 import { Text } from '../../theme/Text';
 import { DevicesTab } from './DevicesTab';
 import { HouseholdEnergyPart } from './HouseholdEnergyCard';
+import { forgetHomeKept, homeKeptUnread } from './homeKept';
 import type { HouseholdBase } from './householdHere';
-import { FloorSection, forgetFloorFolds, useFloorFolds } from './RoomsFloors';
+import { FloorSection, useFloorFolds } from './RoomsFloors';
 import { RoomsTab } from './RoomsTab';
 
 vi.mock('../../ui/haptics', () => ({ haptic: vi.fn() }));
@@ -141,7 +142,7 @@ async function bigOverview(here: HomeBoxHere): Promise<Overview> {
 
 const read = (data: Overview) => ({ data, isError: false, refetch: () => undefined });
 
-beforeEach(() => forgetFloorFolds());
+beforeEach(() => homeKeptUnread());
 
 describe('Rooms in a big home on the phone', () => {
   it('opens the first floor only; a heading says what is inside and opens it, with All off beside it', async () => {
@@ -241,13 +242,21 @@ describe('Rooms in a big home on the phone', () => {
     expect(first.texts()).toContain('linden rooms');
     await first.unmount();
     // As after a restart of the app: read again from the phone.
-    forgetFloorFolds();
+    homeKeptUnread();
     const again = await renderOnPhone(<One box="linden" />);
     await again.settle();
     expect(again.texts()).toContain('linden rooms');
+    await again.unmount();
     const other = await renderOnPhone(<One box="elsewhere" />);
     await other.settle();
     expect(other.texts()).not.toContain('elsewhere rooms');
+    await other.unmount();
+    // Forgetting the home takes it along, from the phone too.
+    forgetHomeKept('linden', store);
+    homeKeptUnread();
+    const joined = await renderOnPhone(<One box="linden" />);
+    await joined.settle();
+    expect(joined.texts()).not.toContain('linden rooms');
   });
 });
 

@@ -29,7 +29,8 @@ import { FIXTURE_BURROW } from '../../../data/config';
 import { type HomeBoxHere, HomeBoxHereProvider } from '../../../homeBoxApp/here';
 import { memoryStore } from '../../../lib/kv';
 import { renderOnPhone } from '../../../test/render';
-import { DashboardNotice, forgetDashNoticeHidden } from './DashboardNotice';
+import { homeKeptUnread } from '../homeKept';
+import { DashboardNotice } from './DashboardNotice';
 import { HomeBoxStart } from './DashboardScreen';
 
 vi.mock('../../../ui/haptics', () => ({ haptic: vi.fn() }));
@@ -47,7 +48,7 @@ vi.mock('../../../all/host', () => ({ useAllSnapshots: () => [], useAllWhombats:
 const N = dashNoticeWords('en');
 const W = homeBoxWords('en');
 
-beforeEach(forgetDashNoticeHidden);
+beforeEach(homeKeptUnread);
 
 function hereFor(
   health: FakeHomeHealthOption,
@@ -230,7 +231,7 @@ describe('hiding what stays broken', () => {
     await drawn.screen.unmount();
 
     // The app starts again: only the number was kept, and it holds until it goes up.
-    forgetDashNoticeHidden();
+    homeKeptUnread();
     const again = await draw(here, page(5));
     await again.until(() => again.row('paused') !== undefined);
     expect(again.row('devices')).toBeUndefined();

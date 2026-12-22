@@ -38,6 +38,7 @@ import { useEffect, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import type { HomeBoxHere } from '../homeBoxApp/context';
+import { homeKept, keepForHome } from '../homeBoxApp/homeKept';
 import n from './DashboardNotice.module.css';
 
 const ICON: Record<DashNoticeId, LucideIcon> = {
@@ -48,26 +49,14 @@ const ICON: Record<DashNoticeId, LucideIcon> = {
   batteries: BatteryLow,
 };
 
-const hiddenKey = (box: string) => `whombat:home:notice:${box}`;
-
-function keptHidden(box: string): DashNoticeHidden {
-  try {
-    return readDashNoticeHidden(localStorage.getItem(hiddenKey(box)));
-  } catch {
-    return {};
-  }
-}
+const keptHidden = (box: string): DashNoticeHidden => readDashNoticeHidden(homeKept('notice', box));
 
 /** What this browser keeps hidden for this home, coming down with the home's own numbers. */
 function useHidden(box: string, health: HealthCounts | null) {
   const [hidden, setHidden] = useState(() => keptHidden(box));
   const keep = (next: DashNoticeHidden) => {
     setHidden(next);
-    try {
-      localStorage.setItem(hiddenKey(box), dashNoticeHiddenText(next));
-    } catch {
-      // A browser that keeps nothing hides it for this visit only.
-    }
+    keepForHome('notice', box, dashNoticeHiddenText(next));
   };
   const now = health ? dashNoticeKept(hidden, health) : hidden;
   // biome-ignore lint/correctness/useExhaustiveDependencies: written once for each number that came down
@@ -129,7 +118,10 @@ export function DashboardNotice({
               type="button"
               className={n.hide}
               aria-label={row.hide}
-              onClick={() => keep(dashNoticeHide(hidden, row.id, health))}
+              onClick={(e) => {
+                focusBeside(e.currentTarget);
+                keep(dashNoticeHide(hidden, row.id, health));
+              }}
             >
               <Icon icon={X} size={16} />
             </button>
@@ -138,6 +130,16 @@ export function DashboardNotice({
       ))}
     </section>
   );
+}
+
+/** A line that goes takes the keyboard's place with it: on to the next one, the one before, or the page's own top. */
+function focusBeside(from: HTMLElement) {
+  const row = from.closest('[data-dash-notice-row]');
+  const within = [row?.nextElementSibling, row?.previousElementSibling, from.closest('[data-dash]')];
+  for (const place of within) {
+    const next = place?.querySelector<HTMLElement>('a, button');
+    if (next) return next.focus();
+  }
 }
 
 /** The row itself: the way to where it is dealt with, another try, or only what it says. */

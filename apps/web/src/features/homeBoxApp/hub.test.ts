@@ -19,6 +19,7 @@ import type { PersonalPasskeyList } from '@whombat/protocol/session';
 import type { WebSocketLike } from '@whombat/secure-channel';
 import { describe, expect, it, vi } from 'vitest';
 import type { HomeBoxHere } from './context';
+import { homeKept, keepForHome } from './homeKept';
 import { useMoveWhombatsHeld } from './homeMigrateLook';
 import { createHomeBoxHub, type HomeBoxHub, haWhombatConnecting } from './hub';
 import { createLazyHomeBoxHub } from './lazyHub';
@@ -143,6 +144,20 @@ describe('a Home box’s own Link in the browser', () => {
     // Open route tried first on the remembered relay, then fell back to the door on 4404.
     expect(relay.urls).toEqual(['wss://w1.relay.whombat.com/v1/connect']);
     expect(sockets.urls).toEqual([`wss://${FAKE_HOME_OWN_HOST}/letters`]);
+  });
+});
+
+describe('forgetting a home in the browser', () => {
+  it('takes along what the browser kept of its pages, and of no other home', () => {
+    const { hub, store } = browserHub([ownBox]);
+    keepForHome('floors', ownBox.box, '{"ground-floor":true}');
+    keepForHome('notice', ownBox.box, '{"devices":2}');
+    keepForHome('notice', 'another-home', '{"devices":1}');
+    hub.forget(ownBox.box);
+    expect(store.list()).toEqual([]);
+    expect(Object.keys(localStorage).filter((key) => key.includes(ownBox.box))).toEqual([]);
+    expect(homeKept('notice', 'another-home')).toBe('{"devices":1}');
+    localStorage.clear();
   });
 });
 
