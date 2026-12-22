@@ -172,11 +172,13 @@ export function useHomeAlarmActing(input: {
           'partition' in request ? status?.partitions.find((p) => p.id === request.partition) : null;
         // Leaving a zone out lowers the same protection as turning it off, so it asks the same: the touch for that.
         const lowers = request.kind === 'disarm' || (request.kind === 'arm' && request.bypass.length > 0);
-        // A device more people use says nothing of who stands there; someone's own phone never takes a code.
-        const answers = request.kind === 'acknowledge' || request.kind === 'reset';
-        if ((lowers && row?.proof === 'code') || ((lowers || answers) && status?.mine?.shared === true))
-          return setPad(request);
+        // What that takes is the partition's to say: away from home a shared device asks the touch too, not a code.
+        if (lowers && row?.proof === 'code') return setPad(request);
         if (lowers && row?.proof === 'passkey') return await touch(request);
+        // A device more people use says nothing of who stands there; someone's own phone never takes a code. Locking or
+        // closing makes the home no less safe, so it asks nothing.
+        const who = request.kind === 'acknowledge' || request.kind === 'reset' || request.kind === 'release';
+        if (who && status?.mine?.shared === true) return setPad(request);
         const next = await send(request);
         if (next.status !== 'refused') return;
         if (next.why === 'code_needed') setPad(request);

@@ -61,6 +61,9 @@ async function draw(
     shared?: boolean;
     role?: 'owner';
     minor?: number;
+    /** The rehearsal's own lock and gate, instead of the setup made ready for a live alarm. */
+    doors?: boolean;
+    away?: boolean;
     start?: (demo: Demo) => void;
     theme?: 'light' | 'dark';
   } = {},
@@ -71,8 +74,9 @@ async function draw(
     () => Date.now(),
     () => true,
     { owner: OWNER, admin: ADMIN, member: MEMBER },
-    { ready: true, shared: () => setup.shared === true },
+    { ready: !setup.doors, shared: () => setup.shared === true },
   );
+  const route = setup.away ? 'own_link' : 'home_network';
   demo.giveCode(OWNER, '482913');
   setup.start?.(demo);
   const calls: string[] = [];
@@ -89,8 +93,8 @@ async function draw(
         };
       if (name === 'access') return { points: [] };
       return isAlarmLiveCall(name as never)
-        ? demo.answerLive(name as never, input, { person, role }, 'home_network')
-        : demo.answer(name as never, input, { person, role }, 'home_network');
+        ? demo.answerLive(name as never, input, { person, role }, route)
+        : demo.answer(name as never, input, { person, role }, route);
     },
   } as unknown as HomeAppApi;
   const place: HomeAlarmPlace = {
@@ -98,10 +102,10 @@ async function draw(
     box: 'hb_brookend',
     version: { major: 2, minor: setup.minor ?? 59 },
     role,
-    route: 'home_network',
+    route,
     connected: true,
     person,
-    session: `${person}|${role}|home_network`,
+    session: `${person}|${role}|${route}`,
   };
   const screen = await renderOnPhone(
     <ThemeProvider store={memoryStore({ [STORAGE_KEYS.theme]: setup.theme ?? 'light' })}>
@@ -172,6 +176,33 @@ describe('a live alarm on the phone', () => {
     await page.press(W.proof.go);
     expect(page.text()).not.toContain('482913');
     expect(page.text()).toContain(fillWords(W.done.disarm, { name: 'House' }));
+  });
+});
+
+describe('a shared device', () => {
+  it('asks a code to open a lock, naming it, and sends nothing before', async () => {
+    const page = await draw(card, { shared: true, role: 'owner', doors: true });
+    await page.press(`${OLD.act.unlock} · Front door lock`);
+    expect(page.calls).not.toContain('alarm.access.release');
+    await page.press('Femke');
+    expect(page.text()).toContain(fillWords(W.proof.open, { name: 'Front door lock' }));
+    await act(async () => page.screen.all('TextInput')[0]?.props.onChangeText('482913'));
+    await page.press(OLD.act.unlock);
+    expect(page.calls).toContain('alarm.access.release');
+    expect(page.text()).toContain(fillWords(OLD.done.withheld, { name: 'Front door lock' }));
+  });
+
+  it('asks the passkey away from home, says why, and shows no pad', async () => {
+    const page = await draw(card, {
+      shared: true,
+      role: 'owner',
+      away: true,
+      start: (d) => d.forScreens({ partition: 'house', phase: 'armed' }),
+    });
+    expect(page.text()).toContain(W.proof.away);
+    await page.press(`${OLD.act.disarm} · House`);
+    expect(page.text()).not.toContain(W.proof.who);
+    expect(page.calls).not.toContain('alarm.disarm');
   });
 });
 

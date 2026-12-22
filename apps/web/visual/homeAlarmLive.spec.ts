@@ -232,6 +232,43 @@ test('on a shared tablet: who, a wrong code that says no more, then the alarm is
   await expect(page.locator(CARD)).toContainText(fillWords(w.done.disarm, { name: 'House' }));
 });
 
+for (const [lang, theme, width] of [
+  ['en', 'dark', 1440],
+  ['nl', 'light', 390],
+] as const)
+  test(`on a shared tablet a code opens a lock, and away from home a passkey ends the alarm (${lang}, ${theme}, ${width})`, async ({
+    page,
+  }) => {
+    const w = homeAlarmLiveWords(lang);
+    const old = homeAlarmWords(lang);
+    const name = `${width}-${theme}-${lang}`;
+    const pad = page.locator(sheet('alarm-code'));
+    await open(page, 'tablet-door', theme, lang, width);
+    await page.getByRole('button', { name: `${old.act.unlock} · Front door lock`, exact: true }).click();
+    await pad.getByRole('button', { name: 'Femke' }).click();
+    await expect(pad.locator('[data-alarm-pad-line]')).toHaveText(
+      fillWords(w.proof.open, { name: 'Front door lock' }),
+    );
+    await settle(page, 150);
+    expectClean(await inspect(page, sheet('alarm-code'), width < 720), `the pad for a lock, ${name}`);
+    await page.screenshot({ path: resolve(SHOTS, `pad-lock-${name}.png`) });
+    await pad.locator('input').fill('482913');
+    await page.keyboard.press('Enter');
+    await expect(pad).toHaveCount(0);
+    await expect(page.locator(CARD)).toContainText(fillWords(old.done.withheld, { name: 'Front door lock' }));
+
+    await open(page, 'tablet-away', theme, lang, width);
+    await expect(page.locator(CARD)).toContainText(w.proof.away);
+    expectClean(await inspect(page, CARD, width < 720), `a shared tablet away from home, ${name}`);
+    await shot(page, `tablet-away-${name}`);
+    await page
+      .locator('[data-alarm-partition="house"]')
+      .getByRole('button', { name: `${old.act.disarm} · House`, exact: true })
+      .click();
+    await expect(page.locator('[data-household-notice="alarm-proof"]')).toBeVisible();
+    await expect(pad).toHaveCount(0);
+  });
+
 test('a rehearsal has no panic button; on a live alarm it is held for two seconds', async ({ page }) => {
   const w = homeAlarmLiveWords('en');
   await open(page, 'rehearsal', 'light', 'en', 390);

@@ -15,6 +15,7 @@ import {
   homeAlarmCountdownText,
   homeAlarmDigits,
   homeAlarmLiveWords,
+  homeAlarmPadAsks,
   homeAlarmPadText,
   homeAlarmSecondsLeft,
   homeAlarmWords,
@@ -174,14 +175,14 @@ export function AlarmNow({
 export function CodePad({
   place,
   acting,
-  live,
+  status,
   sending,
   o,
 }: {
   place: HomeAlarmPlace;
   acting: ReturnType<typeof useHomeAlarmActing>;
-  /** Whether the alarm is real: a rehearsal is started and ended, never turned on or off. */
-  live: boolean;
+  /** Whether the alarm is real, and what the lock or gate the code opens is called. */
+  status: AlarmStatus;
   sending: boolean;
   o: HomeViewOptions;
 }) {
@@ -197,6 +198,7 @@ export function CodePad({
     setCode('');
   }, [open]);
   const cancel = homeAlarmWords(o.locale).arm.cancel;
+  const asks = acting.pad ? homeAlarmPadAsks(acting.pad, status, o) : null;
   const send = async () => {
     if (!who || !homeAlarmCodeComplete(code)) return;
     const typed = code;
@@ -221,13 +223,7 @@ export function CodePad({
           />
           {who ? (
             <HouseholdButton
-              label={
-                sending
-                  ? w.codes.sending
-                  : acting.pad && 'partition' in acting.pad
-                    ? homeAlarmPadText(acting.pad.kind, live, o)
-                    : ''
-              }
+              label={sending ? w.codes.sending : (asks?.go ?? '')}
               kind="primary"
               grow
               busy={sending}
@@ -263,16 +259,23 @@ export function CodePad({
             </Text>
           )
         ) : (
-          <FormField
-            label={w.proof.code}
-            value={code}
-            secret
-            keyboardType="number-pad"
-            autoFocus
-            error={acting.problem}
-            onChangeText={(t) => setCode(homeAlarmDigits(t))}
-            onSubmitEditing={() => void send()}
-          />
+          <>
+            {asks?.line ? (
+              <Text size={14.5} lh={1.45} color={theme.colors.ink2} testID="alarm-pad-line">
+                {asks.line}
+              </Text>
+            ) : null}
+            <FormField
+              label={w.proof.code}
+              value={code}
+              secret
+              keyboardType="number-pad"
+              autoFocus
+              error={acting.problem}
+              onChangeText={(t) => setCode(homeAlarmDigits(t))}
+              onSubmitEditing={() => void send()}
+            />
+          </>
         )}
       </View>
     </HouseholdSheet>

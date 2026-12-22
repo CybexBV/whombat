@@ -15,6 +15,7 @@ import {
   homeAlarmCountdownText,
   homeAlarmDigits,
   homeAlarmLiveWords,
+  homeAlarmPadAsks,
   homeAlarmPadText,
   homeAlarmSecondsLeft,
   homeAlarmWords,
@@ -172,15 +173,15 @@ const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
 export function CodePad({
   place,
   acting,
-  live,
+  status,
   sending,
   returnTo,
   o,
 }: {
   place: HomeAlarmPlace;
   acting: ReturnType<typeof useHomeAlarmActing>;
-  /** Whether the alarm is real: a rehearsal is started and ended, never turned on or off. */
-  live: boolean;
+  /** Whether the alarm is real, and what the lock or gate the code opens is called. */
+  status: AlarmStatus;
   sending: boolean;
   returnTo: RefObject<HTMLElement | null>;
   o: HomeViewOptions;
@@ -202,7 +203,7 @@ export function CodePad({
     setCode('');
     await acting.submit(who.person, typed);
   };
-  const go = acting.pad && 'partition' in acting.pad ? homeAlarmPadText(acting.pad.kind, live, o) : '';
+  const asks = acting.pad ? homeAlarmPadAsks(acting.pad, status, o) : null;
   return (
     <Sheet
       open={open}
@@ -218,7 +219,7 @@ export function CodePad({
           </Button>
           {who ? (
             <Button primary disabled={sending || !homeAlarmCodeComplete(code)} onClick={() => void send()}>
-              {sending ? w.codes.sending : go}
+              {sending ? w.codes.sending : asks?.go}
             </Button>
           ) : null}
         </>
@@ -246,6 +247,11 @@ export function CodePad({
             void send();
           }}
         >
+          {asks?.line ? (
+            <p className={a.note} data-alarm-pad-line="">
+              {asks.line}
+            </p>
+          ) : null}
           <CodeField label={`${who.name} · ${w.proof.code}`} value={code} onValue={setCode} />
           {acting.problem ? (
             <p className={a.problem} role="alert">

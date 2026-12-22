@@ -84,6 +84,8 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       passkey: 'Confirm with your passkey',
       who: 'Who are you?',
       code: 'Your alarm code',
+      open: 'Enter your alarm code to open {name}.',
+      away: 'You’re not at home, so your code isn’t enough here. Touch your passkey.',
       wrong: 'That didn’t work. Try again.',
       locked: 'Too many tries on this device. Use your own phone, or wait until {time}.',
       lockedSoon: 'Too many tries on this device. Use your own phone, or try again later.',
@@ -523,6 +525,8 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       passkey: 'Bevestig met je passkey',
       who: 'Wie ben je?',
       code: 'Je alarmcode',
+      open: 'Voer je alarmcode in om {name} te openen.',
+      away: 'Je bent niet thuis, dus je code is hier niet genoeg. Gebruik je passkey.',
       wrong: 'Dat klopte niet. Probeer het nog eens.',
       locked: 'Te vaak geprobeerd op dit apparaat. Gebruik je eigen telefoon of wacht tot {time}.',
       lockedSoon:

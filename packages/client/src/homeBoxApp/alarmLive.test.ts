@@ -31,10 +31,12 @@ import {
   homeAlarmWords,
 } from './alarm';
 import {
+  homeAlarmAwayNote,
   homeAlarmCodeProblem,
   homeAlarmDigits,
   homeAlarmLiveWords,
   homeAlarmLogLines,
+  homeAlarmPadAsks,
   homeAlarmPadText,
   homeAlarmPanicText,
   homeAlarmSecondsLeft,
@@ -266,6 +268,66 @@ describe('codes and duress', () => {
     demo.forScreens({ partition: 'house', phase: 'armed' });
     for (let i = 0; i < 5; i++) off('hw_tablet', '000111');
     expect(read('hw_tablet').partitions[0]?.lockedUntil).toBe(new Date(at + 10 * 60_000).toISOString());
+  });
+
+  it('opens a lock on a shared device with a code whose owner may, and takes only a touch for turning off from away', () => {
+    const [owner, member] = ['hp_oooooooooooooooo', 'hp_mmmmmmmmmmmmmmmm'] as const;
+    const fresh = (ready: boolean) => {
+      const demo = createDemoAlarm(
+        () => AT,
+        () => true,
+        { owner, member },
+        { ready, shared: () => true },
+      );
+      demo.giveCode(owner, '482913');
+      demo.giveCode(member, '605172');
+      return demo;
+    };
+    const viewer = { person: owner, role: 'owner' as const };
+    const doors = fresh(false);
+    const status = () =>
+      HOME_CALLS.alarm.output.parse(doors.answer('alarm', {}, viewer, 'home_network')) as AlarmStatus;
+    const open = (person?: string, code?: string) =>
+      HOME_CALLS['alarm.access.release'].output.parse(
+        doors.answer(
+          'alarm.access.release',
+          {
+            revision: status().revision,
+            access: 'front_lock',
+            ...(code && { proof: { by: 'code', person, code } }),
+          },
+          viewer,
+          'home_network',
+        ),
+      );
+    expect(open()).toMatchObject({ why: 'code_needed' });
+    expect(open(owner, '000111')).toMatchObject({ why: 'code_wrong' });
+    // Their own code, but no right to this lock.
+    expect(open(member, '605172')).toMatchObject({ why: 'not_granted' });
+    expect(open(owner, '482913').status).toBe('withheld');
+    const asks = homeAlarmPadAsks({ kind: 'release', access: 'front_lock' }, status(), o);
+    expect(asks.line).toBe('Enter your alarm code to open Front door lock.');
+    expect(asks.go).toBe(homeAlarmWords('en').act.unlock);
+
+    const away = fresh(true);
+    away.forScreens({ partition: 'house', phase: 'armed' });
+    const from = (route: 'home_network' | 'own_link') =>
+      HOME_CALLS.alarm.output.parse(away.answer('alarm', {}, viewer, route)) as AlarmStatus;
+    expect(from('home_network').partitions[0]?.proof).toBe('code');
+    expect(homeAlarmAwayNote(from('home_network'), 'house', o)).toBeNull();
+    const s = from('own_link');
+    expect(s.partitions[0]?.proof).toBe('passkey');
+    expect(homeAlarmView(s, asker(59, { route: 'own_link' }), AT, o).partitions[0]?.notes).toContain(
+      homeAlarmLiveWords('en').proof.away,
+    );
+    const off = { revision: s.revision, partition: 'house' };
+    const code = { by: 'code', person: owner, code: '482913' };
+    expect(away.answer('alarm.disarm', { ...off, proof: code }, viewer, 'own_link')).toMatchObject({
+      why: 'passkey_needed',
+    });
+    expect(away.answer('alarm.disarm', { ...off, proof: code }, viewer, 'home_network')).toMatchObject({
+      status: 'done',
+    });
   });
 
   it('answers a duress code exactly as the other one', () => {

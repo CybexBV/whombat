@@ -22,6 +22,7 @@ import {
   type HomeRole,
   type HomeRoute,
   homeAlarmArmChoice,
+  homeAlarmAwayNote,
   homeAlarmClock,
   homeAlarmDoneText,
   homeAlarmFitText,
@@ -582,7 +583,7 @@ export function HomeAlarm({
           <CodePad
             place={place}
             acting={acting}
-            live={held.operation === 'live'}
+            status={held}
             sending={req.sending}
             returnTo={opener}
             o={o}
@@ -659,6 +660,7 @@ function ArmSheet({
   // From 2.59 (`mine` comes with it) a rehearsal is started, never armed.
   const rehearse = status.operation !== 'live' && status.mine !== undefined ? wl.rehearse : null;
   const look = partition ? homeAlarmUnconfirmed(status, partition.id, draft.mode, draft.bypass) : [];
+  const away = partition && draft.bypass.length ? homeAlarmAwayNote(status, partition.id, o) : null;
   return (
     <Sheet
       open={partition !== null}
@@ -728,6 +730,11 @@ function ArmSheet({
               {zones.get(z) ?? z}
             </label>
           ))}
+          {away ? (
+            <p className={a.note} role="status" data-alarm-away="">
+              {away}
+            </p>
+          ) : null}
         </fieldset>
       ) : null}
       {look.length ? (

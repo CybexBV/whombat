@@ -17,6 +17,7 @@ import {
   type HomeAlarmPartitionView,
   type HomeAlarmRequest,
   homeAlarmArmChoice,
+  homeAlarmAwayNote,
   homeAlarmClock,
   homeAlarmDoneText,
   homeAlarmFitText,
@@ -531,13 +532,7 @@ export function HomeAlarm({
       />
       {more ? (
         <>
-          <CodePad
-            place={place}
-            acting={acting}
-            live={held.operation === 'live'}
-            sending={req.sending}
-            o={o}
-          />
+          <CodePad place={place} acting={acting} status={held} sending={req.sending} o={o} />
           <PanicSheet
             place={place}
             p={
@@ -599,6 +594,7 @@ function ArmSheet({
   // From 2.59 (`mine` comes with it) a rehearsal is started, never armed.
   const rehearse = status.operation !== 'live' && status.mine !== undefined ? wl.rehearse : null;
   const look = shown ? homeAlarmUnconfirmed(status, shown.id, draft.mode, draft.bypass) : [];
+  const away = shown && draft.bypass.length ? homeAlarmAwayNote(status, shown.id, o) : null;
   const problem = (text: string, testID: string) => (
     <View accessibilityRole="alert" testID={testID}>
       <Text size={13.5} lh={1.45} color={theme.colors.warnText}>
@@ -670,6 +666,13 @@ function ArmSheet({
                 testID={`alarm-arm-bypass-${z}`}
               />
             ))}
+            {away ? (
+              <View accessibilityLiveRegion="polite" testID="alarm-arm-away">
+                <Text size={13.5} lh={1.45} color={theme.colors.ink2}>
+                  {away}
+                </Text>
+              </View>
+            ) : null}
           </>
         ) : null}
         {look.length ? (

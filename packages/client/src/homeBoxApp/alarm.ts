@@ -67,6 +67,7 @@ import { HOME_ALARM_WORDS } from '../i18n/messages/homeAlarm';
 import {
   type HomeAlarmNames,
   type HomeAlarmTag,
+  homeAlarmAwayNote,
   homeAlarmCauseText,
   homeAlarmLiveSpoken,
   homeAlarmLiveWords,
@@ -317,7 +318,10 @@ export function homeAlarmRequestCall(
         input: { revision, partition: request.partition, ...(proof && { proof }) },
       };
     case 'release':
-      return { call: 'alarm.access.release', input: { revision, access: request.access } };
+      return {
+        call: 'alarm.access.release',
+        input: { revision, access: request.access, ...(proof && { proof }) },
+      };
     case 'secure':
       return { call: 'alarm.access.secure', input: { revision, access: request.access } };
     default:
@@ -589,6 +593,8 @@ export function homeAlarmView(
     if (p.lockedUntil && Date.parse(p.lockedUntil) > now)
       notes.push(fillWords(more ? wl.proof.locked : w.partition.locked, { time: clock(p.lockedUntil, o) }));
     if (!p.remoteDisarm && s.you.disarm.includes(p.id)) notes.push(w.partition.homeOnly);
+    const away = c.disarm ? homeAlarmAwayNote(s, p.id, o) : null;
+    if (away) notes.push(away);
     const blockers = p.blocking.map((b): HomeAlarmBlockerView => {
       const door = b.kind === 'access' ? doors.get(b.id) : undefined;
       const sec = door ? secureOf.get(door.id) : undefined;
@@ -669,7 +675,7 @@ export function homeAlarmView(
     const notes: string[] = [accessStateText(a, w)];
     if (a.partition) notes.push(fillWords(w.access.tied, { name: name(a.partition) }));
     if (a.lockedUntil && Date.parse(a.lockedUntil) > now)
-      notes.push(fillWords(w.access.locked, { time: clock(a.lockedUntil, o) }));
+      notes.push(fillWords(more ? wl.proof.locked : w.access.locked, { time: clock(a.lockedUntil, o) }));
     else if (!a.remoteRelease && s.you.access.includes(a.id)) notes.push(w.access.homeOnly);
     const actions: HomeAlarmAction[] = [];
     if (c?.release) actions.push(action('release', a.name, w, gate));

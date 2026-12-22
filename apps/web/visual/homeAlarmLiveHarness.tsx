@@ -8,7 +8,8 @@
  *
  * `rehearsal` and `rehearsal-exit`, `-armed`, `-entry` and `-triggered` a rehearsal; `drifted` live, but no longer as it
  * was checked; `tablet-incident` a rehearsal's incident on a shared tablet; `armed`, `exit`, `entry`, `triggered`, `silent`, `paused`, `unreached`
- * and `sensors` a live alarm; `tablet` a live entry delay on a shared tablet; `offline` live, and then the session went;
+ * and `sensors` a live alarm; `tablet` a live entry delay on a shared tablet; `tablet-door` a lock and a gate
+ * there; `tablet-away` that tablet away from home; `offline` live, and then the session went;
  * `steps` and `settings` the owner's; `routine` what a routine on the alarm says while it only rehearses; `old` a Home box at 2.58.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -44,7 +45,8 @@ const PEOPLE: { person: string; name: string; role: HomeRole; ways: unknown[] | 
   { person: LOTTE, name: 'Lotte', role: 'admin', ways: null },
   { person: JOOST, name: 'Joost van der Linden-Bakker', role: 'member', ways: null },
 ];
-const tablet = area === 'tablet' || area === 'tablet-incident';
+const tablet = area.startsWith('tablet');
+const route = area === 'tablet-away' ? 'own_link' : 'home_network';
 const me = PEOPLE[area === 'tablet' ? 2 : 0] as (typeof PEOPLE)[number];
 const minor = area === 'old' ? 58 : 59;
 
@@ -99,11 +101,12 @@ function standIn(): HomeAppApi {
     () => Date.now(),
     (id) => PEOPLE.some((p) => p.person === id),
     { owner: FEMKE, admin: LOTTE, member: JOOST },
-    { ready: area !== 'old', shared: () => tablet },
+    { ready: area !== 'old' && area !== 'tablet-door', shared: () => tablet },
   );
   alarm.giveCode(FEMKE, '482913');
   const live = { partition: 'house' } as const;
-  if (area === 'armed' || area === 'offline') alarm.forScreens({ ...live, phase: 'armed' });
+  if (area === 'armed' || area === 'offline' || area === 'tablet-away')
+    alarm.forScreens({ ...live, phase: 'armed' });
   if (area === 'exit') alarm.forScreens({ ...live, phase: 'exit', seconds: 28 });
   for (const phase of ['exit', 'armed', 'entry', 'triggered'] as const)
     if (area === `rehearsal-${phase}`) alarm.forScreens({ ...live, phase, seconds: 26, rehearsal: true });
@@ -125,8 +128,8 @@ function standIn(): HomeAppApi {
   }
   const viewer = { person: me.person, role: me.role } as Parameters<typeof alarm.answer>[2];
   const call = async (name: string, input: Record<string, unknown>) => {
-    if (isAlarmCall(name as never)) return alarm.answer(name as never, input, viewer, 'home_network');
-    if (isAlarmLiveCall(name as never)) return alarm.answerLive(name as never, input, viewer, 'home_network');
+    if (isAlarmCall(name as never)) return alarm.answer(name as never, input, viewer, route);
+    if (isAlarmLiveCall(name as never)) return alarm.answerLive(name as never, input, viewer, route);
     if (name === 'people')
       return { you: me.person, people: PEOPLE.map((p) => ({ ...p, since: '2026-01-01T10:00:00+01:00' })) };
     if (name === 'me')
@@ -161,10 +164,10 @@ function Area() {
       box: 'hb_brookend',
       version: { major: 2, minor },
       role: me.role,
-      route: connected ? 'home_network' : null,
+      route: connected ? route : null,
       connected,
       person: connected ? me.person : null,
-      session: connected ? `${me.person}|${me.role}|home_network` : null,
+      session: connected ? `${me.person}|${me.role}|${route}` : null,
     }),
     [app, connected],
   );

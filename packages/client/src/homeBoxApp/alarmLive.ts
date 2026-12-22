@@ -34,7 +34,7 @@ import type { HomeViewOptions } from '../homeBox/when';
 import { clientTree } from '../i18n/catalog';
 import { HOME_ALARM_WORDS } from '../i18n/messages/homeAlarm';
 import { HOME_ALARM_LIVE_WORDS } from '../i18n/messages/homeAlarmLive';
-import type { HomeAlarmAccess } from './alarm';
+import type { HomeAlarmAccess, HomeAlarmRequest } from './alarm';
 import { homeSafetyWhen } from './safety';
 import { fillWords } from './words';
 
@@ -465,6 +465,35 @@ export function homeAlarmPadText(
   const w = homeAlarmLiveWords(o.locale);
   if (kind === 'acknowledge' || kind === 'reset') return alarmWords(o.locale).act[kind];
   return live ? (kind === 'arm' ? w.proof.goArm : w.proof.go) : w.rehearse.act[kind];
+}
+
+/** What the pad asks a code for: the button's words and, for a lock or gate, which one the code opens. */
+export function homeAlarmPadAsks(
+  request: HomeAlarmRequest,
+  s: AlarmStatus,
+  o: HomeViewOptions,
+): { go: string; line: string | null } {
+  if (request.kind === 'release' || request.kind === 'secure') {
+    const row = s.access.find((a) => a.id === request.access);
+    const { act } = alarmWords(o.locale);
+    const gate = row?.kind === 'gate';
+    if (request.kind === 'secure') return { go: gate ? act.close : act.lock, line: null };
+    return {
+      go: gate ? act.open : act.unlock,
+      line: fillWords(homeAlarmLiveWords(o.locale).proof.open, { name: row?.name ?? request.access }),
+    };
+  }
+  return { go: homeAlarmPadText(request.kind, s.operation === 'live', o), line: null };
+}
+
+/**
+ * On a device more people use a code stands in for the touch at home only. Away from it the partition asks the touch, and
+ * a person who knows the pad there has to hear why it doesn't come.
+ */
+export function homeAlarmAwayNote(s: AlarmStatus, partition: string, o: HomeViewOptions): string | null {
+  const row = s.partitions.find((p) => p.id === partition);
+  if (s.mine?.shared !== true || row?.proof !== 'passkey') return null;
+  return homeAlarmLiveWords(o.locale).proof.away;
 }
 
 /** What the owner agrees to, each on its own. */

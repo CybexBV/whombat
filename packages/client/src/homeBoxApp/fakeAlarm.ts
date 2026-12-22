@@ -253,13 +253,16 @@ export function createDemoAlarm(
         const part = setup.partitions.find((x) => x.id === p.id);
         const touch =
           part?.disarmProof === 'always' || (part?.disarmProof === 'away' && route !== 'home_network');
+        // At home a code stands in for the touch on a shared device; from elsewhere nothing does.
+        const code = here && !(touch && route !== 'home_network');
         return {
           ...p,
-          proof: here ? ('code' as const) : touch ? ('passkey' as const) : ('none' as const),
+          proof: code ? ('code' as const) : touch ? ('passkey' as const) : ('none' as const),
           panic: part?.panic ?? ('off' as const),
           lockedUntil: until > now() ? iso(until) : null,
         };
       }),
+      access: s.access.map((a) => ({ ...a, lockedUntil: until > now() ? iso(until) : null })),
       zones: s.zones.map((z) => {
         const zone = setup.zones.find((x) => x.id === z.id);
         return {
@@ -378,10 +381,17 @@ export function createDemoAlarm(
       const point = saved.setup.access.find((row) => row.id === input.access);
       if (!a || !point) return refuse('unknown_target');
       const release = call === 'alarm.access.release';
+      let who = viewer.person;
+      if (release && shared(viewer)) {
+        const said = byCode(viewer, input.proof, at);
+        if (typeof said === 'string') return refuse(said);
+        who = said.person;
+      }
       if (release) {
-        if (!status.you.access.includes(a.id) || (!home && !a.remoteRelease)) {
+        const may = !!saved.setup.grants.find((g) => g.person === who)?.access.includes(a.id);
+        if (!may || (!home && !a.remoteRelease)) {
           denied(state, a, at);
-          return refuse(status.you.access.includes(a.id) ? 'remote_not_allowed' : 'not_granted');
+          return refuse(may ? 'remote_not_allowed' : 'not_granted');
         }
         if (a.partition && state.partitions.find((p) => p.id === a.partition)?.phase !== 'disarmed')
           return refuse('disarm_first');
@@ -389,6 +399,7 @@ export function createDemoAlarm(
       if (a.secured === 'unknown') return refuse('feedback_stale');
       if (release !== (a.secured === 'secured')) return refuse('nothing_to_do');
       if (!release && point.obstruction && active(point.obstruction)) return refuse('obstructed');
+      if (release && shared(viewer)) codes.delete(wayOf(viewer));
       return { status: 'withheld', revision: ++state.revision };
     }
 
@@ -398,8 +409,10 @@ export function createDemoAlarm(
     // On a shared device the code says who it is; the device's own person needs no right.
     const lowers = call === 'alarm.disarm' || (call === 'alarm.arm' && input.bypass.length > 0);
     const asks = lowers || call === 'alarm.acknowledge' || call === 'alarm.reset';
+    const touches = part.disarmProof === 'always' || (part.disarmProof === 'away' && !home);
     let coded: { person: string; duress: boolean } | null = null;
-    if (asks && shared(viewer)) {
+    // A code stands in for the touch at home only.
+    if (asks && shared(viewer) && !(lowers && touches && !home)) {
       const who = byCode(viewer, input.proof, at);
       if (typeof who === 'string') return refuse(who);
       coded = who;
@@ -409,11 +422,11 @@ export function createDemoAlarm(
     const by = coded
       ? { by: 'code' as const, person: coded.person }
       : { by: 'person' as const, person: viewer.person };
-    // Someone's own phone: the touch the partition asks for. A code never stands in for it there.
+    // Someone's own phone, or a shared one away from home: the touch the partition asks for, never a code in its place.
     const touch =
-      !coded && (part.disarmProof === 'always' || (part.disarmProof === 'away' && !home))
+      !coded && touches
         ? // Nobody in the made-up home has a passkey, so a touch never checks out.
-          input.proof
+          input.proof?.by === 'passkey'
           ? ('passkey_failed' as const)
           : ('passkey_needed' as const)
         : null;

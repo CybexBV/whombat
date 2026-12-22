@@ -68,6 +68,39 @@ describe('what a request takes', () => {
     expect(own.send).toHaveBeenCalledTimes(1);
   });
 
+  it('asks a code to open a lock or gate on a shared device, never to close one, and never on someone’s own', async () => {
+    const open: HomeAlarmRequest = { kind: 'release', access: 'front_lock' };
+    const shared = acting(status('code'), { status: 'withheld' });
+    await shared.ask(open);
+    expect(shared.result.current.pad).toEqual(open);
+    expect(shared.send).not.toHaveBeenCalled();
+    await act(() => shared.result.current.submit('hp_mmmmmmmmmmmmmmmm', '482913'));
+    expect(shared.send).toHaveBeenCalledWith(open, {
+      by: 'code',
+      person: 'hp_mmmmmmmmmmmmmmmm',
+      code: '482913',
+    });
+    expect(shared.result.current.pad).toBeNull();
+    const close: HomeAlarmRequest = { kind: 'secure', access: 'front_lock' };
+    await shared.ask(close);
+    expect(shared.result.current.pad).toBeNull();
+    expect(shared.send).toHaveBeenLastCalledWith(close);
+    const own = acting(status('none'), { status: 'withheld' });
+    await own.ask(open);
+    expect(own.result.current.pad).toBeNull();
+    expect(own.send).toHaveBeenCalledWith(open);
+  });
+
+  it('asks the touch on a shared device away from home, and keeps the code for an incident there', async () => {
+    const a = acting(status('passkey', true));
+    for (const r of [OFF, OMIT]) await a.ask(r);
+    expect(a.asked).toHaveLength(2);
+    expect(a.result.current.pad).toBeNull();
+    expect(a.send).not.toHaveBeenCalled();
+    await a.ask({ ...OFF, kind: 'acknowledge' } as HomeAlarmRequest);
+    expect(a.result.current.pad).not.toBeNull();
+  });
+
   it('follows Home when it asks for more than it said', async () => {
     const code = acting(status('none'), { status: 'refused', why: 'code_needed' });
     await code.ask(OMIT);
