@@ -88,6 +88,9 @@ async function inspect(page: Page, scope: string, phone: boolean) {
         if (el.closest('svg') || getComputedStyle(el).clipPath !== 'none') continue;
         const r = el.getBoundingClientRect();
         if (r.width === 0 || r.height === 0) continue;
+        // Past its own card is as wrong as past the page.
+        const card = el.closest('section')?.getBoundingClientRect();
+        if (card && r.right > card.right + 0.5) found.push(`past its card: ${name(el)}`);
         if (r.right > edge.right + 0.5 || r.left < edge.left - 0.5) found.push(`outside: ${name(el)}`);
         if (words(el) && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== 'inline')
           found.push(`cut off: ${name(el)} ${el.scrollWidth} > ${el.clientWidth}`);
@@ -177,52 +180,149 @@ for (const theme of THEMES)
       });
   }
 
-test('a first setup goes part by part, and nothing is filled in by itself', async ({ page }) => {
-  const w = homeEnergySetupWords('en');
-  await open(page, ENERGY, 'fresh');
-  await page.locator('[data-home-energy-setup-open]').click();
-  const setup = page.locator(PAGE);
-  const next = setup.getByRole('button', { name: w.next, exact: true });
-  const charger = setup.locator(`[data-home-energy-unit="${FAKE_ENERGY_UNITS.charger}"]`);
-  await setup
-    .locator(`[data-home-energy-unit="${FAKE_ENERGY_UNITS.meter}"]`)
-    .getByRole('button', { name: new RegExp(`^${w.equipment.use}`) })
-    .click();
-  await charger.getByRole('button', { name: new RegExp(`^${w.equipment.use}`) }).click();
-  const most = charger.getByLabel(w.settings.maxA);
-  await expect(most).toHaveValue('');
-  await charger.getByRole('button', { name: /Home thinks 16/ }).click();
-  await expect(most).toHaveValue('16');
-  await charger.getByLabel(w.settings.minA).fill('6');
-  await charger.locator('[data-energy-at$=":phases"] label').getByText(w.settings.phase.three).click();
-  await charger.locator('[data-energy-at$=":carPhases"] label').getByText(w.settings.phase.three).click();
-  await charger.getByRole('button', { name: w.save, exact: true }).click();
-  await expect(charger.getByText(w.saved)).toBeVisible();
-  await page.screenshot({ path: resolve(SHOTS, 'first-1-equipment.png') });
-  await next.click();
+/** Every sentence that a home which only gets advice says differently: none of them may stand on its pages. */
+const promises = (words: object, over: object): string[] =>
+  Object.entries(over).flatMap(([key, value]) => {
+    const said = (words as Record<string, unknown>)[key];
+    return typeof said === 'string' ? [said] : said ? promises(said, value as object) : [];
+  });
 
-  const limits = setup.getByRole('heading', { name: w.steps.limits });
-  await expect(limits).toBeFocused();
-  await expect(setup.getByLabel(w.limits.fuseA, { exact: true }).first()).toHaveValue('');
-  await setup.getByRole('button', { name: '25 A' }).click();
-  await setup.locator('[data-energy-at="limits:phases"] label').getByText(w.settings.phase.three).click();
-  await setup.getByText(w.limits.contractNone).click();
-  await page.screenshot({ path: resolve(SHOTS, 'first-2-limits.png') });
-  await next.click();
+/** The whole page in one picture: it scrolls inside its frame. */
+async function whole(page: Page, name: string, width: number) {
+  const tall = await page.evaluate((scope) => (document.querySelector(scope)?.scrollHeight ?? 0) + 160, PAGE);
+  await page.setViewportSize({ width, height: Math.max(900, tall) });
+  await page.screenshot({ path: resolve(SHOTS, `${name}.png`), animations: 'disabled' });
+  await page.setViewportSize({ width, height: 900 });
+}
 
-  await expect(setup.getByRole('heading', { name: w.steps.check })).toBeVisible();
-  await setup.getByRole('button', { name: w.check.right }).first().click();
-  await expect(setup.getByText(w.check.state.right).first()).toBeVisible();
-  await page.screenshot({ path: resolve(SHOTS, 'first-3-check.png') });
-  await next.click();
+for (const theme of THEMES)
+  for (const [width, lang] of [
+    [1440, 'en'],
+    [390, 'nl'],
+    [390, 'en'],
+    [1440, 'nl'],
+  ] as const) {
+    const phone = width < 720;
+    const screen = `${phone ? 'phone' : 'desktop'}-${theme}-${lang}`;
 
-  await setup.locator('[data-home-energy-function="car_sun"]').getByRole('switch').click();
-  await page.locator('[data-home-energy-on]').click();
-  await expect(page.locator('[data-home-energy-on]')).toHaveAttribute('data-state', 'checked');
-  await page.screenshot({ path: resolve(SHOTS, 'first-4-functions.png') });
-  await setup.getByRole('button', { name: w.done, exact: true }).click();
-  await expect(page.locator('[data-home-energy-glance]')).toBeVisible();
-});
+    test(`a new owner with a Victron charger and a Shelly heater goes through the setup · ${screen}`, async ({
+      page,
+    }) => {
+      const w = homeEnergySetupWords(lang);
+      const never = [
+        ...promises(w, w.advice),
+        ...Object.values(w.functions).map((f) => f.sub),
+        w.functionState.does,
+        w.functionState.always,
+        w.settings.shedSub,
+        w.settings.ownSub,
+        w.on,
+        w.charger.setUp,
+      ];
+      /** A picture of the step, after looking that it says nothing Home doesn't do and offers no try. */
+      const step = async (name: string, scope = PAGE) => {
+        await page.waitForTimeout(250);
+        const text = await page.locator(scope).innerText();
+        for (const said of never) expect.soft(text, `${name} promises something`).not.toContain(said);
+        await expect(page.getByRole('button', { name: w.check.test, exact: true })).toHaveCount(0);
+        expect.soft(await inspect(page, scope, phone), name).toEqual([]);
+        if (scope === PAGE) {
+          expect(text).toContain(w.advice.later);
+          await whole(page, `owner-${name}-${screen}`, width);
+        } else
+          await page
+            .locator(scope)
+            .screenshot({ path: resolve(SHOTS, `owner-${name}-${screen}.png`), animations: 'disabled' });
+      };
+      await open(page, ENERGY, 'newowner', { theme, width, lang });
+      await expect(page.locator(CARD)).toBeVisible({ timeout: 45_000 });
+      await expect(page.locator(CARD)).toContainText(w.advice.later);
+      await step('1-card', CARD);
+      await page.locator('[data-home-energy-setup-open]').click();
+
+      const setup = page.locator(PAGE);
+      const next = setup.getByRole('button', { name: w.next, exact: true });
+      const unit = (id: string) => setup.locator(`[data-home-energy-unit="${id}"]`);
+      await expect(unit(FAKE_ENERGY_UNITS.charger)).toBeVisible();
+      await step('2-found');
+      for (const id of [
+        FAKE_ENERGY_UNITS.meter,
+        FAKE_ENERGY_UNITS.roof,
+        FAKE_ENERGY_UNITS.charger,
+        FAKE_ENERGY_UNITS.heater,
+      ])
+        await unit(id)
+          .getByRole('button', { name: new RegExp(`^${w.equipment.use}`) })
+          .click();
+      const charger = unit(FAKE_ENERGY_UNITS.charger);
+      const heater = unit(FAKE_ENERGY_UNITS.heater);
+      // Nothing is filled in by itself; what Home thinks is one tap.
+      await expect(charger.getByLabel(w.settings.maxA)).toHaveValue('');
+      const guess = new RegExp(`^${w.equipment.suggestion.split('{')[0]}`);
+      for (const of of [unit(FAKE_ENERGY_UNITS.roof), charger, heater])
+        while (await of.getByRole('button', { name: guess }).count())
+          await of.getByRole('button', { name: guess }).first().click();
+      await charger.locator('[data-energy-at$=":carPhases"] label').getByText(w.settings.phase.three).click();
+      await heater.getByLabel(w.settings.hoursPerDay).fill('4');
+      await heater.getByLabel(w.settings.readyBy).fill('07:00');
+      for (const of of [unit(FAKE_ENERGY_UNITS.roof), charger, heater]) {
+        await of.getByRole('button', { name: w.save, exact: true }).click();
+        await expect(of.getByText(w.saved)).toBeVisible();
+      }
+      await step('3-equipment');
+      await next.click();
+
+      await expect(setup.getByRole('heading', { name: w.steps.limits })).toBeFocused();
+      await setup.locator('[data-energy-at="limits:phases"] label').getByText(w.settings.phase.three).click();
+      await setup.getByRole('button', { name: '25 A' }).click();
+      await setup.getByText(w.limits.contractNone).click();
+      await step('4-limits');
+      await next.click();
+
+      await expect(setup.getByRole('heading', { name: w.steps.check })).toBeVisible();
+      await step('5-check');
+      const right = setup.getByRole('button', { name: w.check.right });
+      for (let asked = 0; asked < 6; asked += 1) {
+        await right.waitFor({ timeout: 2_000 }).catch(() => {});
+        if (!(await right.count())) break;
+        await right.first().click();
+        await page.waitForTimeout(400);
+      }
+      await expect(setup.getByText(w.check.all)).toBeVisible();
+      await next.click();
+
+      for (const name of ['car_sun', 'car_cheap', 'water_sun', 'negative_price'])
+        await setup.locator(`[data-home-energy-function="${name}"]`).getByRole('switch').click();
+      await step('6-functions');
+      await page.locator('[data-home-energy-on]').click();
+      // What it was for: the advice, right there.
+      await expect(page.locator('[data-energy-glance="preview"]')).toContainText(w.now.would.car.active);
+      await expect(page.locator('[data-energy-glance="next"]')).toContainText(w.glance.complete);
+      await setup.getByRole('button', { name: w.done, exact: true }).click();
+      await step('7-done');
+      await page.getByRole('link', { name: w.back }).click();
+      await expect(page.locator('[data-home-energy-advice]')).toBeVisible();
+      await expect(page.locator(`${CARD} [data-energy-tone="ok"]`)).toHaveCount(0);
+      await step('8-card-after', CARD);
+    });
+
+    test(`the owner says that they switched it off · ${screen}`, async ({ page }) => {
+      const w = homeEnergySetupWords(lang);
+      await open(page, ENERGY, 'notstopping stillOn left', { theme, width, lang });
+      const stop = page.locator('[data-home-energy-stop="car-charger"]');
+      await expect(stop).toBeVisible({ timeout: 45_000 });
+      await stop.getByRole('button').click();
+      const dialog = page.getByRole('dialog');
+      expect.soft(await inspect(page, '[role="dialog"]', phone)).toEqual([]);
+      await page.screenshot({ path: resolve(SHOTS, `stop-ask-${screen}.png`), animations: 'disabled' });
+      await dialog.getByRole('button', { name: w.now.switchedOff.button }).click();
+      await expect(stop).toContainText(w.now.switchedOff.stillOn.replace('{name} ', ''));
+      expect.soft(await inspect(page, CARD, phone)).toEqual([]);
+      await page
+        .locator(CARD)
+        .screenshot({ path: resolve(SHOTS, `stop-still-on-${screen}.png`), animations: 'disabled' });
+    });
+  }
 
 test('a home that only gets advice has nothing in the colour of control', async ({ page }) => {
   await open(page, ENERGY, 'rehearsal');

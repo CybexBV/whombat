@@ -12,8 +12,9 @@ import s from './HomeEnergySetup.module.css';
 
 export function CheckPart(props: EnergyPartProps & { shown: boolean; target: string | null }) {
   const { view, o, shown, target } = props;
-  const w = homeEnergySetupWords(o.locale);
-  const units = view.groups.flatMap((g) => g.units).filter((u) => u.used);
+  const w = homeEnergySetupWords(o.locale, view.advice);
+  // A device that changed is checked once its owner said that it is the right one.
+  const units = view.groups.flatMap((g) => g.units).filter((u) => u.used && !u.again);
   const looks = (u: EnergyUnitView) => energyUnitStands(u.unit).look;
   // The first unit that needs a look is open by itself; after that it is the person's choice.
   const [picked, setPicked] = useState<string | null | undefined>(undefined);
@@ -52,6 +53,7 @@ function Unit({
   onOpen,
   place,
   state,
+  view,
   o,
 }: EnergyPartProps & { u: EnergyUnitView; open: boolean; asking: boolean; onOpen: () => void }) {
   const id = useId();
@@ -75,7 +77,7 @@ function Unit({
         <Icon icon={ChevronDown} size={18} />
       </button>
       <div id={`${id}-in`} hidden={!open} className={open ? s.inside : undefined}>
-        {open ? <Inside u={u} asking={asking} place={place} state={state} o={o} /> : null}
+        {open ? <Inside u={u} asking={asking} place={place} state={state} view={view} o={o} /> : null}
       </div>
     </section>
   );
@@ -86,9 +88,10 @@ function Inside({
   asking,
   place,
   state,
+  view,
   o,
-}: Pick<EnergyPartProps, 'place' | 'state' | 'o'> & { u: EnergyUnitView; asking: boolean }) {
-  const w = homeEnergySetupWords(o.locale);
+}: Pick<EnergyPartProps, 'place' | 'state' | 'view' | 'o'> & { u: EnergyUnitView; asking: boolean }) {
+  const w = homeEnergySetupWords(o.locale, view.advice);
   const check = useEnergyCheck(place, state, u.unit, asking);
   const test = useEnergyTest(place, u.unit, asking);
   const words = { right: w.check.right, other_way: w.check.otherWay, turn: w.check.turn };
@@ -148,8 +151,8 @@ function Inside({
           )}
           {test.error ? <EnergySaid wrong>{test.error}</EnergySaid> : null}
         </div>
-      ) : u.steers?.tone === 'advice' ? (
-        <p className={s.quiet}>{u.steers.text}</p>
+      ) : u.note ? (
+        <p className={s.quiet}>{u.note}</p>
       ) : null}
     </>
   );

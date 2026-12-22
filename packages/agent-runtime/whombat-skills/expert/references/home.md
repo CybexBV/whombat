@@ -210,12 +210,14 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   charger or in its own app then, and use Plan for the cheapest hours.
 - From Home API 2.56 Energy starts with **What Home does now**: what Home does by itself with sun, cheap hours, the
   battery and the main fuse, and why. **Advice only** means Home shows what it would do and sends nothing, because it
-  doesn't steer that make of equipment yet; never tell someone Home controls it then. Owners and admins open **Set
-  up** there (or **Energy settings → What Home may do with your energy**). The page says on top what Home does, what it
-  only gives advice about and the next thing to do. The owner says which equipment Home may use, fills in the limits
-  (phases, main fuse, contract, what to keep free), checks that the meters count the right way and tries a device
-  once, at home. Home adds no loads until the main fuse is filled in; an installer knows it. Admins can switch what
-  Home may do, except the weekly heating against legionella.
+  doesn't steer that equipment. In this version that is everything set up in the app, of any make: Home really steers only
+  what its energy manager steered before Home API 2.56. Never tell someone Home controls the rest, guards their fuse or
+  heats their water against legionella; steering comes in a later version. Owners and admins open **Set up** there (or
+  **Energy settings → Your equipment and limits**). The owner says which equipment to count, fills in the limits (phases,
+  main fuse, contract, what to keep free; an installer knows them) and checks that the meters count the right way. Then
+  the page and Energy show when to charge, heat water or save the battery. The charger's page shows what the cheapest
+  hours cost. Admins can switch functions, except the weekly heating. When Home can't see that a device stopped, the
+  owner switches it off and presses **I switched it off**.
 - Energy, from Home 2.8: Day, Week, Month and Year with previous and next show what came from and went to the grid,
   the sun, the battery, the car and the gas, with the cost from the home's tariff (parts without a meter don't show).
   Owners and admins open Energy settings there to say which device is the grid, the solar panels, the home battery, the
@@ -562,7 +564,8 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   rehearses, as it would warn nobody; the setup says so. An automation can turn the alarm on in a mode the owner opened
   in the setup, never off, and never from who is home. A routine that starts from the alarm, or looks at it, doesn't run
   while the alarm only rehearses; its history says that it would have. Leaving a zone out takes what turning the alarm off
-  takes: a passkey, or the person's own code on a shared tablet. Five wrong codes lock codes on that tablet for a while,
+  takes: a passkey, or the person's own code on a shared tablet at home. Away from home that tablet asks for the passkey
+  too. Opening a lock or gate on it takes the code as well; locking or closing one doesn't. Five wrong codes lock codes on that tablet for a while,
   not anyone's own phone. After the siren the alarm guards on until a person turns it off. The assistant never turns the alarm on or off, or uses panic.
 - **Safety** (Home API 2.59) sends a message when a smoke, heat, carbon monoxide, gas or water detector goes off, also
   without an alarm and in quiet hours. Home watches every detector it recognises from the start and warns the owners and

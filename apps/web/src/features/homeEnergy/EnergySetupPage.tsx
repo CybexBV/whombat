@@ -20,6 +20,7 @@ import {
   type HomeEnergySetupPlace,
   type HomeEnergySetupState,
   useEnergyLimitsForm,
+  useHomeEnergyNow,
   useHomeEnergySetup,
 } from '@whombat/client/home-box-app/react';
 import { ChevronLeft } from 'lucide-react';
@@ -68,7 +69,16 @@ function Setup({ here, o }: { here: HomeBoxHere; o: HomeViewOptions }) {
         {w.back}
       </HomeLink>
       <h1 className={cx(h.title, h.titleSmall)}>{w.title}</h1>
-      <p className={s.lead}>{w.intro}</p>
+      {view ? (
+        <>
+          <p className={s.lead}>{homeEnergySetupWords(o.locale, view.advice).intro}</p>
+          {view.advice ? (
+            <p className={s.later} data-home-energy-later="">
+              {w.advice.later}
+            </p>
+          ) : null}
+        </>
+      ) : null}
       {place.role !== null && place.role !== 'owner' && place.role !== 'admin' ? (
         <p className={s.lead}>{w.askOwner}</p>
       ) : state.failed ? (
@@ -111,7 +121,7 @@ function Parts({
   view: EnergySetupView;
   o: HomeViewOptions;
 }) {
-  const w = homeEnergySetupWords(o.locale);
+  const w = homeEnergySetupWords(o.locale, view.advice);
   const navigate = useNavigate();
   const asked = (useSearch({ strict: false }) as { unit?: string }).unit;
   const root = useRef<HTMLDivElement>(null);
@@ -209,11 +219,13 @@ function Parts({
 }
 
 /** The switch for all of it, and what Home does, what it only advises and what is next. */
-function Top({ here, state, setup, view, o, go }: EnergyPartProps & { here: HomeBoxHere }) {
-  const w = homeEnergySetupWords(o.locale);
+function Top({ here, place, state, setup, view, o, go }: EnergyPartProps & { here: HomeBoxHere }) {
+  const w = homeEnergySetupWords(o.locale, view.advice);
   const [asking, setAsking] = useState(false);
   const { does, advises, next } = view.glance;
-  const advice = view.state.tone === 'advice' || view.switch === w.onAdvice;
+  // What someone gets for setting it up: the advice as it is right now.
+  const preview = useHomeEnergyNow(place).view?.advice.slice(0, 3) ?? [];
+  const { advice } = view;
   const problem = state.problem?.at === 'on' ? state.problem.text : null;
   return (
     <section className={h.card} style={{ marginTop: 20 }} data-home-energy-glance="">
@@ -251,15 +263,39 @@ function Top({ here, state, setup, view, o, go }: EnergyPartProps & { here: Home
         ) : null}
       </div>
       <dl className={s.glance}>
-        <div data-energy-glance="does">
-          <dt>
-            <i className={cx(s.dot, does.names.length > 0 && s.isOk)} aria-hidden="true" />
-            {w.glance.does}
-          </dt>
-          <dd className={cx(!does.names.length && s.none)}>
-            {does.names.length ? does.names.join(', ') : does.none}
-          </dd>
-        </div>
+        {does ? (
+          <div data-energy-glance="does">
+            <dt>
+              <i className={cx(s.dot, does.names.length > 0 && s.isOk)} aria-hidden="true" />
+              {w.glance.does}
+            </dt>
+            <dd className={cx(!does.names.length && s.none)}>
+              {does.names.length ? does.names.join(', ') : does.none}
+            </dd>
+          </div>
+        ) : null}
+        {advice && setup.on ? (
+          <div data-energy-glance="preview">
+            <dt>
+              <i className={s.dot} aria-hidden="true" />
+              {w.preview}
+            </dt>
+            <dd>
+              {preview.length ? (
+                <ul className={s.preview}>
+                  {preview.map((r) => (
+                    <li key={r.key}>
+                      {[r.title, r.detail].filter(Boolean).join(' · ')}
+                      {r.why ? <small>{r.why}</small> : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <span className={s.none}>{w.previewEmpty}</span>
+              )}
+            </dd>
+          </div>
+        ) : null}
         {advises.length ? (
           <div data-energy-glance="advises">
             <dt>

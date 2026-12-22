@@ -8,14 +8,17 @@ import type { HomeViewOptions } from '@whombat/client/home-box';
 import {
   type EnergyDoingRow,
   type EnergyNowView,
+  fillWords,
   homeEnergySetupSpoken,
   homeEnergySetupWords,
 } from '@whombat/client/home-box-app';
-import { useHomeEnergyNow } from '@whombat/client/home-box-app/react';
+import { useEnergySwitchedOff, useHomeEnergyNow } from '@whombat/client/home-box-app/react';
 import { ChevronRight, TriangleAlert, Zap } from 'lucide-react';
 import { useState } from 'react';
+import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { Modal, ModalTitle } from '../../components/Modal';
 import h from '../homeBox/HomeSection.module.css';
 import { HomeLink } from '../homeBox/homeParts';
 import { useHomeBoxHere } from '../homeBoxApp/context';
@@ -40,7 +43,12 @@ function Card({ o }: { o: HomeViewOptions }) {
   const chargers = useChargerPlace(here, o, !!here?.role);
   const [charger, setCharger] = useState<ChargerOpen | null>(null);
   const [all, setAll] = useState(false);
-  const w = homeEnergySetupWords(o.locale);
+  const stopped = useEnergySwitchedOff(place);
+  // The words follow what goes on; before anything is set up they promise nothing.
+  const w = homeEnergySetupWords(
+    o.locale,
+    state.view?.onlyAdvice || (state.now?.state === 'off' && state.advice),
+  );
   const { view, now, manages, owner, fresh, next } = state;
   if (state.failed)
     return (
@@ -70,7 +78,10 @@ function Card({ o }: { o: HomeViewOptions }) {
     return (
       <section className={cx(h.card, s.card)} data-home-energy-now="off">
         {head}
-        <p className={s.text}>{fresh ? w.intro : w.stateSub.off}</p>
+        <p className={s.text}>
+          {fresh ? w.intro : w.stateSub.off}
+          {fresh && state.advice ? ` ${w.advice.later}` : null}
+        </p>
         <div className={s.foot}>
           <span className={s.tx}>
             <small>{owner ? (fresh ? w.startSub : null) : w.askOwner}</small>
@@ -86,10 +97,11 @@ function Card({ o }: { o: HomeViewOptions }) {
     <section className={cx(h.card, s.card)} data-home-energy-now={now.state}>
       {head}
       {view.problems.map((p) => (
-        <p key={p.key} className={s.problem} role="alert">
+        <div key={p.key} className={s.problem} role="alert">
           <Icon icon={TriangleAlert} size={17} />
           <span>{p.text}</span>
-        </p>
+          {p.stop && stopped.may ? <SwitchedOff stop={p.stop} stopped={stopped} o={o} /> : null}
+        </div>
       ))}
       {view.sub && view.problems.length === 0 ? <p className={s.text}>{view.sub}</p> : null}
       {live.length ? (
@@ -154,6 +166,54 @@ function Card({ o }: { o: HomeViewOptions }) {
       ) : null}
       <HomeChargerModal place={chargers} opened={charger} onClose={() => setCharger(null)} />
     </section>
+  );
+}
+
+/** The owner's word that they switched it off themselves, asked once: Home then stops trying. */
+function SwitchedOff({
+  stop,
+  stopped,
+  o,
+}: {
+  stop: { device: string; name: string };
+  stopped: ReturnType<typeof useEnergySwitchedOff>;
+  o: HomeViewOptions;
+}) {
+  const w = homeEnergySetupWords(o.locale);
+  const [asking, setAsking] = useState(false);
+  const { button, ask } = w.now.switchedOff;
+  const problem = stopped.problem?.device === stop.device ? stopped.problem.text : null;
+  return (
+    <span className={s.stop} data-home-energy-stop={stop.device}>
+      <Button
+        className={cx(s.button)}
+        disabled={stopped.busy !== null}
+        aria-busy={stopped.busy === stop.device || undefined}
+        onClick={() => setAsking(true)}
+      >
+        {button}
+      </Button>
+      {problem ? <span>{problem}</span> : null}
+      <Modal open={asking} onOpenChange={setAsking}>
+        <ModalTitle>{stop.name}</ModalTitle>
+        <p className={s.confirm}>{fillWords(ask, { name: stop.name })}</p>
+        <div className={s.acts}>
+          <Button className={cx(s.button)} onClick={() => setAsking(false)}>
+            {w.cancel}
+          </Button>
+          <Button
+            variant="primary"
+            className={cx(s.button)}
+            onClick={() => {
+              setAsking(false);
+              stopped.say(stop);
+            }}
+          >
+            {button}
+          </Button>
+        </div>
+      </Modal>
+    </span>
   );
 }
 

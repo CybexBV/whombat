@@ -55,7 +55,11 @@ import { createFakeDashboardHousehold } from '../homeBox/fakeDashboardHousehold'
 import { createFakeHomeDashboards, FAKE_EXTRA_LIGHTS } from '../homeBox/fakeDashboards';
 import { createFakeHomeEnergy } from '../homeBox/fakeEnergy';
 import type { FakePricePreset } from '../homeBox/fakeEnergyPrices';
-import { createFakeEnergySetup, type FakeEnergySetupSetup } from '../homeBox/fakeEnergySetup';
+import {
+  createFakeEnergySetup,
+  type FakeEnergySetupSetup,
+  fakeEnergySteersCharger,
+} from '../homeBox/fakeEnergySetup';
 import { createFakeHomeHealth } from '../homeBox/fakeHealth';
 import {
   createFakeMigration,
@@ -401,14 +405,20 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         ? 'off'
         : (options.prices ?? (options.empty ? 'off' : 'contract')),
   });
-  const makeCharger = (setup?: FakeChargerSetup) =>
+  // A charger Home only gives advice about has no choice on its own card either.
+  let energyStory = options.energySetup;
+  let chargerStory = options.charger;
+  const makeCharger = () =>
     createFakeCharger({
       now,
-      setup,
+      setup:
+        fakeEnergySteersCharger(energyStory) || chargerStory?.blocked
+          ? chargerStory
+          : { ...chargerStory, blocked: 'not_linked' },
       here: options.energy !== 'none' && !options.empty,
       prices: energy.quarters,
     });
-  let charger = makeCharger(options.charger);
+  let charger = makeCharger();
   const makeEnergySetup = (setup?: FakeEnergySetupSetup) =>
     createFakeEnergySetup({
       now,
@@ -1720,11 +1730,14 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     },
     emit,
     tellCharger(setup) {
-      charger = makeCharger(setup);
+      chargerStory = setup;
+      charger = makeCharger();
       emit({ kind: 'changed', what: ['devices', 'settings'] });
     },
     tellEnergySetup(setup) {
+      energyStory = setup;
       energySetup = makeEnergySetup(setup);
+      charger = makeCharger();
       emit({ kind: 'changed', what: ['devices', 'settings'] });
     },
     remoteHelp: remoteHelp.support,

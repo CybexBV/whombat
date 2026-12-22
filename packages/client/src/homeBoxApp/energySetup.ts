@@ -49,10 +49,29 @@ export function homeEnergySetupSpoken(
   return api?.major === 2 && api.minor >= HOME_ENERGY_SETUP_MINOR;
 }
 
-export function homeEnergySetupWords(locale?: string | null) {
-  return clientTree(locale, HOME_ENERGY_SETUP_WORDS);
+const plainWords = (locale?: string | null) => clientTree(locale, HOME_ENERGY_SETUP_WORDS);
+export type HomeEnergySetupWords = ReturnType<typeof plainWords>;
+
+/** `over` laid on `words`, group by group; what it doesn't say stays. */
+function laidOver<T>(words: T, over: object): T {
+  const out: Record<string, unknown> = { ...(words as Record<string, unknown>) };
+  for (const [key, value] of Object.entries(over))
+    if (key in out) out[key] = typeof value === 'object' && value ? laidOver(out[key], value) : value;
+  return out as T;
 }
-export type HomeEnergySetupWords = ReturnType<typeof homeEnergySetupWords>;
+const adviceWords = new WeakMap<HomeEnergySetupWords, HomeEnergySetupWords>();
+
+/**
+ * The words of this page and its card. `advice`: of a home where Home steers nothing, where the same places say what
+ * Home would do and promise no more.
+ */
+export function homeEnergySetupWords(locale?: string | null, advice = false): HomeEnergySetupWords {
+  const words = plainWords(locale);
+  if (!advice) return words;
+  const known = adviceWords.get(words) ?? laidOver(words, words.advice);
+  adviceWords.set(words, known);
+  return known;
+}
 
 /** A word by a code from the box, or null for one this app doesn't know. */
 const wordOf = (words: object, code: string | undefined): string | null => {
@@ -125,11 +144,37 @@ export interface EnergyPlace {
 
 export const energyUnitUsed = (u: Pick<EnergyUnit, 'state'>): boolean => u.state === 'used';
 
-/** Whether Home steers nothing in this home yet, so everything it says is advice. */
-export function energyOnlyAdvice(setup: EnergySetup): boolean {
-  if (setup.state === 'rehearsal') return true;
-  const used = setup.units.filter(energyUnitUsed);
-  return used.some((u) => u.steers === 'rehearsal') && !used.some((u) => u.steers === 'live');
+/**
+ * Whether Home steers nothing in this home, so everything it says is advice. A new home counts too, before anything is in
+ * use and also when it is empty: nothing there says that Home would really steer it, so nothing may promise it.
+ */
+export function energyOnlyAdvice(setup: Pick<EnergySetup, 'state' | 'units'>): boolean {
+  return setup.state === 'rehearsal' || !setup.units.some((u) => u.steers === 'live');
+}
+
+/** What each function works with. The guard is about everything Home may switch. */
+const FUNCTION_ROLES: Partial<Record<EnergyFunction, readonly EnergyUnitRole[]>> = {
+  car_sun: ['car_charger'],
+  car_cheap: ['car_charger'],
+  water_sun: ['hot_water'],
+  water_cheap: ['hot_water'],
+  legionella: ['hot_water'],
+  battery_cheap: ['battery'],
+  battery_peak: ['battery'],
+  negative_price: ['battery', 'solar'],
+  precool: ['air', 'heat_pump'],
+};
+
+/** Whether a function could only give advice here: none of the equipment for it is really steered. */
+function onlyAdvises(setup: EnergySetup, row: Pick<FunctionRow, 'function' | 'units'>): boolean {
+  if (energyOnlyAdvice(setup)) return true;
+  const roles = FUNCTION_ROLES[row.function];
+  const about =
+    row.function !== 'fuse_guard' && row.units.length > 0
+      ? setup.units.filter((u) => row.units.includes(u.id))
+      : setup.units.filter((u) => energyUnitUsed(u) && (!roles || roles.includes(u.role)));
+  // The box names only the meter for the guard, but it guards nothing unless there is a load it may really switch off.
+  return !about.some((u) => u.steers === 'live');
 }
 
 /**
@@ -144,12 +189,10 @@ type FunctionRow = EnergySetup['functions'][number];
 function functionKind(setup: EnergySetup, row: FunctionRow): EnergyFunctionKind {
   if (!row.on) return 'no';
   if (!row.ready) return 'waits';
-  const units = row.units.flatMap((id) => setup.units.find((u) => u.id === id) ?? []);
-  const steered = units.filter((u) => u.steers !== 'reads');
-  // A guard with nothing to let go of yet only watches, which it does live.
-  if (steered.length === 0 && units.length === 0) return setup.on ? 'rooms' : 'off';
-  if (setup.state === 'rehearsal' || (steered.length > 0 && !steered.some((u) => u.steers === 'live')))
-    return 'advises';
+  // Cooling ahead through the rooms Home cools itself names no unit, and the box doesn't say here whether that is live.
+  if (row.function === 'precool' && row.units.length === 0 && !energyOnlyAdvice(setup))
+    return setup.on ? 'rooms' : 'off';
+  if (onlyAdvises(setup, row)) return 'advises';
   return setup.on ? 'does' : 'off';
 }
 
@@ -204,7 +247,11 @@ export function energyMissingText(
   const role = wordOf(w.roles, m.role ?? unit?.role);
   const name = unit?.name ?? role;
   const need = wordOf(w.needs, m.need);
-  const text = found ? w.missing.use : wordOf(w.missing, m.what);
+  const text = found
+    ? w.missing.use
+    : m.what === 'permission' && unit?.steers === 'rehearsal'
+      ? w.missing.permissionAdvice
+      : wordOf(w.missing, m.what);
   if (!text) return null;
   const vars: Record<string, string | null> = {
     name,
@@ -249,7 +296,7 @@ export interface EnergyNext {
 
 /** What stands between this home and Home doing what was chosen, one thing at a time. Null when nothing does. */
 export function energyNext(setup: EnergySetup, role: HomeRole, locale?: string | null): EnergyNext | null {
-  const w = homeEnergySetupWords(locale);
+  const w = homeEnergySetupWords(locale, energyOnlyAdvice(setup));
   const say = (text: string, part: EnergyPlace['part'], unit: string | null = null): EnergyNext => ({
     text,
     place: { part, unit, field: null },
@@ -263,7 +310,7 @@ export function energyNext(setup: EnergySetup, role: HomeRole, locale?: string |
   if (broken?.problem)
     return say(
       `${broken.name}: ${w.problem[broken.problem]}`,
-      broken.problem === 'changed' || broken.problem === 'ignores' ? 'check' : 'equipment',
+      broken.problem === 'ignores' ? 'check' : 'equipment',
       broken.id,
     );
   const chosen = setup.functions.filter((f) => f.function !== 'fuse_guard' && f.on);
@@ -291,8 +338,8 @@ export function energyStateTone(state: EnergySetup['state']): EnergyTone {
 }
 
 export interface EnergyGlance {
-  /** What Home does by itself, or why it is nothing. */
-  does: { names: string[]; none: string };
+  /** What Home does by itself, or why it is nothing. Null in a home that only gets advice: there it is no question. */
+  does: { names: string[]; none: string } | null;
   /** What it only gives advice about; empty leaves the line out. */
   advises: string[];
   next: EnergyNext | null;
@@ -327,8 +374,12 @@ export interface EnergyUnitView {
   open: boolean;
   /** Using it lets Home switch it off when the fuse is full: said before someone says yes. */
   sheds: boolean;
-  /** What Home may do with it, under the name. */
+  /** What Home may do with it. */
   steers: { text: string; tone: EnergyTone } | null;
+  /** The same under the name, where it differs from the rest of the home. */
+  note: string | null;
+  /** It isn't the device it was: Home takes nothing for it until its owner says this is the one. */
+  again: boolean;
   problem: string | null;
   todos: EnergyTodo[];
   readings: EnergyReadingRow[];
@@ -364,6 +415,8 @@ export interface EnergyFunctionView {
 
 export interface EnergySetupView {
   state: { word: string; sub: string; tone: EnergyTone };
+  /** Home steers nothing here: every word on the page follows it. */
+  advice: boolean;
   /** Named so that a home that only gets advice never reads as one that is steered. */
   switch: string;
   owner: boolean;
@@ -378,7 +431,8 @@ export interface EnergySetupView {
 const OLD_MS = 10 * 60_000;
 
 export function energyUnitView(setup: EnergySetup, unit: EnergyUnit, o: HomeViewOptions): EnergyUnitView {
-  const w = homeEnergySetupWords(o.locale);
+  const advice = energyOnlyAdvice(setup);
+  const w = homeEnergySetupWords(o.locale, advice);
   const now = (o.now ?? new Date()).getTime();
   const used = energyUnitUsed(unit);
   const allow = unit.commands.some(
@@ -399,8 +453,10 @@ export function energyUnitView(setup: EnergySetup, unit: EnergyUnit, o: HomeView
         : unit.steers === 'reads'
           ? { text: w.equipment.reads, tone: 'plain' }
           : null,
+    note: unit.steers === 'rehearsal' && !advice ? w.equipment.rehearsal : null,
+    again: used && unit.problem === 'changed',
     problem: wordOf(w.problem, unit.problem ?? undefined),
-    todos: used ? todosOf(setup, unit.missing, o.locale, unit) : [],
+    todos: used && unit.problem !== 'changed' ? todosOf(setup, unit.missing, o.locale, unit) : [],
     readings: unit.readings.flatMap((r) => {
       const label = wordOf(w.needs, r.need);
       if (!label) return [];
@@ -428,7 +484,11 @@ export function energyUnitView(setup: EnergySetup, unit: EnergyUnit, o: HomeView
         },
       ];
     }),
-    allow: allow ? fillWords(w.equipment.allow, { name: unit.name }) : null,
+    allow: allow
+      ? fillWords(unit.steers === 'rehearsal' ? w.equipment.allowAdvice : w.equipment.allow, {
+          name: unit.name,
+        })
+      : null,
   };
 }
 
@@ -441,17 +501,10 @@ const heatsWeekly = (setup: EnergySetup): boolean =>
       u.readings.some((r) => r.need === 'water_program' && (r.word === 'on' || r.now === 1)),
   );
 
-/** What a function would do, where its own sentence promises something only control brings. */
-function adviceSub(name: EnergyFunction, w: HomeEnergySetupWords): string | null {
-  if (name === 'fuse_guard') return w.functionState.guardAdvice;
-  if (name === 'car_sun') return w.functionState.sunAdvice;
-  return name === 'car_cheap' ? w.functionState.cheapAdvice : null;
-}
-
 export function energySetupView(setup: EnergySetup, role: HomeRole, o: HomeViewOptions): EnergySetupView {
-  const w = homeEnergySetupWords(o.locale);
-  const owner = role === 'owner';
   const advice = energyOnlyAdvice(setup);
+  const w = homeEnergySetupWords(o.locale, advice);
+  const owner = role === 'owner';
   const functions = setup.functions.flatMap((row): EnergyFunctionView[] => {
     const words = Object.hasOwn(w.functions, row.function) ? w.functions[row.function] : null;
     if (!words) return [];
@@ -459,7 +512,8 @@ export function energySetupView(setup: EnergySetup, role: HomeRole, o: HomeViewO
     const nothing = row.missing.find((m) => m.what === 'equipment');
     const choice = row.function !== 'fuse_guard';
     const says =
-      kind === 'no'
+      // Where everything is advice the page says so once, on top.
+      kind === 'no' || (kind === 'advises' && advice)
         ? null
         : {
             text: w.functionState[kind],
@@ -475,7 +529,7 @@ export function energySetupView(setup: EnergySetup, role: HomeRole, o: HomeViewO
       {
         function: row.function,
         name: words.name,
-        sub: (kind === 'advises' ? adviceSub(row.function, w) : null) ?? words.sub,
+        sub: onlyAdvises(setup, row) ? w.adviceSub[row.function] : words.sub,
         on: row.on,
         kind,
         says,
@@ -492,17 +546,20 @@ export function energySetupView(setup: EnergySetup, role: HomeRole, o: HomeViewO
   const views = setup.units.map((u) => energyUnitView(setup, u, o));
   return {
     state: { word: w.state[setup.state], sub: w.stateSub[setup.state], tone: energyStateTone(setup.state) },
+    advice,
     switch: advice ? w.onAdvice : w.on,
     owner,
     glance: {
-      does: {
-        names: running ? named('does') : [],
-        none: !setup.on
-          ? w.glance.doesOff
-          : setup.state === 'paused'
-            ? w.glance.doesPaused
-            : w.glance.doesNothing,
-      },
+      does: advice
+        ? null
+        : {
+            names: running ? named('does') : [],
+            none: !setup.on
+              ? w.glance.doesOff
+              : setup.state === 'paused'
+                ? w.glance.doesPaused
+                : w.glance.doesNothing,
+          },
       advises: setup.on ? named('advises') : [],
       next: energyNext(setup, role, o.locale),
     },
@@ -692,10 +749,19 @@ export interface EnergyFuseView {
   phases: { line: number; text: string; share: number; tone: EnergyTone }[];
 }
 
+export interface EnergyNowProblem {
+  key: string;
+  text: string;
+  /** The device its owner may say they switched off themselves. */
+  stop: { device: string; name: string } | null;
+}
+
 export interface EnergyNowView {
   state: { word: string; tone: EnergyTone };
   sub: string | null;
-  problems: { key: string; text: string }[];
+  problems: EnergyNowProblem[];
+  /** Nothing in it is steered. */
+  onlyAdvice: boolean;
   /** What Home does or will do itself. */
   live: EnergyDoingRow[];
   /** What it would do. */
@@ -721,15 +787,18 @@ const groupOf = (f: EnergyFunction) => (Object.hasOwn(GROUPS, f) ? GROUPS[f] : n
 
 const ORDER = { active: 0, held_back: 1, waiting: 2 } as const;
 
-export function energyNowView(now: EnergyNow, o: HomeViewOptions): EnergyNowView {
-  const w = homeEnergySetupWords(o.locale);
+/** `advice`: what the setup says of the home, for who may read it; what goes on says it for everyone else. */
+export function energyNowView(now: EnergyNow, o: HomeViewOptions, advice?: boolean): EnergyNowView {
+  const only =
+    now.state === 'rehearsal' || (advice ?? (now.doing.length > 0 && now.doing.every((d) => d.rehearsal)));
+  const w = homeEnergySetupWords(o.locale, only);
   const { locale } = o;
   // One charger needs no name; with two it says which car.
   const chargers = new Set(now.doing.filter((d) => groupOf(d.function) === 'car').map((d) => d.device)).size;
   const rows = now.doing.flatMap((d, i): (EnergyDoingRow & { advice: boolean })[] => {
     const group = groupOf(d.function);
     if (!group) return [];
-    const advice = d.rehearsal || now.state === 'rehearsal';
+    const advice = d.rehearsal || only;
     const name = d.name ?? w.functions[d.function].name;
     const words = (advice ? w.now.would : w.now.doing)[group][d.state];
     const at = d.from
@@ -769,8 +838,16 @@ export function energyNowView(now: EnergyNow, o: HomeViewOptions): EnergyNowView
     problems: now.problems.flatMap((p, i) => {
       const text = wordOf(w.now.problem, p.problem);
       if (!text || (text.includes('{name}') && !p.name)) return [];
-      return [{ key: `${p.problem}:${p.unit ?? i}`, text: fillWords(text, { name: p.name ?? '' }) }];
+      const { device, name } = p;
+      return [
+        {
+          key: `${p.problem}:${p.device ?? p.unit ?? i}`,
+          text: fillWords(text, { name: name ?? '' }),
+          stop: p.problem === 'does_not_stop' && device && name ? { device, name } : null,
+        },
+      ];
     }),
+    onlyAdvice: only,
     live: rows.filter((r) => !r.advice),
     advice: rows.filter((r) => r.advice),
     nothing: rows.length === 0 && now.state !== 'off',
@@ -795,7 +872,7 @@ export function energyNowView(now: EnergyNow, o: HomeViewOptions): EnergyNowView
             })),
     },
     // A home that only gets advice did nothing earlier either.
-    earlier: (now.state === 'rehearsal' ? [] : now.recent).flatMap((r, i) => {
+    earlier: (only ? [] : now.recent).flatMap((r, i) => {
       if (!groupOf(r.function)) return [];
       const what = r.name ?? w.functions[r.function].name;
       const why = wordOf(w.now.why, r.why);

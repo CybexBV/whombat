@@ -108,10 +108,27 @@ describe('the card', () => {
     const card = await at('[data-home-energy-now="rehearsal"]');
     expect(card.querySelector('[data-home-energy-live]')).toBeNull();
     const advice = card.querySelector('[data-home-energy-advice]');
-    expect(advice?.textContent).toContain(w.now.rehearsal);
+    expect(advice?.textContent).toContain(w.advice.now.rehearsal);
     expect(advice?.textContent).toContain(w.now.would.car.active);
     expect(card.textContent).not.toContain(w.now.doing.car.active);
     expect(card.querySelector('[data-energy-tone="ok"]')).toBeNull();
+  });
+
+  it('lets the owner say that they switched it off, and nobody else', async () => {
+    const user = userEvent.setup();
+    const { saved } = open('notstopping stillOn', <EnergyNowCard o={O} />);
+    const stop = await at('[data-home-energy-stop="car-charger"]');
+    await user.click(within(stop).getByRole('button'));
+    const dialog = await screen.findByRole('dialog');
+    expect(saved()).toEqual([]);
+    await user.click(within(dialog).getByRole('button', { name: w.now.switchedOff.button }));
+    await waitFor(() => expect(stop.textContent).toContain('still says it is on'));
+    expect(saved()).toEqual([{ revision: 6, stopped: ['car-charger'] }]);
+    cleanup();
+    open('notstopping', <EnergyNowCard o={O} />, 'member');
+    const card = await at('[data-home-energy-now="attention"]');
+    expect(card.querySelector('[role="alert"]')).not.toBeNull();
+    expect(card.querySelector('[data-home-energy-stop]')).toBeNull();
   });
 
   it('stays away from the household while Home does nothing, and has no way in for them', async () => {
@@ -136,6 +153,38 @@ describe('the card', () => {
     await screen.findByText('here');
     expect(document.querySelector('[data-home-energy-now]')).toBeNull();
     expect(asked('energy.now')).toBe(0);
+  });
+});
+
+/** Every sentence of the page that a home which only gets advice says differently. */
+const promises = (words: object, over: object): string[] =>
+  Object.entries(over).flatMap(([key, value]) => {
+    const said = (words as Record<string, unknown>)[key];
+    return typeof said === 'string' ? [said] : said ? promises(said, value as object) : [];
+  });
+
+describe('a home where nothing is steered', () => {
+  it.each(['fresh', 'newowner', 'half', 'rehearsal'])('reads no promise on the page: %s', async (story) => {
+    open(story, <EnergySetupPage />);
+    await at('[data-home-energy-later]');
+    await at('[data-home-energy-function="car_sun"]');
+    const text = document.body.textContent ?? '';
+    expect(text).toContain(w.advice.later);
+    for (const said of [
+      ...promises(w, w.advice),
+      ...Object.values(w.functions).map((f) => f.sub),
+      w.functionState.does,
+      w.functionState.always,
+      w.settings.shedSub,
+      w.check.test,
+    ])
+      expect(text).not.toContain(said);
+  });
+
+  it('shows the advice someone gets for it', async () => {
+    open('rehearsal', <EnergySetupPage />);
+    const preview = await at('[data-energy-glance="preview"]');
+    await waitFor(() => expect(preview.textContent).toContain(w.now.would.car.active));
   });
 });
 
@@ -207,7 +256,8 @@ describe('the page', () => {
 
 describe('the charger’s modal', () => {
   it.each([
-    ['fresh', 'set_up'],
+    ['on', 'set_up'],
+    ['fresh', 'advice'],
     ['rehearsal', 'advice'],
   ])('offers the owner the setup where Home doesn’t steer it: %s', async (story, kind) => {
     const user = userEvent.setup();

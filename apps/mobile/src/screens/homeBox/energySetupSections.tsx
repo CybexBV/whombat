@@ -17,7 +17,7 @@ import {
   useEnergyUnitForm,
   useEnergyUnitOptions,
 } from '@whombat/client/home-box-app/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { plainMenu } from '../../data/plainMenu';
 import { useHomeBoxScope } from '../../homeBoxApp/here';
@@ -97,7 +97,7 @@ function Problem({ state, at }: Pick<EnergyPartProps, 'state'> & { at: string })
 
 export function EquipmentPart(props: EnergyPartProps & { target: string | null }) {
   const { setup, view, o, anchors } = props;
-  const w = homeEnergySetupWords(o.locale);
+  const w = homeEnergySetupWords(o.locale, view.advice);
   const navigation = useAppNavigation();
   const scope = useHomeBoxScope();
   return (
@@ -148,11 +148,18 @@ export function EquipmentPart(props: EnergyPartProps & { target: string | null }
 function Unit({ u, target, ...props }: EnergyPartProps & { u: EnergyUnitView; target: string | null }) {
   const { state, view, o, go, anchors } = props;
   const theme = useTheme();
-  const w = homeEnergySetupWords(o.locale);
+  const w = homeEnergySetupWords(o.locale, view.advice);
   const [open, setOpen] = useState(target === u.id);
   useEffect(() => {
     if (target === u.id) setOpen(true);
   }, [target, u.id]);
+  // A first setup leaves the units open one after another; once it is done they fold away.
+  const { guided } = state;
+  const led = useRef(guided);
+  useEffect(() => {
+    if (led.current && !guided) setOpen(false);
+    led.current = guided;
+  }, [guided]);
   const [first] = u.todos.filter((t) => t.place.part === 'equipment');
   const commands = u.commands.filter((c) => c.here);
   const use = `${w.equipment.use}: ${u.name}`;
@@ -191,7 +198,17 @@ function Unit({ u, target, ...props }: EnergyPartProps & { u: EnergyUnitView; ta
         <View style={{ gap: 8, paddingRight: SIDE - 6 }}>
           {u.problem ? <EnergySmall color={theme.colors.warnText}>{u.problem}</EnergySmall> : null}
           {!open && first ? <EnergySmall color={theme.colors.warnText}>{first.text}</EnergySmall> : null}
-          {u.steers?.tone === 'advice' ? <EnergySmall>{u.steers.text}</EnergySmall> : null}
+          {u.note ? <EnergySmall>{u.note}</EnergySmall> : null}
+          {u.again ? <EnergySmall>{w.equipment.useThisSub}</EnergySmall> : null}
+          {view.owner && u.again ? (
+            <Button
+              variant="secondary"
+              label={w.equipment.useThis}
+              accessibilityLabel={`${w.equipment.useThis}: ${u.name}`}
+              disabled={state.busy}
+              onPress={() => state.use(u.unit, true, () => setOpen(true))}
+            />
+          ) : null}
           {u.open && u.sheds ? <EnergySmall>{w.settings.shedSub}</EnergySmall> : null}
           {view.owner && u.open ? (
             <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -218,7 +235,7 @@ function Unit({ u, target, ...props }: EnergyPartProps & { u: EnergyUnitView; ta
       </View>
       {open ? (
         <View style={{ gap: 18, padding: SIDE, borderTopWidth: 1, borderTopColor: theme.colors.line }}>
-          {u.used ? <Questions {...props} u={u} /> : null}
+          {u.used && !u.again ? <Questions {...props} u={u} /> : null}
           {u.allow ? (
             <View>
               <EnergySmall>{u.allow}</EnergySmall>
@@ -242,7 +259,7 @@ function Unit({ u, target, ...props }: EnergyPartProps & { u: EnergyUnitView; ta
                   gone={!r.value}
                 />
               ))}
-            {view.owner && u.used ? <Values {...props} u={u} /> : null}
+            {view.owner && u.used && !u.again ? <Values {...props} u={u} /> : null}
           </View>
           {commands.length ? (
             <View style={{ gap: 6 }}>
@@ -347,7 +364,7 @@ function SaveRow({
 }
 
 function Questions({ u, state, view, o, anchors }: EnergyPartProps & { u: EnergyUnitView }) {
-  const w = homeEnergySetupWords(o.locale);
+  const w = homeEnergySetupWords(o.locale, view.advice);
   const form = useEnergyUnitForm(state, u.unit, o);
   if (!form.fields.length) return null;
   return (
@@ -377,9 +394,9 @@ function Questions({ u, state, view, o, anchors }: EnergyPartProps & { u: Energy
 }
 
 /** Another value for a reading. A new one has to be checked again before Home uses it. */
-function Values({ u, place, state, o }: EnergyPartProps & { u: EnergyUnitView }) {
+function Values({ u, place, state, view, o }: EnergyPartProps & { u: EnergyUnitView }) {
   const theme = useTheme();
-  const w = homeEnergySetupWords(o.locale);
+  const w = homeEnergySetupWords(o.locale, view.advice);
   const [open, setOpen] = useState(false);
   const at = `values:${u.id}`;
   const options = useEnergyUnitOptions(place, u.id, open);
@@ -429,7 +446,7 @@ export function LimitsPart({
   anchors,
   form,
 }: EnergyPartProps & { form: ReturnType<typeof useEnergyLimitsForm> }) {
-  const w = homeEnergySetupWords(o.locale);
+  const w = homeEnergySetupWords(o.locale, view.advice);
   return (
     <>
       <PartHead part="limits" title={w.steps.limits} lead={w.limits.lead} anchors={anchors} />
@@ -464,8 +481,9 @@ export function LimitsPart({
 
 export function CheckPart(props: EnergyPartProps & { shown: boolean; target: string | null }) {
   const { view, o, shown, target, anchors } = props;
-  const w = homeEnergySetupWords(o.locale);
-  const units = view.groups.flatMap((g) => g.units).filter((u) => u.used);
+  const w = homeEnergySetupWords(o.locale, view.advice);
+  // A device that changed is checked once its owner said that it is the right one.
+  const units = view.groups.flatMap((g) => g.units).filter((u) => u.used && !u.again);
   const looks = (u: EnergyUnitView) => energyUnitStands(u.unit).look;
   // The first unit that needs a look is open by itself; after that it is the person's choice.
   const [picked, setPicked] = useState<string | null | undefined>(undefined);
@@ -539,10 +557,11 @@ function CheckInside({
   asking,
   place,
   state,
+  view,
   o,
 }: EnergyPartProps & { u: EnergyUnitView; asking: boolean }) {
   const theme = useTheme();
-  const w = homeEnergySetupWords(o.locale);
+  const w = homeEnergySetupWords(o.locale, view.advice);
   const check = useEnergyCheck(place, state, u.unit, asking);
   const test = useEnergyTest(place, u.unit, asking);
   const words = { right: w.check.right, other_way: w.check.otherWay, turn: w.check.turn };
@@ -617,8 +636,8 @@ function CheckInside({
             </EnergySmall>
           ) : null}
         </View>
-      ) : u.steers?.tone === 'advice' ? (
-        <EnergySmall>{u.steers.text}</EnergySmall>
+      ) : u.note ? (
+        <EnergySmall>{u.note}</EnergySmall>
       ) : null}
     </View>
   );
@@ -628,7 +647,7 @@ function CheckInside({
 
 export function FunctionsPart(props: EnergyPartProps) {
   const { view, o, anchors } = props;
-  const w = homeEnergySetupWords(o.locale);
+  const w = homeEnergySetupWords(o.locale, view.advice);
   return (
     <>
       <PartHead part="functions" title={w.steps.functions} anchors={anchors} />
@@ -645,11 +664,12 @@ function FunctionRow({
   f,
   first: top,
   state,
+  view,
   o,
   go,
 }: EnergyPartProps & { f: EnergyFunctionView; first: boolean }) {
   const theme = useTheme();
-  const w = homeEnergySetupWords(o.locale);
+  const w = homeEnergySetupWords(o.locale, view.advice);
   const [all, setAll] = useState(false);
   const { function: name } = f;
   const [first, ...rest] = f.todos;

@@ -63,6 +63,7 @@
 
 .problem {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: 10px;
   margin: 0 20px 12px;
@@ -72,6 +73,20 @@
   color: var(--ink);
   font-size: 0.875rem;
   line-height: 1.45;
+}
+
+.problem > span {
+  flex: 1;
+  min-width: 200px;
+}
+
+.problem > .stop {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  max-width: 100%;
 }
 
 .problem svg {
@@ -338,6 +353,25 @@ button.row:hover {
   line-height: 1.55;
 }
 
+.later {
+  max-width: 640px;
+  margin: 12px 0 0;
+  padding: 10px 14px;
+  border: 1px dashed var(--line2);
+  border-radius: var(--radius-button-large);
+  color: var(--ink2);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.preview {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .parts {
   display: grid;
   gap: 32px;
@@ -570,6 +604,16 @@ button.row:hover {
 
 .entry input {
   width: 7.5em;
+}
+
+.entry input[type="time"] {
+  width: 9.5em;
+}
+
+/* A choice with long words goes on below instead of past its card. */
+.field fieldset {
+  flex-wrap: wrap;
+  max-width: 100%;
 }
 
 .pick select {
@@ -855,7 +899,8 @@ button.row:hover {
   }
 
   .page .button,
-  .card .button {
+  .card .button,
+  .confirm + .acts button {
     min-height: 44px;
   }
 

@@ -35,6 +35,7 @@ import {
   energyMissingText,
   energyNext,
   energyNowView,
+  energyOnlyAdvice,
   energyPower,
   energySetupView,
   energyTestView,
@@ -125,31 +126,68 @@ describe('the words', () => {
 
 describe('at a glance', () => {
   it('names what Home does and what it only advises apart', () => {
-    const { setup } = story({ story: 'twochargers' });
-    const view = energySetupView(setup(), 'owner', o);
     const w = homeEnergySetupWords('en');
-    expect(view.glance.does.names).toContain(w.functions.car_sun.name);
+    const view = energySetupView(story({ story: 'on' }).setup(), 'owner', o);
+    expect(view.advice).toBe(false);
+    expect(view.glance.does?.names).toEqual([
+      w.functions.fuse_guard.name,
+      w.functions.car_sun.name,
+      w.functions.car_cheap.name,
+    ]);
     expect(view.state.tone).toBe('ok');
+    // Water set up beside a charger from before 2.56 only rehearses.
+    const { setup, ask } = story({ story: 'on' });
+    const tank = unitOf(setup(), 'hot_water');
+    ask('energy.setup.save', { revision: setup().revision, units: [{ id: tank.id, use: true }] });
+    const water = energySetupView(setup(), 'owner', o);
+    expect(water.functions.find((f) => f.function === 'water_sun')?.sub).toBe(w.adviceSub.water_sun);
+    expect(water.functions.find((f) => f.function === 'car_sun')?.sub).toBe(w.functions.car_sun.sub);
+    expect(water.groups.find((g) => g.role === 'hot_water')?.units[0]?.note).toBe(w.equipment.rehearsal);
   });
 
-  it('never says a home that only gets advice is steered', () => {
-    const { setup, now } = story({ story: 'rehearsal' });
-    const w = homeEnergySetupWords('en');
-    const view = energySetupView(setup(), 'owner', o);
-    expect(view.switch).toBe(w.onAdvice);
-    expect(view.state.tone).toBe('advice');
-    expect(view.glance.does.names).toEqual([]);
-    expect(view.glance.advises).toContain(w.functions.car_sun.name);
-    expect(view.functions.filter((f) => f.says?.tone === 'ok')).toEqual([]);
-    // Nothing promises what only control brings: Sun isn't on the card of a charger Home doesn't steer.
-    const subs = view.functions.filter((f) => f.kind === 'advises').map((f) => f.sub);
-    expect(subs).not.toContain(w.functions.car_sun.sub);
-    expect(subs).not.toContain(w.functions.fuse_guard.sub);
+  it.each(['fresh', 'newowner', 'half', 'rehearsal', 'changed', 'none'] as const)(
+    'promises nothing in a home where nothing is steered: %s',
+    (name) => {
+      const { setup, now } = story({ story: name });
+      const w = homeEnergySetupWords('en');
+      const view = energySetupView(setup(), 'owner', o);
+      expect(view.advice).toBe(true);
+      expect(view.switch).toBe(w.onAdvice);
+      expect(view.glance.does).toBeNull();
+      expect(view.functions.filter((f) => f.kind === 'does' || f.says?.tone === 'ok')).toEqual([]);
+      expect(view.functions.map((f) => f.sub)).toEqual(ENERGY_FUNCTIONS.map((f) => w.adviceSub[f]));
+      expect(
+        view.groups.flatMap((g) => g.units).flatMap((u) => u.commands.map((c) => c.proof)),
+      ).not.toContain(w.check.proof.untested);
+      const card = energyNowView(now(), o, energyOnlyAdvice(setup()));
+      expect(card.live).toEqual([]);
+      expect(card.earlier).toEqual([]);
+    },
+  );
+
+  it('leaves the guard to a home that has something it may really switch off', () => {
+    // The box names only the meter for the guard.
+    const guard = (name: 'on' | 'rehearsal') =>
+      energySetupView(story({ story: name }).setup(), 'owner', o).functions[0];
+    expect(guard('on')?.kind).toBe('does');
+    expect(guard('rehearsal')).toMatchObject({ kind: 'advises', says: null });
+  });
+
+  it('shows what the advice is once everything is answered', () => {
+    const { now } = story({ story: 'rehearsal' });
     const card = energyNowView(now(), o);
-    expect(card.live).toEqual([]);
     expect(card.advice.every((r) => r.tone === 'advice')).toBe(true);
     expect(card.advice[0]?.title).toBe('Would charge the car now');
-    expect(card.earlier).toEqual([]);
+  });
+
+  it('asks the owner to say that a changed device is the right one before anything else', () => {
+    const { setup, ask } = story({ story: 'changed' });
+    const view = () => energySetupView(setup(), 'owner', o);
+    const car = () => view().groups.find((g) => g.role === 'car_charger')?.units[0];
+    expect(car()).toMatchObject({ again: true, todos: [] });
+    expect(view().glance.next?.place).toMatchObject({ part: 'equipment', unit: car()?.id });
+    ask('energy.setup.save', { revision: setup().revision, units: [{ id: car()?.id, use: true }] });
+    expect(car()?.again).toBe(false);
   });
 
   it('gives a rehearsing unit no try, whatever its list of missing things says', () => {
@@ -175,7 +213,6 @@ describe('at a glance', () => {
     expect(energyNext(story({ story: 'moved' }).setup(), 'owner', 'en')?.text).toBe(
       homeEnergySetupWords('en').glance.goThrough,
     );
-    expect(energyNext(story({ story: 'changed' }).setup(), 'owner', 'en')?.place.part).toBe('check');
   });
 
   it('lets an admin switch functions, but not the weekly heating', () => {
@@ -218,6 +255,14 @@ describe('what Home does now', () => {
       doing: now.doing.map((d) => ({ ...d, why: 'moon_is_full' })),
     } as unknown as EnergyNow;
     expect(energyNowView(later, o).live[0]).toMatchObject({ why: null });
+  });
+
+  it('says which device its owner may have switched off, also once it left the setup', () => {
+    for (const left of [false, true]) {
+      const view = energyNowView(story({ story: 'notstopping', left }).now(), o);
+      expect(view.problems[0]?.stop).toEqual({ device: 'car-charger', name: 'Car charger' });
+    }
+    expect(energyNowView(story({ story: 'overload' }).now(), o).problems[0]?.stop).toBeNull();
   });
 
   it('says the weekday of something days ahead', () => {
@@ -339,7 +384,8 @@ describe('the forms', () => {
 describe('the charger’s card', () => {
   it('offers the setup, or says it is only advice', () => {
     const blocked = { device: 'car-charger', blocked: 'not_linked' };
-    expect(energyChargerOffer(story({ story: 'fresh' }).setup(), blocked)?.kind).toBe('set_up');
+    expect(energyChargerOffer(story({ story: 'moved' }).setup(), blocked)?.kind).toBe('set_up');
+    expect(energyChargerOffer(story({ story: 'fresh' }).setup(), blocked)?.kind).toBe('advice');
     expect(energyChargerOffer(story({ story: 'rehearsal' }).setup(), blocked)?.kind).toBe('advice');
     expect(
       energyChargerOffer(story({ story: 'fresh' }).setup(), { ...blocked, blocked: 'paused' }),

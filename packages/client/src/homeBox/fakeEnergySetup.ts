@@ -2,6 +2,9 @@
  * The made-up home's energy setup (Home API 2.56): the five calls, starting from a story. Saving, checking and trying
  * change it the way a Home box would answer, so the apps' tests and pictures can press the buttons. No energy manager
  * is copied here: what is missing follows a few plain rules, and what Home does now is written per story.
+ *
+ * As on a real box of this version, Home steers only what it steered before 2.56: the charger (and in `ess` the battery)
+ * of the stories about such a home. Everything an owner sets up here, of any make, only rehearses and isn't tried.
  */
 import {
   ENERGY_FUNCTIONS,
@@ -24,6 +27,7 @@ import {
 
 export const FAKE_ENERGY_SETUP_STORIES = [
   'fresh',
+  'newowner',
   'half',
   'on',
   'rehearsal',
@@ -32,6 +36,7 @@ export const FAKE_ENERGY_SETUP_STORIES = [
   'overload',
   'wrongway',
   'ignores',
+  'notstopping',
   'changed',
   'ess',
   'onephase',
@@ -44,6 +49,10 @@ export interface FakeEnergySetupSetup {
   story?: FakeEnergySetupStory;
   /** Every save is refused like this. */
   refuse?: 'expired' | 'busy' | 'invalid';
+  /** The device that Home couldn't see stop still says itself that it is on. */
+  stillOn?: boolean;
+  /** That device is no longer in the setup. */
+  left?: boolean;
   /** Control is paused for the whole home. */
   paused?: boolean;
   /** How long each step of a try takes. */
@@ -61,10 +70,15 @@ export function fakeEnergySetupSetup(text: string): FakeEnergySetupSetup {
   if ((FAKE_ENERGY_SETUP_STORIES as readonly string[]).includes(first)) setup.story = first;
   for (const part of rest) {
     const [key = '', value = ''] = part.split('=');
-    setup[key] = key === 'stepMs' ? Number(value) : key === 'paused' ? true : value;
+    setup[key] =
+      key === 'stepMs' ? Number(value) : ['paused', 'stillOn', 'left'].includes(key) ? true : value;
   }
   return setup as FakeEnergySetupSetup;
 }
+
+/** Whether Home really steers this story's charger: only one it steered before 2.56. */
+export const fakeEnergySteersCharger = (setup: FakeEnergySetupSetup | undefined): boolean =>
+  !['fresh', 'newowner', 'half', 'rehearsal', 'changed', 'none'].includes(setup?.story ?? 'on');
 
 export const FAKE_ENERGY_UNITS = {
   meter: 'eu_meter0000001',
@@ -72,6 +86,7 @@ export const FAKE_ENERGY_UNITS = {
   charger: 'eu_charger00001',
   garage: 'eu_garage000001',
   tank: 'eu_tank00000001',
+  heater: 'eu_heater000001',
   air: 'eu_air000000001',
   battery: 'eu_battery00001',
 } as const;
@@ -198,8 +213,7 @@ const charger = (garage = false): EnergyUnit => {
       order: garage ? 2 : 1,
     },
     suggested: { phases: 3, minA: 6, maxA: 16 },
-    // The second charger only rehearses: sharing power between two is new.
-    steers: garage ? 'rehearsal' : 'live',
+    steers: 'rehearsal',
   };
 };
 const tank = (): EnergyUnit => ({
@@ -221,6 +235,22 @@ const tank = (): EnergyUnit => ({
     readyBy: null,
   },
   suggested: { heaterW: 2_000, thermostat: 'sensor', targetC: 55 },
+  steers: 'rehearsal',
+});
+/** A boiler behind a relay, with a thermostat of its own. */
+const heater = (): EnergyUnit => ({
+  ...base(ID.heater, 'hot_water', 'shelly-heater', 'Shelly heater', 'Utility room'),
+  readings: [reading('water_power', 'shelly-heater.power', 'Power', 0, 'W', { required: false })],
+  commands: [command('water_switch', 'shelly-heater.on')],
+  settings: {
+    role: 'hot_water',
+    heaterW: null,
+    thermostat: null,
+    targetC: null,
+    hoursPerDay: null,
+    readyBy: null,
+  },
+  suggested: { heaterW: 2_000, thermostat: 'own' },
   steers: 'rehearsal',
 });
 const air = (): EnergyUnit => ({
@@ -245,7 +275,7 @@ const battery = (): EnergyUnit => ({
   ],
   settings: { role: 'battery', capacityKwh: null, chargeW: null },
   suggested: { capacityKwh: 15 },
-  steers: 'live',
+  steers: 'rehearsal',
 });
 
 const NEEDS: Record<Exclude<EnergyFunction, 'fuse_guard'>, { role: EnergyUnitRole; prices?: true }> = {
@@ -294,14 +324,16 @@ export function createFakeEnergySetup(options: {
       ? []
       : story === 'ess'
         ? [meter(3), roof(), battery(), charger()]
-        : [
-            meter(onephase ? 1 : 3),
-            roof(),
-            charger(),
-            ...(story === 'twochargers' ? [charger(true)] : []),
-            tank(),
-            air(),
-          ];
+        : story === 'newowner'
+          ? [meter(3), roof(), { ...charger(), name: 'Victron charger' }, heater()]
+          : [
+              meter(onephase ? 1 : 3),
+              roof(),
+              charger(),
+              ...(story === 'twochargers' ? [charger(true)] : []),
+              tank(),
+              air(),
+            ];
   let limits: EnergyLimits = {
     phases: null,
     fuseA: null,
@@ -314,6 +346,8 @@ export function createFakeEnergySetup(options: {
   let origin: EnergySetup['origin'] = 'none';
   let running = false;
   let test: { unit: string; from: number } | null = null;
+  /** The charger that Home asked to stop and didn't see off since. */
+  let stuck = story === 'notstopping';
   const tried = new Map<string, EnergySetupTestOutput>();
 
   const edit = (id: string, change: (u: EnergyUnit) => Partial<EnergyUnit>) => {
@@ -326,7 +360,8 @@ export function createFakeEnergySetup(options: {
     readings: u.readings.map((r) => ({ ...r, ...needs[r.need] })),
   });
 
-  if (story !== 'fresh' && story !== 'none') {
+  const unset = story === 'fresh' || story === 'newowner';
+  if (!unset && story !== 'none') {
     revision = story === 'half' ? 2 : 6;
     origin = story === 'moved' ? 'moved' : 'owner';
     for (const id of [ID.meter, ID.roof, ID.charger, ID.garage, ID.battery])
@@ -358,14 +393,16 @@ export function createFakeEnergySetup(options: {
       Object.assign(on, { car_sun: true });
       edit(ID.meter, checked({ grid_power: { check: 'unclear', todo: 'use_power' } }));
     }
-  } else if (story === 'fresh') {
+  } else if (unset) {
     edit(ID.meter, checked({ grid_power: { check: 'unclear', todo: 'use_power' } }));
     edit(ID.roof, checked({ solar_power: { check: 'unclear', todo: 'wait_for_sun' } }));
     edit(ID.charger, checked({ charger_power: { check: 'unclear', todo: 'charge_car' } }));
   }
+  // The home had these before 2.56, and Home goes on steering them.
+  if (fakeEnergySteersCharger({ story }))
+    for (const id of [ID.charger, ID.battery]) edit(id, () => ({ steers: 'live' }));
   if (story === 'rehearsal') {
-    // Another maker's charger: everything is known, and still Home only says what it would do.
-    edit(ID.charger, () => ({ steers: 'rehearsal' }));
+    // Everything is answered and checked, and still Home only says what it would do.
     edit(ID.charger, proven('untested'));
     edit(ID.roof, () => ({ settings: { role: 'solar', ratedW: 4_000 } }));
   }
@@ -442,8 +479,15 @@ export function createFakeEnergySetup(options: {
     if (name === 'fuse_guard') {
       const missing = guardMissing();
       const ready = missing.length === 0;
-      const all = units.filter((u) => u.state === 'used' && u.role !== 'solar' && u.role !== 'battery');
-      return { function: name, on: true, ready, units: ready ? all.map((u) => u.id) : [], missing };
+      // The box names only the meter here, whatever the guard could switch off.
+      const meters = used('grid_meter').map((u) => u.id);
+      return {
+        function: name,
+        on: Object.values(on).some(Boolean),
+        ready,
+        units: ready ? meters : [],
+        missing,
+      };
     }
     const { role, prices } = NEEDS[name];
     const found = used(role);
@@ -475,9 +519,8 @@ export function createFakeEnergySetup(options: {
   function stateNow(): EnergySetup['state'] {
     if (!running) return 'off';
     if (setup.paused) return 'paused';
-    if (['overload', 'ignores', 'changed'].includes(story) && units.some((u) => u.problem !== null))
+    if (story === 'overload' || stuck || units.some((u) => u.state === 'used' && u.problem !== null))
       return 'attention';
-    if (story === 'overload') return 'attention';
     const steered = units.filter((u) => u.state === 'used' && u.steers !== 'reads');
     return steered.length > 0 && !steered.some((u) => u.steers === 'live') ? 'rehearsal' : 'on';
   }
@@ -550,7 +593,10 @@ export function createFakeEnergySetup(options: {
         else if (story === 'ignores')
           doing.push(row('car_sun', { ...who, state: 'held_back', why: 'ignores' }));
         else if (story === 'changed')
-          doing.push(row('car_sun', { ...who, state: 'held_back', why: 'reading' }));
+          doing.push(row('car_sun', { ...who, state: 'held_back', why: 'reading', rehearsal }));
+        else if (stuck) doing.push(row('car_sun', { ...who, state: 'held_back', why: 'confirming' }));
+        // Nothing is advised about a charger that isn't fully set up yet.
+        else if (!rowOf('car_sun').ready && !rowOf('car_cheap').ready) break;
         else if (i > 0)
           doing.push(
             row('car_cheap', {
@@ -579,6 +625,19 @@ export function createFakeEnergySetup(options: {
             rehearsal: true,
           }),
         );
+      if (on.water_sun && rowOf('water_sun').ready) {
+        const [water] = used('hot_water');
+        doing.push(
+          row('water_sun', {
+            unit: water?.id ?? null,
+            device: water?.device ?? null,
+            name: water?.name ?? null,
+            state: 'waiting',
+            why: 'other_first',
+            rehearsal: true,
+          }),
+        );
+      }
       if (on.battery_peak && has('battery'))
         doing.push(
           row('battery_peak', {
@@ -603,6 +662,7 @@ export function createFakeEnergySetup(options: {
     });
     const [grid] = used('grid_meter');
     const [first] = used('car_charger');
+    const charging = units.find((u) => u.id === ID.charger);
     const amps = grid?.readings.filter((r) => r.need.startsWith('phase_')).map((r) => r.now) ?? [];
     const loads = story === 'overload' ? [26, 17, 12] : amps.length ? amps : [9];
     return EnergyNow.parse({
@@ -630,11 +690,13 @@ export function createFakeEnergySetup(options: {
           ? []
           : story === 'overload'
             ? [problem('over_fuse')]
-            : first?.problem === 'ignores'
-              ? [problem('ignores', first)]
-              : first?.problem === 'changed'
-                ? [problem('changed', first)]
-                : [],
+            : stuck && charging
+              ? [{ ...problem('does_not_stop', charging), ...(setup.left && { unit: null }) }]
+              : first?.problem === 'ignores'
+                ? [problem('ignores', first)]
+                : first?.problem === 'changed'
+                  ? [problem('changed', first)]
+                  : [],
       recent:
         running && state !== 'rehearsal' && first && first.steers === 'live'
           ? [
@@ -690,10 +752,19 @@ export function createFakeEnergySetup(options: {
     if (input.on !== undefined && story === 'ruled') return refuse({ code: 'invalid_input', paths: ['on'] });
     if (input.on !== undefined && setup.paused)
       return refuse({ code: 'paused', since: iso(opened), by: null });
-    for (const change of input.units ?? []) {
-      if (!units.some((u) => u.id === change.id)) return refuse({ code: 'not_found', what: 'device' });
+    if (input.stopped) {
+      if (setup.stillOn) return refuse({ code: 'invalid_input', paths: ['stopped.0'] });
+      stuck = false;
+    }
+    for (const [i, change] of (input.units ?? []).entries()) {
+      const unit = units.find((u) => u.id === change.id);
+      if (!unit) return refuse({ code: 'not_found', what: 'device' });
+      // Its owner says first that Home may use this one.
+      if (unit.problem === 'changed' && change.use === undefined)
+        return refuse({ code: 'invalid_input', paths: [`units.${i}.use`] });
       edit(change.id, (u) => ({
         ...(change.use !== undefined && { state: change.use ? 'used' : 'left_out' }),
+        ...(change.use && u.problem === 'changed' && { problem: null }),
         ...(change.settings && { settings: change.settings }),
         ...(change.values && {
           readings: u.readings.map((r) => {
@@ -710,7 +781,8 @@ export function createFakeEnergySetup(options: {
     Object.assign(on, input.functions);
     if (input.on !== undefined) running = input.on;
     revision += 1;
-    origin = 'owner';
+    // Switching a function leaves a home that came along as it was.
+    if (origin !== 'moved' || input.units || input.limits) origin = 'owner';
     return { ok: true, output: setupNow(), changed: true };
   }
 
@@ -721,7 +793,6 @@ export function createFakeEnergySetup(options: {
     if (says) {
       if (says.revision !== revision) return refuse({ code: 'expired' });
       edit(unit.id, (u) => ({
-        ...(u.problem === 'changed' && { problem: null }),
         readings: u.readings.map((r) => {
           if (r.need !== says.need) return r;
           const turned = says.is === 'other_way';

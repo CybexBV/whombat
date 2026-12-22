@@ -19,6 +19,7 @@ import {
   type HomeEnergySetupPlace,
   type HomeEnergySetupState,
   useEnergyLimitsForm,
+  useHomeEnergyNow,
   useHomeEnergySetup,
   useHomePlace,
 } from '@whombat/client/home-box-app/react';
@@ -105,9 +106,27 @@ function Setup({
     >
       <View style={{ gap: 6 }}>
         <HomeTitle title={w.title} small />
-        <Text size={14.5} lh={1.5} color={theme.colors.ink2}>
-          {w.intro}
-        </Text>
+        {view ? (
+          <Text size={14.5} lh={1.5} color={theme.colors.ink2}>
+            {homeEnergySetupWords(o.locale, view.advice).intro}
+          </Text>
+        ) : null}
+        {view?.advice ? (
+          <View
+            testID="energy-later"
+            style={{
+              marginTop: 6,
+              paddingHorizontal: 14,
+              paddingVertical: 11,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderStyle: 'dashed',
+              borderColor: theme.colors.line2,
+            }}
+          >
+            <EnergySmall color={theme.colors.ink2}>{w.advice.later}</EnergySmall>
+          </View>
+        ) : null}
       </View>
       {member ? (
         <EnergySmall>{w.askOwner}</EnergySmall>
@@ -161,7 +180,7 @@ function Parts({
   scrollTo: (y: number) => void;
   offset: () => number;
 }) {
-  const w = homeEnergySetupWords(o.locale);
+  const w = homeEnergySetupWords(o.locale, view.advice);
   const navigation = useAppNavigation();
   const theme = useTheme();
   const anchors = useMemo(() => new EnergyAnchors(), []);
@@ -247,14 +266,16 @@ function Parts({
 }
 
 /** The switch for all of it, and what Home does, what it only advises and what is next. */
-function Top({ setup, view, state, o, go }: EnergyPartProps) {
+function Top({ place, setup, view, state, o, go }: EnergyPartProps) {
   const theme = useTheme();
   const { colors } = theme;
   const navigation = useAppNavigation();
   const scope = useHomeBoxScope();
-  const w = homeEnergySetupWords(o.locale);
+  const w = homeEnergySetupWords(o.locale, view.advice);
   const { does, advises, next } = view.glance;
-  const advice = view.switch === w.onAdvice;
+  const { advice } = view;
+  // What someone gets for setting it up: the advice as it is right now.
+  const preview = useHomeEnergyNow(place).view?.advice.slice(0, 3) ?? [];
   const problem = state.problem?.at === 'on' ? state.problem.text : null;
   const rule = setup.rule;
   const line = {
@@ -307,12 +328,28 @@ function Top({ setup, view, state, o, go }: EnergyPartProps) {
           />
         ) : null}
       </View>
-      <View style={line} testID="energy-does">
-        <GlanceHead tone={does.names.length ? 'ok' : 'plain'} text={w.glance.does} />
-        <Text size={14.5} lh={1.45} color={does.names.length ? colors.ink : colors.mut}>
-          {does.names.length ? does.names.join(', ') : does.none}
-        </Text>
-      </View>
+      {does ? (
+        <View style={line} testID="energy-does">
+          <GlanceHead tone={does.names.length ? 'ok' : 'plain'} text={w.glance.does} />
+          <Text size={14.5} lh={1.45} color={does.names.length ? colors.ink : colors.mut}>
+            {does.names.length ? does.names.join(', ') : does.none}
+          </Text>
+        </View>
+      ) : null}
+      {advice && setup.on ? (
+        <View style={line} testID="energy-preview">
+          <GlanceHead tone="advice" text={w.preview} />
+          {preview.map((r) => (
+            <View key={r.key} accessible>
+              <Text size={14.5} lh={1.45}>
+                {[r.title, r.detail].filter(Boolean).join(' · ')}
+              </Text>
+              {r.why ? <EnergySmall>{r.why}</EnergySmall> : null}
+            </View>
+          ))}
+          {preview.length ? null : <EnergySmall>{w.previewEmpty}</EnergySmall>}
+        </View>
+      ) : null}
       {advises.length ? (
         <View style={line} testID="energy-advises">
           <GlanceHead tone="advice" text={w.glance.advises} />

@@ -11,7 +11,7 @@ import {
 } from '@whombat/client/home-box-app';
 import { useEnergyUnitForm, useEnergyUnitOptions } from '@whombat/client/home-box-app/react';
 import { ChevronDown } from 'lucide-react';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -29,7 +29,7 @@ import s from './HomeEnergySetup.module.css';
 
 export function EquipmentPart(props: EnergyPartProps & { target: string | null }) {
   const { setup, view, o } = props;
-  const w = homeEnergySetupWords(o.locale);
+  const w = homeEnergySetupWords(o.locale, view.advice);
   const base = useHomeBase();
   return (
     <section className={s.part}>
@@ -68,12 +68,19 @@ export function EquipmentPart(props: EnergyPartProps & { target: string | null }
 
 function Unit({ u, target, ...props }: EnergyPartProps & { u: EnergyUnitView; target: string | null }) {
   const { state, view, o, go } = props;
-  const w = homeEnergySetupWords(o.locale);
+  const w = homeEnergySetupWords(o.locale, view.advice);
   const id = useId();
   const [open, setOpen] = useState(target === u.id);
   useEffect(() => {
     if (target === u.id) setOpen(true);
   }, [target, u.id]);
+  // A first setup leaves the units open one after another; once it is done they fold away.
+  const { guided } = state;
+  const led = useRef(guided);
+  useEffect(() => {
+    if (led.current && !guided) setOpen(false);
+    led.current = guided;
+  }, [guided]);
   const at = `use:${u.id}`;
   const [first] = u.todos.filter((t) => t.place.part === 'equipment');
   return (
@@ -86,10 +93,21 @@ function Unit({ u, target, ...props }: EnergyPartProps & { u: EnergyUnitView; ta
           <small>{[u.room, u.used ? null : u.state].filter(Boolean).join(' · ')}</small>
           {u.problem ? <small className={s.warn}>{u.problem}</small> : null}
           {!open && first ? <small className={s.warn}>{first.text}</small> : null}
-          {u.steers?.tone === 'advice' ? <small>{u.steers.text}</small> : null}
+          {u.note ? <small>{u.note}</small> : null}
+          {u.again ? <small>{w.equipment.useThisSub}</small> : null}
           {u.open && u.sheds ? <small>{w.settings.shedSub}</small> : null}
         </span>
         <span className={s.unitActs}>
+          {view.owner && u.again ? (
+            <Button
+              size="sm"
+              className={cx(s.button)}
+              disabled={state.busy}
+              onClick={() => state.use(u.unit, true, () => setOpen(true))}
+            >
+              {w.equipment.useThis}
+            </Button>
+          ) : null}
           {view.owner && u.open ? (
             <>
               <Button
@@ -139,7 +157,7 @@ function Unit({ u, target, ...props }: EnergyPartProps & { u: EnergyUnitView; ta
       <div id={`${id}-in`} className={open ? s.inside : undefined} hidden={!open}>
         {open ? (
           <>
-            {u.used ? <Questions {...props} u={u} /> : null}
+            {u.used && !u.again ? <Questions {...props} u={u} /> : null}
             {u.allow ? (
               <div>
                 <p className={s.quiet}>{u.allow}</p>
@@ -199,7 +217,7 @@ export function EnergyAnswers({
 }
 
 function Questions({ u, state, view, o }: EnergyPartProps & { u: EnergyUnitView }) {
-  const w = homeEnergySetupWords(o.locale);
+  const w = homeEnergySetupWords(o.locale, view.advice);
   const form = useEnergyUnitForm(state, u.unit, o);
   if (!form.fields.length) return null;
   if (!view.owner)
@@ -252,7 +270,7 @@ function Questions({ u, state, view, o }: EnergyPartProps & { u: EnergyUnitView 
 }
 
 function Readings({ u, state, place, view, o }: EnergyPartProps & { u: EnergyUnitView }) {
-  const w = homeEnergySetupWords(o.locale);
+  const w = homeEnergySetupWords(o.locale, view.advice);
   const [choosing, setChoosing] = useState(false);
   const commands = u.commands.filter((c) => c.here);
   return (
@@ -272,7 +290,7 @@ function Readings({ u, state, place, view, o }: EnergyPartProps & { u: EnergyUni
               </div>
             ))}
         </dl>
-        {view.owner && energyUnitUsed(u.unit) ? (
+        {view.owner && energyUnitUsed(u.unit) && !u.again ? (
           <button
             type="button"
             className={s.link}
@@ -282,7 +300,7 @@ function Readings({ u, state, place, view, o }: EnergyPartProps & { u: EnergyUni
             {w.equipment.other}
           </button>
         ) : null}
-        {choosing ? <Values u={u} place={place} state={state} o={o} /> : null}
+        {choosing ? <Values u={u} place={place} state={state} view={view} o={o} /> : null}
       </div>
       {commands.length ? (
         <div>
@@ -308,9 +326,10 @@ function Values({
   u,
   place,
   state,
+  view,
   o,
-}: Pick<EnergyPartProps, 'place' | 'state' | 'o'> & { u: EnergyUnitView }) {
-  const w = homeEnergySetupWords(o.locale);
+}: Pick<EnergyPartProps, 'place' | 'state' | 'view' | 'o'> & { u: EnergyUnitView }) {
+  const w = homeEnergySetupWords(o.locale, view.advice);
   const at = `values:${u.id}`;
   const options = useEnergyUnitOptions(place, u.id, true);
   if (options.failed) return <EnergySaid wrong>{options.failed}</EnergySaid>;

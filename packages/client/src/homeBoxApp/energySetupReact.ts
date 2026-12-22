@@ -29,6 +29,7 @@ import {
   energyCheckRows,
   energyNext,
   energyNowView,
+  energyOnlyAdvice,
   energySetupView,
   energyTestView,
   energyUnitTries,
@@ -47,6 +48,7 @@ import {
   energyUnitFromForm,
 } from './energySetupForm';
 import { homeAppQueryKey } from './reactBase';
+import { fillWords } from './words';
 
 /** The Home box the setup is read from, as each app's own Home context knows it. */
 export interface HomeEnergySetupPlace {
@@ -105,9 +107,12 @@ export function useHomeEnergyNow(place: HomeEnergySetupPlace) {
   const setup = useSetupRead(place, manages && read.data !== undefined).data ?? null;
   const now = read.data ?? null;
   const shown = energyCardShown(now, role);
+  // Until the setup is read nothing is promised: advice unless something says that Home really steers.
+  const advice = setup ? energyOnlyAdvice(setup) : undefined;
   return {
     now: shown ? now : null,
-    view: useMemo(() => (shown && now ? energyNowView(now, o) : null), [shown, now, o]),
+    view: useMemo(() => (shown && now ? energyNowView(now, o, advice) : null), [shown, now, o, advice]),
+    advice: advice ?? true,
     manages,
     owner: role === 'owner',
     /** Nobody set anything up yet. */
@@ -115,6 +120,53 @@ export function useHomeEnergyNow(place: HomeEnergySetupPlace) {
     next: setup && role ? energyNext(setup, role, o.locale) : null,
     failed: read.isError && !now ? homeAppErrorText(read.error, { locale: o.locale }) : null,
     again: () => void read.refetch(),
+  };
+}
+
+/**
+ * The owner switched a device off that Home couldn't see stop. It says nothing about the rest of the setup, so when
+ * somebody saved meanwhile it goes out again with their revision. A device that itself says it is on is refused.
+ */
+export function useEnergySwitchedOff(place: HomeEnergySetupPlace) {
+  const { app, connected, role, o } = place;
+  const qc = useQueryClient();
+  const change = useMutation({
+    mutationFn: async ({ device }: { device: string; name: string }) => {
+      if (!app) throw new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() });
+      const send = async (revision: number) => app.call('energy.setup.save', { revision, stopped: [device] });
+      const known = qc.getQueryData<EnergySetup>(SETUP_KEY) ?? (await app.call('energy.setup', {}));
+      try {
+        return await send(known.revision);
+      } catch (error) {
+        if (homeAppError(error)?.code !== 'expired') throw error;
+        return send((await app.call('energy.setup', {})).revision);
+      }
+    },
+    onSuccess: (answer) => qc.setQueryData(SETUP_KEY, answer),
+    onSettled: () => {
+      for (const call of ['energy.now', 'charger']) void qc.invalidateQueries(readsOf(call));
+    },
+  });
+  const { error, variables } = change;
+  const refused = error ? homeAppError(error) : null;
+  const still = refused?.code === 'invalid_input' && refused.paths.includes('stopped.0');
+  const w = homeEnergySetupWords(o.locale);
+  return {
+    may: role === 'owner' && connected,
+    busy: change.isPending ? (variables?.device ?? null) : null,
+    say: (stop: { device: string; name: string }) => {
+      if (!change.isPending) change.mutate(stop);
+    },
+    /** Why Home didn't take it, at the device it was about. */
+    problem:
+      error && variables
+        ? {
+            device: variables.device,
+            text: still
+              ? fillWords(w.now.switchedOff.stillOn, { name: variables.name })
+              : homeAppErrorText(error, { locale: o.locale }),
+          }
+        : null,
   };
 }
 
@@ -278,7 +330,7 @@ export function useEnergyLimitsForm(state: HomeEnergySetupState, setup: EnergySe
   const form = useForm(state, 'limits', base);
   return {
     ...form,
-    fields: energyLimitFields(battery, form.form, o.locale),
+    fields: energyLimitFields(battery, form.form, o.locale, energyOnlyAdvice(setup)),
     save: (done?: () => void) => {
       const read = energyLimitsFromForm(setup.limits, battery, form.form, o.locale);
       if (!read.ok) return form.setWrong(read);

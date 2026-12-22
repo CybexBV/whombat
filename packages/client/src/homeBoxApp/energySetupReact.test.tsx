@@ -17,6 +17,7 @@ import {
   useEnergyChargerOffer,
   useEnergyCheck,
   useEnergyLimitsForm,
+  useEnergySwitchedOff,
   useEnergyTest,
   useHomeEnergyNow,
   useHomeEnergySetup,
@@ -179,7 +180,7 @@ describe('looking and trying', () => {
   });
 
   it('never starts a try by looking, and says what came out of one', async () => {
-    const w0 = world({ story: 'changed', stepMs: 20 });
+    const w0 = world({ story: 'ignores', stepMs: 20 });
     const { result } = drawUnit(w0, FAKE_ENERGY_UNITS.charger);
     await waitFor(() => expect(w0.sent('energy.setup.test').length).toBeGreaterThan(0));
     expect(w0.sent('energy.setup.test').every((c) => c.input.start === undefined)).toBe(true);
@@ -201,6 +202,50 @@ describe('looking and trying', () => {
   });
 });
 
+describe('a device its owner switched off', () => {
+  const stop = { device: 'car-charger', name: 'Car charger' };
+  const draw = (w0: ReturnType<typeof world>) =>
+    renderHook(() => ({ now: useHomeEnergyNow(w0.place), off: useEnergySwitchedOff(w0.place) }), {
+      wrapper: w0.wrapper,
+    }).result;
+
+  it('sends it once, and the problem is gone', async () => {
+    const w0 = world({ story: 'notstopping' });
+    const result = draw(w0);
+    await waitFor(() => expect(result.current.now.view?.problems).toHaveLength(1));
+    act(() => result.current.off.say(stop));
+    await waitFor(() => expect(result.current.now.view?.problems).toEqual([]));
+    expect(w0.sent('energy.setup.save').map((c) => c.input)).toEqual([
+      { revision: 6, stopped: ['car-charger'] },
+    ]);
+  });
+
+  it('says so when the device itself is still on', async () => {
+    const w0 = world({ story: 'notstopping', stillOn: true });
+    const result = draw(w0);
+    await waitFor(() => expect(result.current.now.view?.problems).toHaveLength(1));
+    act(() => result.current.off.say(stop));
+    await waitFor(() =>
+      expect(result.current.off.problem).toEqual({
+        device: 'car-charger',
+        text: 'Car charger still says it is on.',
+      }),
+    );
+    expect(result.current.now.view?.problems).toHaveLength(1);
+  });
+
+  it('goes out again when somebody saved meanwhile, and is the owner’s alone', async () => {
+    const w0 = world({ story: 'notstopping', refuse: 'expired' });
+    const result = draw(w0);
+    await waitFor(() => expect(result.current.now.view?.problems).toHaveLength(1));
+    act(() => result.current.off.say(stop));
+    await waitFor(() => expect(result.current.now.view?.problems).toEqual([]));
+    expect(w0.sent('energy.setup.save').map((c) => c.input.revision)).toEqual([6, 7]);
+    const admin = world({ story: 'notstopping' }, { role: 'admin' });
+    expect(draw(admin).current.off.may).toBe(false);
+  });
+});
+
 describe('the card and the charger', () => {
   it('reads more often only while a device still has to confirm', () => {
     expect(energyNowReadEvery(undefined)).toBe(15_000);
@@ -217,7 +262,7 @@ describe('the card and the charger', () => {
 
   it('offers the setup under a charger Home doesn’t steer, to the owner alone', async () => {
     const blocked = { device: 'car-charger', blocked: 'not_linked' };
-    const w0 = world({ story: 'fresh' });
+    const w0 = world({ story: 'on' });
     const owner = renderHook(() => useEnergyChargerOffer(w0.place, blocked), { wrapper: w0.wrapper });
     await waitFor(() => expect(owner.result.current?.kind).toBe('set_up'));
     const w1 = world({ story: 'fresh' }, { role: 'admin' });

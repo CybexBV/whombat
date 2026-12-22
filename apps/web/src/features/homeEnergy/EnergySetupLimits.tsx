@@ -15,7 +15,7 @@ export function LimitsPart({
   o,
   form,
 }: EnergyPartProps & { form: ReturnType<typeof useEnergyLimitsForm> }) {
-  const w = homeEnergySetupWords(o.locale);
+  const w = homeEnergySetupWords(o.locale, view.advice);
   return (
     <section className={s.part}>
       <PartHead part="limits" title={w.steps.limits} lead={w.limits.lead} />

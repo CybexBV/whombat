@@ -70,6 +70,7 @@ export function energyUnitFields(
 ): EnergyField[] {
   const w = homeEnergySetupWords(locale);
   const s = w.settings;
+  const live = unit.steers === 'live';
   const can = (command: string) => unit.commands.some((c) => c.command === command && c.value !== null);
   switch (unit.role) {
     case 'solar':
@@ -125,7 +126,7 @@ export function energyUnitFields(
     }
     case 'hot_water':
       return [
-        number('heaterW', s.heaterW, 'W', 100, 100_000, unit.steers === 'live' ? s.shedSub : null),
+        number('heaterW', s.heaterW, 'W', 100, 100_000, live ? s.shedSub : null),
         choice(
           'thermostat',
           s.thermostat,
@@ -133,7 +134,7 @@ export function energyUnitFields(
             { value: 'sensor', label: s.thermostats.sensor },
             { value: 'own', label: s.thermostats.own },
           ],
-          form.thermostat === 'own' ? s.ownSub : null,
+          form.thermostat === 'own' ? (live ? s.ownSub : s.ownAdvice) : null,
         ),
         ...(form.thermostat === 'sensor' ? [number('targetC', s.targetC, '°C', 45, 65)] : []),
         ...(form.thermostat === 'own'
@@ -254,8 +255,13 @@ export function energyUnitFromForm(
 
 /* The home's limits ------------------------------------------------------------------------------------------------ */
 
-export function energyLimitFields(battery: boolean, form: EnergyForm, locale?: string | null): EnergyField[] {
-  const w = homeEnergySetupWords(locale);
+export function energyLimitFields(
+  battery: boolean,
+  form: EnergyForm,
+  locale?: string | null,
+  advice = false,
+): EnergyField[] {
+  const w = homeEnergySetupWords(locale, advice);
   const l = w.limits;
   return [
     choice('phases', l.phases, phaseChoices(w)),

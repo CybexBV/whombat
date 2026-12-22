@@ -9,7 +9,7 @@ import s from './HomeEnergySetup.module.css';
 
 export function FunctionsPart(props: EnergyPartProps) {
   const { view, o } = props;
-  const w = homeEnergySetupWords(o.locale);
+  const w = homeEnergySetupWords(o.locale, view.advice);
   return (
     <section className={s.part}>
       <PartHead part="functions" title={w.steps.functions} />
@@ -22,8 +22,8 @@ export function FunctionsPart(props: EnergyPartProps) {
   );
 }
 
-function Row({ f, state, o, go }: EnergyPartProps & { f: EnergyFunctionView }) {
-  const w = homeEnergySetupWords(o.locale);
+function Row({ f, state, view, o, go }: EnergyPartProps & { f: EnergyFunctionView }) {
+  const w = homeEnergySetupWords(o.locale, view.advice);
   const id = useId();
   const [all, setAll] = useState(false);
   const { function: name } = f;

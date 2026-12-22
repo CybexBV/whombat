@@ -19,6 +19,7 @@ import {
 } from '@whombat/client/home-box-app/fake';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import type { ReactNode } from 'react';
+import { Alert } from 'react-native';
 import { act } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../../data/BurrowProvider';
@@ -164,6 +165,23 @@ describe('the card', () => {
     expect(says(w.state.rehearsal)).toBe(true);
   });
 
+  it('sends the owner’s word that they switched it off only after they confirmed it', async () => {
+    const { until, press, saved, says } = await draw('notstopping stillOn', card);
+    const button = `${w.now.switchedOff.button}: Car charger`;
+    await until(() => says(w.now.switchedOff.button));
+    const asked = vi.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await press(button);
+    expect(saved()).toEqual([]);
+    const yes = asked.mock.calls[0]?.[2]?.at(-1);
+    await act(async () => yes?.onPress?.());
+    await until(() => says('Car charger still says it is on.'));
+    expect(saved()).toEqual([{ revision: 6, stopped: ['car-charger'] }]);
+    asked.mockRestore();
+    const other = await draw('notstopping', card, { as: 'admin' });
+    await other.until(() => other.says('Switch it off yourself'));
+    expect(other.says(w.now.switchedOff.button)).toBe(false);
+  });
+
   it('isn’t there for the household while it is off, nor on an older box', async () => {
     const off = await draw('fresh', card, { as: 'member' });
     await off.until(() => off.asked('energy.now') > 0);
@@ -184,7 +202,8 @@ describe('the setup', () => {
   it('leads a new home part by part', async () => {
     const { until, says, press, saved, has } = await draw('fresh', page);
     await until(() => says('1 / 4'));
-    expect(has('energy-does')).toBe(false);
+    expect(says(w.advice.later)).toBe(true);
+    expect(has('energy-next')).toBe(false);
     await press(`${w.equipment.use}: Smart meter`);
     await until(() => saved().length === 1);
     await until(() => says(w.equipment.readsTitle));
@@ -193,7 +212,8 @@ describe('the setup', () => {
       await until(() => says(`${step} / 4`));
     }
     await press(w.done);
-    await until(() => has('energy-does'));
+    await until(() => has('energy-next'));
+    expect(has('energy-does')).toBe(false);
     expect(says(' / 4')).toBe(false);
   });
 
@@ -209,7 +229,9 @@ describe('the setup', () => {
   it('says what is advice in a home Home doesn’t steer', async () => {
     const { until, has, switches, says } = await draw('rehearsal', page);
     await until(() => has('energy-advises'));
-    expect(says(w.glance.doesNothing)).toBe(true);
+    expect(has('energy-does')).toBe(false);
+    await until(() => says(w.now.would.car.active));
+    expect(says(w.advice.later)).toBe(true);
     expect(switches()).toContain(w.onAdvice);
     expect(switches()).not.toContain(w.on);
   });

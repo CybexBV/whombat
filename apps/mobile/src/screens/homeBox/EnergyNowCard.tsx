@@ -5,12 +5,13 @@
 import type { HomeTarget, HomeViewOptions } from '@whombat/client/home-box';
 import {
   type EnergyDoingRow,
+  fillWords,
   homeEnergySetupSpoken,
   homeEnergySetupWords,
 } from '@whombat/client/home-box-app';
-import { useHomeEnergyNow } from '@whombat/client/home-box-app/react';
+import { useEnergySwitchedOff, useHomeEnergyNow } from '@whombat/client/home-box-app/react';
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Alert, View } from 'react-native';
 import { useHomeBoxScope } from '../../homeBoxApp/here';
 import { useAppNavigation } from '../../navigation/appNavigation';
 import { Text } from '../../theme/Text';
@@ -47,7 +48,12 @@ export function EnergyNowCard({
   const { colors } = theme;
   const [all, setAll] = useState(false);
   const [charger, setCharger] = useState<ChargerOpen | null>(null);
-  const w = homeEnergySetupWords(o.locale);
+  const stopped = useEnergySwitchedOff(place);
+  // The words follow what goes on; before anything is set up they promise nothing.
+  const w = homeEnergySetupWords(
+    o.locale,
+    state.view?.onlyAdvice || (state.now?.state === 'off' && state.advice),
+  );
   if (!scope || !homeEnergySetupSpoken(place.version)) return null;
   if (state.failed)
     return (
@@ -77,6 +83,7 @@ export function EnergyNowCard({
         <View style={{ paddingHorizontal: SIDE, paddingBottom: SIDE, gap: 10 }}>
           <Text size={14.5} lh={1.5} color={colors.ink2}>
             {fresh ? w.intro : w.stateSub.off}
+            {fresh && state.advice ? ` ${w.advice.later}` : null}
           </Text>
           {owner ? (
             fresh ? (
@@ -114,9 +121,7 @@ export function EnergyNowCard({
       {view.problems.map((p) => (
         <View
           key={p.key}
-          accessibilityRole="alert"
           style={{
-            flexDirection: 'row',
             gap: 10,
             marginHorizontal: SIDE,
             marginBottom: 12,
@@ -125,10 +130,13 @@ export function EnergyNowCard({
             backgroundColor: tint(colors.warn, 0.09),
           }}
         >
-          <TriangleAlert size={17} color={colors.warnText} strokeWidth={1.75} />
-          <Text size={14} lh={1.45} style={{ flex: 1 }}>
-            {p.text}
-          </Text>
+          <View accessible accessibilityRole="alert" style={{ flexDirection: 'row', gap: 10 }}>
+            <TriangleAlert size={17} color={colors.warnText} strokeWidth={1.75} />
+            <Text size={14} lh={1.45} style={{ flex: 1 }}>
+              {p.text}
+            </Text>
+          </View>
+          {p.stop && stopped.may ? <SwitchedOff stop={p.stop} stopped={stopped} o={o} /> : null}
         </View>
       ))}
       {view.sub && view.problems.length === 0 ? (
@@ -238,6 +246,43 @@ export function EnergyNowCard({
       ) : null}
       <ChargerSheet place={chargers} opened={charger} back={back} onClose={() => setCharger(null)} />
     </HomeCard>
+  );
+}
+
+/** The owner's word that they switched it off themselves, asked once: Home then stops trying. */
+function SwitchedOff({
+  stop,
+  stopped,
+  o,
+}: {
+  stop: { device: string; name: string };
+  stopped: ReturnType<typeof useEnergySwitchedOff>;
+  o: HomeViewOptions;
+}) {
+  const w = homeEnergySetupWords(o.locale);
+  const { button, ask } = w.now.switchedOff;
+  return (
+    <>
+      <Button
+        variant="secondary"
+        wrap
+        label={button}
+        accessibilityLabel={`${button}: ${stop.name}`}
+        busy={stopped.busy === stop.device}
+        disabled={stopped.busy !== null}
+        onPress={() =>
+          Alert.alert(stop.name, fillWords(ask, { name: stop.name }), [
+            { text: w.cancel, style: 'cancel' },
+            { text: button, onPress: () => stopped.say(stop) },
+          ])
+        }
+      />
+      {stopped.problem?.device === stop.device ? (
+        <Text size={14} lh={1.45} accessibilityLiveRegion="polite">
+          {stopped.problem.text}
+        </Text>
+      ) : null}
+    </>
   );
 }
 
