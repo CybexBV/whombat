@@ -24,6 +24,7 @@ import { useTheme } from '../../theme/theme';
 import { CircleAlert, CircleCheck } from '../../ui/icons';
 import { LightsHero, type RoomActions, RoomGroups, useWholeHomeOff } from './dashboards/luminous';
 import { HomeAlarmHere } from './HomeAlarm';
+import { HomeSafetyHere } from './HomeSafety';
 import { HomeWorkflowsCardHere } from './HomeWorkflows';
 import { HouseholdCamerasHere } from './HouseholdCameras';
 import { HouseholdMediaHere } from './HouseholdMedia';
@@ -114,6 +115,7 @@ export function HouseholdHomeTab({
             </HouseholdCard>
           ) : null}
           <HouseholdCamerasHere o={base.o} />
+          <HomeSafetyHere o={base.o} onSetup={() => base.go({ kind: 'place', place: 'settings' })} />
           <HomeAlarmHere o={base.o} onSetup={() => base.go({ kind: 'place', place: 'settings' })} />
           <HouseholdMediaHere o={base.o} rooms={input?.rooms} />
           <HomeWorkflowsCardHere o={base.o} />
@@ -136,6 +138,7 @@ export function HouseholdHomeTab({
       ) : (
         // Keep the independent cards available even before rooms or plans exist.
         <>
+          <HomeSafetyHere o={base.o} onSetup={() => base.go({ kind: 'place', place: 'settings' })} />
           <HomeAlarmHere o={base.o} onSetup={() => base.go({ kind: 'place', place: 'settings' })} />
           <HouseholdCamerasHere o={base.o} />
           <HouseholdMediaHere o={base.o} rooms={input?.rooms} />

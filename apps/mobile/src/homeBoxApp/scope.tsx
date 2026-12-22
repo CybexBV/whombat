@@ -35,6 +35,7 @@ import { PhonePlacesControl } from '../homePresence/PhonePlacesControl';
 import { useI18n } from '../i18n';
 import { HomeWidgetBridge } from '../live/HomeWidgetBridge';
 import { HomeHeldReviewHere } from '../screens/homeBox/HeldReviewSheet';
+import { HomeSafetyFrame } from '../screens/homeBox/HomeSafety';
 import { HomeAppSensorsHere } from './appSensorsHere';
 import type { HomeDevice } from './device';
 import { useHomeDevice } from './device';
@@ -229,7 +230,7 @@ function Here({
       )}
       <QueryClientProvider client={held.queryClient}>
         {device.demo ? null : <HomeAppChannel here={value} />}
-        {children}
+        <HomeSafetyFrame here={value}>{children}</HomeSafetyFrame>
         <HomeMoveAiDoneHere here={value} />
         {/* Home's review of a control it held (Home API 2.46), on whichever Home page it was tapped. */}
         <HomeHeldReviewHere here={value} />

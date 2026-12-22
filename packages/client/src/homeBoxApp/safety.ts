@@ -105,7 +105,7 @@ export interface HomeSafetySensorView {
 }
 
 export interface HomeSafetyView {
-  /** Going off now, real ones first, newest first. */
+  /** Going off now: real ones first, water after what people must get away from, newest first. */
   warnings: readonly HomeSafetyWarning[];
   /** “3 detectors watch your home”: only those Home hears from. */
   quiet: string;
@@ -220,7 +220,13 @@ export function homeSafetyView(
   const byId = new Map(s.sensors.map((x) => [x.id, x]));
   const going = s.alarms.filter((a) => a.endedAt === null);
   const warnings = [...going]
-    .sort((a, b) => Number(a.test) - Number(b.test) || Date.parse(b.startedAt) - Date.parse(a.startedAt))
+    .sort(
+      (a, b) =>
+        Number(a.test) - Number(b.test) ||
+        // Water costs a floor; the others cost lives, so they stand first.
+        Number(a.kind === 'water') - Number(b.kind === 'water') ||
+        Date.parse(b.startedAt) - Date.parse(a.startedAt),
+    )
     .map((a) => warningView(a, byId.get(a.sensor), person, o));
   const sensors = s.sensors.map((x) => sensorView(x, s.alarms, o));
   const working = s.sensors.filter((x) => x.state === 'ok' || x.state === 'active').length;

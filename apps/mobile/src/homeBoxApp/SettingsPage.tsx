@@ -10,6 +10,7 @@ import {
   homeRemoteHelpApi,
   homeRemoteHelpSpoken,
   homeRoleView,
+  homeSafetySpoken,
   householdSpoken,
 } from '@whombat/client/home-box-app';
 import { HOSTED_APP_RP_ID } from '@whombat/protocol/session';
@@ -39,6 +40,7 @@ import { HomeCameraAccessPart } from './CameraAccessPart';
 import { useHomeDevice } from './device';
 import { HomeAlarmSetupPart } from './HomeAlarmSetupPart';
 import { HomeConnectorDirectory } from './HomeConnectorDirectory';
+import { HomeSafetySetupPart } from './HomeSafetySetupPart';
 import { type HomeBoxHere, useHomeBoxScope } from './here';
 import { HomeMoveSettingsRow } from './moveOutside';
 import { HomeNotifyPart } from './NotifyPart';
@@ -172,10 +174,16 @@ export function HomeBoxSettingsPage({
       ) : null,
     connectors: <HomeConnectorDirectory addHomeDevice={addHomeDevice} here={here} back={back ?? w.title} />,
     security:
-      owner && homeCamerasSpoken(version) ? (
+      (owner && homeCamerasSpoken(version)) || (setup && homeSafetySpoken(version)) ? (
         <>
-          <HomeCameraAccessPart here={here} />
-          <HomeAlarmSetupPart here={here} scroll={scroll} />
+          {/* The detectors first: they work for every home, before any alarm does. */}
+          {setup && homeSafetySpoken(version) ? <HomeSafetySetupPart here={here} /> : null}
+          {owner && homeCamerasSpoken(version) ? (
+            <>
+              <HomeCameraAccessPart here={here} />
+              <HomeAlarmSetupPart here={here} scroll={scroll} />
+            </>
+          ) : null}
         </>
       ) : null,
     control:
