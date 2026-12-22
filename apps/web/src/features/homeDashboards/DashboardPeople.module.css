@@ -701,3 +701,10 @@ button.setting:enabled {
     margin-top: 4px;
   }
 }
+
+/* On a phone or a touch screen a finger has 44px everywhere: the control itself, or the room around one that keeps its look. */
+@media (max-width: 720px), (pointer: coarse) {
+  .slider input {
+    min-height: 44px;
+  }
+}

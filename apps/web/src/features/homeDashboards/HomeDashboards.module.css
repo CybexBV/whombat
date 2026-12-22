@@ -356,7 +356,7 @@
   padding: 3px 6px;
   background: color-mix(in srgb, var(--chart2) 17%, var(--sf));
   color: color-mix(in srgb, var(--chart2), var(--ink) 55%);
-  font: 500 0.6875rem var(--font-mono);
+  font: 500 0.75rem var(--font-mono);
 }
 
 .body > :where(*) {
@@ -386,7 +386,7 @@
 
 .label {
   color: var(--mut);
-  font: 500 0.65625rem var(--font-mono);
+  font: 500 0.75rem var(--font-mono);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -691,6 +691,32 @@ a.lr:hover {
 
 .dev .val {
   margin-left: 0;
+}
+
+/* A card too narrow for a name, its value and a slider on one line (two columns on a tablet, a third of a wide page): the
+   slider goes under them, as on a phone. */
+.card:has(> .dev > .slot > .slider) {
+  container: sliders / inline-size;
+}
+
+@container sliders (max-width: 440px) {
+  .dev > .slot:has(> .slider) {
+    flex-basis: 100%;
+    order: 5;
+  }
+
+  .dev > .slot > .slider {
+    width: 100%;
+  }
+}
+
+/* Minus and plus take a line of their own where the name and “Set to” (“Ingesteld op”) fill the first. */
+.dev:has(> .stepper) .tx {
+  min-width: min-content;
+}
+
+.dev > .stepper {
+  margin-left: auto;
 }
 
 .roomPreview {
@@ -1171,6 +1197,55 @@ a.lr:hover {
   }
 }
 
+/* On a phone or a touch screen a finger has 44px everywhere: the control itself, or the room around one that keeps its look. */
+@media (max-width: 720px), (pointer: coarse) {
+  .toggle::before {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
+  }
+
+  .name,
+  .acts .btn,
+  .btn,
+  .btnSm,
+  .back,
+  .mode,
+  .scene {
+    min-height: 44px;
+  }
+
+  .acts .btn {
+    min-width: 44px;
+  }
+
+  .btnIcon,
+  .btnSm.btnIcon {
+    width: 44px;
+  }
+
+  .tab {
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .choices button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .slider {
+    height: 44px;
+  }
+
+  .udb button,
+  .stepper button {
+    width: 44px;
+    height: 44px;
+  }
+}
+
 .widgetGrid {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
@@ -1297,6 +1372,12 @@ button.customise {
   color: var(--brand);
   font: 570 0.875rem / 1.4 var(--font-sans);
   padding: 6px 0;
+}
+@media (max-width: 720px), (pointer: coarse) {
+  button.customise {
+    min-height: 44px;
+    margin-block: -7px;
+  }
 }
 .customise:hover {
   text-decoration: underline;
