@@ -1,0 +1,92 @@
+/* A wall with many lights: the line that folds what is off, and its smaller tiles. */
+.rest {
+  display: grid;
+  gap: 0;
+  margin-bottom: 30px;
+}
+
+.alone {
+  margin-top: 24px;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 72px;
+  padding: 14px 28px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+  color: var(--ink);
+  font: 600 1.25rem / 1.35 var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+}
+
+.line:hover {
+  background: var(--sel);
+}
+
+.line:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 3px;
+}
+
+.chevron {
+  flex: none;
+  color: var(--mut);
+}
+
+.up {
+  transform: rotate(180deg);
+}
+
+/* Many at once: the same words and button, without the large picture and the room around them. */
+.small {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
+  gap: 14px;
+  margin: 14px 0 0;
+}
+
+.small > section {
+  min-height: 0;
+  padding: 18px 20px 20px;
+}
+
+.small > section > :first-child {
+  display: none;
+}
+
+.small h2 {
+  font-size: 1.1rem;
+}
+
+.small strong {
+  font-size: 1.5rem;
+  line-height: 1.35;
+}
+
+.small p {
+  margin-bottom: 14px;
+  font-size: 1rem;
+}
+
+@media (max-width: 720px) {
+  .line {
+    padding: 14px 18px;
+    font-size: 1.1rem;
+  }
+
+  .small {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 145px), 1fr));
+    gap: 10px;
+  }
+
+  .small > section {
+    padding: 14px;
+  }
+}
