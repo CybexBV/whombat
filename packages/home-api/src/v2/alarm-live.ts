@@ -9,7 +9,7 @@
  *   release's own block is a step like the others (`release`): no input here opens it.
  * - **One way back.** `alarm.operation` takes a live alarm back to `shadow` or `off`, once it is disarmed.
  * - **Proof.** A partition may ask more than the session to disarm: a passkey touch, or on a shared device the person's
- *   own code. The Home box checks both itself.
+ *   own code. A code stands in for the touch on the home network only. The Home box checks both itself.
  */
 import { z } from 'zod';
 import { DeviceId, Name, Timestamp, ValueId } from '../common.js';

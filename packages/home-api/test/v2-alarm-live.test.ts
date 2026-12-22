@@ -235,6 +235,16 @@ describe('Home API 2.59: the alarm for real, and safety sensors', () => {
     }
   });
 
+  it('releases a lock or gate on a shared device with a code, which an older app can’t send', () => {
+    const proof = { by: 'code', person: 'hp_aaaaaaaaaaaaaaaa', code: '481516' };
+    for (const call of ['alarm.access.release', 'alarm.access.secure'] as const) {
+      const plain = { revision: 3, access: 'front_lock' };
+      expect(readCall('home_box', call, { ...plain, proof }, 59, 60), call).toMatchObject({ ok: true });
+      expect(readCall('home_box', call, { ...plain, proof }, 58, 60), call).toMatchObject({ ok: false });
+      expect(readCall('home_box', call, plain, 58, 60), call).toMatchObject({ ok: true });
+    }
+  });
+
   it('tells the owner of a live alarm that something it was checked with changed', () => {
     const live = AlarmStatusOutput.parse(HERON_LIVE_STATUS);
     if (live.status !== 'alarm' || !live.gaps) throw new Error('no live alarm');

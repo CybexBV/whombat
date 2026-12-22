@@ -412,7 +412,15 @@ export const AlarmPartitionInput = z.strictObject({
 export type AlarmPartitionInput = z.infer<typeof AlarmPartitionInput>;
 
 /** Release or secure one lock or gate. */
-export const AlarmAccessInput = z.strictObject({ revision: AlarmRevision, access: AlarmItemId });
+export const AlarmAccessInput = z.strictObject({
+  revision: AlarmRevision,
+  access: AlarmItemId,
+  /**
+   * From 2.59: to release on a shared device, the person's own code (`mine.shared`); refused with `code_needed` without
+   * it. Securing needs none.
+   */
+  proof: AlarmProof.optional(),
+});
 export type AlarmAccessInput = z.infer<typeof AlarmAccessInput>;
 
 /**

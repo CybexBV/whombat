@@ -85,7 +85,8 @@ reads again before the person asks again. Nothing is retried by itself.
 
 - `alarm.arm` names the partition, the mode and the zones to bypass.
 - `alarm.disarm`, `alarm.acknowledge` and `alarm.reset` name the partition.
-- `alarm.access.release` and `alarm.access.secure` name the lock or gate.
+- `alarm.access.release` and `alarm.access.secure` name the lock or gate; from 2.59 a release on a shared device carries
+  the person's code.
 
 Arming, disarming, acknowledging and resetting answer `done` when they change the alarm's own state. Releasing and
 securing never answer `done`: when every check passes, Home records it and answers `withheld`, and nothing moves.
@@ -211,8 +212,9 @@ the home network can write to: no zone may watch it, and a setup that does is re
 
 **What disarming needs, leaving a zone out needs.** `alarm.arm` with a `bypass` takes the disarm grant, the home network
 unless the partition has `remoteDisarm`, and what the partition's `proof` says: the touch for disarming that partition, or
-on a shared device the person's own code. A code never replaces a touch on anyone's own phone. On a shared device
-acknowledging and resetting take the code too.
+on a shared device the person's own code. A code never replaces a touch on anyone's own phone, nor on a shared device
+that asks from outside the home network: there the partition's `proof` says `passkey` too. On a shared device
+acknowledging, resetting and releasing a lock or gate take the code too; securing one never does.
 
 **Only a person switches it off.** `afterTrigger: 'disarm'` from an older setup is read as `rearm`. A zone that keeps
 setting the alarm off is left out for the rest of the armed period only when a person may leave it out too.

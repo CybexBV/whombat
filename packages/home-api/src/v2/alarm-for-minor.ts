@@ -68,7 +68,11 @@ export function alarmPartAt(call: string, input: unknown): string | null {
     if (input.unconfirmed !== undefined) return 'unconfirmed';
     if (input.proof !== undefined) return 'proof';
   }
-  if (/^alarm\.(disarm|acknowledge|reset)$/.test(call) && isObject(input) && input.proof !== undefined)
+  if (
+    /^alarm\.(disarm|acknowledge|reset|access\.(release|secure))$/.test(call) &&
+    isObject(input) &&
+    input.proof !== undefined
+  )
     return 'proof';
   if (call === 'notify.settings.set' && isObject(input)) {
     if (input.alarm !== undefined) return 'alarm';

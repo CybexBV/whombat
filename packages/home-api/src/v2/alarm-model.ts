@@ -241,7 +241,8 @@ export const AlarmPartitionSetup = z
     remoteDisarm: z.boolean(),
     /**
      * From 2.59: when disarming also takes a passkey touch: never (`session`, the default), away from the home network
-     * (`away`), or every time (`always`). A shared device (`shared`) always takes the person's own code instead.
+     * (`away`), or every time (`always`). On the home network a shared device (`shared`) takes the person's own code
+     * instead. From elsewhere it takes the touch where this asks one, as anyone's own phone, and else the code.
      */
     disarmProof: z.enum(['session', 'away', 'always']).optional(),
     /** From 2.59: panic from the app: not offered (the default), without a sound, or with the sirens. */
