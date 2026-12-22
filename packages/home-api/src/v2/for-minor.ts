@@ -63,6 +63,8 @@ import { HISTORY_POINTS_MAX } from '../calls.js';
 import { MAKERS_BEFORE_2_8, UNITS_BEFORE_2_8 } from '../common.js';
 import type { HomeApiVersion } from '../version.js';
 import { withoutAccess } from './access-for-minor.js';
+import { withoutAlarmParts } from './alarm-for-minor.js';
+import { HOME_ALARM_LIVE_MINOR } from './alarm-model.js';
 import { HOME_ASSISTANT_CHOICE_MINOR } from './assistant-choice.js';
 import { HOME_BUILD_CANCEL_MINOR, HOME_CLIENT_CHECK_MINOR } from './builder.js';
 import { HOME_BUTTONS_MINOR } from './button-steps.js';
@@ -139,6 +141,8 @@ import { withoutCameraSources } from './workshop-cameras.js';
 
 const CHANGED_212 = new Set<string>(CHANGED_WHAT_2_12);
 const CHANGED_213 = new Set<string>(CHANGED_WHAT_2_13);
+/** What 2.59 brought: an older reader takes a `changed` only with topics it knows. */
+const CHANGED_259: ReadonlySet<string> = new Set(['alarm', 'safety']);
 /** Dashboards, the AI move and rule checks all came with 2.14. */
 const HOME_2_14_MINOR = Math.min(HOME_DASHBOARDS_MINOR, HOME_MOVE_AI_MINOR, HOME_RULE_CHECKS_MINOR);
 /** The whole list, a page's lights with their level and the “All off” chip, and decide's outcomes came with 2.16. */
@@ -1112,6 +1116,7 @@ export function answerForMinor<N extends HomeCallName>(
       given = connectorsBeforeSources(given as HomeCallOutput<'connectors'>) as HomeCallOutput<N>;
   }
   if (minor < HOME_ACCESS_MINOR) given = withoutAccess(call, given);
+  if (minor < HOME_ALARM_LIVE_MINOR) given = withoutAlarmParts(call, given);
   if (call === 'energy.prices')
     return energyPricesForMinor(given as HomeCallOutput<'energy.prices'>, minor) as HomeCallOutput<N>;
   if (call === 'targets')
@@ -1322,6 +1327,11 @@ export function liveForMinor(message: HomeLiveMessage, minor: number): HomeLiveM
     // Such an app reads a gate as a contact among the devices: that is what changed for it.
     const what = [...new Set(message.what.map((w) => (w === 'access' ? ('devices' as const) : w)))];
     message = { ...message, what };
+  }
+  if (minor < HOME_ALARM_LIVE_MINOR && message.kind === 'changed') {
+    const what = message.what.filter((w) => !CHANGED_259.has(w));
+    if (!what.length) return null;
+    if (what.length !== message.what.length) message = { ...message, what };
   }
   if (minor < HOME_LIGHTING_MINOR) message = liveWithoutLightingParts(message);
   if (minor < HOME_INCIDENT_ALERTS_MINOR) message = liveWithoutIncidentParts(message);

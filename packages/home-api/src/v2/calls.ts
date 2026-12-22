@@ -75,6 +75,7 @@ import { HomeApiVersion } from '../version.js';
 import { HomeWidgetRef, HomeWidgetView } from '../widgets.js';
 import { ACCESS_CALL_SPECS } from './access.js';
 import { ALARM_CALL_SPECS } from './alarm.js';
+import { ALARM_LIVE_CALL_SPECS } from './alarm-live.js';
 import { AppSensorsInput, AppSensorsOutput, HOME_APP_SENSORS_MINOR } from './app-sensors.js';
 import { HOME_PASSKEY_RP_IDS, PasskeyRegistration } from './app-session.js';
 import { ASSISTANT_CHOICE_CALL_SPECS } from './assistant-choice.js';
@@ -371,6 +372,7 @@ import {
   RulesWorkshopOutput,
   rulesWorkshopNeed,
 } from './rules-workshop.js';
+import { SAFETY_CALL_SPECS } from './safety.js';
 import {
   HOME_TARGETS_MINOR,
   SharedTargetsInput,
@@ -1368,6 +1370,10 @@ const callsFrom231 = {
   ...WORKFLOW_CALL_SPECS,
   /** From 2.34, the local alarm, disconnected (`alarm.ts`): each person's own grants; the setup the owner's at home. */
   ...ALARM_CALL_SPECS,
+  /** 2.59. The alarm for real: its steps, going live, codes, panic and its log. */
+  ...ALARM_LIVE_CALL_SPECS,
+  /** 2.59. Safety sensors: smoke, heat, carbon monoxide, gas and water, warned about at any time. */
+  ...SAFETY_CALL_SPECS,
   /** From 2.35: media and displays, online accounts and the maintenance review (`media.ts`, `online-services.ts`, …). */
   ...MEDIA_CALL_SPECS,
   ...ONLINE_CALL_SPECS,

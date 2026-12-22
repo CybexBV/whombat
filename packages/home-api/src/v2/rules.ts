@@ -68,6 +68,8 @@ import {
 import { ControlValue, LastSet, RequestId, SetBy, ValueRange, ValueWord } from '../control.js';
 import type { HomeApiVersion } from '../version.js';
 import { RULE_ACCESS_STEP, ruleDoUses255 } from './access-steps.js';
+import { HOME_ALARM_LIVE_MINOR } from './alarm-model.js';
+import { RULE_ALARM_IF, RULE_ALARM_STEP, RULE_ALARM_WHEN, ruleUsesAlarm } from './alarm-steps.js';
 import {
   HOME_BUTTONS_MINOR,
   RULE_ROOM_OFF_STEP,
@@ -272,6 +274,8 @@ export const RuleWhen = z.discriminatedUnion('on', [
   RuleAlertAnswerWhen,
   /* From 2.54: a push on any button Home knows (`button-steps.ts`). */
   RuleButtonWhen,
+  /* From 2.59: the alarm came into one of these phases (`alarm-steps.ts`). Reading only. */
+  z.strictObject(RULE_ALARM_WHEN),
 ]);
 export type RuleWhen = z.infer<typeof RuleWhen>;
 
@@ -301,6 +305,8 @@ const RuleIfOne = z.discriminatedUnion('if', [
   /* From 2.8: home mode (optionally checking guests) and opt-in presence. */
   z.strictObject({ if: z.literal('mode'), is: PlaceModeList, guests: z.boolean().optional() }),
   z.strictObject({ if: z.literal('presence'), who: RulePresenceWho, is: PresenceReport }),
+  /* From 2.59. */
+  z.strictObject(RULE_ALARM_IF),
 ]);
 
 /** What must hold when it acts: a value passes its test, the time is between two, the sun is up or down, (from 2.8) the home's mode or someone's presence; or any of a few. */
@@ -357,6 +363,8 @@ export const RuleDo = z.discriminatedUnion('do', [
   z.strictObject(RULE_ROOM_OFF_STEP),
   /* From 2.55: close or lock a gate, garage door or lock, or open a gate the owner allowed it to (`access-steps.ts`). */
   z.strictObject(RULE_ACCESS_STEP),
+  /* From 2.59: arm a partition in a mode its setup lets routines arm. There is no step that disarms. */
+  z.strictObject(RULE_ALARM_STEP),
 ]);
 export type RuleDo = z.infer<typeof RuleDo>;
 
@@ -475,6 +483,7 @@ function stepsUse255(body: Extract<RuleBody, { kind: 'steps' }>): boolean {
 /** The lowest Home API 2 minor that understands every trigger, condition and step in `body`. */
 export function ruleBodyMinMinor(body: RuleBody): number {
   if (body.kind !== 'steps') return HOME_RULES_MINOR;
+  if (ruleUsesAlarm(body)) return HOME_ALARM_LIVE_MINOR;
   if (stepsUse255(body)) return HOME_ACCESS_MINOR;
   if (stepsUse254(body)) return HOME_BUTTONS_MINOR;
   if (

@@ -12,6 +12,8 @@ import { Lang } from '../common.js';
 import { HomeCallNameText } from '../envelope.js';
 import { HomeApiVersion } from '../version.js';
 import { accessPartAt } from './access-for-minor.js';
+import { alarmPartAt } from './alarm-for-minor.js';
+import { HOME_ALARM_LIVE_MINOR } from './alarm-model.js';
 import { HOME_BUILD_REFERENCE_MINOR } from './build-reference.js';
 import { HOME_BUTTONS_MINOR } from './button-steps.js';
 import { buttonPartAt } from './buttons-for-minor.js';
@@ -215,6 +217,10 @@ export function readCall(
     if (at !== null) return { ok: false, error: { code: 'invalid_input', paths: [at.slice(0, 120)] } };
   }
   // Below 2.35 nobody saw a rule's media step, so none may come in.
+  if (agreedMinor < HOME_ALARM_LIVE_MINOR) {
+    const at = alarmPartAt(call, parsed.data);
+    if (at !== null) return { ok: false, error: { code: 'invalid_input', paths: [at] } };
+  }
   if (agreedMinor < HOME_MEDIA_MINOR) {
     const at = mediaPartAt(parsed.data);
     if (at !== null) return { ok: false, error: { code: 'invalid_input', paths: [at.slice(0, 120)] } };

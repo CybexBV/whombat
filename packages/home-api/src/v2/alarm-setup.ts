@@ -30,9 +30,11 @@ import {
   ALARM_LATCH_KINDS,
   ALARM_PARTITIONS_MAX,
   ALARM_SIRENS_MAX,
+  ALARM_SOUNDERS_MAX,
   AlarmDigest,
   AlarmItemId,
   AlarmOperation,
+  AlarmRuns,
   AlarmSetup,
   AlarmSetupRevision,
 } from './alarm-model.js';
@@ -52,7 +54,7 @@ export const ALARM_SETUP_CONFIRM_SECONDS = 300;
 
 const unique = <T>(all: readonly T[]) => new Set(all).size === all.length;
 const ids = (max: number) => z.array(AlarmItemId).max(max).refine(unique, 'each once');
-const OUTPUTS_MAX = ALARM_SIRENS_MAX + ALARM_ACCESS_MAX;
+const OUTPUTS_MAX = ALARM_SIRENS_MAX + ALARM_ACCESS_MAX + ALARM_SOUNDERS_MAX;
 
 const refused = <W extends z.ZodType>(why: W) =>
   z.strictObject({ status: z.literal('refused'), why, revision: AlarmSetupRevision });
@@ -80,7 +82,7 @@ export const AlarmSetupOutput = z.discriminatedUnion('status', [
       /** Null before there is one, after a removal, and while the saved one can't be read (`alarm` says `fault`). */
       setup: AlarmSetup.nullable(),
       digest: AlarmDigest.nullable(),
-      operation: AlarmOperation,
+      operation: AlarmRuns,
       savedAt: Timestamp.nullable(),
       undo: AlarmUndo.nullable(),
     })
@@ -135,6 +137,9 @@ export const ALARM_SETUP_ISSUES = [
   'unknown_channel',
   'not_on_box',
   'no_disarm',
+  /* From 2.59: a door that is no lock or gate of this home; a shared device or duress contact nobody has. */
+  'not_a_door',
+  'no_way',
 ] as const;
 export const AlarmSetupIssueCode = z.enum(ALARM_SETUP_ISSUES);
 export type AlarmSetupIssueCode = z.infer<typeof AlarmSetupIssueCode>;
@@ -144,7 +149,7 @@ export const AlarmSetupPath = z
   .string()
   .max(96)
   .regex(
-    /^(?:|revision|(?:partitions|zones|sirens|access|grants)(?:\[\d{1,2}\])?(?:\.[A-Za-z_]{1,32}(?:\[\d{1,2}\])?){0,3})$/,
+    /^(?:|revision|(?:partitions|zones|sirens|access|grants|doors|sounders|shared|duressTo)(?:\[\d{1,2}\])?(?:\.[A-Za-z_]{1,32}(?:\[\d{1,2}\])?){0,3})$/,
   );
 export type AlarmSetupPath = z.infer<typeof AlarmSetupPath>;
 
@@ -156,7 +161,7 @@ export const AlarmSetupNote = z.strictObject({ path: AlarmSetupPath, code: z.lit
 export type AlarmSetupNote = z.infer<typeof AlarmSetupNote>;
 
 export const AlarmOwnedOutput = z.strictObject({
-  kind: z.enum(['siren', 'access']),
+  kind: z.enum(['siren', 'access', 'sounder']),
   id: AlarmItemId,
   valueId: ValueId,
 });

@@ -20,6 +20,7 @@ import {
 } from '../examples.js';
 import { ACCESS_EXAMPLES } from './access-examples.js';
 import { ALARM_CALL_EXAMPLES, ALARM_REFUSED } from './alarm-examples.js';
+import { ALARM_LIVE_CALL_EXAMPLES } from './alarm-live-examples.js';
 import { APP_SENSOR_CALL_EXAMPLES, APP_SENSOR_REFUSED } from './app-sensors-examples.js';
 import { ASSISTANT_CHOICE_CALL_EXAMPLES, ASSISTANT_CHOICE_REFUSED } from './assistant-choice-examples.js';
 import { ASSISTANT_HOST_CALL_EXAMPLES, ASSISTANT_HOST_REFUSED } from './assistant-host-examples.js';
@@ -80,6 +81,7 @@ import { RULE_CHECK_CALL_EXAMPLES, RULE_CHECK_ERRORS, RULE_CHECK_REFUSED } from 
 import { RULE_CALL_EXAMPLES, RULE_LIVE_EXAMPLES, RULE_REFUSED } from './rules-examples.js';
 import { RULES_HELPERS_CALL_EXAMPLES, RULES_HELPERS_REFUSED } from './rules-helpers-examples.js';
 import { WORKSHOP_CALL_EXAMPLES, WORKSHOP_REFUSED } from './rules-workshop-examples.js';
+import { SAFETY_CALL_EXAMPLES } from './safety-examples.js';
 import {
   CONNECTIONS_SETUP_EXAMPLES,
   EVENTS_SETUP_EXAMPLES,
@@ -103,6 +105,7 @@ export {
   HERON_NEXT_SETUP,
   HERON_SETUP,
 } from './alarm-examples.js';
+export * from './alarm-live-examples.js';
 export * from './app-inbox-examples.js';
 export {
   APP_SENSOR_CALL_EXAMPLES,
@@ -367,6 +370,7 @@ export {
   WORKSHOP_IDS,
   WORKSHOP_REFUSED,
 } from './rules-workshop-examples.js';
+export * from './safety-examples.js';
 export * from './target-examples.js';
 export { VOICE_LIVE, VOICE_STATES } from './voice-examples.js';
 export {
@@ -830,6 +834,8 @@ export const CALL_EXAMPLES = {
   ...LIGHTING_CALL_EXAMPLES,
   ...WORKFLOW_CALL_EXAMPLES,
   ...ALARM_CALL_EXAMPLES,
+  ...ALARM_LIVE_CALL_EXAMPLES,
+  ...SAFETY_CALL_EXAMPLES,
   ...MEDIA_CALL_EXAMPLES,
   ...FLOW_CALL_EXAMPLES,
   ...EQUIPMENT_CALL_EXAMPLES,

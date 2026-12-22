@@ -304,6 +304,12 @@ export {
  * that a reading and a device are right, and `energy.now` says what Home does now and why. Below 2.56 the five calls are
  * unknown; the car charger's card and the energy manager's rule keep working as before.
  *
+ * 2.59 lets the local alarm run for real once its steps are done (`alarm-live.ts`: `alarm.checks`, `alarm.evidence`,
+ * `alarm.live`), adds personal codes, passkey proof, panic and its log (`alarm.codes`, `alarm.proof`, `alarm.panic`,
+ * `alarm.log`), sensor quality, sounds and the home's own locks and gates in its setup, an alarm trigger, condition and
+ * arming step for routines, and safety sensors that warn at any time (`safety.ts`). Below 2.59 a rehearsing alarm reads
+ * as before; a live one, or a setup that uses any of this, is `unsupported_version` in every alarm call.
+ *
  * 2.60 lets the owner set up in the app what an operator used to place on the box: cameras, players and screens, an MQTT
  * broker and ESPHome nodes (`connections.setup`), weather from the home's own sensors or an area forecast, with a solar
  * forecast worked out on the box (`weather.setup`), and calendars, webhooks, MQTT messages and presence inputs for

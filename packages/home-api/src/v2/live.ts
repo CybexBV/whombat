@@ -76,13 +76,19 @@ export const CHANGED_WHAT_2_13 = [
   'decisions',
   'diagnostics',
 ] as const;
-export const CHANGED_WHAT = [
+export const CHANGED_WHAT_2_14 = [
   ...CHANGED_WHAT_2_13,
   // 2.14. Dashboards, to the sessions that may see the one that changed; the AI move, to owners and admins.
   'dashboards',
   'move_ai',
   // 2.55. A gate, garage door or lock moved, was set up, or someone's right changed: read `access`.
   'access',
+] as const;
+export const CHANGED_WHAT = [
+  ...CHANGED_WHAT_2_14,
+  // 2.59. The alarm (a phase, a latch, a door, the setup: read `alarm`) and the safety sensors (read `safety`).
+  'alarm',
+  'safety',
 ] as const;
 const ChangedWhat = z.enum(CHANGED_WHAT);
 

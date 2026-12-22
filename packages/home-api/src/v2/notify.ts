@@ -170,6 +170,12 @@ export const NotifySettings = z.object({
   link: z.boolean(),
   /** From 2.30: their quiet hours, or null for none. Absent from an older Home box, and below 2.30. */
   quiet: NotifyQuietHours.nullable().optional(),
+  /**
+   * From 2.59: alerts from the home's alarm, and warnings from its safety sensors. Both on unless the person turns them
+   * off, both through quiet hours, and always sent as urgent, whatever `urgent` says.
+   */
+  alarm: z.boolean().optional(),
+  safety: z.boolean().optional(),
 });
 export type NotifySettings = z.infer<typeof NotifySettings>;
 
@@ -184,6 +190,9 @@ export const NotifySettingsSetInput = z
     urgent: z.boolean().optional(),
     /** From 2.30: set (or with null clear) their quiet hours. Refused below 2.30 (`readCall`). */
     quiet: NotifyQuietHours.nullable().optional(),
+    /** From 2.59. Refused below it (`readCall`). */
+    alarm: z.boolean().optional(),
+    safety: z.boolean().optional(),
   })
   .refine(
     (v) =>
@@ -194,7 +203,9 @@ export const NotifySettingsSetInput = z
           v.boxProblems !== undefined ||
           v.doors !== undefined ||
           v.urgent !== undefined ||
-          v.quiet !== undefined,
+          v.quiet !== undefined ||
+          v.alarm !== undefined ||
+          v.safety !== undefined,
     'set one device preview or one or more personal settings',
   );
 export type NotifySettingsSetInput = z.infer<typeof NotifySettingsSetInput>;
