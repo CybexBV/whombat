@@ -364,7 +364,8 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   problems, problems with the Home box, urgent ones right away). The phone turns them on by itself where it is allowed
   to notify; a browser only when you switch it on. An owner can still get security alerts after a Link subscription ends.
   Turning Link off on the Home box stops all phone messages. Tapping
-  one opens the automation, the device or Settings it is about. Join requests, remote help and Link Backup
+  one opens the automation, the device or Settings it is about. From Home API 2.59 **Test this phone** (or this browser)
+  sends one message there and nowhere else; only the person can say whether it rang. Join requests, remote help and Link Backup
   warnings go only to registered owners with box alerts on. Open the box to read the details.
 - Remote help (from Home 2.7, the owner's, in the Home box's Settings): as on a Whombat, the owner lets the Whombat
   Team in for an hour, a day or a week, to Look or to Look and fix, and confirms with their passkey (or in a dialog
@@ -546,14 +547,17 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   From Home API 2.59 the setup has **Steps to a real alarm**: eight steps, one at a time. The review and this version of
   Home have no button, so the alarm still only rehearses: never say or suggest that it protects the home. It uses the
   home's own locks and gates, which it checks but never moves. A person sets their own six to eight digit code on their
-  own phone, for a shared tablet; never ask for a code or repeat one. **Panic** is held for two seconds, and in a rehearsal
-  it warns nobody. An automation can turn the alarm on in a mode the owner opened in the setup, never off, and never from
-  who is home. The assistant never turns the alarm on or off, or uses panic.
+  own phone, for a shared tablet; never ask for a code or repeat one. There is no **Panic** button while the alarm only
+  rehearses, as it would warn nobody; the setup says so. An automation can turn the alarm on in a mode the owner opened
+  in the setup, never off, and never from who is home. The assistant never turns the alarm on or off, or uses panic.
 - **Safety** (Home API 2.59) sends a message when a smoke, heat, carbon monoxide, gas or water detector goes off, also
   without an alarm and in quiet hours. Owners and admins choose the detectors, who is warned and test each one in
   Settings → Security → **Safety**. A test sends its message only to who asked, unless the detector keeps going for two
   minutes. **I know** stops the repeats and nothing else. A detector under Needs a look isn't watching or soon won't be:
-  check its battery. Messages need the box's own Link and a phone set up for them. Home replaces no certified detector.
+  check its battery. “Others on your network could fake or block this warning” means that detector works without
+  protection; it can still be used beside certified ones. Where an automation already warns for a detector, the page names
+  it: the person switches that off themselves. Messages need the box's own Link and a phone set up for them. Home
+  replaces no certified detector.
   When someone says a detector goes off now, first say what to do: with smoke, gas or carbon monoxide everyone goes
   outside and calls the emergency number there. Never say that it is a false alarm. The assistant can't silence or test one.
 - On Home, open **Players and screens** to see what the player can do. If a press gets no answer, check the
@@ -703,7 +707,7 @@ and its AI provider receives it. Only the preview goes there. Never ask for a pa
   over anyway from the automation's page.
 - “I get no messages from the Home box” → its own Link is off (Settings says so; the owner turns it on), the phone or
   browser is off in Phone messages, the kind of message is switched off there, or the phone's own settings block
-  Whombat Home's notifications (Open settings).
+  Whombat Home's notifications (Open settings). From Home API 2.59, try **Test this phone** there.
 - “I get the home's alerts twice” or “in the Whombat app” → the Whombat app's old entry in Phone messages still gets
   them. Once an alert arrives in Whombat Home, remove only the entry that shows Whombat app and this phone's name. It
   takes away no way in.

@@ -1130,21 +1130,34 @@ reads and calls in `safetyReact.ts`, words in `i18n/messages/homeSafety.ts`. A d
 every page of the home (web `HomeSafety.tsx` in `HomeBoxShell.tsx`; phone `HomeSafetyFrame` in `scope.tsx`, drawn by each
 `Screen` as its strip), room first, then what to do. It stays while the session or the detector is lost. The card on Home
 counts only detectors Home hears from. The setup (`HomeSafetySetup.tsx`, `HomeSafetySetupPart.tsx`) is an owner's or
-admin's. No view says a message arrived: it says how many people one was sent to.
+admin's; it marks a detector others on the network could fake, which can still be chosen, and names an automation that
+already warns for one, with a link and nothing more. No view says a message arrived: it says how many people one was sent
+to.
 
 **The alarm** gets the parts a live one needs, in `homeBoxApp/alarmLive.ts` and `alarmLiveReact.ts` (words
 `homeAlarmLive.ts`), while the release keeps it rehearsing. `HomeAlarmAccess.more` gates all of it on 2.59, so an older Home
 box looks as before. The card (`HomeAlarmLive.tsx` in both apps) counts down from Home's own clock, keeps a live disarm in
 reach on an old answer, asks for a passkey's touch or, on a shared device, a person and their code
-(`useHomeAlarmActing`), and has panic (held for two seconds), own codes and the log. A code goes from its field into one
+(`useHomeAlarmActing`), and has own codes and the log. Panic (held for two seconds) is there only on a live alarm: in a
+rehearsal it would warn nobody, which the setup explains. A code goes from its field into one
 call and is never in a request, a cache or an error. A shared device's log leaves a duress code out. The tag is green only
 with a fresh answer, a phone that can be reached and no pause. The steps (`HomeAlarmSteps.tsx`,
 `HomeAlarmStepsPart.tsx`) open in place of the setup and are the only way to `alarm.live`; the review and the release have no
-button. The setup's new parts are in `alarmSetupMore.ts` (`HomeAlarmSetupMore.tsx`, `HomeAlarmSetupPartMore.tsx`).
+button. While the release is shut (`gaps` on the card, `release` on the page) neither asks to turn the alarm on: they say
+that it can't be yet and show the steps. A passkey's touch (`homeAlarmTouch`) is asked only when the challenge is the one
+the app makes itself (`alarmProofText` with `HomeAppApi.proofSession`: the box's and the app's own keys, this session's
+nonce and the person), for this partition or setup at the revision the call then names. The zone picker reads
+`alarm.sensors`, which says how far Home trusts each sensor and why some can't be chosen; an older Home box keeps the list
+of devices. The setup's new parts are in `alarmSetupMore.ts` (`HomeAlarmSetupMore.tsx`, `HomeAlarmSetupPartMore.tsx`).
 Automations may start on the alarm, look at it and turn it on (`homeBox/alarmRules.ts`, `HomeRuleEditorAlarm.tsx`), never
 off and never from who is home. The made-up alarm (`fakeAlarm.ts`, `fakeAlarmLive.ts`) can't become live; its `forScreens`
-only draws a live one for the visual checks and tests. On Android an urgent push of a home sounds on the channel
-`home.alarm`, with the alarm's sound, each time it is repeated.
+only draws a live one for the visual checks and tests. On Android only the alarm's and
+the detectors' own push (`security` and urgent, as `homeGuardPush` says) sounds on the channel `home.alarm`, with the
+alarm's sound, each time it is repeated; a routine's urgent message goes to `home.alerts`. An iPhone has no sound of its
+own for it. A tap asks `notify.alert.open` whose alert it is: the alarm's and a detector's open their card on Home
+(`homeAlertPlace`), any other `security` message Settings. **Test this phone** (`homeBoxApp/notifyTest.ts`, in
+`HomeNotifyParts.tsx` and `NotifyPart.tsx`) sends one message to the phone or browser that asks; it says “Sent” and asks
+whether it rang, and that it arrived only once a push with that `ref` came in or was tapped.
 
 From Home API 2.54 an automation may start on any button Home knows and switch a room off
 ([HOM-325](../decisions/home.md)), for owners and admins. The form's `button` start and `room_off` step are in
