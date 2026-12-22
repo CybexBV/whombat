@@ -45,11 +45,13 @@ function slotsOf(body: Steps): Slot[] | null {
   };
   for (const when of [...body.when, ...(body.until ? [body.until.when] : [])])
     if (when.on === 'value') use(when.value, 'read');
+    // A button is on one wall: nothing in another room is that button.
+    else if (when.on === 'button') return null;
   body.onlyIf.forEach(ifs);
   for (const step of [...body.do, ...(body.until?.do ?? [])]) {
     if (step.do === 'set') use(`${step.device}.${step.control}`, 'write');
-    // A scene keeps its own room's values and a player its own room: neither is the routine's to move.
-    else if (step.do === 'scene' || step.do === 'media') return null;
+    // A scene keeps its own room's values, a player and a room-off step their own room: none is the routine's to move.
+    else if (step.do === 'scene' || step.do === 'media' || step.do === 'room_off') return null;
   }
   return [...slots.values()];
 }

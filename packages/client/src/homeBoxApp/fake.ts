@@ -47,6 +47,7 @@ import {
   WAYS,
 } from '@whombat/home-api/v2/examples';
 import { createFakeHomeBox, type FakeHomeBox } from '../homeBox/fake';
+import { createFakeButtons, type FakeButtons } from '../homeBox/fakeButtons';
 import { createFakeCharger, type FakeChargerSetup } from '../homeBox/fakeCharger';
 import { createFakeDashboardHousehold } from '../homeBox/fakeDashboardHousehold';
 import { createFakeHomeDashboards, FAKE_EXTRA_LIGHTS } from '../homeBox/fakeDashboards';
@@ -180,6 +181,10 @@ export interface FakeHomeAppOptions {
   prices?: FakePricePreset;
   /** The car charger's story (Home API 2.52, `../homeBox/fakeCharger`): a car waiting for tonight's cheap hours. */
   charger?: FakeChargerSetup;
+  /** A keypad, a remote and two plugs in the study (Home API 2.54, `../homeBox/fakeButtons`); none by default. */
+  buttons?: boolean;
+  /** How long until the study's remote is heard while someone looks for a button; null: it is never pushed. */
+  buttonHeardMs?: number | null;
   /** Health scenario override; omitted keeps the default Linden Lane fixture unchanged. */
   health?: FakeHomeHealthOption;
   /**
@@ -240,6 +245,8 @@ export interface FakeHomeApp {
   readonly home: FakeHomeBox;
   /** Its automations and scenes (Home API 2.1), to make Home Assistant stop answering in a test. */
   readonly rules: FakeHomeRules;
+  /** Its buttons (Home API 2.54), to push one in a test. */
+  readonly buttons: FakeButtons;
   /** The move from Home Assistant (Home API 2.4). */
   readonly migration: FakeMigration;
   /** The living room's pilot story, when one was asked for. */
@@ -338,6 +345,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     now,
     owner: PEOPLE.mara.name,
     empty: options.empty,
+    ...(options.buttons && { buttons: true }),
     ...(many && { extraLights: FAKE_EXTRA_LIGHTS }),
   });
   const boxMinor = options.minor ?? (options.wholeDashboards ? 14 : HOME_API.minor);
@@ -666,6 +674,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     resetMaintenance: () => media.resetImport(),
     now,
     home: home.homeState,
+    buttons: () => buttons,
     owner: PEOPLE.mara.name,
     emit,
     minor: reportedApi.minor,
@@ -681,6 +690,19 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       if (!answer.ok) throw { error: answer.error };
       return answer.output as never;
     },
+  });
+  const buttons: FakeButtons = createFakeButtons({
+    now,
+    home: home.homeState,
+    minor: reportedApi.minor,
+    emit,
+    rules: () =>
+      rules.rows().flatMap((r) => {
+        const body = rules.workshop.get(r.rule)?.body;
+        return body ? [{ rule: r.rule, body }] : [];
+      }),
+    pressed: (button, press) => rules.pressed(button, press),
+    ...(options.buttonHeardMs !== undefined && { heardMs: options.buttonHeardMs }),
   });
   const media = createDemoMedia({
     seedMediaScenes: options.seedMediaScenes ?? false,
@@ -1414,6 +1436,11 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         if (!out.ok) refuse(out.error);
         return (out as { output: unknown }).output as HomeCallOutput<N>;
       }
+      const pushed = buttons.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
+        person: youPerson,
+        role: role(),
+      });
+      if (pushed) return pushed.ok ? (pushed.output as HomeCallOutput<N>) : refuse(pushed.error);
       const healthy = health.answer(call, (parsed.data ?? {}) as Record<string, unknown>);
       if (healthy) return (await healthy) as HomeCallOutput<N>;
       const charged = charger.answer(call, (parsed.data ?? {}) as Record<string, unknown>);
@@ -1570,6 +1597,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     linked,
     home,
     rules,
+    buttons,
     migration,
     roomPilot,
     household,

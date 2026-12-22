@@ -27,6 +27,8 @@
  * action and maybe the room it expects the player in, each kept exactly. Only a Home box at 2.35 is offered one, and it
  * acts only with an owner's or admin's grant, given on the automation's page.
  * From 2.40 a scene may hold player steps (`media`, `mediaScene.ts`), which its form keeps exactly, so no edit drops one.
+ * From 2.54 a rule may start on a push on any button (`button`, `buttons.ts`) and a step may switch a room off
+ * (`room_off`). A button or room the Home box doesn't list any more stays in the form as it is and is a problem.
  */
 import {
   type ControlValue,
@@ -38,6 +40,8 @@ import {
 } from '@whombat/home-api';
 import {
   alertAnswerProblems,
+  ButtonPress,
+  type ButtonRef,
   CLOCK_DAY_END,
   CLOCK_DAY_START,
   EVENT_DEVICE,
@@ -74,6 +78,7 @@ import {
   setOptionProblems,
   type ValueTest,
 } from '@whombat/home-api/v2';
+import { type HomeButtonChoices, type HomePressForm, homeButtonsSpoken, homeSamePress } from './buttons';
 import {
   type HomeLightOptions,
   homeFadeBounds,
@@ -182,6 +187,10 @@ export interface HomeEditorChoices {
   more?: Readonly<Record<HomeEditorUse, readonly HomeEditorRoom[]>>;
   /** From 2.35, for the automation editor: the media players a step may name, as Home lists them to the person. */
   media?: HomeMediaChoices | null;
+  /** From 2.54, for owners and admins: the home's buttons by room; null while they are read or can't be. */
+  buttons?: HomeButtonChoices | null;
+  /** From 2.54: every room, for a step that switches one off, also a room without devices. */
+  allRooms?: readonly { id: string; name: string }[];
 }
 
 /** Where a value is picked: a start reads it, a condition reads it, a step sets it. */
@@ -377,7 +386,9 @@ export type HomeWhenForm =
   | { on: 'mode'; to: HomePlaceMode }
   | { on: 'presence'; who: HomePresenceWho; change: 'arrives' | 'leaves'; place?: string; first?: true }
   /** From 2.30: an answer to one of the rule's own alerts, by the alert's key and the answer's id. */
-  | { on: 'alert_answer'; incident: string | null; action: string | null };
+  | { on: 'alert_answer'; incident: string | null; action: string | null }
+  /** From 2.54: a push on a button. `replies` is kept from a rule brought in with it; no editor sets it. */
+  | { on: 'button'; button: ButtonRef | null; press: HomePressForm | null; replies?: true };
 
 /** From 2.30: one of an alert's own answers besides “acknowledge”, and the least role that may give it. */
 export interface HomeIncidentActionForm {
@@ -447,7 +458,15 @@ export type HomeDoForm =
       incident?: HomeIncidentForm | null;
     }
   /** From 2.35: one action on a local media player or display. */
-  | HomeMediaStepForm;
+  | HomeMediaStepForm
+  /** From 2.54: a room's lights off, and with `lights_and_devices` the devices let go off with it. */
+  | HomeRoomOffForm;
+
+export interface HomeRoomOffForm {
+  do: 'room_off';
+  room: string | null;
+  what: 'lights' | 'lights_and_devices';
+}
 
 export interface HomeRuleForm {
   name: string;
@@ -463,6 +482,7 @@ export interface HomeRuleForm {
 /** The kinds each part offers, in the order the editors show them. */
 export const HOME_WHEN_KINDS = [
   'value',
+  'button',
   'time',
   'sun',
   'every',
@@ -489,6 +509,7 @@ export const HOME_IF_ONE_KINDS = [
 export const HOME_DO_KINDS = [
   'set',
   'scene',
+  'room_off',
   'wait',
   'notify',
   'mode',
@@ -501,6 +522,8 @@ const KINDS_28: ReadonlySet<string> = new Set(['mode', 'presence', 'notify']);
 const KINDS_230: ReadonlySet<string> = new Set(['alert_answer']);
 /** The kind that came with 2.35: a step on a local media player or display. */
 const KINDS_235: ReadonlySet<string> = new Set(['media']);
+/** The kinds that came with 2.54: a start on a button, and a step that switches a room off. */
+const KINDS_254: ReadonlySet<string> = new Set(['button', 'room_off']);
 
 /** Whether a Home box speaking this minor of Home API 2 takes the 2.8 kinds. */
 export function homeRulesPeopleSpoken(minor: number | null | undefined): boolean {
@@ -517,7 +540,8 @@ export function homeIncidentAlertsSpoken(minor: number | null | undefined): bool
 
 /**
  * The kinds the editors offer for a Home box at this minor: 2.1's, from 2.8 the mode, presence and messages, from 2.30
- * a start on an answer to one of the rule's alerts, and from 2.35 a step on a media player or display.
+ * a start on an answer to one of the rule's alerts, from 2.35 a step on a media player or display, and from 2.54 a start
+ * on a button and a step that switches a room off.
  */
 export function homeRuleKinds(minor: number | null | undefined) {
   const keep = <K extends string>(kinds: readonly K[]): K[] =>
@@ -525,7 +549,8 @@ export function homeRuleKinds(minor: number | null | undefined) {
       (k) =>
         (homeRulesPeopleSpoken(minor) || !KINDS_28.has(k)) &&
         (homeIncidentAlertsSpoken(minor) || !KINDS_230.has(k)) &&
-        (homeMediaSpoken(minor) || !KINDS_235.has(k)),
+        (homeMediaSpoken(minor) || !KINDS_235.has(k)) &&
+        (homeButtonsSpoken(minor) || !KINDS_254.has(k)),
     );
   return {
     when: keep(HOME_WHEN_KINDS),
@@ -587,6 +612,8 @@ export function homeBlankWhen(kind: HomeWhenForm['on'], form?: HomeRuleForm | nu
         action: first ? INCIDENT_ACKNOWLEDGE : null,
       };
     }
+    case 'button':
+      return { on: 'button', button: null, press: null };
   }
 }
 
@@ -624,6 +651,8 @@ export function homeBlankDo(kind: HomeDoForm['do']): HomeDoForm {
       return { do: 'notify', everyone: true, people: [], title: '', says: '', urgent: false };
     case 'media':
       return homeBlankMediaStep();
+    case 'room_off':
+      return { do: 'room_off', room: null, what: 'lights' };
   }
 }
 
@@ -667,6 +696,13 @@ function whenForm(w: RuleWhen): HomeWhenForm {
       return { ...w };
     case 'alert_answer':
       return { on: 'alert_answer', incident: w.incident, action: w.action };
+    case 'button':
+      return {
+        on: 'button',
+        button: { ...w.button },
+        press: { ...w.press },
+        ...(w.replies ? { replies: true as const } : {}),
+      };
   }
 }
 
@@ -734,6 +770,8 @@ function doForm(d: RuleDo): HomeDoForm {
     case 'media':
       // The player, the action and the room it expects, exactly as the rule has them (2.35).
       return homeMediaStepFormOf(d);
+    case 'room_off':
+      return { do: 'room_off', room: d.room, what: d.what };
   }
 }
 
@@ -806,6 +844,12 @@ export type HomeFormWhy =
   | 'below_floor'
   | 'floor_not_here'
   | 'newer_home'
+  /* From 2.54: a start on a button, and a step that switches a room off. */
+  | 'pick_button'
+  | 'pick_press'
+  | 'scene_number'
+  | 'same_press'
+  | 'pick_room'
   /* From 2.35: a step on a media player or display. */
   | HomeMediaWhy;
 
@@ -849,6 +893,10 @@ function mediaInput(
 /** Whether the Home box is known to be older than 2.32, so it would refuse a season, a whole day, a fade or a floor. */
 const olderThanLighting = (ctx: FormContext) =>
   ctx.minor !== undefined && ctx.minor !== null && !homeLightingSpoken(ctx.minor);
+
+/** Whether the Home box is known to be older than 2.54, so it would refuse a button or a room-off step. */
+const olderThanButtons = (ctx: FormContext) =>
+  ctx.minor !== undefined && ctx.minor !== null && !homeButtonsSpoken(ctx.minor);
 
 function testInput(
   test: HomeTestForm | null,
@@ -959,7 +1007,41 @@ function whenInput(
         return null;
       }
       return { on: 'alert_answer', incident: w.incident, action: w.action };
+    case 'button':
+      return buttonInput(w, at, problems, ctx);
   }
+}
+
+/**
+ * A start on a button as the Home box takes it, the button, the press and `replies` as the form has them. A button the
+ * Home box doesn't list is a problem; without a list, or for a press the button doesn't mention, the Home box decides.
+ */
+function buttonInput(
+  w: Extract<HomeWhenForm, { on: 'button' }>,
+  at: string,
+  problems: HomeFormProblem[],
+  ctx: FormContext,
+): RuleWhen | null {
+  if (olderThanButtons(ctx)) {
+    problems.push({ at, why: 'newer_home' });
+    return null;
+  }
+  const buttons = ctx.choices?.buttons ?? null;
+  if (!w.button || (buttons && !buttons.of(w.button))) {
+    problems.push({ at, why: 'pick_button' });
+    return null;
+  }
+  const press = w.press ? ButtonPress.safeParse(w.press) : null;
+  if (!press?.success) {
+    problems.push({ at, why: w.press?.is === 'scene' ? 'scene_number' : 'pick_press' });
+    return null;
+  }
+  return {
+    on: 'button',
+    button: { ...w.button },
+    press: press.data,
+    ...(w.replies ? { replies: true as const } : {}),
+  };
 }
 
 /** Whom presence watches: anyone, everyone, or a person the Home box has. */
@@ -1210,6 +1292,18 @@ function doInput(d: HomeDoForm, at: string, problems: HomeFormProblem[], ctx: Fo
     }
     case 'media':
       return mediaInput(d, at, problems, ctx);
+    case 'room_off': {
+      if (olderThanButtons(ctx)) {
+        problems.push({ at, why: 'newer_home' });
+        return null;
+      }
+      const rooms = choices?.allRooms;
+      if (!d.room || (rooms && !rooms.some((r) => r.id === d.room))) {
+        problems.push({ at, why: 'pick_room' });
+        return null;
+      }
+      return { do: 'room_off', room: d.room, what: d.what };
+    }
   }
 }
 
@@ -1310,6 +1404,7 @@ export function homeRuleInput(
     const one = whenInput(w, `when.${n}`, problems, ctx);
     return one ? [one] : [];
   });
+  for (const n of homeSamePress(form.when)) problems.push({ at: `when.${n}`, why: 'same_press' });
   const onlyIf = form.onlyIf.flatMap((i, n) => {
     const one = ifInput(i, `onlyIf.${n}`, problems, ctx);
     return one ? [one] : [];

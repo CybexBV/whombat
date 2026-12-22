@@ -79,6 +79,7 @@ export type DashRunGlyph =
   | 'mode'
   | 'people'
   | 'alert'
+  | 'button'
   | 'program';
 
 export interface DashRunRow {
@@ -123,6 +124,8 @@ function runGlyph(run: NonNullable<RuleRow['lastRun']>): DashRunGlyph {
       return 'people';
     case 'alert_answer':
       return 'alert';
+    case 'button':
+      return 'button';
   }
 }
 

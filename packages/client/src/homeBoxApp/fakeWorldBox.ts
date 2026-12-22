@@ -59,6 +59,7 @@ import {
   type SecureConnection,
 } from '@whombat/secure-channel';
 import { createFakeHomeBox } from '../homeBox/fake';
+import { createFakeButtons, type FakeButtons } from '../homeBox/fakeButtons';
 import { createFakeCharger } from '../homeBox/fakeCharger';
 import { createFakeHomeDashboards } from '../homeBox/fakeDashboards';
 import { createFakeHomeEnergy } from '../homeBox/fakeEnergy';
@@ -298,6 +299,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     resetMaintenance: () => media.resetImport(),
     now,
     home: made.homeState,
+    buttons: () => buttons,
     owner: home.people.find((p) => p.role === 'owner')?.name ?? 'Owner',
     emit: (message) => live(() => true, message),
     person: (id) => home.people.find((p) => p.person === id)?.name ?? null,
@@ -314,6 +316,18 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     },
   });
 
+  const buttons: FakeButtons = createFakeButtons({
+    now,
+    home: made.homeState,
+    minor: HOME_API.minor,
+    emit: (message) => live(() => true, message),
+    rules: () =>
+      rules.rows().flatMap((r) => {
+        const body = rules.workshop.get(r.rule)?.body;
+        return body ? [{ rule: r.rule, body }] : [];
+      }),
+    pressed: (button, press) => rules.pressed(button, press),
+  });
   const media = createDemoMedia({
     now: () => now().toISOString(),
     role: (id) => home.people.find((p) => p.person === id)?.role,
@@ -1114,6 +1128,8 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         if (sorted) return sorted;
         const ruled = rules.answer(call, input, { ...person, minor });
         if (ruled) return ruled;
+        const pushed = buttons.answer(call, input, { person: person.person, role: person.role });
+        if (pushed) return pushed;
         const charged = charger.answer(call, input);
         if (charged?.ok && call === 'charger.set') live(() => true, { kind: 'changed', what: ['devices'] });
         if (charged) return charged;

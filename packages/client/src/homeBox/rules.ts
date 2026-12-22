@@ -249,6 +249,14 @@ function whyOfWhen(
       if (when.event === 'sunset') return { event: off > 0 ? w.run.afterSunset(n) : w.run.beforeSunset(n) };
       return { event: off > 0 ? w.run.afterSunrise(n) : w.run.beforeSunrise(n) };
     }
+    case 'button': {
+      // By its device's name, with the key's own where the device has several.
+      const id = when.button.value;
+      const key = names.value(id);
+      const device = names.device(deviceOfValue(id)) ?? key?.device ?? null;
+      const button = key && device && key.name !== device ? `${device} · ${key.name}` : (device ?? key?.name);
+      return { event: button ? fill(w.run.atButton, { button }) : w.run.atSomeButton };
+    }
     case 'mode':
     case 'presence':
       return null;
@@ -632,6 +640,10 @@ export function homeRuleProblemNote(
       const name = row.takesOver.find((c) => c.entity === problem.entity)?.name ?? problem.entity;
       return fill(w.counterpart[problem.why], { name });
     }
+    case 'room_gone':
+      return w.roomGone;
+    case 'button_gone':
+      return w.buttonGone;
     case 'person_gone':
       return null;
   }

@@ -24,10 +24,11 @@ import {
   type SceneRow,
   type ValueTest,
 } from '@whombat/home-api/v2';
+import { homePressText } from '../homeBox/buttons';
 import { formatHomeStateWord } from '../homeBox/format';
 import { homeSetOptionsText, homeTimeIfWords } from '../homeBox/lightSteps';
 import { type HomeMediaNames, homeMediaStepText, NO_MEDIA_NAMES } from '../homeBox/mediaSteps';
-import { homeWeekdays } from '../homeBox/ruleEditor';
+import { homeRuleEditorWords, homeWeekdays } from '../homeBox/ruleEditor';
 import type { HomeViewOptions } from '../homeBox/when';
 import { homeMoveFill as fill, homeMoveWords } from './homeMove';
 import { homeModesWords } from './modes';
@@ -48,6 +49,8 @@ export interface HomeMoveEffectNames {
   automation?(entity: string): string | null;
   /** The media players' names, where the page read them. */
   media?: HomeMediaNames;
+  /** A room by name, for a step that switches it off. */
+  room?(id: string): string | null;
 }
 
 /** Nothing known: every line names the operator's ids. */
@@ -60,15 +63,18 @@ export const NO_MOVE_EFFECT_NAMES: HomeMoveEffectNames = {
 
 /** The names from the lists a page read: devices with their values, scenes, people and media players. */
 export function homeMoveEffectNames(lists: {
-  devices?: readonly Pick<DeviceRow, 'id' | 'name' | 'main' | 'more'>[];
+  devices?: readonly (Pick<DeviceRow, 'id' | 'name' | 'main' | 'more'> &
+    Partial<Pick<DeviceRow, 'room' | 'roomName'>>)[];
   scenes?: readonly Pick<SceneRow, 'scene' | 'name'>[];
   people?: readonly Pick<PersonRow, 'person' | 'name'>[];
   media?: HomeMediaNames;
 }): HomeMoveEffectNames {
   const devices = new Map<string, string>();
+  const rooms = new Map<string, string>();
   const values = new Map<string, { name: string; device: string | null; unit: Unit | null }>();
   for (const d of lists.devices ?? []) {
     devices.set(d.id, d.name);
+    if (d.room && d.roomName) rooms.set(d.room, d.roomName);
     for (const v of [d.main, ...(d.more ?? [])]) {
       if (!v) continue;
       values.set(v.id, {
@@ -85,6 +91,7 @@ export function homeMoveEffectNames(lists: {
     value: (id) => values.get(id) ?? null,
     scene: (id) => scenes.get(id) ?? null,
     person: (id) => people.get(id) ?? null,
+    room: (id) => rooms.get(id) ?? null,
     ...(lists.media ? { media: lists.media } : {}),
   };
 }
@@ -264,6 +271,14 @@ function ruleWords(names: HomeMoveEffectNames, o: HomeViewOptions, body: RuleBod
         const answer = alert.answers.get(x.action);
         return answer ? fill(w.answers, { answer, title: alert.title }) : w.anAnswer;
       }
+      case 'button': {
+        // Which key exactly: a KNX value may listen to several addresses, and each is a button of its own.
+        const button = x.button.address
+          ? `${value(x.button.value)} (${x.button.address})`
+          : value(x.button.value);
+        const how = homePressText(x.press, homeRuleEditorWords(o.locale));
+        return fill(x.replies ? w.buttonReplies : w.button, { button, how });
+      }
     }
   };
   const cond = (x: RuleIf): string => {
@@ -317,6 +332,10 @@ function ruleWords(names: HomeMoveEffectNames, o: HomeViewOptions, body: RuleBod
       }
       case 'scene':
         return fill(w.scene, { name: names.scene(x.scene) ?? x.scene });
+      case 'room_off':
+        return fill(x.what === 'lights' ? w.roomLights : w.roomDevices, {
+          room: names.room?.(x.room) ?? x.room,
+        });
       case 'wait':
         return fill(w.wait, { time: time(x.seconds) });
       case 'mode':

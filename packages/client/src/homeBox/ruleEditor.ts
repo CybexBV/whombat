@@ -27,6 +27,7 @@ import {
   homeRuleChoices,
 } from './ruleWorkshopChoices';
 
+export * from './buttons';
 export * from './lightSteps';
 export * from './mediaSteps';
 export * from './ruleForm';
@@ -230,6 +231,7 @@ export function homeDraftRefusal(
       if (error.what === 'rule') return r.rule;
       if (error.what === 'draft') return r.draft;
       if (error.what === 'person') return r.person;
+      if (error.what === 'room') return r.room;
       return r.other;
     case 'not_controllable':
       return fill(r.readOnly, { value: named(error.value) });

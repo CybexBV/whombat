@@ -5,7 +5,8 @@
  * help (2.7) makes its card read again; phone messages (2.8) read the person's devices and settings again; a room's
  * targets, light results and decisions (2.13) read the room again; media players (2.35) are read again when devices,
  * rooms or the person change, and an automation's media review when rules, scenes, devices or rooms do; the car
- * charger (2.52) is read again when its state, the household's choice or the pause changes; a skipped
+ * charger (2.52) is read again when its state, the household's choice or the pause changes; the buttons (2.54) when
+ * devices, rooms or automations do, and what goes off with a room when devices or rooms do; a skipped
  * message or a new session reads everything again.
  */
 import type { QueryClient } from '@tanstack/query-core';
@@ -228,6 +229,10 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
         // person may ask follows their role. A review follows the steps, the players' rooms and identities.
         if (part === 'devices' || part === 'rooms' || part === 'you' || part === 'settings')
           readAgain(qc, 'media');
+        // Buttons (2.54): their names and what they start; and what goes off with a room.
+        if (part === 'devices' || part === 'rooms' || part === 'rules' || part === 'you')
+          readAgain(qc, 'buttons');
+        if (part === 'devices' || part === 'rooms' || part === 'you') readAgain(qc, 'rooms.off');
         if (part === 'rules' || part === 'scenes' || part === 'devices' || part === 'rooms')
           readAgain(qc, 'media.review');
       }

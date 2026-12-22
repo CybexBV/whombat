@@ -7,6 +7,7 @@
  */
 import { formatLocaleList, formatLocaleOf } from '@whombat/core/i18n';
 import {
+  ButtonPress,
   CLOCK_DAY_END,
   type DryRun,
   HOME_RULES_WORKSHOP_MINOR,
@@ -41,11 +42,18 @@ import {
   type WorkshopTemplate,
   workshopRouteAllowed,
 } from '@whombat/home-api/v2';
+import { homePressText } from '../homeBox/buttons';
 import { formatHomeNumber, formatHomeReading, formatHomeStateWord } from '../homeBox/format';
 import { homeCapital, homeLightingSpoken, homeSetOptionsText, homeTimeIfWords } from '../homeBox/lightSteps';
 import { type HomeMediaNames, homeMediaStepText, NO_MEDIA_NAMES } from '../homeBox/mediaSteps';
 import { homeRuleEditorWords, homeWeekdays } from '../homeBox/ruleEditor';
-import type { HomeEditorChoices, HomeEditorRoom, HomeEditorValue, HomeWeekday } from '../homeBox/ruleForm';
+import type {
+  HomeEditorChoices,
+  HomeEditorRoom,
+  HomeEditorValue,
+  HomeWeekday,
+  HomeWhenForm,
+} from '../homeBox/ruleForm';
 import { type HomeRuleNames, homeRunTime, NO_RULE_NAMES } from '../homeBox/rules';
 import { homeClock, homeDayKey } from '../homeBox/when';
 import { fillWords } from './words';
@@ -275,7 +283,32 @@ export function homeWorkshopWhenText(when: RuleWhen, c: HomeWorkshopContext = {}
       const answer = alert.answers.get(when.action);
       return answer ? fillWords(w.answers, { answer, title: alert.title }) : w.anAnswer;
     }
+    case 'button':
+      return fillWords(w.button, buttonText(when, c));
   }
+}
+
+/** A start's button and how it is used, by the names the editor read, else the device's. */
+function buttonText(
+  when: Pick<Extract<RuleWhen, { on: 'button' }>, 'button' | 'press'>,
+  c: HomeWorkshopContext,
+): { button: string; how: string } {
+  const row = c.choices?.buttons?.of(when.button) ?? null;
+  const named = row?.name ?? valueText(when.button.value, c);
+  const general = homeWorkshopWords(c.locale).describe;
+  return {
+    button: named === general.aValue ? general.aButton : named,
+    how: homePressText(when.press, homeRuleEditorWords(c.locale), row),
+  };
+}
+
+function roomText(room: string, c: HomeWorkshopContext): string {
+  return (
+    c.choices?.allRooms?.find((r) => r.id === room)?.name ??
+    c.choices?.rooms.find((r) => r.id === room)?.name ??
+    (c.names ?? NO_RULE_NAMES).room(room) ??
+    homeWorkshopWords(c.locale).describe.aRoom
+  );
 }
 
 /** A rule's alerts by key: the title of each one's first message and its answers' labels. */
@@ -343,6 +376,10 @@ export function homeWorkshopDoText(step: RuleDo, c: HomeWorkshopContext = {}): s
     }
     case 'scene':
       return fillWords(w.scene, { scene: sceneText(step.scene, c) });
+    case 'room_off':
+      return fillWords(step.what === 'lights' ? w.roomLights : w.roomDevices, {
+        room: roomText(step.room, c),
+      });
     case 'wait':
       return fillWords(w.wait, { time: homeWorkshopDuration(step.seconds, c.locale) });
     case 'mode':
@@ -457,6 +494,8 @@ function fieldsOf(part: TemplatePart, element: Element): TemplateField[] {
       return ['offset', 'days'];
     case 'mode':
       return ['mode'];
+    case 'button':
+      return ['button'];
     default:
       return [];
   }
@@ -465,6 +504,7 @@ function fieldsOf(part: TemplatePart, element: Element): TemplateField[] {
 const FIELD_KINDS: Partial<Record<TemplateField, TemplateParamKind>> = {
   target: 'target',
   source: 'source',
+  button: 'button',
   than: 'number',
   for: 'duration',
   seconds: 'duration',
@@ -542,6 +582,10 @@ function currentText(field: TemplateField, element: Element, c: HomeWorkshopCont
     case 'title':
     case 'says':
       return String(element[field] ?? '');
+    case 'button': {
+      const said = buttonText(element as Extract<RuleWhen, { on: 'button' }>, c);
+      return `${said.button} · ${said.how}`;
+    }
   }
 }
 
@@ -890,7 +934,8 @@ export type HomeWorkshopAnswer =
   | { kind: 'scene'; scene: string | null }
   | { kind: 'mode'; mode: PlaceMode | null }
   | { kind: 'recipients'; everyone: boolean; people: string[] }
-  | { kind: 'message'; text: string };
+  | { kind: 'message'; text: string }
+  | { kind: 'button'; when: Extract<HomeWhenForm, { on: 'button' }> };
 
 /**
  * A choice's first answer. An optional choice keeps the template's own (null). A required one starts from what the
@@ -910,6 +955,8 @@ export function homeWorkshopAnswerBlank(
       return { kind: 'target', value: null };
     case 'source':
       return { kind: 'source', value: null };
+    case 'button':
+      return { kind: 'button', when: { on: 'button', button: null, press: null } };
     case 'scene':
       return { kind: 'scene', scene: null };
     case 'recipients':
@@ -990,6 +1037,12 @@ export function homeWorkshopArgValue(answer: HomeWorkshopAnswer): TemplateArgVal
     case 'message': {
       const text = answer.text.trim();
       return text && ONE_LINE.test(text) ? { kind: 'message', text } : null;
+    }
+    case 'button': {
+      const press = ButtonPress.safeParse(answer.when.press);
+      return answer.when.button && press.success
+        ? { kind: 'button', button: { ...answer.when.button }, press: press.data }
+        : null;
     }
   }
 }
