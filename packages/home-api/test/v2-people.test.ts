@@ -56,6 +56,13 @@ describe('people and roles', () => {
     const ownerOnly = homeBoxCalls.filter((n) => HOME_CALLS[n].need === 'owner').sort();
     expect(ownerOnly).toEqual(
       [
+        'access.automation.set',
+        'access.rights',
+        'access.rights.set',
+        'access.setup',
+        'access.setup.remove',
+        'access.setup.save',
+        'access.setup.test',
         'alarm.operation',
         'alarm.setup',
         'alarm.setup.preview',

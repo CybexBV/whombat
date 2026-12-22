@@ -68,6 +68,10 @@ export {
   ZigbeeChannel,
 } from '../setup.js';
 export * from '../widgets.js';
+export * from './access.js';
+export * from './access-for-minor.js';
+export * from './access-setup.js';
+export * from './access-steps.js';
 export * from './alarm.js';
 export * from './alarm-model.js';
 export * from './alarm-setup.js';

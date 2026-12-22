@@ -81,6 +81,8 @@ export const CHANGED_WHAT = [
   // 2.14. Dashboards, to the sessions that may see the one that changed; the AI move, to owners and admins.
   'dashboards',
   'move_ai',
+  // 2.55. A gate, garage door or lock moved, was set up, or someone's right changed: read `access`.
+  'access',
 ] as const;
 const ChangedWhat = z.enum(CHANGED_WHAT);
 

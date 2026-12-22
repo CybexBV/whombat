@@ -58,9 +58,11 @@
  * otherwise let a person save the flow switch as a valve position switch.
  */
 
+import { HOME_ACCESS_MINOR } from '../access-words.js';
 import { HISTORY_POINTS_MAX } from '../calls.js';
 import { MAKERS_BEFORE_2_8, UNITS_BEFORE_2_8 } from '../common.js';
 import type { HomeApiVersion } from '../version.js';
+import { withoutAccess } from './access-for-minor.js';
 import { HOME_ASSISTANT_CHOICE_MINOR } from './assistant-choice.js';
 import { HOME_BUILD_CANCEL_MINOR, HOME_CLIENT_CHECK_MINOR } from './builder.js';
 import { HOME_BUTTONS_MINOR } from './button-steps.js';
@@ -79,6 +81,7 @@ import {
   type DashboardsList,
   dashboardFitsBefore216,
   dashboardFitsWhole,
+  dashboardNeedsAccess,
   dashboardNeedsLayout,
   dashboardNeedsWidgets,
   dashboardPagesBefore216,
@@ -1108,6 +1111,7 @@ export function answerForMinor<N extends HomeCallName>(
     if (call === 'connectors')
       given = connectorsBeforeSources(given as HomeCallOutput<'connectors'>) as HomeCallOutput<N>;
   }
+  if (minor < HOME_ACCESS_MINOR) given = withoutAccess(call, given);
   if (call === 'energy.prices')
     return energyPricesForMinor(given as HomeCallOutput<'energy.prices'>, minor) as HomeCallOutput<N>;
   if (call === 'targets')
@@ -1264,6 +1268,8 @@ export function dashboardSaveRefusalForMinor(
   minor: number,
   homeBox: HomeApiVersion,
 ): HomeError | null {
+  if (minor < HOME_ACCESS_MINOR && dashboardNeedsAccess(stored))
+    return { code: 'unsupported_version', homeBox, whoMustUpdate: 'whombat' };
   if (minor < HOME_DASHBOARD_LAYOUT_MINOR && dashboardNeedsLayout(stored))
     return { code: 'unsupported_version', homeBox, whoMustUpdate: 'whombat' };
   if (minor < HOME_DASHBOARD_WIDGETS_MINOR && dashboardNeedsWidgets(stored))
@@ -1311,6 +1317,11 @@ export function liveForMinor(message: HomeLiveMessage, minor: number): HomeLiveM
     const older = liveWithoutButtonParts(message);
     if (older === null) return null;
     message = older;
+  }
+  if (minor < HOME_ACCESS_MINOR && message.kind === 'changed' && message.what.includes('access')) {
+    // Such an app reads a gate as a contact among the devices: that is what changed for it.
+    const what = [...new Set(message.what.map((w) => (w === 'access' ? ('devices' as const) : w)))];
+    message = { ...message, what };
   }
   if (minor < HOME_LIGHTING_MINOR) message = liveWithoutLightingParts(message);
   if (minor < HOME_INCIDENT_ALERTS_MINOR) message = liveWithoutIncidentParts(message);

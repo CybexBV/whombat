@@ -162,6 +162,8 @@ export const NotifySettings = z.object({
   deviceProblems: z.boolean(),
   /** Home box problems (backup failed, storage, update error). */
   boxProblems: z.boolean(),
+  /** From 2.55: a gate, garage door or lock that stays open, or didn't close. Absent below 2.55. */
+  doors: z.boolean().optional(),
   /** Whether urgent messages may be sent time-sensitive (iOS) / high-priority (Android). */
   urgent: z.boolean(),
   /** Whether the Home box's own Link is on now; when false, no pushes go out. */
@@ -178,6 +180,7 @@ export const NotifySettingsSetInput = z
     rules: z.boolean().optional(),
     deviceProblems: z.boolean().optional(),
     boxProblems: z.boolean().optional(),
+    doors: z.boolean().optional(),
     urgent: z.boolean().optional(),
     /** From 2.30: set (or with null clear) their quiet hours. Refused below 2.30 (`readCall`). */
     quiet: NotifyQuietHours.nullable().optional(),
@@ -189,6 +192,7 @@ export const NotifySettingsSetInput = z
         : v.rules !== undefined ||
           v.deviceProblems !== undefined ||
           v.boxProblems !== undefined ||
+          v.doors !== undefined ||
           v.urgent !== undefined ||
           v.quiet !== undefined,
     'set one device preview or one or more personal settings',

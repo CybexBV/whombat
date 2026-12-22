@@ -11,12 +11,14 @@
  * `CLAIM_RUN` and `JOIN_RUN` are two whole recorded joins to check an implementation against. Whombat's apps, its box
  * and the Home box test their own code against the same examples.
  */
+
 import {
   CALL_EXAMPLES as CALLS_1,
   ERROR_EXAMPLES as ERRORS_1,
   LINK_EXAMPLES as LINK_1,
   RECOVERY_CODE,
 } from '../examples.js';
+import { ACCESS_EXAMPLES } from './access-examples.js';
 import { ALARM_CALL_EXAMPLES, ALARM_REFUSED } from './alarm-examples.js';
 import { APP_SENSOR_CALL_EXAMPLES, APP_SENSOR_REFUSED } from './app-sensors-examples.js';
 import { ASSISTANT_CHOICE_CALL_EXAMPLES, ASSISTANT_CHOICE_REFUSED } from './assistant-choice-examples.js';
@@ -88,6 +90,7 @@ import { VOICE_CALL_EXAMPLES, VOICE_REFUSED } from './voice-examples.js';
 import { WORKFLOW_CALL_EXAMPLES, WORKFLOWS_REFUSED } from './workflows-examples.js';
 
 export { HA_SUMMARY_EXAMPLE, RECOVERY_CODE, WIDGET_EXAMPLES } from '../examples.js';
+export * from './access-examples.js';
 export {
   ALARM_CALL_EXAMPLES,
   ALARM_CONFIRM,
@@ -841,6 +844,7 @@ export const CALL_EXAMPLES = {
   'weather.setup': WEATHER_SETUP_EXAMPLES.status,
   'events.setup': EVENTS_SETUP_EXAMPLES.list,
   ...CONNECTOR_DIRECTORY_EXAMPLES,
+  ...ACCESS_EXAMPLES,
   'migration.clearImport': {
     input: {},
     output: {

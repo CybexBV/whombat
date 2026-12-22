@@ -7,9 +7,11 @@
  */
 
 import { z } from 'zod';
+import { HOME_ACCESS_MINOR } from '../access-words.js';
 import { Lang } from '../common.js';
 import { HomeCallNameText } from '../envelope.js';
 import { HomeApiVersion } from '../version.js';
+import { accessPartAt } from './access-for-minor.js';
 import { HOME_BUILD_REFERENCE_MINOR } from './build-reference.js';
 import { HOME_BUTTONS_MINOR } from './button-steps.js';
 import { buttonPartAt } from './buttons-for-minor.js';
@@ -225,6 +227,11 @@ export function readCall(
   if (agreedMinor < HOME_WATER_FLOW_MINOR) {
     const at = waterFlowInputAt(call, parsed.data);
     if (at !== null) return { ok: false, error: { code: 'invalid_input', paths: [at] } };
+  }
+  // Below 2.55 nobody saw a gate's, garage door's or lock's step, section or kind, so none may come in.
+  if (agreedMinor < HOME_ACCESS_MINOR) {
+    const at = accessPartAt(parsed.data);
+    if (at !== null) return { ok: false, error: { code: 'invalid_input', paths: [at.slice(0, 120)] } };
   }
   return { ok: true, call, input: parsed.data };
 }

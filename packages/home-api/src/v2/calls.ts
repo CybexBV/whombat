@@ -73,6 +73,7 @@ import {
 } from '../setup.js';
 import { HomeApiVersion } from '../version.js';
 import { HomeWidgetRef, HomeWidgetView } from '../widgets.js';
+import { ACCESS_CALL_SPECS } from './access.js';
 import { ALARM_CALL_SPECS } from './alarm.js';
 import { AppSensorsInput, AppSensorsOutput, HOME_APP_SENSORS_MINOR } from './app-sensors.js';
 import { HOME_PASSKEY_RP_IDS, PasskeyRegistration } from './app-session.js';
@@ -1414,6 +1415,8 @@ const callsFrom231 = {
   ...ENERGY_PROVIDER_CALL_SPECS,
   /** 2.52. A car charger, what past charges took and how Home charges the car. */
   ...CHARGER_CALL_SPECS,
+  /** 2.55. Gates, garage doors and locks: everyone reads them, a right of one's own opens them, the owner sets them up. */
+  ...ACCESS_CALL_SPECS,
   /** 2.56. Which equipment does what for the energy manager, the home's limits and what Home does now. */
   ...ENERGY_SETUP_CALL_SPECS,
 } as const satisfies Record<string, HomeCallSpec>;

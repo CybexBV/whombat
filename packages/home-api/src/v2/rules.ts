@@ -51,6 +51,7 @@
  */
 
 import { z } from 'zod';
+import { HOME_ACCESS_MINOR } from '../access-words.js';
 import {
   Count,
   DeviceId,
@@ -66,6 +67,7 @@ import {
 } from '../common.js';
 import { ControlValue, LastSet, RequestId, SetBy, ValueRange, ValueWord } from '../control.js';
 import type { HomeApiVersion } from '../version.js';
+import { RULE_ACCESS_STEP, ruleDoUses255 } from './access-steps.js';
 import {
   HOME_BUTTONS_MINOR,
   RULE_ROOM_OFF_STEP,
@@ -353,6 +355,8 @@ export const RuleDo = z.discriminatedUnion('do', [
   z.strictObject(RULE_MEDIA_STEP),
   /* From 2.54: a room's lights off, and the devices let go off with it (`button-steps.ts`). */
   z.strictObject(RULE_ROOM_OFF_STEP),
+  /* From 2.55: close or lock a gate, garage door or lock, or open a gate the owner allowed it to (`access-steps.ts`). */
+  z.strictObject(RULE_ACCESS_STEP),
 ]);
 export type RuleDo = z.infer<typeof RuleDo>;
 
@@ -463,9 +467,15 @@ function stepsUse254(body: Extract<RuleBody, { kind: 'steps' }>): boolean {
   );
 }
 
+/** Whether a rule's steps hold a 2.55 access step. */
+function stepsUse255(body: Extract<RuleBody, { kind: 'steps' }>): boolean {
+  return body.do.some(ruleDoUses255) || (body.until?.do.some(ruleDoUses255) ?? false);
+}
+
 /** The lowest Home API 2 minor that understands every trigger, condition and step in `body`. */
 export function ruleBodyMinMinor(body: RuleBody): number {
   if (body.kind !== 'steps') return HOME_RULES_MINOR;
+  if (stepsUse255(body)) return HOME_ACCESS_MINOR;
   if (stepsUse254(body)) return HOME_BUTTONS_MINOR;
   if (
     [...body.when, ...(body.until ? [body.until.when] : [])].some(

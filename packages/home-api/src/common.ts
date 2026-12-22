@@ -169,15 +169,26 @@ export const DEVICE_KINDS = [
   'charger',
   'interface',
   'valve',
+  /* From Home API 2.55 (`v2/access.ts`); below it each reads as `contact` (`v2/access-for-minor.ts`). */
+  'gate',
+  'garage',
+  'lock',
 ] as const;
 export const DeviceKind = z.enum(DEVICE_KINDS);
 export type DeviceKind = z.infer<typeof DeviceKind>;
+/** A kind a person may give a device. A gate, garage door or lock is made only by its own setup (`access.setup.save`). */
+export const PlainDeviceKind = DeviceKind.exclude(['gate', 'garage', 'lock']);
+export type PlainDeviceKind = z.infer<typeof PlainDeviceKind>;
 
 /** The kinds an asker below 1.2 knows. */
-export const DEVICE_KINDS_1_1: readonly DeviceKind[] = DEVICE_KINDS.filter((k) => k !== 'valve');
+export const DEVICE_KINDS_1_1: readonly DeviceKind[] = DEVICE_KINDS.filter(
+  (k) => k !== 'valve' && k !== 'gate' && k !== 'garage' && k !== 'lock',
+);
 
 /** A kind as an asker at `minor` may hear it. */
 export function deviceKindFor(minor: number, kind: DeviceKind): DeviceKind {
+  // 1.x ended at 1.2, long before gates, garage doors and locks: there each is a contact.
+  if (kind === 'gate' || kind === 'garage' || kind === 'lock') return 'contact';
   return minor < 2 && kind === 'valve' ? 'climate' : kind;
 }
 

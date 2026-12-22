@@ -295,6 +295,10 @@ export {
  * 2.54 starts an automation with any button Home knows and switches a room off in one step (`buttons`, `buttons.find`,
  * `buttons.name`, `rooms.off`). Earlier apps can't edit an automation that has either.
  *
+ * 2.55 adds gates, garage doors and locks as devices of their own (`access.ts`, `access-setup.ts`): their state, a
+ * personal right to open each, closing and locking, history, the owner's setup and test, and an automation step that
+ * closes or locks, or opens a gate at a time the owner allowed. Earlier apps read one as a contact and can't move it.
+ *
  * 2.56 lets the energy manager work for any home. `energy.setup` says which equipment does what, the home's limits and
  * what Home may do, `energy.setup.save` keeps the owner's answers, `energy.setup.check` and `energy.setup.test` show
  * that a reading and a device are right, and `energy.now` says what Home does now and why. Below 2.56 the five calls are
