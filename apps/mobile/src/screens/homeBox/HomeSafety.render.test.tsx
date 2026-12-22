@@ -9,6 +9,7 @@ import { type HomeAppApi, type HomeRole, homeSafetyWords } from '@whombat/client
 import { createDemoSafety } from '@whombat/client/home-box-app/fake-guard';
 import { type HomeSafetyPlace, makeHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
 import type { ReactNode } from 'react';
+import { act } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import { SafetySetup } from '../../homeBoxApp/HomeSafetySetupPart';
 import { memoryStore, STORAGE_KEYS } from '../../lib/kv';
@@ -49,12 +50,18 @@ async function draw(
     role?: HomeRole;
     minor?: number;
     theme?: 'light' | 'dark';
+    fresh?: boolean;
     start?: (fake: ReturnType<typeof createDemoSafety>) => void;
   } = {},
 ) {
   const role = setup.role ?? 'owner';
   const calls: string[] = [];
-  const fake = createDemoSafety({ now: () => Date.now(), people: () => [ME], routines: true });
+  const fake = createDemoSafety({
+    now: () => Date.now(),
+    people: () => [ME],
+    routines: true,
+    fresh: setup.fresh ?? false,
+  });
   setup.start?.(fake);
   const app = {
     call: async (name: string, input: unknown) => {
@@ -94,7 +101,15 @@ async function draw(
       await settle();
     },
   };
-  return { drawn, calls, fake, disconnect: () => screen.rerender(page(false)) };
+  const choose = async (label: string) => {
+    const pill = screen
+      .all('Pressable')
+      .find((n) => n.props.accessibilityRole === 'radio' && n.props.accessibilityLabel === label);
+    if (!pill) throw new Error(`no choice “${label}”`);
+    await act(async () => pill.props.onPress?.({}));
+    await settle();
+  };
+  return { drawn, choose, calls, fake, disconnect: () => screen.rerender(page(false)) };
 }
 
 describe('a detector that goes off', () => {
@@ -133,6 +148,15 @@ describe('the card', () => {
     expect(drawn.text()).not.toContain(W.openSetup);
   });
 
+  it('says that it never heard from one and to test it, before anyone saved the page', async () => {
+    const { drawn } = await draw((place) => <HomeSafety place={place} o={o} onSetup={vi.fn()} />, {
+      fresh: true,
+    });
+    expect(drawn.text()).toContain(W.unheard);
+    expect(drawn.text()).toContain(W.unheardLine);
+    expect(drawn.text()).not.toContain(W.openSetup);
+  });
+
   it('isn’t there below 2.59, and nothing is asked', async () => {
     const { drawn, calls } = await draw((place) => <HomeSafety place={place} o={o} />, { minor: 58 });
     expect(drawn.text()).toBe('');
@@ -154,6 +178,30 @@ describe('the settings', () => {
     expect(calls).toContain('safety.save');
     expect(drawn.text()).toContain(W.saved);
     expect(drawn.text()).toContain(W.imitable);
+  });
+
+  it('show what Home chose itself, and keep it with one button', async () => {
+    const { drawn, calls, fake } = await draw((place) => <SafetySetup place={place} o={o} />, {
+      fresh: true,
+    });
+    expect(drawn.text()).toContain(W.defaults);
+    expect(drawn.text()).toContain(W.people.admins);
+    expect(drawn.text()).toContain(W.unheardLine);
+    await drawn.press(W.keepDefaults);
+    expect(calls).toContain('safety.save');
+    expect(fake.answer('safety.setup', {}, ME)).toMatchObject({ revision: 1, to: { admins: true } });
+    expect(drawn.text()).toContain(W.saved);
+    expect(drawn.text()).not.toContain(W.defaults);
+  });
+
+  it('save another choice of who is warned instead', async () => {
+    const { drawn, choose, fake } = await draw((place) => <SafetySetup place={place} o={o} />, {
+      fresh: true,
+    });
+    await choose(W.people.everyone);
+    expect(drawn.text()).not.toContain(W.keepDefaults);
+    await drawn.press(W.save);
+    expect(fake.answer('safety.setup', {}, ME)).toMatchObject({ revision: 1, to: { everyone: true } });
   });
 
   it('are an owner’s and an admin’s', async () => {

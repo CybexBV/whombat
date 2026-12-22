@@ -34,10 +34,12 @@ type Live = Omit<SafetySensorRow, 'id' | 'name' | 'kind' | 'device'>;
 
 export function createDemoSafety(options: {
   now: () => number;
-  people: () => readonly { person: string }[];
+  people: () => readonly { person: string; role?: HomeRole }[];
   changed?: () => void;
   /** A new home: no detector was added, and none was found. */
   empty?: boolean;
+  /** Nobody saved the page yet: Home watches what it recognises itself, and never heard from the leak sensor. */
+  fresh?: boolean;
   /** Also an automation that already warns for a leak; only for a page alone, as the made-up homes have no such one. */
   routines?: boolean;
 }) {
@@ -47,21 +49,26 @@ export function createDemoSafety(options: {
   const start = now();
   const hours = (h: number) => iso(start - h * 3_600_000);
   let setup: SafetySetupOutput = options.empty
-    ? { ...seed, revision: 0, sensors: [], found: [], routines: [] }
-    : { ...copy(seed), routines: options.routines ? copy(seed.routines) : [] };
+    ? { ...seed, revision: 0, sensors: [], found: [], routines: [], to: { admins: true } }
+    : {
+        ...copy(seed),
+        routines: options.routines ? copy(seed.routines) : [],
+        ...(options.fresh && { revision: 0, to: { admins: true } }),
+      };
   let alarms: SafetyAlarmRow[] = [];
   const live = new Map<string, Live>(
     rows.map((r) => {
-      const lost = r.state === 'lost';
+      const unheard = options.fresh === true && r.kind === 'water';
+      const lost = r.state === 'lost' || unheard;
       return [
         r.id,
         {
           roomName: r.roomName,
           state: lost ? 'lost' : 'ok',
           since: hours(lost ? 6 : 24 * 20),
-          heard: hours(lost ? 31 : 0.2),
+          heard: unheard ? null : hours(lost ? 31 : 0.2),
           battery: r.battery,
-          testedAt: r.testedAt ? hours(24 * 16) : null,
+          testedAt: r.testedAt && !options.fresh ? hours(24 * 16) : null,
           testingUntil: null,
           canBeImitated: r.canBeImitated,
         },
@@ -80,7 +87,11 @@ export function createDemoSafety(options: {
     testedAt: null,
     testingUntil: null,
   });
-  const told = () => ('people' in setup.to ? setup.to.people.length : options.people().length);
+  const told = () => {
+    if ('people' in setup.to) return setup.to.people.length;
+    const all = options.people();
+    return 'admins' in setup.to ? all.filter((p) => p.role !== 'member').length : all.length;
+  };
 
   function raise(id: string, test: boolean, at = now()) {
     const sensor = setup.sensors.find((s) => s.id === id);
@@ -227,7 +238,8 @@ export function createDemoSafety(options: {
           return { status: 'set', until: null };
         }
         if (l.state === 'active') return { status: 'refused', why: 'going_off' };
-        if (l.state === 'lost') return { status: 'refused', why: 'lost' };
+        // One that never spoke is there to be tested: that is how Home hears from it.
+        if (l.state === 'lost' && l.heard) return { status: 'refused', why: 'lost' };
         const until = now() + SAFETY_TEST_MINUTES * 60_000;
         tests.set(sensor, { at: now(), until, rang: false });
         live.set(sensor, { ...l, testingUntil: iso(until) });

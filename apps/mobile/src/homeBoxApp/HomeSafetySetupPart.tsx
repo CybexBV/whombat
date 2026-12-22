@@ -1,11 +1,13 @@
 /**
  * The safety sensors in a Home box's Settings on the phone, for owners and admins (Home API 2.59): the detectors Home
  * found with one “Add all”, each with its kind, how it is and a test with its own button; who is warned; and whether new
- * detectors are added by themselves. Nothing changes until it is saved, and right above Save it says that Home replaces
+ * detectors are added by themselves. Home watches the ones it recognises before anyone saves this: the page then shows
+ * that choice, to keep or to change. Nothing changes until it is saved, and right above Save it says that Home replaces
  * no certified detector.
  */
 import {
   fillWords,
+  HOME_SAFETY_WHO,
   type HomeSafetyDraft,
   type HomeSafetyRoutine,
   homeAppErrorText,
@@ -23,6 +25,7 @@ import {
   homeSafetySetupRows,
   homeSafetySilenceChoices,
   homeSafetyTo,
+  homeSafetyWho,
   homeSafetyWords,
   type SafetyFound,
 } from '@whombat/client/home-box-app';
@@ -95,6 +98,10 @@ export function SafetySetup({ place, o }: { place: HomeSafetyPlace; o: { locale:
           </>
         ) : !setup || !draft ? (
           <MoveChip tone="plain" text={w.loading} busy />
+        ) : s.defaults ? (
+          <Note warn={false} testID="safety-setup-defaults">
+            {w.defaults}
+          </Note>
         ) : null}
       </View>
       {!setup || !draft ? null : open && 'found' in open ? (
@@ -200,6 +207,7 @@ export function SafetySetup({ place, o }: { place: HomeSafetyPlace; o: { locale:
                     icon={SAFETY_ICONS[r.kind]}
                     first={i === 0}
                   />
+                  {r.live?.unheard ? <Line testID="safety-unheard">{r.live.unheard}</Line> : null}
                   <About imitable={r.imitable} routines={r.routines} w={w} />
                   {r.live?.testDue ? <Line>{w.testDue}</Line> : null}
                   {testing ? (
@@ -237,19 +245,16 @@ export function SafetySetup({ place, o }: { place: HomeSafetyPlace; o: { locale:
           <View style={line}>
             <Legend>{w.people.title}</Legend>
             <Radios label={w.people.title}>
-              <Pill
-                label={w.people.everyone}
-                role="radio"
-                chosen={!chosen}
-                onPress={() => s.edit(homeSafetyTo(draft, true))}
-              />
-              <Pill
-                label={w.people.some}
-                role="radio"
-                chosen={!!chosen}
-                testID="safety-some"
-                onPress={() => s.edit(homeSafetyTo(draft, false))}
-              />
+              {HOME_SAFETY_WHO.map((x) => (
+                <Pill
+                  key={x}
+                  label={w.people[x]}
+                  role="radio"
+                  chosen={homeSafetyWho(draft.to) === x}
+                  testID={`safety-${x}`}
+                  onPress={() => s.edit(homeSafetyTo(draft, x))}
+                />
+              ))}
             </Radios>
             {chosen
               ? (people.data?.people ?? []).map((p) => (
@@ -283,9 +288,11 @@ export function SafetySetup({ place, o }: { place: HomeSafetyPlace; o: { locale:
             ) : null}
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
               <Button
-                label={s.state.status === 'saving' ? w.saving : w.save}
+                label={
+                  s.state.status === 'saving' ? w.saving : s.defaults && !s.changed ? w.keepDefaults : w.save
+                }
                 busy={s.state.status === 'saving'}
-                disabled={busy || !s.changed || problems.length > 0}
+                disabled={busy || !(s.changed || s.defaults) || problems.length > 0}
                 onPress={() => void s.save()}
               />
               {s.changed ? (

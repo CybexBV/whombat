@@ -11,7 +11,9 @@ import type { HomeAppApi } from './api';
 import { homeAppQueryKey } from './reactBase';
 import {
   type HomeSafetyDraft,
+  homeSafetyDefaults,
   homeSafetyDraftChanged,
+  homeSafetyDraftNow,
   homeSafetyDraftOf,
   homeSafetySaveInput,
   homeSafetySaveRefusal,
@@ -143,7 +145,7 @@ export function useHomeSafetySetup(place: HomeSafetyPlace, locale?: string | nul
     staleTime: 0,
   });
   const setup = query.data ?? null;
-  const [draft, setDraft] = useState<HomeSafetyDraft | null>(null);
+  const [edited, setDraft] = useState<{ draft: HomeSafetyDraft; base: SafetySetupOutput } | null>(null);
   const [state, setState] = useState<HomeSafetySaveState>({ status: 'idle' });
   const saving = useRef(false);
   // Another person's draft is never this one's to save.
@@ -152,12 +154,23 @@ export function useHomeSafetySetup(place: HomeSafetyPlace, locale?: string | nul
     setDraft(null);
     setState({ status: 'idle' });
   }, [place.role, place.app]);
-  const current = useMemo(() => draft ?? (setup ? homeSafetyDraftOf(setup) : null), [draft, setup]);
+  const draft = useMemo(
+    () =>
+      !setup
+        ? null
+        : edited
+          ? homeSafetyDraftNow(edited.draft, edited.base, setup)
+          : homeSafetyDraftOf(setup),
+    [edited, setup],
+  );
   const changed = !!setup && !!draft && homeSafetyDraftChanged(setup, draft);
-  const edit = useCallback((next: HomeSafetyDraft | null) => {
-    setState({ status: 'idle' });
-    setDraft(next);
-  }, []);
+  const edit = useCallback(
+    (next: HomeSafetyDraft | null) => {
+      setState({ status: 'idle' });
+      setDraft(next && setup ? { draft: next, base: setup } : null);
+    },
+    [setup],
+  );
   const save = useCallback(async () => {
     if (!place.app || !setup || !draft || saving.current) return;
     const input = homeSafetySaveInput(setup.revision, draft);
@@ -183,8 +196,10 @@ export function useHomeSafetySetup(place: HomeSafetyPlace, locale?: string | nul
     may: read,
     setup,
     error: setup === null ? query.error : null,
-    draft: current,
+    draft,
     changed,
+    /** What Home chose itself, before anyone saved it: `save` then keeps it as it is. */
+    defaults: !!setup && homeSafetyDefaults(setup),
     state,
     edit,
     save,

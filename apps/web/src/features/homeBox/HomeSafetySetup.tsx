@@ -1,12 +1,14 @@
 /**
  * The safety sensors in a Home box's Settings on the web, for owners and admins (Home API 2.59): the detectors Home
  * found with one “Add all”, each with its kind, how it is and a test with its own button; who is warned; and whether new
- * detectors are added by themselves. Nothing changes until it is saved, and right above Save it says that Home replaces
+ * detectors are added by themselves. Home watches the ones it recognises before anyone saves this: the page then shows
+ * that choice, to keep or to change. Nothing changes until it is saved, and right above Save it says that Home replaces
  * no certified detector.
  */
 import type { HomeViewOptions } from '@whombat/client/home-box';
 import {
   fillWords,
+  HOME_SAFETY_WHO,
   type HomeSafetyDraft,
   type HomeSafetyRoutine,
   homeAppErrorText,
@@ -24,6 +26,7 @@ import {
   homeSafetySetupRows,
   homeSafetySilenceChoices,
   homeSafetyTo,
+  homeSafetyWho,
   homeSafetyWords,
   type SafetyFound,
   type SafetyKind,
@@ -95,6 +98,11 @@ export function HomeSafetySetup({ place, o }: { place: HomeSafetyPlace; o: HomeV
           </Notice>
         ) : (
           <>
+            {s.defaults ? (
+              <Notice icon={ShieldCheck} data="safety-setup-defaults">
+                {w.defaults}
+              </Notice>
+            ) : null}
             {left.length ? (
               <>
                 <Notice
@@ -160,22 +168,17 @@ export function HomeSafetySetup({ place, o }: { place: HomeSafetyPlace; o: HomeV
               />
             ))}
             <Choices legend={w.people.title}>
-              <Choice
-                type="radio"
-                name={who}
-                checked={'everyone' in draft.to}
-                onChange={() => s.edit(homeSafetyTo(draft, true))}
-              >
-                {w.people.everyone}
-              </Choice>
-              <Choice
-                type="radio"
-                name={who}
-                checked={'people' in draft.to}
-                onChange={() => s.edit(homeSafetyTo(draft, false))}
-              >
-                {w.people.some}
-              </Choice>
+              {HOME_SAFETY_WHO.map((x) => (
+                <Choice
+                  key={x}
+                  type="radio"
+                  name={who}
+                  checked={homeSafetyWho(draft.to) === x}
+                  onChange={() => s.edit(homeSafetyTo(draft, x))}
+                >
+                  {w.people[x]}
+                </Choice>
+              ))}
               {'people' in draft.to ? (
                 <Persons draft={draft} people={people.data?.people ?? []} onEdit={s.edit} />
               ) : null}
@@ -204,10 +207,14 @@ export function HomeSafetySetup({ place, o }: { place: HomeSafetyPlace; o: HomeV
               <div className={a.actions}>
                 <Button
                   primary
-                  disabled={busy || !s.changed || problems.length > 0}
+                  disabled={busy || !(s.changed || s.defaults) || problems.length > 0}
                   onClick={() => void s.save()}
                 >
-                  {s.state.status === 'saving' ? w.saving : w.save}
+                  {s.state.status === 'saving'
+                    ? w.saving
+                    : s.defaults && !s.changed
+                      ? w.keepDefaults
+                      : w.save}
                 </Button>
                 {s.changed ? (
                   <Button disabled={s.state.status === 'saving'} onClick={() => s.edit(null)}>
@@ -297,6 +304,11 @@ function Detector({
         detail={r.detail}
         data={`safety-sensor:${r.valueId}`}
       />
+      {live?.unheard ? (
+        <div className={a.under} data-home-safety-unheard="">
+          <p className={a.note}>{live.unheard}</p>
+        </div>
+      ) : null}
       <About imitable={r.imitable} routines={r.routines} w={w} />
       <div className={a.under}>
         {live?.testDue ? <p className={a.note}>{w.testDue}</p> : null}

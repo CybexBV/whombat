@@ -32,7 +32,18 @@ const shot = (page: Page, name: string) =>
 
 test.describe.configure({ mode: 'parallel' });
 
-const AREAS = ['quiet', 'smoke', 'leak', 'both', 'offline', 'member', 'settings'] as const;
+const AREAS = [
+  'quiet',
+  'smoke',
+  'leak',
+  'both',
+  'offline',
+  'member',
+  'settings',
+  'fresh',
+  'fresh-settings',
+  'none-settings',
+] as const;
 for (const theme of THEMES)
   for (const lang of LANGS)
     for (const width of WIDTHS)
@@ -95,8 +106,27 @@ test('a detector Home can’t name is added by a person, saved and tested', asyn
   await shot(page, 'testing-390-light-en');
 });
 
+for (const lang of LANGS)
+  test(`Home’s own choice shows before anyone saved it, and is kept with one button (${lang})`, async ({
+    page,
+  }) => {
+    const w = homeSafetyWords(lang);
+    await open(page, 'fresh', 'light', lang, 390);
+    await expect(page.locator(AREA)).toContainText(w.unheardLine);
+    await expect(page.locator(AREA)).not.toContainText(w.openSetup);
+    await open(page, 'fresh-settings', 'light', lang, 390);
+    await expect(page.locator('[data-household-notice="safety-setup-defaults"]')).toHaveText(w.defaults);
+    await expect(page.getByRole('radio', { name: w.people.admins })).toBeChecked();
+    await expect(page.getByRole('button', { name: w.save, exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: w.keepDefaults, exact: true }).click();
+    await expect(page.locator('[data-household-notice="safety-setup-saved"]')).toBeVisible();
+    await expect(page.locator('[data-household-notice="safety-setup-defaults"]')).toHaveCount(0);
+    await expect(page.getByRole('radio', { name: w.people.admins })).toBeChecked();
+    await expect(page.getByRole('button', { name: w.save, exact: true })).toBeDisabled();
+  });
+
 test('large text wraps', async ({ page }) => {
-  for (const area of ['smoke', 'settings']) {
+  for (const area of ['smoke', 'settings', 'fresh-settings']) {
     await open(page, area, 'light', 'nl', 390, true);
     expectClean(await inspect(page, AREA, true), `${area} at twice the text size`);
     await shot(page, `${area}-390-big-nl`);

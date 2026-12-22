@@ -21,7 +21,7 @@ import {
   useHomeSafety,
   useHomeSafetyAsk,
 } from '@whombat/client/home-box-app/react';
-import { type ReactNode, useContext, useMemo } from 'react';
+import { Fragment, type ReactNode, useContext, useMemo } from 'react';
 import { View } from 'react-native';
 import { type HomeBoxHere, useHomeBoxScope } from '../../homeBoxApp/here';
 import { useI18n } from '../../i18n';
@@ -255,7 +255,7 @@ export function HomeSafety({
   // A home without detectors has nothing here for a member.
   if (!view.sensors.length && !(setUp && view.found)) return null;
   const small = { size: 14, lh: 1.45, color: theme.colors.ink2 } as const;
-  const toSetup = setUp && onSetup ? { label: w.openSetup, icon: Settings, onPress: onSetup } : null;
+  const toSetup = setUp && onSetup ? { label: view.openSetup, icon: Settings, onPress: onSetup } : null;
   return (
     <HouseholdCard title={w.title}>
       <View testID="safety" style={{ gap: 10 }}>
@@ -280,12 +280,14 @@ export function HomeSafety({
               {w.look}
             </Text>
             {view.look.map((s, i) => (
-              <HouseholdRowView
-                key={s.id}
-                row={{ glyph: 'alert', tone: 'amber', title: s.name, detail: s.detail, to: null }}
-                icon={SAFETY_ICONS[s.kind]}
-                first={i === 0}
-              />
+              <Fragment key={s.id}>
+                <HouseholdRowView
+                  row={{ glyph: 'alert', tone: 'amber', title: s.name, detail: s.detail, to: null }}
+                  icon={SAFETY_ICONS[s.kind]}
+                  first={i === 0}
+                />
+                {s.unheard ? <Text {...small}>{s.unheard}</Text> : null}
+              </Fragment>
             ))}
           </View>
         ) : null}

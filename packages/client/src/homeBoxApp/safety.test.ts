@@ -6,6 +6,8 @@ import {
   homeSafetyActiveChoices,
   homeSafetyAdd,
   homeSafetyAddAll,
+  homeSafetyDefaults,
+  homeSafetyDraftNow,
   homeSafetyDraftOf,
   homeSafetyDraftProblems,
   homeSafetyEdit,
@@ -87,6 +89,28 @@ describe('the detectors', () => {
     }
   });
 
+  it('says that it never heard from one and to test it, not that it was lost', () => {
+    const w = homeSafetyWords('en');
+    const sensors = NIGHT.sensors.map((s) => ({ ...s, state: 'lost' as const, heard: null }));
+    const view = homeSafetyView({ ...NIGHT, alarms: [], sensors }, o);
+    expect(view.look).toHaveLength(NIGHT.sensors.length);
+    for (const s of view.look) {
+      expect(s).toMatchObject({ stateText: w.unheard, unheard: w.unheardLine, tone: 'off' });
+      expect(s.detail.split(' · ')).not.toContain(w.states.lost);
+      expect(s.detail).not.toContain(w.neverHeard);
+    }
+    // It is not counted as one that watches either.
+    expect(view.silent).toBe(true);
+    // One that spoke before and went quiet is lost, with when.
+    expect(homeSafetyView(NIGHT, o).look[0]).toMatchObject({ stateText: w.states.lost, unheard: null });
+  });
+
+  it('asks to set the page up only where Home watches no detector', () => {
+    const w = homeSafetyWords('en');
+    expect(homeSafetyView({ ...NIGHT, revision: 0 }, o).openSetup).toBe(w.sensors);
+    expect(homeSafetyView({ ...NIGHT, revision: 0, alarms: [], sensors: [] }, o).openSetup).toBe(w.openSetup);
+  });
+
   it('says why no message would go out', () => {
     const w = homeSafetyWords('en').reach;
     const at = (reach: SafetyOutput['reach']) => homeSafetyView({ ...NIGHT, reach }, o).reach;
@@ -146,12 +170,37 @@ describe('the setup', () => {
 
   it('asks for a name and for someone to warn', () => {
     const at = draft.sensors[0]?.valueId as string;
-    const none = homeSafetyTo(homeSafetyEdit(draft, at, { name: ' ' }), false);
+    const none = homeSafetyTo(homeSafetyEdit(draft, at, { name: ' ' }), 'some');
     expect(homeSafetyDraftProblems(none, 'en').map((p) => p.at)).toEqual([at, 'to']);
     expect(homeSafetySaveInput(3, none)).toBeNull();
-    const one = homeSafetyPerson(homeSafetyTo(draft, false), 'hp_joostbrookendaaa', true);
+    const one = homeSafetyPerson(homeSafetyTo(draft, 'some'), 'hp_joostbrookendaaa', true);
     expect(homeSafetyDraftProblems(one, 'en')).toEqual([]);
     expect(homeSafetyRemove(draft, at).sensors).toHaveLength(2);
+  });
+
+  it('chooses everyone, the owners and admins, or some people', () => {
+    const admins = homeSafetyTo(draft, 'admins');
+    expect(homeSafetySaveInput(0, admins)).toMatchObject({ revision: 0, to: { admins: true } });
+    expect(homeSafetyTo(admins, 'everyone').to).toEqual({ everyone: true });
+    expect(homeSafetyPerson(homeSafetyTo(admins, 'some'), 'hp_joostbrookendaaa', true).to).toEqual({
+      people: ['hp_joostbrookendaaa'],
+    });
+  });
+
+  it('is Home’s own choice until someone saves it, if it watches any', () => {
+    expect(homeSafetyDefaults({ ...SETUP, revision: 0 })).toBe(true);
+    expect(homeSafetyDefaults(SETUP)).toBe(false);
+    expect(homeSafetyDefaults({ ...SETUP, revision: 0, sensors: [] })).toBe(false);
+  });
+
+  it('never drops a detector Home began to watch while someone changed the page', () => {
+    const [first, ...rest] = SETUP.sensors;
+    const base = { ...SETUP, revision: 0, sensors: rest };
+    const mine = homeSafetyRemove(homeSafetyDraftOf(base), rest[0]?.valueId as string);
+    const now = homeSafetyDraftNow(mine, base, { ...SETUP, revision: 0 });
+    // The new one came along; the one they took out stays out.
+    expect(now.sensors.map((s) => s.valueId)).toEqual([...rest.slice(1), first].map((s) => s?.valueId));
+    expect(homeSafetyDraftNow(mine, base, base)).toBe(mine);
   });
 
   it('turns a wired contact round, and keeps an unusual silence among the choices', () => {
@@ -190,6 +239,29 @@ describe('the made-up detectors', () => {
     expect(read().alarms[0]).toMatchObject({ kind: 'smoke', test: true, told: 1 });
     const view = homeSafetyView(read(), { locale: 'en', now: new Date(at) });
     expect(view.sensors.find((s) => s.id === smoke)?.testing?.passed).toBe(homeSafetyWords('en').test.ok);
+  });
+
+  it('warns the owners and admins before anyone saves the page, and hears a new detector once it is tested', () => {
+    let at = Date.parse('2026-12-18T20:00:00+01:00');
+    const people = [me, { person: 'hp_nnnnnnnnnnnnnnnn', role: 'member' as const }];
+    const fake = createDemoSafety({ now: () => at, people: () => people, fresh: true });
+    const read = () => HOME_CALLS.safety.output.parse(fake.answer('safety', {}, me));
+    const setup = () => HOME_CALLS['safety.setup'].output.parse(fake.answer('safety.setup', {}, me));
+    expect(setup()).toMatchObject({ revision: 0, to: { admins: true } });
+    expect(read()).toMatchObject({ revision: 0, reach: { people: 1, of: 1 } });
+    fake.goOff('smoke');
+    expect(read().alarms[0]?.told).toBe(1);
+    const leak = () => read().sensors.find((s) => s.kind === 'water');
+    expect(leak()).toMatchObject({ state: 'lost', heard: null });
+    expect(fake.answer('safety.test', { sensor: leak()?.id, on: true }, me)).toMatchObject({ status: 'set' });
+    at += 20_000;
+    expect(leak()).toMatchObject({ state: 'ok' });
+    expect(leak()?.heard).not.toBeNull();
+    // Kept as it is: only the revision moves.
+    const was = setup();
+    const kept = homeSafetySaveInput(0, homeSafetyDraftOf(was));
+    expect(fake.answer('safety.save', kept, me)).toEqual({ status: 'saved', revision: 1 });
+    expect(setup()).toEqual({ ...was, revision: 1 });
   });
 
   it('saves a detector a person named, and keeps one that goes off as it is', () => {

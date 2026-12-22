@@ -8,7 +8,8 @@
  *
  * `quiet` nothing goes off and one detector went quiet; `smoke` smoke at night; `leak` a leak whose detector was lost;
  * `both` two at once with a test; `offline` smoke, and then the session went away; `member` a member's card; `settings`
- * the owner's settings.
+ * the owner's settings; `fresh` and `fresh-settings` the card and the settings before anyone saved them, with a detector
+ * Home never heard from; `none-settings` those of a home without any.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
@@ -41,7 +42,13 @@ const PEOPLE = [
 const me = area === 'member' ? PEOPLE[1] : PEOPLE[0];
 
 function standIn(): HomeAppApi {
-  const safety = createDemoSafety({ now: () => Date.now(), people: () => PEOPLE, routines: true });
+  const safety = createDemoSafety({
+    now: () => Date.now(),
+    people: () => PEOPLE,
+    routines: true,
+    fresh: area.startsWith('fresh'),
+    empty: area.startsWith('none'),
+  });
   if (area === 'smoke' || area === 'offline' || area === 'both') safety.goOff('smoke');
   if (area === 'leak' || area === 'both') safety.goOff('water');
   if (area === 'leak') safety.settle('water', 'lost');
@@ -77,7 +84,7 @@ function Area() {
     <QueryClientProvider client={client}>
       <div className={page.scroll} data-home-safety-area={area}>
         <HomeSafetyWarnings place={place} o={o} />
-        {area === 'settings' ? (
+        {area.endsWith('settings') ? (
           <div className={`${settings.page} ${settings.pageWide}`}>
             <HomeSafetySetup place={place} o={o} />
           </div>

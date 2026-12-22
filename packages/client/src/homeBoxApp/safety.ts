@@ -102,6 +102,8 @@ export interface HomeSafetySensorView {
   testDue: boolean;
   /** Others on the network could fake this warning, or keep it from coming. */
   imitable: boolean;
+  /** It never said anything about what it detects: what a person does to settle that. */
+  unheard: string | null;
   /** A test that runs now. */
   testing: { until: string; line: string; passed: string | null } | null;
 }
@@ -122,6 +124,8 @@ export interface HomeSafetyView {
   found: string | null;
   /** Why no message would go out now. */
   reach: string | null;
+  /** The way to the settings: they only have to be set up where Home watches no detector at all. */
+  openSetup: string;
 }
 
 const HALF_YEAR_MS = 183 * 24 * 60 * 60 * 1000;
@@ -168,6 +172,9 @@ function sensorView(s: SafetySensorRow, alarms: readonly SafetyAlarmRow[], o: Ho
   const w = homeSafetyWords(o.locale);
   const now = (o.now ?? new Date()).getTime();
   const low = s.battery === 'low';
+  // One that never spoke isn't one Home lost: a leak sensor may only speak once something changes.
+  const unheard = s.state === 'lost' && s.heard === null;
+  const stateText = unheard ? w.unheard : w.states[s.state];
   const off = s.state === 'lost' || s.state === 'fault' || s.state === 'unknown';
   const testDue = s.testedAt !== null && now - Date.parse(s.testedAt) > HALF_YEAR_MS;
   const tested = s.testedAt ? fillWords(w.tested, { date: homeSafetyWhen(s.testedAt, o) }) : w.neverTested;
@@ -186,11 +193,11 @@ function sensorView(s: SafetySensorRow, alarms: readonly SafetyAlarmRow[], o: Ho
     kind: s.kind,
     name: homeSafetyPlace(s),
     state: s.state,
-    stateText: w.states[s.state],
+    stateText,
     detail: [
       w.kinds[s.kind],
-      w.states[s.state],
-      off ? heard : null,
+      stateText,
+      off && !unheard ? heard : null,
       low ? w.battery : null,
       off ? null : tested,
     ]
@@ -202,6 +209,7 @@ function sensorView(s: SafetySensorRow, alarms: readonly SafetyAlarmRow[], o: Ho
     imitable: s.canBeImitated,
     tested,
     testDue,
+    unheard: unheard && !until ? w.unheardLine : null,
     testing: until
       ? {
           until,
@@ -255,6 +263,7 @@ export function homeSafetyView(
       })),
     found: s.found > 0 ? w.found(s.found, { count: String(s.found) }) : null,
     reach: !sensors.length ? null : !s.reach.link ? w.reach.off : s.reach.people === 0 ? w.reach.none : null,
+    openSetup: sensors.length ? w.sensors : w.openSetup,
   };
 }
 
@@ -274,6 +283,28 @@ export interface HomeSafetyDraft {
 
 export function homeSafetyDraftOf(s: SafetySetupOutput): HomeSafetyDraft {
   return { sensors: s.sensors, to: s.to, addNew: s.addNew };
+}
+
+/**
+ * Whether the page shows what Home chose by itself: nobody saved it, and it watches detectors already. It can then be
+ * kept as it is.
+ */
+export function homeSafetyDefaults(s: SafetySetupOutput): boolean {
+  return s.revision === 0 && s.sensors.length > 0;
+}
+
+/**
+ * A person's draft with the detectors Home began to watch since `base`, which their draft was made from. Without them,
+ * saving would silently stop Home watching one it had only just found.
+ */
+export function homeSafetyDraftNow(
+  d: HomeSafetyDraft,
+  base: SafetySetupOutput,
+  now: SafetySetupOutput,
+): HomeSafetyDraft {
+  const known = new Set([...base.sensors, ...d.sensors].map((s) => s.valueId));
+  const fresh = now.sensors.filter((s) => !known.has(s.valueId));
+  return fresh.length ? { ...d, sensors: [...d.sensors, ...fresh] } : d;
 }
 
 export function homeSafetyDraftChanged(s: SafetySetupOutput, d: HomeSafetyDraft): boolean {
@@ -326,10 +357,18 @@ export function homeSafetyRemove(d: HomeSafetyDraft, valueId: string): HomeSafet
   return { ...d, sensors: d.sensors.filter((x) => x.valueId !== valueId) };
 }
 
-/** Everyone, or only some people; who was chosen before stays chosen. */
-export function homeSafetyTo(d: HomeSafetyDraft, everyone: boolean): HomeSafetyDraft {
-  if (everyone) return { ...d, to: { everyone: true } };
-  return 'people' in d.to ? d : { ...d, to: { people: [] } };
+export const HOME_SAFETY_WHO = ['everyone', 'admins', 'some'] as const;
+export type HomeSafetyWho = (typeof HOME_SAFETY_WHO)[number];
+
+export function homeSafetyWho(to: SafetyTo): HomeSafetyWho {
+  return 'everyone' in to ? 'everyone' : 'admins' in to ? 'admins' : 'some';
+}
+
+/** Everyone, the owners and admins, or only some people; who was chosen before stays chosen. */
+export function homeSafetyTo(d: HomeSafetyDraft, who: HomeSafetyWho): HomeSafetyDraft {
+  if (who === homeSafetyWho(d.to)) return d;
+  const to = who === 'everyone' ? { everyone: true as const } : { admins: true as const };
+  return { ...d, to: who === 'some' ? { people: [] } : to };
 }
 
 export function homeSafetyPerson(d: HomeSafetyDraft, person: string, on: boolean): HomeSafetyDraft {

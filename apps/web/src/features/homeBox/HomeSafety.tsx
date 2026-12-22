@@ -34,7 +34,7 @@ import {
   TriangleAlert,
   WifiOff,
 } from 'lucide-react';
-import { useMemo } from 'react';
+import { Fragment, useMemo } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useHomeBase, useHomeBoxHere } from '../homeBoxApp/context';
@@ -202,7 +202,7 @@ export function HomeSafety({
       </Card>
     ) : null;
   if (!shown(view, setUp)) return null;
-  const toSetup = setUp && setupHref ? <More href={setupHref}>{w.openSetup}</More> : undefined;
+  const toSetup = setUp && setupHref ? <More href={setupHref}>{view.openSetup}</More> : undefined;
   return (
     <Card title={w.title} data="safety" extra={toSetup}>
       {view.silent ? (
@@ -221,14 +221,20 @@ export function HomeSafety({
         <>
           <h3 className={a.label}>{w.look}</h3>
           {view.look.map((s) => (
-            <Row
-              key={s.id}
-              icon={SAFETY_ICONS[s.kind]}
-              tone="amber"
-              title={s.name}
-              detail={s.detail}
-              data={`safety-look:${s.id}`}
-            />
+            <Fragment key={s.id}>
+              <Row
+                icon={SAFETY_ICONS[s.kind]}
+                tone="amber"
+                title={s.name}
+                detail={s.detail}
+                data={`safety-look:${s.id}`}
+              />
+              {s.unheard ? (
+                <div className={a.under} data-home-safety-unheard="">
+                  <p className={a.note}>{s.unheard}</p>
+                </div>
+              ) : null}
+            </Fragment>
           ))}
         </>
       ) : null}
