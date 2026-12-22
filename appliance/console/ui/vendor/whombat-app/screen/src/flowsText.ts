@@ -4,6 +4,7 @@
 
 import { screenFormatLocale } from './i18n/catalog';
 import type { DeskFlowJob, DeskFlowNews, DeskFlowsView } from './types';
+import { problemCaught } from './wayText';
 import { agoText, clockText, fillWords, screenNumberText, type screenWords } from './words';
 
 export type Words = ReturnType<typeof screenWords>;
@@ -118,12 +119,12 @@ export function headline(v: DeskFlowsView, fw: FlowWords, assistant: string): st
   if (atWork) parts.push(say(fw.head.atWork, atWork));
 
   const changes = v.ship?.changes ?? [];
-  const count = (stop: 'check' | 'join', state: 'running' | 'fixing') =>
-    changes.filter((c) => c.stop === stop && c.state === state).length;
+  const count = (stop: 'check' | 'join') =>
+    changes.filter((c) => c.stop === stop && c.state === 'running').length;
   const waits = v.threads.filter((t) => t.state === 'waiting').length;
-  const fixing = count('check', 'fixing') + count('join', 'fixing');
-  const joining = count('join', 'running');
-  const checking = count('check', 'running');
+  const fixing = changes.filter(problemCaught).length;
+  const joining = count('join');
+  const checking = count('check');
   if (waits) parts.push(say(waits === 1 ? fw.head.waitsOne : fw.head.waitsMany, waits));
   else if (fixing) parts.push(say(fw.head.fixing, fixing));
   else if (joining) parts.push(say(fw.head.joining, joining));
