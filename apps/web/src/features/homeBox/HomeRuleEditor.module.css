@@ -437,7 +437,8 @@
     flex-basis: 100%;
   }
 
-  /* The seven days share one line where each has a finger's 44px, else two lines of four and three. */
+  /* The seven days share one line where each has a finger's 44px and its word, else two lines of four and three. The room
+     is counted in the reader's own text size. */
   .fields:has(> .days) {
     container: days / inline-size;
   }
@@ -450,7 +451,7 @@
     max-width: 26rem;
   }
 
-  @container days (min-width: 320px) {
+  @container days (min-width: 20rem) {
     .days {
       grid-template-columns: repeat(7, minmax(0, 1fr));
     }
