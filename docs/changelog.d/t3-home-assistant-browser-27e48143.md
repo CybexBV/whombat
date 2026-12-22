@@ -1,1 +1,0 @@
-- [Home] Your assistant lists the Whombats on your Link account, and Connect in the browser opens the page directly on Android.

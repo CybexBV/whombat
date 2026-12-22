@@ -3,6 +3,10 @@
 New things and fixes you can notice, newest first. Every Whombat on Beta gets them within the hour; Production gets
 them once they have been tried on Beta.
 
+## 22 December 2026
+
+- [Home] Your assistant lists the Whombats on your Link account, and Connect in the browser opens the page directly on Android.
+
 ## 21 December 2026
 
 - [Home] See your car charging on your dashboard: how fast, what it costs and how much comes from the sun. Choose Off,
