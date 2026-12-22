@@ -41,7 +41,7 @@ const PEOPLE = [
 const me = area === 'member' ? PEOPLE[1] : PEOPLE[0];
 
 function standIn(): HomeAppApi {
-  const safety = createDemoSafety({ now: () => Date.now(), people: () => PEOPLE });
+  const safety = createDemoSafety({ now: () => Date.now(), people: () => PEOPLE, routines: true });
   if (area === 'smoke' || area === 'offline' || area === 'both') safety.goOff('smoke');
   if (area === 'leak' || area === 'both') safety.goOff('water');
   if (area === 'leak') safety.settle('water', 'lost');

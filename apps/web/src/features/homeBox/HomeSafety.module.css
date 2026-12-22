@@ -117,3 +117,19 @@
     width: 100%;
   }
 }
+
+/* Others on the network could fake this detector: to see beside it, not to stop at. */
+.imitable {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--ink2);
+}
+
+.imitable svg {
+  flex: none;
+  margin-top: 2px;
+}

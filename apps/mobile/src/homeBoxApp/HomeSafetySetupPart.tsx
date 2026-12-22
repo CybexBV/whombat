@@ -7,6 +7,7 @@
 import {
   fillWords,
   type HomeSafetyDraft,
+  type HomeSafetyRoutine,
   homeAppErrorText,
   homeSafetyActiveChoices,
   homeSafetyAdd,
@@ -18,6 +19,7 @@ import {
   homeSafetyPerson,
   homeSafetyPlace,
   homeSafetyRemove,
+  homeSafetyRoutines,
   homeSafetySetupRows,
   homeSafetySilenceChoices,
   homeSafetyTo,
@@ -30,20 +32,21 @@ import {
   useHomeSafetyAsk,
   useHomeSafetySetup,
 } from '@whombat/client/home-box-app/react';
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { useI18n } from '../i18n';
 import { Card, ErrorLine } from '../managed/ui';
+import { useAppNavigation } from '../navigation/appNavigation';
 import { homeSafetyPlaceOf, SAFETY_ICONS, useHomeSafetyShown } from '../screens/homeBox/HomeSafety';
 import { HouseholdRowView } from '../screens/homeBox/householdParts';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { FormField } from '../ui/formField';
-import { CircleHelp } from '../ui/icons';
+import { CircleHelp, TriangleAlert } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { FormFrame, Legend, Line, Missing, Note, Radios } from './HomeAlarmSetupPartForms';
 import { Pill, Tick } from './HomeChoices';
-import type { HomeBoxHere } from './here';
+import { type HomeBoxHere, useHomeBoxScope } from './here';
 import { MoveChip } from './moveParts';
 
 type W = ReturnType<typeof homeSafetyWords>;
@@ -69,7 +72,7 @@ export function SafetySetup({ place, o }: { place: HomeSafetyPlace; o: { locale:
   const problems = draft ? homeSafetyDraftProblems(draft, o.locale) : [];
   const busy = s.state.status === 'saving' || !place.connected;
   const left = setup && draft ? homeSafetyFoundLeft(setup, draft) : [];
-  const rows = draft ? homeSafetySetupRows(draft, view, o.locale) : [];
+  const rows = draft ? homeSafetySetupRows(draft, view, o.locale, setup) : [];
   const line = { borderTopWidth: 1, borderTopColor: theme.colors.line, padding: 16, gap: 10 } as const;
   const editing =
     open && 'value' in open ? (draft?.sensors.find((x) => x.valueId === open.value) ?? null) : null;
@@ -140,29 +143,35 @@ export function SafetySetup({ place, o }: { place: HomeSafetyPlace; o: { locale:
                 </View>
               ) : null}
               {left.map((f, i) => (
-                <HouseholdRowView
-                  key={f.valueId}
-                  row={{
-                    glyph: 'help',
-                    tone: null,
-                    title: homeSafetyPlace(f),
-                    detail: f.kind ? w.kinds[f.kind] : w.choose,
-                    to: null,
-                  }}
-                  icon={f.kind ? SAFETY_ICONS[f.kind] : CircleHelp}
-                  first={i === 0}
-                  end={
-                    <Button
-                      label={w.add}
-                      accessibilityLabel={of(w.add, homeSafetyPlace(f))}
-                      variant="secondary"
-                      disabled={busy}
-                      onPress={() =>
-                        f.kind ? s.edit(homeSafetyAdd(draft, f, f.kind)) : setOpen({ found: f })
-                      }
-                    />
-                  }
-                />
+                <Fragment key={f.valueId}>
+                  <HouseholdRowView
+                    row={{
+                      glyph: 'help',
+                      tone: null,
+                      title: homeSafetyPlace(f),
+                      detail: f.kind ? w.kinds[f.kind] : w.choose,
+                      to: null,
+                    }}
+                    icon={f.kind ? SAFETY_ICONS[f.kind] : CircleHelp}
+                    first={i === 0}
+                    end={
+                      <Button
+                        label={w.add}
+                        accessibilityLabel={of(w.add, homeSafetyPlace(f))}
+                        variant="secondary"
+                        disabled={busy}
+                        onPress={() =>
+                          f.kind ? s.edit(homeSafetyAdd(draft, f, f.kind)) : setOpen({ found: f })
+                        }
+                      />
+                    }
+                  />
+                  <About
+                    imitable={f.canBeImitated}
+                    routines={homeSafetyRoutines(setup, f.valueId, o.locale)}
+                    w={w}
+                  />
+                </Fragment>
               ))}
             </View>
           ) : null}
@@ -191,6 +200,7 @@ export function SafetySetup({ place, o }: { place: HomeSafetyPlace; o: { locale:
                     icon={SAFETY_ICONS[r.kind]}
                     first={i === 0}
                   />
+                  <About imitable={r.imitable} routines={r.routines} w={w} />
                   {r.live?.testDue ? <Line>{w.testDue}</Line> : null}
                   {testing ? (
                     <View accessibilityLiveRegion="polite">
@@ -291,6 +301,48 @@ export function SafetySetup({ place, o }: { place: HomeSafetyPlace; o: { locale:
         </>
       )}
     </Card>
+  );
+}
+
+/** What to know of a detector before relying on it: whether others could fake it, and who else already warns for it. */
+function About({
+  imitable,
+  routines,
+  w,
+}: {
+  imitable: boolean;
+  routines: readonly HomeSafetyRoutine[];
+  w: W;
+}) {
+  const theme = useTheme();
+  const navigation = useAppNavigation();
+  const here = useHomeBoxScope();
+  if (!imitable && !routines.length) return null;
+  return (
+    <View style={{ gap: 6 }}>
+      {imitable ? (
+        <View testID="safety-imitable" style={{ flexDirection: 'row', gap: 8 }}>
+          <TriangleAlert size={16} strokeWidth={1.75} color={theme.colors.warnText} />
+          <Text size={13.5} lh={1.45} color={theme.colors.ink2} style={{ flex: 1 }}>
+            {w.imitable}
+          </Text>
+        </View>
+      ) : null}
+      {routines.map((r) => (
+        <View key={r.rule} testID={`safety-routine-${r.rule}`} style={{ gap: 6 }}>
+          <Line>{r.text}</Line>
+          {here ? (
+            <View style={{ flexDirection: 'row' }}>
+              <Button
+                label={w.openRoutine}
+                variant="secondary"
+                onPress={() => navigation.navigate('HomeRule', { rule: r.rule, homeBox: here.box })}
+              />
+            </View>
+          ) : null}
+        </View>
+      ))}
+    </View>
   );
 }
 

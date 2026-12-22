@@ -100,6 +100,8 @@ export interface HomeSafetySensorView {
   batteryLow: boolean;
   tested: string;
   testDue: boolean;
+  /** Others on the network could fake this warning, or keep it from coming. */
+  imitable: boolean;
   /** A test that runs now. */
   testing: { until: string; line: string; passed: string | null } | null;
 }
@@ -197,6 +199,7 @@ function sensorView(s: SafetySensorRow, alarms: readonly SafetyAlarmRow[], o: Ho
     look: off || low,
     tone: off ? 'off' : low ? 'low' : null,
     batteryLow: low,
+    imitable: s.canBeImitated,
     tested,
     testDue,
     testing: until
@@ -422,11 +425,31 @@ export function homeSafetySaveRefusal(
   return names.length ? `${text} ${names.join(', ')}.` : text;
 }
 
+/** An automation that already sends a message when this detector goes off, so people would hear it twice. */
+export interface HomeSafetyRoutine {
+  rule: string;
+  /** What the page says about it; Home switches nothing off by itself. */
+  text: string;
+}
+
+export function homeSafetyRoutines(
+  setup: Pick<SafetySetupOutput, 'routines'> | null,
+  valueId: string,
+  locale?: string | null,
+): HomeSafetyRoutine[] {
+  const w = homeSafetyWords(locale);
+  return (setup?.routines ?? [])
+    .filter((r) => r.valueId === valueId)
+    .map((r) => ({ rule: r.rule, text: fillWords(w.routine, { name: r.name }) }));
+}
+
 /** A row of the setup: what it is, whether it can be changed now, and what the page says about it. */
 export function homeSafetySetupRows(
   d: HomeSafetyDraft,
   now: HomeSafetyView | null,
   locale?: string | null,
+  /** The saved setup: which detectors others could fake, and the automations that already warn for one. */
+  setup: Pick<SafetySetupOutput, 'found' | 'routines'> | null = null,
 ): {
   valueId: string;
   id: string | null;
@@ -435,6 +458,9 @@ export function homeSafetySetupRows(
   detail: string;
   live: HomeSafetySensorView | null;
   goingOff: boolean;
+  /** Others on the network could fake or block it. */
+  imitable: boolean;
+  routines: readonly HomeSafetyRoutine[];
 }[] {
   const w = homeSafetyWords(locale);
   return d.sensors.map((s) => {
@@ -447,6 +473,10 @@ export function homeSafetySetupRows(
       detail: live ? live.detail : `${w.kinds[s.kind]} · ${w.unsaved}`,
       live,
       goingOff: live?.state === 'active',
+      // One that isn't saved yet still says so from what Home found.
+      imitable:
+        live?.imitable ?? setup?.found.some((f) => f.valueId === s.valueId && f.canBeImitated) ?? false,
+      routines: homeSafetyRoutines(setup, s.valueId, locale),
     };
   });
 }

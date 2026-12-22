@@ -54,7 +54,7 @@ async function draw(
 ) {
   const role = setup.role ?? 'owner';
   const calls: string[] = [];
-  const fake = createDemoSafety({ now: () => Date.now(), people: () => [ME] });
+  const fake = createDemoSafety({ now: () => Date.now(), people: () => [ME], routines: true });
   setup.start?.(fake);
   const app = {
     call: async (name: string, input: unknown) => {
@@ -144,12 +144,16 @@ describe('the settings', () => {
   it('add a detector Home can’t name, and save it under the notice', async () => {
     const { drawn, calls } = await draw((place) => <SafetySetup place={place} o={o} />);
     expect(drawn.text()).toContain(W.notCertified);
+    // The one others could fake says so and can still be chosen; the leak's own automation is named.
+    expect(drawn.text()).toContain(W.imitable);
+    expect(drawn.text()).toContain('Leak in the bathroom');
     await drawn.press(`${W.add} · Kitchen`);
     await drawn.press(W.kinds.heat);
     await drawn.press(W.done);
     await drawn.press(W.save);
     expect(calls).toContain('safety.save');
     expect(drawn.text()).toContain(W.saved);
+    expect(drawn.text()).toContain(W.imitable);
   });
 
   it('are an owner’s and an admin’s', async () => {

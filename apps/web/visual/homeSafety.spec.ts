@@ -67,6 +67,9 @@ test('a detector Home can’t name is added by a person, saved and tested', asyn
   const w = homeSafetyWords('en');
   await open(page, 'settings', 'light', 'en', 390);
   await expect(page.locator('[data-household-notice="safety-not-certified"]')).toBeVisible();
+  // Others on the network could fake the one Home found; it says so and can still be added.
+  await expect(page.locator('[data-home-safety-imitable]')).toHaveText(w.imitable);
+  await expect(page.locator('[data-home-safety-routine]')).toContainText('Leak in the bathroom');
   await page.locator('[data-household-row^="safety-found:"]').getByRole('button').click();
   await page
     .locator('[data-household-sheet="safety-kind"]')

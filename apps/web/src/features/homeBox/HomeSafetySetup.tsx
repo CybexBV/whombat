@@ -8,6 +8,7 @@ import type { HomeViewOptions } from '@whombat/client/home-box';
 import {
   fillWords,
   type HomeSafetyDraft,
+  type HomeSafetyRoutine,
   homeAppErrorText,
   homeSafetyActiveChoices,
   homeSafetyAdd,
@@ -19,6 +20,7 @@ import {
   homeSafetyPerson,
   homeSafetyPlace,
   homeSafetyRemove,
+  homeSafetyRoutines,
   homeSafetySetupRows,
   homeSafetySilenceChoices,
   homeSafetyTo,
@@ -32,14 +34,16 @@ import {
   useHomeSafetyAsk,
   useHomeSafetySetup,
 } from '@whombat/client/home-box-app/react';
-import { CircleAlert, CircleHelp, FlaskConical, ShieldCheck, WifiOff } from 'lucide-react';
-import { useId, useState } from 'react';
+import { CircleAlert, CircleHelp, FlaskConical, ShieldCheck, TriangleAlert, WifiOff } from 'lucide-react';
+import { Fragment, useId, useState } from 'react';
+import { Icon } from '../../components/Icon';
+import { useHomeBase } from '../homeBoxApp/context';
 import a from './HomeAlarm.module.css';
 import { Choice, Choices, Lacking } from './HomeAlarmSetupSheets';
 import { SAFETY_ICONS, useHomeSafetyPlace, useHomeSafetyShown } from './HomeSafety';
 import c from './HomeSafety.module.css';
 import hs from './Household.module.css';
-import { Button, Card, Notice, Row, Sheet, useHouseholdOptions } from './householdParts';
+import { Button, Card, More, Notice, Row, Sheet, useHouseholdOptions } from './householdParts';
 
 type W = ReturnType<typeof homeSafetyWords>;
 
@@ -64,7 +68,7 @@ export function HomeSafetySetup({ place, o }: { place: HomeSafetyPlace; o: HomeV
   const problems = draft ? homeSafetyDraftProblems(draft, o.locale) : [];
   const busy = s.state.status === 'saving' || !place.connected;
   const left = setup && draft ? homeSafetyFoundLeft(setup, draft) : [];
-  const rows = draft ? homeSafetySetupRows(draft, view, o.locale) : [];
+  const rows = draft ? homeSafetySetupRows(draft, view, o.locale, setup) : [];
   const editing =
     open && 'value' in open ? (draft?.sensors.find((x) => x.valueId === open.value) ?? null) : null;
   return (
@@ -108,24 +112,30 @@ export function HomeSafetySetup({ place, o }: { place: HomeSafetyPlace; o: HomeV
                   {w.found(left.length, { count: String(left.length) })}
                 </Notice>
                 {left.map((f) => (
-                  <Row
-                    key={f.valueId}
-                    icon={f.kind ? SAFETY_ICONS[f.kind] : CircleHelp}
-                    title={homeSafetyPlace(f)}
-                    detail={f.kind ? w.kinds[f.kind] : w.choose}
-                    data={`safety-found:${f.valueId}`}
-                    end={
-                      <Button
-                        label={of(w.add, homeSafetyPlace(f))}
-                        disabled={busy}
-                        onClick={() =>
-                          f.kind ? s.edit(homeSafetyAdd(draft, f, f.kind)) : setOpen({ found: f })
-                        }
-                      >
-                        {w.add}
-                      </Button>
-                    }
-                  />
+                  <Fragment key={f.valueId}>
+                    <Row
+                      icon={f.kind ? SAFETY_ICONS[f.kind] : CircleHelp}
+                      title={homeSafetyPlace(f)}
+                      detail={f.kind ? w.kinds[f.kind] : w.choose}
+                      data={`safety-found:${f.valueId}`}
+                      end={
+                        <Button
+                          label={of(w.add, homeSafetyPlace(f))}
+                          disabled={busy}
+                          onClick={() =>
+                            f.kind ? s.edit(homeSafetyAdd(draft, f, f.kind)) : setOpen({ found: f })
+                          }
+                        >
+                          {w.add}
+                        </Button>
+                      }
+                    />
+                    <About
+                      imitable={f.canBeImitated}
+                      routines={homeSafetyRoutines(setup, f.valueId, o.locale)}
+                      w={w}
+                    />
+                  </Fragment>
                 ))}
               </>
             ) : null}
@@ -287,6 +297,7 @@ function Detector({
         detail={r.detail}
         data={`safety-sensor:${r.valueId}`}
       />
+      <About imitable={r.imitable} routines={r.routines} w={w} />
       <div className={a.under}>
         {live?.testDue ? <p className={a.note}>{w.testDue}</p> : null}
         {testing ? (
@@ -313,6 +324,35 @@ function Detector({
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** What to know of a detector before relying on it: whether others could fake it, and who else already warns for it. */
+function About({
+  imitable,
+  routines,
+  w,
+}: {
+  imitable: boolean;
+  routines: readonly HomeSafetyRoutine[];
+  w: W;
+}) {
+  const base = useHomeBase();
+  if (!imitable && !routines.length) return null;
+  return (
+    <div className={a.under} data-home-safety-about="">
+      {imitable ? (
+        <p className={c.imitable} data-home-safety-imitable="">
+          <Icon icon={TriangleAlert} size={16} />
+          {w.imitable}
+        </p>
+      ) : null}
+      {routines.map((r) => (
+        <p key={r.rule} className={a.note} data-home-safety-routine={r.rule}>
+          {r.text} <More href={`${base}/automations/${encodeURIComponent(r.rule)}`}>{w.openRoutine}</More>
+        </p>
+      ))}
     </div>
   );
 }

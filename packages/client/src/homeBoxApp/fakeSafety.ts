@@ -38,6 +38,8 @@ export function createDemoSafety(options: {
   changed?: () => void;
   /** A new home: no detector was added, and none was found. */
   empty?: boolean;
+  /** Also an automation that already warns for a leak; only for a page alone, as the made-up homes have no such one. */
+  routines?: boolean;
 }) {
   const { now } = options;
   const seed = HOME_CALLS['safety.setup'].output.parse(SAFETY_CALL_EXAMPLES['safety.setup'].output);
@@ -46,7 +48,7 @@ export function createDemoSafety(options: {
   const hours = (h: number) => iso(start - h * 3_600_000);
   let setup: SafetySetupOutput = options.empty
     ? { ...seed, revision: 0, sensors: [], found: [], routines: [] }
-    : copy(seed);
+    : { ...copy(seed), routines: options.routines ? copy(seed.routines) : [] };
   let alarms: SafetyAlarmRow[] = [];
   const live = new Map<string, Live>(
     rows.map((r) => {

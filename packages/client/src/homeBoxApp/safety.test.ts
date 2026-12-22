@@ -13,6 +13,7 @@ import {
   homeSafetyPlace,
   homeSafetyRemove,
   homeSafetySaveInput,
+  homeSafetySetupRows,
   homeSafetySilenceChoices,
   homeSafetySpoken,
   homeSafetyTo,
@@ -117,6 +118,30 @@ describe('the setup', () => {
     const added = homeSafetyAdd(draft, found, 'heat');
     expect(homeSafetyAdd(added, found, 'smoke')).toBe(added);
     expect(homeSafetySaveInput(3, added)).toMatchObject({ revision: 3 });
+  });
+
+  it('marks a detector others could fake, before and after it is added, and keeps it to choose', () => {
+    expect(found.canBeImitated).toBe(true);
+    const row = (d: typeof draft) =>
+      homeSafetySetupRows(d, homeSafetyView(NIGHT, o), 'en', SETUP).find((r) => r.valueId === found.valueId);
+    expect(row(homeSafetyAdd(draft, found, 'heat'))?.imitable).toBe(true);
+    const saved = { ...NIGHT, sensors: NIGHT.sensors.map((s) => ({ ...s, canBeImitated: true })) };
+    expect(homeSafetySetupRows(draft, homeSafetyView(saved, o), 'en', SETUP).every((r) => r.imitable)).toBe(
+      true,
+    );
+    expect(homeSafetySetupRows(draft, homeSafetyView(NIGHT, o), 'en', SETUP).some((r) => r.imitable)).toBe(
+      false,
+    );
+  });
+
+  it('names the automation that already warns for a detector, and says nothing where Home knows of none', () => {
+    const rows = homeSafetySetupRows(draft, null, 'en', SETUP);
+    const [routine] = SETUP.routines;
+    expect(rows.filter((r) => r.routines.length).map((r) => r.valueId)).toEqual([routine?.valueId]);
+    expect(rows.flatMap((r) => r.routines)[0]).toMatchObject({ rule: routine?.rule });
+    expect(
+      homeSafetySetupRows(draft, null, 'en', { ...SETUP, routines: [] }).flatMap((r) => r.routines),
+    ).toEqual([]);
   });
 
   it('asks for a name and for someone to warn', () => {
