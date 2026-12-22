@@ -65,21 +65,22 @@ chip tints itself with Dusty's colour at 14% (`AGENT_FACE_BACKGROUND` in `@whomb
 - The box's console vendors `src/` and the avatars in `art/` (`appliance/console/ui/scripts/vendor-app.sh`).
 
 Things' pages show a card of Dusty looking after that kind of thing (`src/cards.ts`): `nas`, `rack`, `minipc`,
-`tower`, `mac` and `screen`, each 36:17 in `art/cards/<name>@2x.webp` (720 × 340) and `@3x.webp` (1080 × 510), made by
+`tower`, `mac` and `screen`, each 36:17 in `art/cards/<name>@2x.webp` (720 × 340), made by
 the same script from `docs/design-handoff/dusty/approved/cards/`. `screen` is a tablet with a blank screen: the apps
 draw the service's mark from `@whombat/brand` in `CARD_SCREEN` (`cardScreenBox(width)` gives its pixels and the mark's
 size). Which card a server or a connection gets is the client's choice (`serverCard`, `connectionCard`); the web loads
-the files through `@whombat/avatars/card-urls`, the phones `require()` the `@3x` file and Metro bundles both.
+the files through `@whombat/avatars/card-urls`, and the phones `require()` the `@2x` file.
 
 An empty new chat shows Dusty standing, the whole of him (`src/figures.ts`): one pose per time of day
 (`figurePoseAt(hour)`: `morning` from 5, `day` from 11, `evening` from 17, `night` from 22), 2:3 in
 `art/figures/<pose>@2x.webp` (400 × 600) and `@3x.webp` (600 × 900), made by the same script from
 `docs/design-handoff/dusty/approved/figures/`. The pictures are cut-outs without a ground; the apps draw a soft shadow
-under his feet. The web loads them through `@whombat/avatars/figure-urls`, the phones `require()` the `@3x` file.
+under his feet. The web app loads app figures through `@whombat/avatars/app-figure-urls` (excluding the four installer
+burrow figures), the box console uses `@whombat/avatars/figure-urls`, and the phones `require()` the `@3x` file.
 The same files hold Dusty in the app's quiet moments (`FIGURE_MOMENTS`: an empty Inbox, a search that found nothing, no
 automations, servers, connections or files yet, a problem, the first server, the first screen); `FIGURES` lists them
 all. Dusty at work on his burrow (`FIGURE_BURROW`: `spade`, `digging`, `dug`, `presenting`) is the installer's, on the
-box's own screen; `ALL_FIGURES` and `FIGURE_URLS` include them, the phones don't bundle them. The `asking` card goes above a request for the person's OK, whatever it is about (`ASKING_CARD` in the client).
+box's own screen; `ALL_FIGURES` and `FIGURE_URLS` include them, while the web app and phones don't bundle them. The `asking` card goes above a request for the person's OK, whatever it is about (`ASKING_CARD` in the client).
 
 When nothing in the Inbox needs the person, it shows Dusty's day off (`src/daily.ts`): a different painting each day,
 the same for everyone that day (`dailyFigureOn(day)`, `dailyFigureAt(now)` on the device's clock). Each month goes
