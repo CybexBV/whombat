@@ -193,7 +193,8 @@ export function DevicesTab({
                 name={row.name}
                 nameAfter={row.room}
                 where={row.where}
-                whereAfter={row.compare.label}
+                // Only while Home compares anything: else every row would say the same nothing.
+                whereAfter={view.compared ? row.compare.label : null}
                 // Not responding or a low battery (Home API 2.8), small under the name.
                 note={row.health?.label ?? null}
                 noteWarn
