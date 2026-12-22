@@ -44,6 +44,7 @@ import {
   Thermometer,
   Wind,
 } from '../../ui/icons';
+import { useLargeText } from '../../ui/largeText';
 import { PlaceState } from '../../ui/place';
 import { Touchable } from '../../ui/Touchable';
 
@@ -207,10 +208,13 @@ export function HomeCardHead({
   right?: ReactNode;
 }) {
   const theme = useTheme();
+  const large = useLargeText();
   return (
     <View
       style={{
         flexDirection: 'row',
+        // With large text a button beside the words would leave them a letter's width: it goes under them.
+        flexWrap: large ? 'wrap' : 'nowrap',
         alignItems: 'center',
         gap: 12,
         paddingTop: 14,
@@ -218,16 +222,26 @@ export function HomeCardHead({
         paddingBottom: 10,
       }}
     >
-      {icon ? <HomeIconTile icon={icon} lit={lit} warn={warn} /> : null}
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Text size={16.5} weight={700} tracking={-0.01} accessibilityRole="header">
-          {title}
-        </Text>
-        {sub ? (
-          <Text size={13} lh={1.4} color={theme.colors.mut} style={{ marginTop: 1 }}>
-            {sub}
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 12,
+          flex: 1,
+          minWidth: large ? 220 : 0,
+        }}
+      >
+        {icon ? <HomeIconTile icon={icon} lit={lit} warn={warn} /> : null}
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text size={16.5} weight={700} tracking={-0.01} accessibilityRole="header">
+            {title}
           </Text>
-        ) : null}
+          {sub ? (
+            <Text size={13} lh={1.4} color={theme.colors.mut} style={{ marginTop: 1 }}>
+              {sub}
+            </Text>
+          ) : null}
+        </View>
       </View>
       {right ?? null}
     </View>
@@ -552,13 +566,13 @@ export function HomeLinkRow({
   );
 }
 
-/** A small button of the section (Home is right, Open, Show more): 44 tall, bordered or quiet in the brand colour. */
 /**
  * How many lines a button's words may take: short ones keep to one, as Android measures some two words a hair too narrow
  * and would put the second on a line nobody sees. Longer ones may wrap with large text.
  */
 export const buttonLines = (label: string): 1 | undefined => (label.length <= 16 ? 1 : undefined);
 
+/** A small button of the section (Home is right, Open, Show more): 44 tall, bordered or quiet in the brand colour. */
 export function HomeSmallButton({
   label,
   onPress,

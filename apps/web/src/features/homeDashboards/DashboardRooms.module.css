@@ -534,8 +534,10 @@ button.bulb:hover span {
   .count {
     font-size: 13px;
   }
+  /* The room around the last button's picture reaches into the page's edge, so the three fit beside a floor's name. */
   .tools {
     gap: 0;
+    margin-inline-end: -12px;
   }
   .picker {
     padding: 0;

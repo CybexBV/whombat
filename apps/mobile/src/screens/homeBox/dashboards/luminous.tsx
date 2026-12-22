@@ -557,7 +557,16 @@ function RoomGroupView({
         open ? undefined : { borderBottomWidth: 1, borderBottomColor: theme.colors.line, paddingBottom: 2 }
       }
     >
-      <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, marginBottom: open ? 8 : 0 }}>
+      {/* A long name, or large text, puts the tools on a line of their own instead of cutting the name. */}
+      <View
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          minHeight: 44,
+          marginBottom: open ? 8 : 0,
+        }}
+      >
         {group.title || group.rooms.length ? (
           <Touchable
             accessibilityRole="button"

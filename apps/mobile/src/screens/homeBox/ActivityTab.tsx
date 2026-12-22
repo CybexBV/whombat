@@ -167,7 +167,7 @@ function Reason({ reason, first }: { reason: HouseholdReason; first: boolean }) 
           {reason.title}
         </Text>
       </View>
-      <HouseholdText text={reason.evidence} top={6} />
+      {reason.evidence ? <HouseholdText text={reason.evidence} top={6} /> : null}
       {reason.replies.map((reply) => (
         <HouseholdText key={reply} text={reply} top={6} />
       ))}
