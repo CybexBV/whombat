@@ -257,6 +257,7 @@ function EnergyBarsCard({
           endDots={false}
           pad={{ ...pad, right: 12 }}
           soft
+          axisText={12}
         />
       </div>
     </section>
@@ -680,6 +681,7 @@ export function RangeHistoryCard({
             endDots={false}
             pad={{ ...(narrow ? CHART_PAD_NARROW : CHART_PAD), right: 16 }}
             soft
+            axisText={12}
           />
         </div>
       ) : q.isError ? (

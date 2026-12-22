@@ -360,7 +360,8 @@ export function DayChart({
     ...(l.area ? { area: true } : {}),
     ...(l.dash ? { dash: true } : {}),
     ...(shareLabel
-      ? i === 0
+      ? // On a phone the names don't fit beside the line; the legend over the chart has them.
+        i === 0 && !narrow
         ? {
             endLabel: homeList(
               lines.map((x) => x.name),
@@ -388,6 +389,7 @@ export function DayChart({
         endDots={false}
         pad={narrow ? CHART_PAD_NARROW : CHART_PAD}
         soft
+        axisText={12}
       />
     </div>
   );

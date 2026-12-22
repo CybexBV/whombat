@@ -9,6 +9,7 @@
  * shows the newest point). Colours are tokens only (AP-1305).
  */
 import {
+  type CSSProperties,
   type KeyboardEvent,
   type PointerEvent,
   type RefObject,
@@ -19,7 +20,7 @@ import {
   useState,
 } from 'react';
 import { cx } from '../cx';
-import { fitTimeTicks } from './fitTimeTicks';
+import { AXIS_CHAR_WIDTH, fitTimeTicks } from './fitTimeTicks';
 import styles from './TimeChart.module.css';
 
 /** SVG line and area path strings for one chart series (mirrors `@whombat/client/hosts`'s `seriesPaths`). */
@@ -123,10 +124,13 @@ export interface TimeChartProps {
   pad?: { left: number; right: number; top: number; bottom: number };
   /** Fainter gridlines (`--line`), as a Summary's chart cards draw them. */
   soft?: boolean;
+  /** The axes' text in px (11 as the mocks draw it; Home's is 12). Larger text shows fewer words, never closer ones. */
+  axisText?: number;
   /** A dashed upright line at a point with its word at the top (Home's “now” in a day still going on). */
   marker?: { index: number; label: string };
 }
 
+const AXIS_TEXT = 11;
 const DEFAULT_PAD = { left: 40, right: 10, top: 8, bottom: 22 } as const;
 
 function useWidth<E extends HTMLElement>(): [RefObject<E | null>, number] {
@@ -197,6 +201,7 @@ export function TimeChart({
   forecast,
   pad = DEFAULT_PAD,
   soft = false,
+  axisText = AXIS_TEXT,
   marker,
 }: TimeChartProps) {
   const [ref, width] = useWidth<HTMLDivElement>();
@@ -234,7 +239,7 @@ export function TimeChart({
             </text>
           </g>
         ))}
-        {fitTimeTicks(timeTicks, x).map((t, k, shown) => (
+        {fitTimeTicks(timeTicks, x, (AXIS_CHAR_WIDTH * axisText) / AXIS_TEXT).map((t, k, shown) => (
           <text
             key={t.index}
             x={x(t.index)}
@@ -387,6 +392,7 @@ export function TimeChart({
     pad,
     marker,
     formatValue,
+    axisText,
   ]);
 
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
@@ -438,7 +444,13 @@ export function TimeChart({
       onBlur={() => setIndex(null)}
       onKeyDown={onKeyDown}
     >
-      <svg width="100%" height={height} aria-hidden="true" className={cx(styles.svg, soft && styles.soft)}>
+      <svg
+        width="100%"
+        height={height}
+        aria-hidden="true"
+        className={cx(styles.svg, soft && styles.soft)}
+        style={{ '--axis-text': `${axisText}px` } as CSSProperties}
+      >
         {marks}
         {i !== null ? (
           <g>
