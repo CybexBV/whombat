@@ -49,7 +49,11 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       hold: 'Hold for 2 seconds',
       silent: 'Silent',
       audible: 'With the siren',
-      raised: { one: '1 phone was warned.', other: '{count} phones were warned.' },
+      raised: {
+        one: 'A message went to 1 phone. Home can’t tell if anyone has seen it. Call for help yourself too.',
+        other:
+          'A message went to {count} phones. Home can’t tell if anyone has seen it. Call for help yourself too.',
+      },
       nobody: 'No phone could be warned. Call for help yourself.',
       withheld: 'This is a rehearsal: nobody was warned. Call for help yourself.',
     },
@@ -279,7 +283,11 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       hold: 'Houd 2 seconden vast',
       silent: 'Stil',
       audible: 'Met sirene',
-      raised: { one: '1 telefoon is gewaarschuwd.', other: '{count} telefoons zijn gewaarschuwd.' },
+      raised: {
+        one: 'Er ging een bericht naar 1 telefoon. Home weet niet of iemand het heeft gezien. Bel ook zelf om hulp.',
+        other:
+          'Er ging een bericht naar {count} telefoons. Home weet niet of iemand het heeft gezien. Bel ook zelf om hulp.',
+      },
       nobody: 'Er kon geen telefoon gewaarschuwd worden. Bel zelf om hulp.',
       withheld: 'Dit is een oefening: niemand is gewaarschuwd. Bel zelf om hulp.',
     },
