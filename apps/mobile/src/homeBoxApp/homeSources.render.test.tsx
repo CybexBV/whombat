@@ -333,6 +333,13 @@ describe('what can start a routine', () => {
     await type(screen, w.login.password, PASSWORD);
     await press(screen, e.check);
     await until(screen, () => said(screen).includes(e.who.plain));
+    // A wrong one is said at the field, and the owner stays where they were.
+    await type(screen, w.login.password, 'not this one');
+    await press(screen, e.who.agree);
+    await until(screen, () => said(screen).includes(w.problem.login_refused));
+    expect(said(screen)).toContain(e.who.plain);
+    expect(button(screen, e.save)).toBeUndefined();
+    await type(screen, w.login.password, PASSWORD);
     await press(screen, e.who.agree);
     await press(screen, e.save);
     await until(screen, () => said(screen).includes(e.savedDone));

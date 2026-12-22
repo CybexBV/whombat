@@ -403,11 +403,20 @@ describe('What can start a routine', () => {
     expect(setup.getByText(/^D4:D4/)).toBeTruthy();
     expect((setup.getByLabelText(w.login.password) as HTMLInputElement).value).toBe('');
     expect(agree().disabled).toBe(true);
+    // It takes the login and says no: said at the field, with the same one still there to try again.
+    fill(w.login.password, 'not this one');
+    fireEvent.click(agree());
+    expect((await setup.findByText(w.problem.login_refused)).getAttribute('role')).toBe('alert');
+    expect(setup.getByLabelText(w.login.password).getAttribute('aria-describedby')).toBe(
+      setup.getByText(w.problem.login_refused).id,
+    );
+    expect(document.querySelectorAll('[data-home-identity]')).toHaveLength(1);
+    expect(setup.queryByRole('button', { name: e.save })).toBeNull();
     fill(w.login.password, PASSWORD);
     fireEvent.click(agree());
     fireEvent.click(await setup.findByRole('button', { name: e.save }));
     await setup.findByText(e.savedDone);
-    expect(previews().map((p) => !!p.change.spec.calendar.identity)).toEqual([false, true, true]);
+    expect(previews().map((p) => !!p.change.spec.calendar.identity)).toEqual([false, true, true, true]);
     expect(document.documentElement.outerHTML).not.toContain(PASSWORD);
     expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href])).not.toContain(
       PASSWORD,

@@ -213,6 +213,10 @@ for (const lang of ['en', 'nl'] as const)
           };
           await ask(FAKE_CALENDARS.server);
           await shot(page, '23-calendar-who', '[data-home-events-setup]');
+          await page.getByLabel(w.login.password, { exact: true }).fill('not this one');
+          await press(page, e.who.agree);
+          await page.locator('[data-home-events-answers="login_refused"]').waitFor();
+          await shot(page, '23b-calendar-refused', '[data-home-events-setup]');
           await press(page, w.identity.no);
           await ask(FAKE_CALENDARS.plain);
           await shot(page, '24-calendar-plain', '[data-home-events-setup]');

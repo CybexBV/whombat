@@ -213,6 +213,8 @@ export function eventFormProblemText(
 export interface EventAnswersView {
   /** Somebody else than the owner checked, or why nobody can be. */
   warning: string | null;
+  /** The one they agreed to took the login and said no: said at the login fields, and the owner can try again. */
+  login: string | null;
   /** Null when there is nobody to agree to. */
   who: {
     lead: string;
@@ -232,10 +234,13 @@ export function eventAnswersView(
   const c = connectionsWords(locale);
   const { identity, problem, before } = answers;
   const changed = problem === 'changed';
+  const login = !!identity && (problem === 'login_refused' || problem === 'login_too_narrow');
+  const says = problem && fillWords(c.problem[problem], { family: w.calendar });
   return {
-    warning: changed ? w.who.changed : problem ? fillWords(c.problem[problem], { family: w.calendar }) : null,
+    warning: changed ? w.who.changed : login ? null : says,
+    login: login ? says : null,
     who:
-      identity && (!problem || changed)
+      identity && (!problem || changed || login)
         ? {
             lead: fillWords(w.who.lead, { address }),
             sides: [

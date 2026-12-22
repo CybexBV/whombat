@@ -229,12 +229,15 @@ export function createFakeEventsSetup(
               identity,
               problem: !identity ? 'unreachable' : server.identity ? 'changed' : null,
             };
+          const { username, password } = server.login;
+          if (username !== FAKE_SOURCE_SECRETS.username || password !== FAKE_SOURCE_SECRETS.password)
+            return {
+              status: 'answers',
+              revision: changes.revision(),
+              identity,
+              problem: 'login_refused',
+            };
         }
-        // A wrong login reads no times, as at a real server.
-        const refused =
-          !!server?.login &&
-          (server.login.username !== FAKE_SOURCE_SECRETS.username ||
-            server.login.password !== FAKE_SOURCE_SECRETS.password);
         const lost = change.kind === 'remove' && sources.find((s) => s.source === change.source)?.rules;
         const kept: EventsChange =
           server?.login && spec?.kind === 'calendar'
@@ -247,7 +250,7 @@ export function createFakeEventsSetup(
             (spec?.kind === 'webhook' && spec.auth === 'address') ||
             (!!broker && broker.protection !== 'pinned'),
           next:
-            spec?.kind === 'calendar' && !refused
+            spec?.kind === 'calendar'
               ? spec.calendar.from === 'file'
                 ? spec.calendar.times.slice(0, 3).map(({ start, end }) => ({ start, end }))
                 : [{ start: iso(DAY), end: iso(DAY + 3_600_000) }]

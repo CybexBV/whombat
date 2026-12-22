@@ -139,10 +139,31 @@ describe('a calendar server with a login', () => {
     expect((await other.ask(answers?.identity)).preview).not.toBeNull();
   });
 
+  it('keeps the same one there when it refuses the login, to try again', async () => {
+    const { change, ask } = setup(FAKE_CALENDARS.server);
+    const first = (await ask()).answers;
+    const { answers, preview } = await ask(first?.identity, { ...login, secret: 'not this one' });
+    expect(preview).toBeNull();
+    expect(answers).toEqual({ identity: first?.identity, problem: 'login_refused', before: null });
+    expect(answers && eventAnswersView(answers, 'x', w, 'en')).toMatchObject({
+      warning: null,
+      login: 'The login isn’t right.',
+      who: { sides: [{ key: 'new', label: null }] },
+    });
+    expect(
+      answers && eventAnswersView({ ...answers, problem: 'login_too_narrow' }, 'x', w, 'en').login,
+    ).toContain('may not see');
+    // Nothing to save until it takes one.
+    await change.confirm();
+    expect(change.state().saved).toBeNull();
+    expect((await ask(answers?.identity)).preview).not.toBeNull();
+  });
+
   it('has nobody to agree to when nothing answers, and names a login that is only half there', async () => {
     const { answers } = await setup('192.168.4.99').ask();
     expect(answers && eventAnswersView(answers, 'x', w, 'en')).toEqual({
       warning: expect.stringContaining('Nothing responds'),
+      login: null,
       who: null,
     });
     const half = eventChangeOf(formAt(FAKE_CALENDARS.server), { username: 'home', secret: '' });

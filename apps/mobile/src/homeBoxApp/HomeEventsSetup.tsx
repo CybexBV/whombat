@@ -469,7 +469,15 @@ function Form({
         />
       )}
       {form.kind === 'calendar' ? (
-        <Calendar here={here} form={form} edit={edit} login={login} w={w} o={o} />
+        <Calendar
+          here={here}
+          form={form}
+          edit={edit}
+          login={login}
+          refused={change.answers && eventAnswersView(change.answers, '', w, o.locale).login}
+          w={w}
+          o={o}
+        />
       ) : null}
       {form.kind === 'webhook' && !form.source ? (
         <Options
@@ -584,7 +592,19 @@ interface Fields {
   o: HomeViewOptions;
 }
 
-function Calendar({ here, form, edit, login, w, o }: Fields & { login: ReturnType<typeof useLoginFields> }) {
+function Calendar({
+  here,
+  form,
+  edit,
+  login,
+  refused,
+  w,
+  o,
+}: Fields & {
+  login: ReturnType<typeof useLoginFields>;
+  /** What the server said to the login that was sent. */
+  refused: string | null;
+}) {
   const c = connectionsWords(o.locale);
   const online = here.state.phase === 'open';
   const dashboards =
@@ -676,7 +696,7 @@ function Calendar({ here, form, edit, login, w, o }: Fields & { login: ReturnTyp
             value={login.username}
             onChangeText={login.setUsername}
           />
-          <SecretInput label={c.login.password} login={login} w={c} />
+          <SecretInput label={c.login.password} error={refused} login={login} w={c} />
         </>
       ) : null}
     </>
