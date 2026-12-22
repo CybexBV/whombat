@@ -422,6 +422,103 @@ describe('Activity', () => {
     expect(lines.some((l) => /\b0 seconds/.test(l))).toBe(false);
     expect(householdHomeView(input).lastReply?.detail).not.toMatch(/\b0 seconds/);
   });
+
+  describe('when an answer came', () => {
+    // 22:01:30 on Saturday 12 December in Amsterdam.
+    const at = (iso: string) => Date.parse(iso);
+    /** One light asked to go off at `asked`, answered at `answered`; it reads `now` at Home's time now. */
+    async function answered(asked: string, answeredAt: string, now = false, clock?: 'untrusted') {
+      const { input } = await read('calm');
+      const page = must(input.house?.pages[0]);
+      const light = must(page.page.targets.find((t) => t.kind === 'light' && t.channels.power));
+      const channel = must(light.channels.power);
+      const homeNow = Date.parse(page.page.at);
+      const target: typeof light = {
+        ...light,
+        name: 'Porch light',
+        hold: null,
+        state: {
+          basis: 'measured',
+          reading: { kind: 'on', on: now },
+          source: channel,
+          freshness: {
+            state: 'fresh',
+            at: new Date(homeNow - 1_000).toISOString(),
+            validUntil: new Date(homeNow + 600_000).toISOString(),
+          },
+        },
+        decision: {
+          request: 'req-porch-01',
+          at: new Date(at(asked)).toISOString(),
+          requested: { action: 'power', value: false },
+          reason: 'manual',
+          result: {
+            kind: 'chosen',
+            chosen: { action: 'power', value: false },
+            channel,
+            feedback: {
+              status: 'confirmed',
+              at: new Date(at(answeredAt)).toISOString(),
+              reading: { kind: 'on', on: false },
+            },
+          },
+        },
+      };
+      const next = {
+        ...input,
+        house: {
+          pages: [{ ...page, page: { ...page.page, targets: [target], ...(clock ? { clock } : {}) } }],
+        },
+      };
+      return {
+        line: must(householdActivityView(next).events[0]).lines[1] ?? '',
+        reply: householdHomeView(next).lastReply?.detail ?? '',
+      };
+    }
+
+    it('counts seconds within two minutes, also past midnight', async () => {
+      const { line } = await answered('2026-12-12T20:00:00Z', '2026-12-12T20:00:25Z');
+      expect(line).toContain('25');
+      const night = await answered('2026-12-11T22:59:50Z', '2026-12-11T23:00:15Z');
+      expect(night.line).toContain('25');
+      expect(night.line).not.toMatch(/\d\d:\d\d/);
+    });
+
+    it('says the time a little later the same day', async () => {
+      const { line } = await answered('2026-12-12T14:40:00Z', '2026-12-12T14:45:00Z');
+      expect(line).toContain('15:45');
+      expect(line).not.toMatch(/Dec/);
+    });
+
+    it('says what happened, with the day, when the answer came ten minutes or more later or on another day', async () => {
+      for (const [asked, came, day] of [
+        ['2026-12-12T14:00:00Z', '2026-12-12T14:45:00Z', '12'],
+        ['2026-12-10T14:00:00Z', '2026-12-12T14:45:00Z', '12'],
+        ['2026-12-10T22:57:00Z', '2026-12-10T23:01:00Z', '11'],
+      ] as const) {
+        const { line, reply } = await answered(asked, came);
+        for (const text of [line, reply]) {
+          expect(text).toContain('No answer');
+          expect(text).toContain('off since');
+          expect(text).toContain('Dec');
+          expect(text).toContain(day);
+          expect(text).not.toContain('onfirmed');
+        }
+      }
+    });
+
+    it('claims no “since” once the light reads otherwise', async () => {
+      const { line } = await answered('2026-12-10T14:00:00Z', '2026-12-12T14:45:00Z', true);
+      expect(line).toContain('No answer');
+      expect(line).not.toContain('since');
+      expect(line).toContain('15:45');
+    });
+
+    it('gives no time of day while Home’s clock isn’t set', async () => {
+      const { line } = await answered('2026-12-10T14:00:00Z', '2026-12-12T14:45:00Z', false, 'untrusted');
+      expect(line).toBe(w.activity.feedback.confirmedNow);
+    });
+  });
 });
 
 describe('Settings', () => {

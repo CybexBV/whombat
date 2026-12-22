@@ -293,15 +293,19 @@ function clock(c: Pick<Ctx, 'o'>, at: string | number): string {
 
 /** A time in Home's clock: today's time, or the day and time further away. */
 function whenText(c: Pick<Ctx, 'o' | 'now'>, at: string): string {
-  const time = homeClock(at, c.o);
-  if (homeDayKey(new Date(at), c.o) === homeDayKey(new Date(c.now), c.o)) return time;
+  if (homeDayKey(new Date(at), c.o) === homeDayKey(new Date(c.now), c.o)) return homeClock(at, c.o);
+  return dayAndTime(c, at);
+}
+
+/** The day and the time (“Tue 22 Dec 15:45”), also today. */
+function dayAndTime(c: Pick<Ctx, 'o'>, at: string): string {
   const day = new Intl.DateTimeFormat(c.o.locale ?? undefined, {
     weekday: 'short',
     day: 'numeric',
     month: 'short',
     ...(c.o.timeZone ? { timeZone: c.o.timeZone } : {}),
   }).format(new Date(at));
-  return `${day} ${time}`;
+  return `${day} ${homeClock(at, c.o)}`;
 }
 
 /** “As of 12 Dec, 22:01” for a saved read. */
@@ -760,6 +764,43 @@ function decisionFeedback(
   return { status: f.status };
 }
 
+/** An answer this long after the request came by itself later: nothing answered at the time. */
+const LATE_ANSWER_MS = 10 * 60_000;
+
+/**
+ * How a confirmed answer came: at once, some seconds later, later that day, or so late (ten minutes or more, or on
+ * another day) that it says what happened instead, always with its day. While Home's clock isn't set nothing has a time.
+ */
+function confirmation(
+  c: Ctx,
+  t: LogicalTarget,
+  d: TargetDecision,
+  f: Extract<ReturnType<typeof decisionFeedback>, { status: 'confirmed' }>,
+): { came: 'now' } | { came: 'after'; seconds: number } | { came: 'at' } | { came: 'late'; text: string } {
+  const ms = Date.parse(f.at) - Date.parse(d.at);
+  const seconds = Math.round(ms / 1000);
+  if (seconds > 0 && seconds < 120) return { came: 'after', seconds };
+  if (seconds === 0 || c.clock === 'untrusted') return { came: 'now' };
+  const sameDay = homeDayKey(new Date(f.at), c.o) === homeDayKey(new Date(d.at), c.o);
+  if (ms < LATE_ANSWER_MS && sameDay) return { came: 'at' };
+  const w = clientTree(c.o.locale, HOME_BIG_HOME_WORDS).late;
+  const value = readingText(f.reading, c);
+  // “Since” only while nothing newer from the same setting says otherwise.
+  const changed =
+    d.result.kind === 'chosen' &&
+    fresh(t, c.now) &&
+    t.state.basis !== 'unknown' &&
+    t.state.source === d.result.channel &&
+    !readingMatchesIntent(d.result.chosen, t.state.reading);
+  return {
+    came: 'late',
+    text: fill(changed ? w.at : w.since, {
+      value: f.reading.kind === 'number' ? value : value.toLocaleLowerCase(),
+      when: dayAndTime(c, f.at),
+    }),
+  };
+}
+
 function lastReplyRow(c: Ctx): HouseholdRow | null {
   const latest = c.targets
     .filter((t) => t.decision && t.decision.result.kind === 'chosen')
@@ -778,14 +819,15 @@ function lastReplyRow(c: Ctx): HouseholdRow | null {
   let tone: HouseholdTone = 'amber';
   if (f.status === 'confirmed') {
     const value = readingText(f.reading, c);
-    const seconds = Math.round((Date.parse(f.at) - Date.parse(d.at)) / 1000);
-    // Without a set clock Home can't say at what time of day the reply came, only that it did.
+    const how = confirmation(c, latest, d, f);
     detail =
-      seconds > 0 && seconds < 120
-        ? fill(c.w.home.replyAfter, { value, seconds })
-        : seconds === 0 || c.clock === 'untrusted'
+      how.came === 'after'
+        ? fill(c.w.home.replyAfter, { value, seconds: how.seconds })
+        : how.came === 'now'
           ? fill(c.w.home.replyNow, { value })
-          : fill(c.w.home.replyAt, { value, time: whenText(c, f.at) });
+          : how.came === 'at'
+            ? fill(c.w.home.replyAt, { value, time: whenText(c, f.at) })
+            : how.text;
     tone = 'sage';
   } else if (f.status === 'pending') detail = c.w.home.replyWaiting;
   // Home API 2.46: sent to a device that never reports back, so no reading will come.
@@ -1190,16 +1232,18 @@ function choiceLine(c: Ctx, t: LogicalTarget, d: TargetDecision): string {
   return fill(c.w.activity.choice[d.reason], { what });
 }
 
-function feedbackLine(c: Ctx, d: TargetDecision): string {
+function feedbackLine(c: Ctx, t: LogicalTarget, d: TargetDecision): string {
   if (d.result.kind === 'held')
     return fill(c.w.activity.feedback.held, { why: problemText(c, d.result.problem) }).trim();
   const f = decisionFeedback(d, c.now);
   if (f.status === 'confirmed') {
-    const seconds = Math.round((Date.parse(f.at) - Date.parse(d.at)) / 1000);
-    if (seconds === 0) return c.w.activity.feedback.confirmedNow;
-    return seconds > 0 && seconds < 120
-      ? fill(c.w.activity.feedback.confirmed, { seconds })
-      : fill(c.w.activity.feedback.confirmedAt, { time: whenText(c, f.at) });
+    const how = confirmation(c, t, d, f);
+    if (how.came === 'now') return c.w.activity.feedback.confirmedNow;
+    if (how.came === 'late') return how.text;
+    return how.came === 'after'
+      ? fill(c.w.activity.feedback.confirmed, { seconds: how.seconds })
+      : // The day is the request's own, which stands above the line.
+        fill(c.w.activity.feedback.confirmedAt, { time: clock(c, f.at) });
   }
   return c.w.activity.feedback[f.status === 'held' ? 'unknown' : f.status];
 }
@@ -1322,7 +1366,7 @@ export function householdActivityView(input: HouseholdInput): HouseholdActivityV
         tone:
           f.status === 'confirmed' ? ('sage' as const) : f.status === 'pending' ? ('amber' as const) : null,
         title: t.name,
-        lines: [choiceLine(c, t, d), feedbackLine(c, d)],
+        lines: [choiceLine(c, t, d), feedbackLine(c, t, d)],
         to: t.room ? ({ kind: 'room', room: t.room } as const) : null,
       };
     })
