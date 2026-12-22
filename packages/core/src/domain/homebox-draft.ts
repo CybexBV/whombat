@@ -142,7 +142,7 @@ export function homeBoxDraftMessageText(
 
 /** Audit log text when a Home draft card is posted. */
 export function homeBoxDraftCardText(name: string, draftKind: 'rule' | 'scene', change: boolean): string {
-  const what = draftKind === 'rule' ? 'home automation' : 'home scene';
+  const what = draftKind === 'rule' ? 'home routine' : 'home scene';
   return change ? `Drafted changes to the ${what} “${name}”` : `Drafted the ${what} “${name}”`;
 }
 

@@ -154,7 +154,7 @@ const WHOMBAT_VERBS: Record<string, readonly [string, string]> = {
   set_status: ['Updating status', 'Updated status'],
   draft_automation: ['Drafting an automation', 'Drafted an automation'],
   homebox_read: ['Reading Whombat Home', 'Read Whombat Home'],
-  homebox_draft_rule: ['Drafting a home automation', 'Drafted a home automation'],
+  homebox_draft_rule: ['Drafting a home routine', 'Drafted a home routine'],
   homebox_draft_scene: ['Drafting a home scene', 'Drafted a home scene'],
   automation_continue_run: ['Continuing the automation run', 'Continued the automation run'],
   read_attachment: ['Reading a file', 'Read a file'],
