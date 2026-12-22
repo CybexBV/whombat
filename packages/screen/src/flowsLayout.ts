@@ -18,7 +18,7 @@ import type {
   DeskFlowWeek,
   DeskFlowWho,
 } from './types';
-import { beingFixed, changesInOrder, onItsWay } from './wayText';
+import { changesInOrder, onItsWay, problemCaught, sentBack } from './wayText';
 
 /**
  * The stage the page is laid out in, in logical pixels: an exact 1:1 match to the box's 1280 × 800 8 × 5 screen
@@ -320,9 +320,9 @@ export interface Lane {
   done?: DeskFlowDone | undefined;
 }
 
-/** A change being fixed is back with its thread: its lane is written on again. */
+/** A change that was sent back is with its thread: its lane is written on again. */
 function stopOf(c: DeskFlowChange | undefined): LaneStop {
-  if (!c || c.stop === 'out' || beingFixed(c)) return 'write';
+  if (!c || c.stop === 'out' || sentBack(c)) return 'write';
   if (c.stop === 'release') return c.ships === false ? 'write' : 'release';
   return c.stop;
 }
@@ -362,7 +362,7 @@ export function lanesOf(v: DeskFlowsView, flows: readonly Flow[]): { lanes: Lane
       // One being fixed first: it is what this thread is busy with.
       const mine = changes.filter((c) => c.thread === t.id);
       const change =
-        mine.find(beingFixed) ??
+        mine.find(sentBack) ??
         mine.find((c) => c.stop !== 'release' && c.state === 'running') ??
         mine.find((c) => c.stop !== 'release') ??
         mine[0];
@@ -380,9 +380,9 @@ export function lanesOf(v: DeskFlowsView, flows: readonly Flow[]): { lanes: Lane
   for (const [key, council] of councilBy) if (key.startsWith('council:')) own.push(make({ key, council }));
   const left = changes.filter((c) => !taken.has(c.id) && c.stop !== 'release');
   const changeLane = (c: DeskFlowChange) => make({ key: `change:${c.id}`, change: c });
-  own.push(...left.filter(beingFixed).map(changeLane));
+  own.push(...left.filter(sentBack).map(changeLane));
   if (v.whombat?.active || flows.some((x) => x.to === 'whombat')) own.push(make({ key: 'whombat' }));
-  own.push(...left.filter((c) => !beingFixed(c)).map(changeLane));
+  own.push(...left.filter((c) => !sentBack(c)).map(changeLane));
 
   const room = Math.max(0, LANES_MAX - lanes.length);
   lanes.push(...own.slice(0, room));
@@ -584,7 +584,9 @@ export function workLinesOf(
       at(beta.x, beta.y),
     ];
 
-    if (beingFixed(c)) {
+    // Sent back while it is still being worked on: nothing runs back, the work just goes on.
+    if (sentBack(c) && !problemCaught(c)) continue;
+    if (problemCaught(c)) {
       streams.push(
         streamOf(straight(gateX(c) - 8, y, WRITE_X + 14, y), {
           key: `fix|${key}`,

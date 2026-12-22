@@ -34,7 +34,9 @@ describe('the changes on their way', () => {
     expect(say({ done: 2, of: 3 })).toContain('2 of 3');
     // A share of the whole isn't parts anyone counts.
     expect(say({ done: 40, of: 100 })).toBe(fw.change.checking);
-    expect(say({ state: 'fixing' })).toBe(fw.change.chipFixing);
+    expect(say({ stop: 'join', state: 'fixing' })).toBe(fw.change.chipFixing);
+    expect(say({ state: 'fixing' })).toBe(fw.change.notYet);
+    expect(say({ state: 'fixing', cause: 'machine' })).toBe(fw.change.machine);
     expect(say({ stop: 'join', state: 'waiting', ahead: 2 })).toContain('2 ahead');
     expect(say({ stop: 'join', state: 'passed', at: '2026-10-27T12:58:00Z' })).toContain('13:58');
     // A release that stopped is the release's own: the change itself waits.

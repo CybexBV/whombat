@@ -3,9 +3,31 @@
   "steps": [
     {
       "name": "biome",
-      "inFull": true,
-      "about": "Lint and format of the changed files, no private value from the maintainers' guard list (scripts/check-forbidden.sh; it skips without the list), no big code file grown and no count in its list raised since the branch left main (scripts/file-size/sizes.ts) and no long DECISIONS.md row (scripts/decision-rows/rows.ts).",
-      "run": "pnpm exec biome check --error-on-warnings --no-errors-on-unmatched --files-ignore-unknown=true {files} && bash scripts/check-forbidden.sh && pnpm exec tsx scripts/file-size/sizes.ts ${FAST_TEST_BASE:+--against \"$FAST_TEST_BASE\"} && pnpm exec tsx scripts/decision-rows/rows.ts && pnpm exec tsx scripts/table-ownership.ts",
+      "first": true,
+      "about": "Lint and format of the changed files, before anything else and also on a wide change (a second or two): what Biome can repair in them it repairs.",
+      "run": "pnpm exec biome check --error-on-warnings --no-errors-on-unmatched --files-ignore-unknown=true {files}",
+      "fix": "pnpm exec biome check --write --no-errors-on-unmatched --files-ignore-unknown=true {files}",
+      "retry": false
+    },
+    {
+      "name": "decision-ids",
+      "first": true,
+      "about": "Every decision id cited in code is in the docs and defined once (scripts/decision-ids, about two seconds): the full run needs minutes to say so.",
+      "when": [
+        "**/*.{ts,tsx,js,mjs,cjs,py,go,sh,kt,swift}",
+        "docs/**",
+        "appliance/docs/**",
+        "hosts/docs/**",
+        "scripts/decision-ids/**",
+        "DECISIONS.md"
+      ],
+      "run": "pnpm exec vitest run --project decision-ids",
+      "retry": false
+    },
+    {
+      "name": "repository-checks",
+      "about": "No private value from the maintainers' guard list (scripts/check-forbidden.sh; it skips without the list), no big code file grown and no count in its list raised since the branch left main (scripts/file-size/sizes.ts), no long DECISIONS.md row (scripts/decision-rows/rows.ts) and each table with one owner. Also on a wide change: a failure here stops the full run on the build server.",
+      "run": "bash scripts/check-forbidden.sh && pnpm exec tsx scripts/file-size/sizes.ts ${FAST_TEST_BASE:+--against \"$FAST_TEST_BASE\"} && pnpm exec tsx scripts/decision-rows/rows.ts && pnpm exec tsx scripts/table-ownership.ts",
       "retry": false
     },
     {
@@ -162,6 +184,7 @@
     },
     {
       "name": "i18n",
+      "first": true,
       "about": "Every catalog's English and Dutch keys, placeholders and plurals, and the source hashes beside them (scripts/i18n/check.ts, a second or two). A change to the hashes alone runs only this.",
       "when": ["**/i18n/**"],
       "run": "pnpm exec tsx scripts/i18n/check.ts",

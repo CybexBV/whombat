@@ -422,6 +422,8 @@ export interface DeskFlowChange {
   etaS?: number | undefined;
   where?: string | undefined;
   ahead?: number | undefined;
+  /** Why it came back from a check (`fixing`): the machine couldn't run it. Without, the check found something. */
+  cause?: 'machine' | undefined;
   /** Whether its project's releases come through the feed: without, `out` means joined. */
   ships?: boolean | undefined;
   at?: string | undefined;

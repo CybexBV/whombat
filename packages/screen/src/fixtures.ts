@@ -1575,7 +1575,7 @@ export const FIXTURE_FLOWS_VIEW: DeskFlowsView = {
         branch: 't3/notes-watch',
         title: 'Notes app: watch-only folders in the live feed',
         thread: 'th_notes',
-        stop: 'check',
+        stop: 'join',
         state: 'fixing',
         done: 2,
         of: 3,
@@ -1995,6 +1995,33 @@ export const FIXTURE_FLOWS_VIEW_NIGHT: DeskFlowsView = {
       failed: 2,
       what: ['People card: answers first', 'People card: shows a saved place only when asked'],
     },
+  },
+};
+
+/** Checks that didn't pass while their agents still work: one found something, one the machine couldn't run. */
+export const FIXTURE_FLOWS_VIEW_HALFWAY: DeskFlowsView = {
+  ...FIXTURE_FLOWS_VIEW,
+  threads: FIXTURE_FLOWS_VIEW.threads.map((t) =>
+    t.id === 'th_notes' ? { ...t, doing: 'editing' as const, step: undefined } : t,
+  ),
+  ship: {
+    ...shipToLock,
+    changes: [
+      ...(shipToLock.changes ?? []).map((c) =>
+        c.thread === 'th_notes' ? { ...c, stop: 'check' as const } : c,
+      ),
+      {
+        id: 'c_portal0000',
+        project: 'Portal',
+        branch: 't3/web-only',
+        title: 'Portal is only a web app',
+        stop: 'check',
+        state: 'fixing',
+        cause: 'machine',
+        ships: false,
+        at: ago(6 * 60),
+      },
+    ],
   },
 };
 
