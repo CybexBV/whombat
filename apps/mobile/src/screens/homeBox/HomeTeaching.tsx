@@ -395,7 +395,7 @@ function Progress({ steps, failed }: { steps: NonNullable<TeachingPanel['steps']
                     borderColor: selected ? color : theme.colors.line2,
                   }}
                 >
-                  <Text size={11} mono color={color}>
+                  <Text size={12} mono color={color}>
                     {index + 1}
                   </Text>
                 </View>

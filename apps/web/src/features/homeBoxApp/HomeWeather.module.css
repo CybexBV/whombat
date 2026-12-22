@@ -30,7 +30,7 @@
 
 .degrees {
   fill: var(--ink2);
-  font: 500 9px var(--font-mono);
+  font: 500 12px var(--font-mono);
 }
 
 .panel {

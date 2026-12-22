@@ -183,7 +183,7 @@ export function HomeOverviewRooms({
   const summary = dashLightSummary(overview, o);
   const canSwitch = canSwitchLights(overview, active && !!here?.role);
   return (
-    <RoomDisplay groups={groups} o={o} active={canSwitch}>
+    <RoomDisplay groups={groups} o={o} active={canSwitch} taps={{ act, press }}>
       <div className={d.stack}>
         {summary ? (
           <DashboardLights ctx={{ act, press, o, w }} summary={summary} page={null} canSwitch={canSwitch} />

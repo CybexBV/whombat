@@ -59,6 +59,7 @@ import {
 } from './dashboards';
 
 import { DASH_ALERT_LIMIT, DASH_ALERT_MINUTES, DASH_POWER_WATTS, type DashTileIcon } from './dashControls';
+import { dashGreetingPicks } from './dashOutside';
 
 export interface DashDraft {
   id: string | undefined;
@@ -1158,6 +1159,8 @@ export interface DashPicks {
   style?: 'tiles' | 'rows';
   /** A gauge's range; without it, `dashGaugeRange` of its reading. */
   range?: { min: number; max: number };
+  /** The rooms the home marks as outside, for a date line's temperature. */
+  outside?: readonly string[] | undefined;
 }
 
 /** A new section of `kind` from the person's picks, with the names its chips show; null when it would be empty. */
@@ -1176,8 +1179,7 @@ export function dashSectionOf(
   const ids = values.map((v) => v.value);
   switch (kind) {
     case 'greeting': {
-      const temperature = values.find((v) => v.reading?.kind === 'number' && v.reading.unit === '°C');
-      const wind = values.find((v) => v.reading?.kind === 'number' && v.reading.unit === 'm/s');
+      const { temperature, wind } = dashGreetingPicks(values, picks.outside);
       return {
         section: {
           kind,

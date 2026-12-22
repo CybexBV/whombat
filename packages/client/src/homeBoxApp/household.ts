@@ -31,7 +31,8 @@ import {
 } from '@whombat/home-api/v2';
 import { formatHomeNumber, formatHomeWatts } from '../homeBox/format';
 import type { HomeViewOptions } from '../homeBox/when';
-import { homeClock, homeDayKey } from '../homeBox/when';
+import { homeClock, homeClockNear, homeDayClock, homeDayKey } from '../homeBox/when';
+import { HOME_BIG_HOME_WORDS } from '../i18n/messages/homeBigHome';
 import { HOME_HOUSEHOLD_WORDS } from '../i18n/messages/homeHousehold';
 import { clientTree, type ReadTree } from '../i18n/tree';
 import {
@@ -212,11 +213,10 @@ export type HouseholdGlyph =
 
 export type HouseholdTone = 'amber' | 'sage' | 'lilac' | null;
 
-/** Where a row or notice leads: a place, a room, the existing rules, or nowhere. */
+/** Where a row or notice leads: a place, a room, or nowhere. */
 export type HouseholdLink =
   | { kind: 'place'; place: HouseholdPlace | 'settings' }
   | { kind: 'room'; room: string }
-  | { kind: 'advanced' }
   | null;
 
 export interface HouseholdRow {
@@ -292,15 +292,7 @@ function clock(c: Pick<Ctx, 'o'>, at: string | number): string {
 
 /** A time in Home's clock: today's time, or the day and time further away. */
 function whenText(c: Pick<Ctx, 'o' | 'now'>, at: string): string {
-  const time = homeClock(at, c.o);
-  if (homeDayKey(new Date(at), c.o) === homeDayKey(new Date(c.now), c.o)) return time;
-  const day = new Intl.DateTimeFormat(c.o.locale ?? undefined, {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    ...(c.o.timeZone ? { timeZone: c.o.timeZone } : {}),
-  }).format(new Date(at));
-  return `${day} ${time}`;
+  return homeClockNear(at, c.now, c.o);
 }
 
 /** “As of 12 Dec, 22:01” for a saved read. */
@@ -419,14 +411,52 @@ function climateRow(c: Ctx, t: LogicalTarget): HouseholdRow {
   const value = temperatureNow(t, c.now);
   const comfort = comfortText(c, t);
   const room = roomName(c, t.room) ?? t.name;
+  // A thermostat's reading is often what it is set to, which is no measurement of the room.
+  const words =
+    t.state.basis !== 'unknown' && t.state.source === t.channels.setpoint
+      ? clientTree(c.o.locale, HOME_BIG_HOME_WORDS).comfort.setTo
+      : c.w.comfort.measured;
   return {
     id: `climate:${t.target}`,
     glyph: 'thermometer',
     tone: comfort.tone,
-    title: value === null ? room : fill(c.w.comfort.measured, { room, value: degrees(value, c) }),
+    title: value === null ? room : fill(words, { room, value: degrees(value, c) }),
     detail: comfort.text,
     to: { kind: 'place', place: 'energy' },
   };
+}
+
+/**
+ * Comfort at home: a row for each room with a comfort goal of its own or a temperature Home knows now. The thermostats
+ * that haven't said what they're set to are one line together, instead of a row each that says nothing.
+ */
+function comfortAtHome(c: Ctx): { rows: HouseholdRow[]; rest: string | null } {
+  const w = clientTree(c.o.locale, HOME_BIG_HOME_WORDS).comfort;
+  const rows: HouseholdRow[] = [];
+  let unsaid = 0;
+  // Said once, but too long ago to go by.
+  let old = false;
+  for (const t of c.targets) {
+    if (t.kind !== 'climate') continue;
+    const row = climateRow(c, t);
+    const goal = c.goals.some((g) => g.wanted.kind === 'comfort' && g.room !== null && g.room === t.room)
+      ? householdComfortGoal(c.goals, t.room)
+      : null;
+    if (temperatureNow(t, c.now) !== null) rows.push(row);
+    else if (goal)
+      // Nothing was measured here to be out of date: only what the thermostat is set to is missing.
+      rows.push(
+        t.state.basis === 'unknown' || t.state.source === t.channels.setpoint
+          ? { ...row, detail: fill(w.goalUnsaid, { band: band(c, goal) }) }
+          : row,
+      );
+    // A valve or a fan that can't be set to a temperature has nothing to say about one.
+    else if (t.channels.setpoint !== undefined) {
+      unsaid++;
+      old ||= t.state.basis !== 'unknown';
+    }
+  }
+  return { rows, rest: unsaid ? (old ? w.unsaidLately(unsaid) : w.unsaid(unsaid)) : null };
 }
 
 /** What an intent asks, in words: “turn Reading lamp off”, “set Living room to 21 °C”. */
@@ -721,6 +751,43 @@ function decisionFeedback(
   return { status: f.status };
 }
 
+/** An answer this long after the request came by itself later: nothing answered at the time. */
+const LATE_ANSWER_MS = 10 * 60_000;
+
+/**
+ * How a confirmed answer came: at once, some seconds later, later that day, or so late (ten minutes or more, or on
+ * another day) that it says what happened instead, always with its day. While Home's clock isn't set nothing has a time.
+ */
+function confirmation(
+  c: Ctx,
+  t: LogicalTarget,
+  d: TargetDecision,
+  f: Extract<ReturnType<typeof decisionFeedback>, { status: 'confirmed' }>,
+): { came: 'now' } | { came: 'after'; seconds: number } | { came: 'at' } | { came: 'late'; text: string } {
+  const ms = Date.parse(f.at) - Date.parse(d.at);
+  const seconds = Math.round(ms / 1000);
+  if (seconds > 0 && seconds < 120) return { came: 'after', seconds };
+  if (seconds === 0 || c.clock === 'untrusted') return { came: 'now' };
+  const sameDay = homeDayKey(new Date(f.at), c.o) === homeDayKey(new Date(d.at), c.o);
+  if (ms < LATE_ANSWER_MS && sameDay) return { came: 'at' };
+  const w = clientTree(c.o.locale, HOME_BIG_HOME_WORDS).late;
+  const value = readingText(f.reading, c);
+  // “Since” only while nothing newer from the same setting says otherwise.
+  const changed =
+    d.result.kind === 'chosen' &&
+    fresh(t, c.now) &&
+    t.state.basis !== 'unknown' &&
+    t.state.source === d.result.channel &&
+    !readingMatchesIntent(d.result.chosen, t.state.reading);
+  return {
+    came: 'late',
+    text: fill(changed ? w.at : w.since, {
+      value: f.reading.kind === 'number' ? value : value.toLocaleLowerCase(),
+      when: homeDayClock(f.at, c.o),
+    }),
+  };
+}
+
 function lastReplyRow(c: Ctx): HouseholdRow | null {
   const latest = c.targets
     .filter((t) => t.decision && t.decision.result.kind === 'chosen')
@@ -739,14 +806,15 @@ function lastReplyRow(c: Ctx): HouseholdRow | null {
   let tone: HouseholdTone = 'amber';
   if (f.status === 'confirmed') {
     const value = readingText(f.reading, c);
-    const seconds = Math.round((Date.parse(f.at) - Date.parse(d.at)) / 1000);
-    // Without a set clock Home can't say at what time of day the reply came, only that it did.
+    const how = confirmation(c, latest, d, f);
     detail =
-      seconds > 0 && seconds < 120
-        ? fill(c.w.home.replyAfter, { value, seconds })
-        : seconds === 0 || c.clock === 'untrusted'
+      how.came === 'after'
+        ? fill(c.w.home.replyAfter, { value, seconds: how.seconds })
+        : how.came === 'now'
           ? fill(c.w.home.replyNow, { value })
-          : fill(c.w.home.replyAt, { value, time: whenText(c, f.at) });
+          : how.came === 'at'
+            ? fill(c.w.home.replyAt, { value, time: whenText(c, f.at) })
+            : how.text;
     tone = 'sage';
   } else if (f.status === 'pending') detail = c.w.home.replyWaiting;
   // Home API 2.46: sent to a device that never reports back, so no reading will come.
@@ -770,7 +838,6 @@ export function householdHomeView(input: HouseholdInput): HouseholdHomeView {
   const current = houseCurrent(input.minor, input.house, input.localNow);
   const snapAt = houseSnapshotAt(input.house);
   const attention = [...blockedGoals(c, input.plans), ...targetNotices(c)];
-  const climate = c.targets.filter((t) => t.kind === 'climate').map((t) => climateRow(c, t));
   return {
     stamp:
       c.clock === 'untrusted'
@@ -781,7 +848,8 @@ export function householdHomeView(input: HouseholdInput): HouseholdHomeView {
     current,
     pause: householdPause(input.house),
     attention,
-    around: [...roomRows(c), ...climate],
+    // The thermostats that say nothing are Energy's one line: here they would only be a row each about nothing.
+    around: [...roomRows(c), ...comfortAtHome(c).rows],
     upNext: [...holdRows(c), ...planRows(c, input.plans, 3)].slice(0, 4),
     lastReply: lastReplyRow(c),
   };
@@ -886,22 +954,6 @@ export function householdRoutinesView(input: HouseholdInput): HouseholdRoutinesV
   };
 }
 
-/** One of the Home box's routines (a rule), as the Routines card lists it. */
-export function householdRoutineRow(
-  rule: { id: string; name: string; enabled: boolean },
-  locale?: string | null,
-): HouseholdRow {
-  const w = homeHouseholdWords(locale);
-  return {
-    id: `rule:${rule.id}`,
-    glyph: 'calendar',
-    tone: rule.enabled ? 'lilac' : null,
-    title: rule.name,
-    detail: rule.enabled ? w.routines.on : w.routines.off,
-    to: { kind: 'advanced' },
-  };
-}
-
 export interface HouseholdPreferencePreview {
   title: string;
   unsaved: string;
@@ -959,6 +1011,8 @@ export interface HouseholdEnergyView {
     facts: HouseholdRow[];
   };
   comfort: HouseholdRow[];
+  /** “22 thermostats haven’t said what they’re set to.”; null when each has a row. */
+  comfortRest: string | null;
   headroom: HouseholdRow;
   reserve: HouseholdRow;
   cost: { headline: string; detail: string };
@@ -1008,6 +1062,7 @@ export function householdEnergyView(input: HouseholdInput): HouseholdEnergyView 
   const chargersFresh =
     planChargers.length > 0 && planChargers.every((t) => fresh(t, c.now) && dependenciesFresh(t, c.now));
   const facts = chargingFacts(c, chargers);
+  const comfort = comfortAtHome(c);
   let charging: HouseholdEnergyView['charging'];
   if (goal?.wanted.kind !== 'charge')
     charging = {
@@ -1072,7 +1127,8 @@ export function householdEnergyView(input: HouseholdInput): HouseholdEnergyView 
   };
   return {
     charging,
-    comfort: c.targets.filter((t) => t.kind === 'climate').map((t) => climateRow(c, t)),
+    comfort: comfort.rows,
+    comfortRest: comfort.rest,
     headroom,
     reserve,
     cost: householdPrice(input.tariff, input.o, input.tariffAsking === true),
@@ -1147,16 +1203,18 @@ function choiceLine(c: Ctx, t: LogicalTarget, d: TargetDecision): string {
   return fill(c.w.activity.choice[d.reason], { what });
 }
 
-function feedbackLine(c: Ctx, d: TargetDecision): string {
+function feedbackLine(c: Ctx, t: LogicalTarget, d: TargetDecision): string {
   if (d.result.kind === 'held')
     return fill(c.w.activity.feedback.held, { why: problemText(c, d.result.problem) }).trim();
   const f = decisionFeedback(d, c.now);
   if (f.status === 'confirmed') {
-    const seconds = Math.round((Date.parse(f.at) - Date.parse(d.at)) / 1000);
-    if (seconds === 0) return c.w.activity.feedback.confirmedNow;
-    return seconds > 0 && seconds < 120
-      ? fill(c.w.activity.feedback.confirmed, { seconds })
-      : fill(c.w.activity.feedback.confirmedAt, { time: whenText(c, f.at) });
+    const how = confirmation(c, t, d, f);
+    if (how.came === 'now') return c.w.activity.feedback.confirmedNow;
+    if (how.came === 'late') return how.text;
+    return how.came === 'after'
+      ? fill(c.w.activity.feedback.confirmed, { seconds: how.seconds })
+      : // The day is the request's own, which stands above the line.
+        fill(c.w.activity.feedback.confirmedAt, { time: clock(c, f.at) });
   }
   return c.w.activity.feedback[f.status === 'held' ? 'unknown' : f.status];
 }
@@ -1279,7 +1337,7 @@ export function householdActivityView(input: HouseholdInput): HouseholdActivityV
         tone:
           f.status === 'confirmed' ? ('sage' as const) : f.status === 'pending' ? ('amber' as const) : null,
         title: t.name,
-        lines: [choiceLine(c, t, d), feedbackLine(c, d)],
+        lines: [choiceLine(c, t, d), feedbackLine(c, t, d)],
         to: t.room ? ({ kind: 'room', room: t.room } as const) : null,
       };
     })

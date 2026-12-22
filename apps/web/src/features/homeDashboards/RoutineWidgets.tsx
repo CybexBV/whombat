@@ -1,8 +1,8 @@
 /**
- * The Automation activity and Temporary changes widgets of a Home dashboard on the web (Home API 2.38, the mock in
+ * The What routines did and Temporary changes widgets of a Home dashboard on the web (Home API 2.38, the mock in
  * docs/design-handoff/home-dashboard-widgets/):
  *
- * - **Automation activity**: the automations' latest runs, newest first, each with the line the Automations tab says
+ * - **What routines did**: the routines' latest runs, newest first, each with the line the Automations tab says
  *   for it. A run opens what it did, read from the automation's own runs.
  * - **Temporary changes**: what Home holds away from its automations now (a light or blind it reports as held, and the
  *   climate, water and charging workflows' overrides, holds and pauses), with Resume and Extend only where Home allows
@@ -64,7 +64,7 @@ import { useHomeBoxHere } from '../homeBoxApp/context';
 import type { DashCtx } from './dashboardSections';
 import r from './RoutineWidgets.module.css';
 
-/** The Automation activity or Temporary changes widget, as its kind says. */
+/** The What routines did or Temporary changes widget, as its kind says. */
 export function RoutineWidgets({ widget, ctx }: { widget: DashboardSection; ctx: DashCtx }) {
   if (widget.kind === 'activity') return <ActivityCard title={widget.title ?? null} ctx={ctx} />;
   if (widget.kind === 'holds') return <HoldsCard title={widget.title ?? null} ctx={ctx} />;
@@ -107,7 +107,7 @@ function Quiet({ icon, text, alert = false }: { icon: LucideIcon; text: string; 
   );
 }
 
-/* Automation activity ------------------------------------------------------------------------------------------- */
+/* What routines did --------------------------------------------------------------------------------------------- */
 
 const RUN_ICON: Record<DashRunGlyph, LucideIcon> = {
   sunrise: Sunrise,

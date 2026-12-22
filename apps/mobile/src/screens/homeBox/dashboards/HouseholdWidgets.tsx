@@ -182,7 +182,7 @@ function HeadLink({
       hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
       style={{ minHeight: 28, justifyContent: 'center', opacity: disabled ? 0.5 : 1 }}
     >
-      <Text size={14} weight={500} color={theme.colors.brand}>
+      <Text size={14} weight={500} color={theme.colors.brand} numberOfLines={1}>
         {label}
       </Text>
     </Touchable>
@@ -469,7 +469,7 @@ function CalendarCard({ title, h, can, ctx, notes }: PartProps) {
           );
         })}
       </View>
-      <Text size={11} mono tracking={0.065} color={theme.colors.mut}>
+      <Text size={12} mono tracking={0.065} color={theme.colors.mut}>
         {v.caption.toLocaleUpperCase()}
       </Text>
       {v.events.length ? (
@@ -490,11 +490,13 @@ function CalendarCard({ title, h, can, ctx, notes }: PartProps) {
               ])
             }
             accessibilityLabel={e.spoken}
+            hitSlop={{ top: 8, bottom: 7 }}
             style={{
               flexDirection: 'row',
               alignItems: 'center',
               gap: 8,
               marginTop: 15,
+              minHeight: 29,
               paddingVertical: 3,
               paddingLeft: 11,
               borderLeftWidth: 3,

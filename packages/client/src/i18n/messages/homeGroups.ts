@@ -3,7 +3,7 @@ import { treeCatalogs } from '../tree';
 /**
  * Groups on a Home box (Home API 2.26, `docs/contracts/home-groups.md`): Home Assistant's groups and aggregates, the
  * areas Bring in used, and the owner's own groups of lights, switches and other outputs. Each says what Home writes
- * through it, what waits for the owner's review, and how automations read it. Every change is previewed first and
+ * through it, what waits for the owner's review, and how routines read it. Every change is previewed first and
  * confirmed after; nothing writes more by itself. Home is the place (“Thuis”); Home Assistant keeps its own name.
  */
 export const HOME_GROUPS_WORDS = treeCatalogs(
@@ -31,7 +31,7 @@ export const HOME_GROUPS_WORDS = treeCatalogs(
       gone: { one: '1 left Home Assistant', other: '{count} left Home Assistant' },
       pending: { one: '1 write waits', other: '{count} writes wait' },
       unmatched: { one: '1 member without a value', other: '{count} members without a value' },
-      held: { one: '1 automation held', other: '{count} automations held' },
+      held: { one: '1 routine held', other: '{count} routines held' },
       allReviewed: 'Every group is reviewed.',
       none: 'No groups yet. Make one from lights, switches or other outputs, or bring them in from Home Assistant.',
     },
@@ -97,13 +97,13 @@ export const HOME_GROUPS_WORDS = treeCatalogs(
       },
     },
     reads: {
-      installed: 'Automations read it as {helper}.',
-      kept_owner_edit: 'Automations read it as {helper}, as you changed it.',
+      installed: 'Routines read it as {helper}.',
+      kept_owner_edit: 'Routines read it as {helper}, as you changed it.',
       kept_live:
-        'Automations read it as {helper}, as you last reviewed it. The new members count once you approve the change.',
-      word_taken: 'No reading for automations: another helper has its word.',
-      refused: 'No reading for automations: {why}.',
-      none: 'No reading for automations.',
+        'Routines read it as {helper}, as you last reviewed it. The new members count once you approve the change.',
+      word_taken: 'No reading for routines: another helper has its word.',
+      refused: 'No reading for routines: {why}.',
+      none: 'No reading for routines.',
     },
     blocked: {
       cycle: 'its groups nest in a circle',
@@ -120,8 +120,8 @@ export const HOME_GROUPS_WORDS = treeCatalogs(
       no_members: 'it has no members',
     },
     rules: {
-      some: { one: '1 automation uses it', other: '{count} automations use it' },
-      none: 'No automation uses it',
+      some: { one: '1 routine uses it', other: '{count} routines use it' },
+      none: 'No routine uses it',
       held: { one: '1 held for a check', other: '{count} held for a check' },
     },
     open: 'Open',
@@ -136,8 +136,8 @@ export const HOME_GROUPS_WORDS = treeCatalogs(
       readMore: 'Show more members',
       effects: 'What Home sends through it',
       noEffects: 'Home only reads this group. It sends nothing through it.',
-      rules: 'Automations that use it',
-      rulesMore: { one: '1 more automation', other: '{count} more automations' },
+      rules: 'Routines that use it',
+      rulesMore: { one: '1 more routine', other: '{count} more routines' },
       next: 'What you can do',
       openRule: 'Open',
       openRuleLabel: 'Open {name}',
@@ -154,7 +154,7 @@ export const HOME_GROUPS_WORDS = treeCatalogs(
     effect: {
       reaches: { one: 'reaches 1 member', other: 'reaches {count} members' },
       pending: { one: '1 more after your review', other: '{count} more after your review' },
-      rules: { one: 'sent by 1 automation', other: 'sent by {count} automations' },
+      rules: { one: 'sent by 1 routine', other: 'sent by {count} routines' },
       scenes: { one: '1 scene', other: '{count} scenes' },
     },
     member: {
@@ -205,7 +205,7 @@ export const HOME_GROUPS_WORDS = treeCatalogs(
     next: {
       approve: 'Review the change',
       choose_writer: 'Choose who writes it',
-      check_rule: 'Check the automation',
+      check_rule: 'Check the routine',
       reapprove: 'Switch it off and on after checking',
       bring_in_again: 'Bring in again',
       add_device: 'Add the missing device',
@@ -232,14 +232,14 @@ export const HOME_GROUPS_WORDS = treeCatalogs(
       noneFound: 'Nothing matches “{find}”.',
       noCandidates: 'There are no outputs Home may write yet. Add a device first, or choose who writes one.',
       notWritable: 'Not writable now',
-      reading: 'Reading for automations',
+      reading: 'Reading for routines',
       readingKeep: 'Keep it as it is',
       readingNone: 'No reading',
       readingAny: 'On when any is on',
       readingAll: 'On when all are on',
       readingHint: 'A reading needs 2 to {max} members.',
       helperWord: 'Helper word',
-      helperHint: 'Automations read it as helper.{word}.',
+      helperHint: 'Routines read it as helper.{word}.',
       preview: 'Preview',
       cancel: 'Cancel',
       problems: {
@@ -273,13 +273,13 @@ export const HOME_GROUPS_WORDS = treeCatalogs(
       },
       noWrites: 'What Home writes through this group stays the same.',
       helper: {
-        unchanged: 'How automations read it stays the same.',
-        installed: 'Automations can read it as {after}.',
+        unchanged: 'How routines read it stays the same.',
+        installed: 'Routines can read it as {after}.',
         updated: '{after} takes the new members.',
         removed: '{before} goes away.',
       },
-      rules: 'Automations it touches',
-      rulesMore: { one: '1 more automation', other: '{count} more automations' },
+      rules: 'Routines it touches',
+      rulesMore: { one: '1 more routine', other: '{count} more routines' },
       effect: {
         held: {
           one: 'Held: it writes nothing new until someone checks it and switches it off and on.',
@@ -294,9 +294,9 @@ export const HOME_GROUPS_WORDS = treeCatalogs(
           other: 'Reads the group with its {count} new members.',
         },
       },
-      noRules: 'No automation is touched.',
+      noRules: 'No routine is touched.',
       nothingBroadens:
-        'No automation writes more by itself. A held one writes nothing new until someone checks it.',
+        'No routine writes more by itself. A held one writes nothing new until someone checks it.',
       holds: 'This preview holds until {time}, for this version of the group only.',
       expired: 'This preview ran out. Preview again to see what it does now.',
       confirm: {
@@ -316,8 +316,8 @@ export const HOME_GROUPS_WORDS = treeCatalogs(
       remove: '{name} is removed.',
       again: 'This was already saved.',
       held: {
-        one: '1 automation is held until someone checks it.',
-        other: '{count} automations are held until someone checks them.',
+        one: '1 routine is held until someone checks it.',
+        other: '{count} routines are held until someone checks them.',
       },
       dismiss: 'Dismiss',
     },
@@ -344,7 +344,7 @@ export const HOME_GROUPS_WORDS = treeCatalogs(
       no_reading: 'A reading needs 2 to 16 members.',
       name_taken: 'Another group has this name.',
       word_taken: 'Another helper uses this word.',
-      in_use: 'Automations or scenes still use this. Change them first.',
+      in_use: 'Routines or scenes still use this. Change them first.',
       full: 'Home keeps at most 64 groups, each with at most 32 members.',
     },
   },
@@ -371,7 +371,7 @@ export const HOME_GROUPS_WORDS = treeCatalogs(
       gone: { one: '1 uit Home Assistant verdwenen', other: '{count} uit Home Assistant verdwenen' },
       pending: { one: '1 aansturing wacht', other: '{count} aansturingen wachten' },
       unmatched: { one: '1 lid zonder waarde', other: '{count} leden zonder waarde' },
-      held: { one: '1 automatisering vastgehouden', other: '{count} automatiseringen vastgehouden' },
+      held: { one: '1 routine vastgehouden', other: '{count} routines vastgehouden' },
       allReviewed: 'Elke groep is nagekeken.',
       none: 'Nog geen groepen. Maak er een van lampen, schakelaars of andere uitgangen, of haal ze binnen uit Home Assistant.',
     },
@@ -437,13 +437,13 @@ export const HOME_GROUPS_WORDS = treeCatalogs(
       },
     },
     reads: {
-      installed: 'Automatiseringen lezen hem als {helper}.',
-      kept_owner_edit: 'Automatiseringen lezen hem als {helper}, zoals jij hem wijzigde.',
+      installed: 'Routines lezen hem als {helper}.',
+      kept_owner_edit: 'Routines lezen hem als {helper}, zoals jij hem wijzigde.',
       kept_live:
-        'Automatiseringen lezen hem als {helper}, zoals je hem het laatst nakeek. De nieuwe leden tellen mee zodra je de wijziging goedkeurt.',
-      word_taken: 'Geen waarde voor automatiseringen: een andere helper heeft dit woord.',
-      refused: 'Geen waarde voor automatiseringen: {why}.',
-      none: 'Geen waarde voor automatiseringen.',
+        'Routines lezen hem als {helper}, zoals je hem het laatst nakeek. De nieuwe leden tellen mee zodra je de wijziging goedkeurt.',
+      word_taken: 'Geen waarde voor routines: een andere helper heeft dit woord.',
+      refused: 'Geen waarde voor routines: {why}.',
+      none: 'Geen waarde voor routines.',
     },
     blocked: {
       cycle: 'de groepen zitten in een kringetje in elkaar',
@@ -460,8 +460,8 @@ export const HOME_GROUPS_WORDS = treeCatalogs(
       no_members: 'hij heeft geen leden',
     },
     rules: {
-      some: { one: '1 automatisering gebruikt hem', other: '{count} automatiseringen gebruiken hem' },
-      none: 'Geen automatisering gebruikt hem',
+      some: { one: '1 routine gebruikt hem', other: '{count} routines gebruiken hem' },
+      none: 'Geen routine gebruikt hem',
       held: { one: '1 vastgehouden voor controle', other: '{count} vastgehouden voor controle' },
     },
     open: 'Openen',
@@ -476,8 +476,8 @@ export const HOME_GROUPS_WORDS = treeCatalogs(
       readMore: 'Meer leden tonen',
       effects: 'Wat Thuis erlangs stuurt',
       noEffects: 'Thuis leest deze groep alleen. Er wordt niets via aangestuurd.',
-      rules: 'Automatiseringen die hem gebruiken',
-      rulesMore: { one: 'Nog 1 automatisering', other: 'Nog {count} automatiseringen' },
+      rules: 'Routines die hem gebruiken',
+      rulesMore: { one: 'Nog 1 routine', other: 'Nog {count} routines' },
       next: 'Wat je kunt doen',
       openRule: 'Openen',
       openRuleLabel: '{name} openen',
@@ -494,7 +494,7 @@ export const HOME_GROUPS_WORDS = treeCatalogs(
     effect: {
       reaches: { one: 'bereikt 1 lid', other: 'bereikt {count} leden' },
       pending: { one: 'nog 1 na jouw controle', other: 'nog {count} na jouw controle' },
-      rules: { one: 'gestuurd door 1 automatisering', other: 'gestuurd door {count} automatiseringen' },
+      rules: { one: 'gestuurd door 1 routine', other: 'gestuurd door {count} routines' },
       scenes: { one: '1 scène', other: '{count} scènes' },
     },
     member: {
@@ -545,7 +545,7 @@ export const HOME_GROUPS_WORDS = treeCatalogs(
     next: {
       approve: 'Wijziging nakijken',
       choose_writer: 'Kies wie het aanstuurt',
-      check_rule: 'Automatisering nakijken',
+      check_rule: 'Routine nakijken',
       reapprove: 'Na het nakijken uit- en aanzetten',
       bring_in_again: 'Opnieuw binnenhalen',
       add_device: 'Ontbrekend apparaat toevoegen',
@@ -573,14 +573,14 @@ export const HOME_GROUPS_WORDS = treeCatalogs(
       noCandidates:
         'Er zijn nog geen uitgangen die Thuis mag aansturen. Voeg eerst een apparaat toe, of kies wie er een aanstuurt.',
       notWritable: 'Nu niet aan te sturen',
-      reading: 'Waarde voor automatiseringen',
+      reading: 'Waarde voor routines',
       readingKeep: 'Laten zoals hij is',
       readingNone: 'Geen waarde',
       readingAny: 'Aan als er een aan is',
       readingAll: 'Aan als alle aan zijn',
       readingHint: 'Een waarde heeft 2 tot {max} leden nodig.',
       helperWord: 'Helperwoord',
-      helperHint: 'Automatiseringen lezen hem als helper.{word}.',
+      helperHint: 'Routines lezen hem als helper.{word}.',
       preview: 'Bekijken',
       cancel: 'Annuleren',
       problems: {
@@ -614,13 +614,13 @@ export const HOME_GROUPS_WORDS = treeCatalogs(
       },
       noWrites: 'Wat Thuis via deze groep aanstuurt, blijft hetzelfde.',
       helper: {
-        unchanged: 'Hoe automatiseringen hem lezen, blijft hetzelfde.',
-        installed: 'Automatiseringen kunnen hem lezen als {after}.',
+        unchanged: 'Hoe routines hem lezen, blijft hetzelfde.',
+        installed: 'Routines kunnen hem lezen als {after}.',
         updated: '{after} neemt de nieuwe leden mee.',
         removed: '{before} verdwijnt.',
       },
-      rules: 'Automatiseringen waar het om gaat',
-      rulesMore: { one: 'Nog 1 automatisering', other: 'Nog {count} automatiseringen' },
+      rules: 'Routines waar het om gaat',
+      rulesMore: { one: 'Nog 1 routine', other: 'Nog {count} routines' },
       effect: {
         held: {
           one: 'Vastgehouden: hij stuurt niets nieuws aan tot iemand hem nakijkt en uit- en aanzet.',
@@ -635,9 +635,9 @@ export const HOME_GROUPS_WORDS = treeCatalogs(
           other: 'Leest de groep met de {count} nieuwe leden.',
         },
       },
-      noRules: 'Er gaat het om geen enkele automatisering.',
+      noRules: 'Dit raakt geen enkele routine.',
       nothingBroadens:
-        'Geen automatisering stuurt uit zichzelf meer aan. Een vastgehouden automatisering stuurt niets nieuws aan tot iemand hem nakijkt.',
+        'Geen routine stuurt uit zichzelf meer aan. Een vastgehouden routine stuurt niets nieuws aan tot iemand hem nakijkt.',
       holds: 'Dit voorbeeld geldt tot {time}, alleen voor deze versie van de groep.',
       expired: 'Dit voorbeeld is verlopen. Bekijk het opnieuw om te zien wat het nu doet.',
       confirm: {
@@ -657,8 +657,8 @@ export const HOME_GROUPS_WORDS = treeCatalogs(
       remove: '{name} is verwijderd.',
       again: 'Dit was al opgeslagen.',
       held: {
-        one: '1 automatisering wordt vastgehouden tot iemand hem nakijkt.',
-        other: '{count} automatiseringen worden vastgehouden tot iemand ze nakijkt.',
+        one: '1 routine wordt vastgehouden tot iemand hem nakijkt.',
+        other: '{count} routines worden vastgehouden tot iemand ze nakijkt.',
       },
       dismiss: 'Sluiten',
     },
@@ -685,7 +685,7 @@ export const HOME_GROUPS_WORDS = treeCatalogs(
       no_reading: 'Een waarde heeft 2 tot 16 leden nodig.',
       name_taken: 'Een andere groep heeft deze naam.',
       word_taken: 'Een andere helper gebruikt dit woord.',
-      in_use: 'Automatiseringen of scènes gebruiken dit nog. Wijzig die eerst.',
+      in_use: 'Routines of scènes gebruiken dit nog. Wijzig die eerst.',
       full: 'Thuis bewaart maximaal 64 groepen, elk met maximaal 32 leden.',
     },
   },

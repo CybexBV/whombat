@@ -3,9 +3,10 @@
  * a place everyone on this Whombat has while a Home box is paired. Its title with the Home box's state, the row of
  * Rooms · Devices · Energy · Compare (Compare's count of today's differences to explain in amber; a Home box that runs
  * automations adds Automations after Energy, and the row scrolls sideways once its tabs don't fit), then the tab's
- * content. A Home box's own page at Home API 2.13 (docs/design-handoff/home-everywhere/) starts with Home, Rooms,
- * Routines, Energy and Activity, Home first; Devices, Automations and Compare follow them in the same row, so every link
- * that names one still opens it, and Settings stays in the header. Everything is read from the Home box through this Whombat and kept current by its live messages while the
+ * content. A Home box's own page at Home API 2.13 (docs/design-handoff/home-everywhere/) has Home, Rooms, Routines,
+ * Energy and Activity in the bar under it (`HomePlacesBar.tsx`) instead of that row. Rooms starts with Rooms · Devices
+ * (and Compare where the Home box has it), and Routines with the automations, so every link that names one of those
+ * still opens it; Settings stays in the header. Everything is read from the Home box through this Whombat and kept current by its live messages while the
  * page is open. While an owner paused control, every tab starts with the pause card. On a Home box's own page, Rooms
  * starts with the move from Home Assistant's card while there is one, and while Home listens (Shadow) that card stands
  * for the pause there. Unpaired while open, the page says so and nothing of Home stays.
@@ -57,6 +58,7 @@ import { EnergyTab } from './EnergyTab';
 import { EverydayOfflinePart, EverydaySetupPart } from './Everyday';
 import { RoomsManageCard } from './HomeManageModals';
 import { HomeModesCards } from './HomeModesCards';
+import { homePlaceOf, useHomePlaceAgain, useRoomOverBar } from './HomePlacesBar';
 import { HouseholdEnergyPart } from './HouseholdEnergyCard';
 import { HouseholdHomeTab } from './HouseholdHomeTab';
 import type { HouseholdBase } from './householdHere';
@@ -84,10 +86,12 @@ export function HomeScreen({ navigation, route, root }: Props) {
   const { rawLocale } = useI18n();
   const w = homeBoxWords(rawLocale);
   const { t } = useMobileT();
-  const bottomRoom = useBottomRoom();
+  const bottomRoom = useRoomOverBar(useBottomRoom());
   const qc = useQueryClient();
   // The page's scroll, so a tab can take the person to a part of itself far down (Templates and helpers).
   const page = useRef<ScrollView>(null);
+  const toTop = () => page.current?.scrollTo({ y: 0, animated: true });
+  useHomePlaceAgain(toTop);
   const o = useHomeOptions();
   const inBox = useHomeBoxScope();
   // A Home box at 2.14 or later: Rooms has the way into its dashboards, also for someone without a start.
@@ -114,8 +118,18 @@ export function HomeScreen({ navigation, route, root }: Props) {
   const tabs = homeTabsOf(overview.data, { ...o, rules: rules !== null }, household).filter(
     (t) => compare || t.id !== 'compare',
   );
-  const asked = household ? homeHouseholdTabOf(route.params?.tab) : homeTabOf(route.params?.tab);
+  const named = household ? homeHouseholdTabOf(route.params?.tab) : homeTabOf(route.params?.tab);
+  // The automations are the first part of Routines there: a link that names them opens Routines. One to Compare opens
+  // Rooms once the home has none, as the bar says.
+  const asked =
+    household && named === 'automations' ? 'routines' : named === 'compare' && !compare ? 'rooms' : named;
   const tab: HomeHouseholdTab = tabs.some((x) => x.id === asked) ? asked : household ? 'home' : 'rooms';
+  // The bar under the page has the five places, so the row keeps only the parts of Rooms.
+  const row = household
+    ? homePlaceOf(tab) === 'rooms'
+      ? tabs.filter((t) => homePlaceOf(t.id) === 'rooms')
+      : []
+    : tabs;
   // Another tab opens at its top, as a page of its own would, however it was chosen (the row, a link in a tab, a
   // notice). A redraw, or coming back from a room, a device or an automation and its editor, leaves the page where it
   // was. Before the frame is drawn, so the new tab never shows at the old one's height.
@@ -179,13 +193,11 @@ export function HomeScreen({ navigation, route, root }: Props) {
     else if (to.kind === 'room') navigation.push('HomeRoom', { room: to.room, back, ...boxParam });
     else navigation.push('HomeDevice', { device: to.device, back, ...boxParam });
   };
-  // Where a household row or notice leads: a place of this page, a room, Settings, or the automations.
+  // Where a household row or notice leads: a place of this page, a room or Settings.
   const go = (to: HouseholdLink) => {
     if (!to) return;
     if (to.kind === 'room') navigation.push('HomeRoom', { room: to.room, back, ...boxParam });
-    else if (to.kind === 'advanced') {
-      if (rules) navigation.setParams({ tab: 'automations' });
-    } else if (to.place !== 'settings') navigation.setParams({ tab: to.place });
+    else if (to.place !== 'settings') navigation.setParams({ tab: to.place });
     else if (inBox) navigation.push('HomeBoxSettings', { box: inBox.box, back: inBox.name });
   };
   const base: HouseholdBase | null =
@@ -209,6 +221,26 @@ export function HomeScreen({ navigation, route, root }: Props) {
     }
   };
 
+  const automations =
+    rules && inBox ? (
+      <AutomationsTab
+        rules={rules}
+        o={o}
+        navigation={navigation}
+        homeBox={inBox.box}
+        scrollTo={(y) => page.current?.scrollTo({ y, animated: true })}
+      />
+    ) : null;
+  const modes =
+    tab === 'rooms' && inBox ? (
+      <HomeModesCards
+        here={inBox}
+        o={o}
+        onSettings={() =>
+          navigation.push('HomeBoxSettings', { box: inBox.box, back: inBox.name, section: 'details' })
+        }
+      />
+    ) : null;
   const settings = inBox ? (
     <HomeBoxSettingsButton
       label={homeBoxAppWords(rawLocale).session.settings}
@@ -268,13 +300,15 @@ export function HomeScreen({ navigation, route, root }: Props) {
           </View>
         ) : box ? (
           <>
-            <HomeTabsRow
-              tabs={tabs}
-              current={tab}
-              label={household ? homeHouseholdWords(rawLocale).nav.label : w.tabs.label}
-              onPick={(id) => navigation.setParams({ tab: id })}
-              tall={household}
-            />
+            {row.length ? (
+              <HomeTabsRow
+                tabs={row}
+                current={tab}
+                label={household ? homeHouseholdWords(rawLocale).nav.rooms : w.tabs.label}
+                onPick={(id) => navigation.setParams({ tab: id })}
+                tall={household}
+              />
+            ) : null}
             <HomePauseCard
               card={listening ? null : card}
               {...(inBox && {
@@ -308,15 +342,8 @@ export function HomeScreen({ navigation, route, root }: Props) {
               />
             ) : null}
             {tab === 'rooms' && inBox ? <HomeMoveCard here={inBox} overview={move} /> : null}
-            {tab === 'rooms' && inBox ? (
-              <HomeModesCards
-                here={inBox}
-                o={o}
-                onSettings={() =>
-                  navigation.push('HomeBoxSettings', { box: inBox.box, back: inBox.name, section: 'details' })
-                }
-              />
-            ) : null}
+            {/* With a place of its own for Home, Rooms starts with the rooms; these cards come after them. */}
+            {household ? null : modes}
             {tab === 'rooms' ? (
               <RoomsTab
                 overview={overview}
@@ -383,17 +410,14 @@ export function HomeScreen({ navigation, route, root }: Props) {
                 }
               />
             ) : base && tab === 'routines' ? (
-              <RoutinesTab base={base} rules={rules} />
+              <>
+                {automations}
+                <RoutinesTab base={base} rules={rules} />
+              </>
             ) : base && tab === 'activity' ? (
               <ActivityTab base={base} rules={rules} />
-            ) : tab === 'automations' && rules && inBox ? (
-              <AutomationsTab
-                rules={rules}
-                o={o}
-                navigation={navigation}
-                homeBox={inBox.box}
-                scrollTo={(y) => page.current?.scrollTo({ y, animated: true })}
-              />
+            ) : tab === 'automations' && automations ? (
+              automations
             ) : tab === 'devices' ? (
               <DevicesTab
                 api={here.api}
@@ -423,6 +447,7 @@ export function HomeScreen({ navigation, route, root }: Props) {
                 o={o}
               />
             )}
+            {household ? modes : null}
           </>
         ) : here.status.isError ? (
           <HomeReading failed onRetry={() => void here.status.refetch()} />
@@ -445,8 +470,8 @@ interface HomeTabItem {
 }
 
 /**
- * The row's tabs: today's Rooms · Devices · Energy · (Automations ·) Compare, or on a Home box at 2.13 Home, Rooms,
- * Routines, Energy and Activity first, then Devices, Automations and Compare where the Home box has them.
+ * What the page can show: today's Rooms · Devices · Energy · (Automations ·) Compare, or on a Home box at 2.13 Home,
+ * Rooms, Routines, Energy and Activity first, then Devices, Automations and Compare where the Home box has them.
  */
 function homeTabsOf(
   overview: Parameters<typeof homeTabsView>[0],

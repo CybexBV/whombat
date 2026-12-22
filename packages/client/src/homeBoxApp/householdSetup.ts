@@ -307,6 +307,11 @@ export interface SharedTileView {
   hint: string;
   lit: boolean;
   pending: boolean;
+  /**
+   * What it counts as when a big wall folds what needs no look: a light that is off, an open blind, or one without a
+   * recent reading. Null for what is on, a blind that isn't open and what waits for a reading.
+   */
+  rest: 'off' | 'open' | 'unknown' | null;
   /** What a tap reviews; null when held, unknown or not allowed. */
   action: { label: string; spoken: string; confirm: string; intent: TargetIntent } | null;
 }
@@ -432,6 +437,17 @@ export function sharedScreenView(input: {
       hint,
       lit: t.kind === 'light' && known && t.power === 'on',
       pending,
+      rest: pending
+        ? null
+        : value === w.shared.unknown
+          ? 'unknown'
+          : t.kind === 'light'
+            ? t.power === 'off'
+              ? 'off'
+              : null
+            : t.percent === 100
+              ? 'open'
+              : null,
       action,
     };
   });

@@ -9,6 +9,7 @@ import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } fr
 import { act, fireEvent, render, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
+  dashboardEverydayLayout,
   dashPage,
   dashSections,
   homeDashboardWords,
@@ -106,7 +107,7 @@ function buttonNamed(text: string): HTMLButtonElement {
 }
 
 describe('the start', () => {
-  it('opens on the person’s start dashboard, with Rooms and devices one tap away', async () => {
+  it('opens on the person’s start dashboard, without another way to Rooms beside the places', async () => {
     renderIn(
       services('owner', 'family'),
       <InHomeBox>
@@ -116,7 +117,7 @@ describe('the start', () => {
     const dash = await found(`[data-dash="${FAKE_DASHBOARD_IDS.family}"]`);
     expect(dash.dataset.dashPage).toBe('home');
     expect(document.querySelector('[data-was-home]')).toBeNull();
-    expect((await found('[data-dash-rooms]')).textContent).toContain(W.top.roomsDevices);
+    expect(dash.querySelector('a[href$="/rooms"]')).toBeNull();
     // The owner may change the shared dashboard.
     expect(document.querySelector('[data-dash-edit]')).not.toBeNull();
   });
@@ -144,6 +145,22 @@ describe('the start', () => {
     );
     // Rooms as Home's room cards.
     await waitFor(() => expect(document.querySelectorAll('[data-dash-room]').length).toBeGreaterThan(0));
+  });
+
+  it('has the home’s own name under a dashboard that starts with a clock', async () => {
+    const owner = services('owner', 'family');
+    const { session } = (owner.homeBoxes as ReturnType<typeof fixtureHomeBoxHub>).app;
+    const made = await session.call('dashboards.save', { dashboard: dashboardEverydayLayout([], 'en') });
+    renderIn(
+      owner,
+      <InHomeBox>
+        <Here>{(here) => <HomeDashboardPage here={here} id={made.id} pageKey={null} o={O} />}</Here>
+      </InHomeBox>,
+    );
+    await found('[data-dash-widget="clock"]');
+    const heading = document.querySelector('h1')?.parentElement?.textContent;
+    expect(heading).toContain('Linden Lane');
+    expect(heading).not.toContain('Amsterdam');
   });
 
   it('keeps the room lights dialog open during routine refreshes and closes it on invalidation', async () => {

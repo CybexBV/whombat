@@ -1,9 +1,11 @@
 /**
  * A Home dashboard in the phone app, in Whombat Home's own look (HOM-287). Home opens on the person's start dashboard
  * when they chose one (else the built-in dashboard). On a tab page the nav row has the pencil for who may change it and ⋯ with
- * Rooms and devices, Manage dashboards and Settings; under it the dashboard's name is the title, with a menu of the
- * others and Manage dashboards, then the date line and the mode, then underlined tabs. Every other page is
- * pushed: Back to the first page, named after it, its title and its line. There is no floating bar. From Home API 2.15
+ * Manage dashboards and Settings (and Rooms and devices where Home's bar of places isn't under it); under it the dashboard's name is the title, with a menu of the
+ * others and Manage dashboards, then the date line and the mode (under a clock, the home's name), then underlined tabs
+ * and what needs someone (`DashboardNotice.tsx`). Every other page is
+ * pushed: Back to the first page, named after it, its title and its line. The dashboard has no bar of its own: under
+ * a start dashboard is Home's (`HomePlacesBar.tsx`). From Home API 2.15
  * each page is read on its own. Tabs and linked rooms are read ahead. While a room's page is on its way,
  * its layout and known readings are shown without controls. From 2.40 a scene's button whose player steps
  * ask the person asks first (`HomeSceneMedia.tsx`), and one with player steps says so.
@@ -58,9 +60,11 @@ import { ChevronDown, Ellipsis, Pencil } from '../../../ui/icons';
 import { Button } from '../../../ui/primitives';
 import { Touchable } from '../../../ui/Touchable';
 import { WhombatLogo } from '../../../ui/WhombatLogo';
+import { useHomeBack, useHomePlaceAgain, useHomePlacesBar, useRoomOverBar } from '../HomePlacesBar';
 import { HomeSceneAskSheet, useHomeScenePlace, useHomeSceneRowsById } from '../HomeSceneMedia';
 import { useHomeOptions } from '../parts';
 import { useHomeScreenInSight } from '../useHomeScreenInSight';
+import { DashboardNotice } from './DashboardNotice';
 import { luminousColors } from './luminous';
 import { DASH_SIDE, DashMenu, DashQuiet } from './parts';
 import {
@@ -188,6 +192,7 @@ export function DashboardScreen({
       o={o}
       asStart={asStart}
       paged={paged}
+      read={read}
       navigation={navigation}
       {...(back !== undefined && { back })}
     />
@@ -202,6 +207,7 @@ function Dashboard({
   o,
   asStart,
   paged,
+  read,
   navigation,
   back,
 }: {
@@ -213,11 +219,15 @@ function Dashboard({
   asStart: boolean;
   /** Each page is read on its own (Home API 2.15). */
   paged: boolean;
+  /** The page's own read, so an old page says from when it is. */
+  read: ReturnType<typeof useHomeDashboard>;
   navigation: Nav;
   back?: string;
 }) {
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
+  const bottomRoom = useRoomOverBar(useSafeAreaInsets().bottom);
+  const list = useRef<FlatList<DashRow>>(null);
+  useHomePlaceAgain(() => list.current?.scrollToOffset({ offset: 0, animated: true }));
   const w = homeDashboardWords(o.locale);
   const overview = useHomeOverview(here.api);
   const lights = overview.data?.tiles.lights;
@@ -356,6 +366,23 @@ function Dashboard({
     ) : greeting ? (
       <DashDateLine section={greeting} ctx={ctx} />
     ) : null;
+  const placesBar = useHomePlacesBar();
+  const notice = (
+    <DashboardNotice
+      here={here}
+      overview={overview}
+      read={read}
+      o={o}
+      open={(to) => {
+        const from = { box: here.box, back: view.dashboard.name };
+        if (to === 'control') navigation.push('HomeBoxSettings', { ...from, section: 'control' });
+        else if (to === 'people') navigation.push('HomeBoxPeople', from);
+        // Over the bar Rooms is a place of this same page, as its own tab opens it.
+        else if (placesBar) navigation.setParams({ tab: 'rooms', page: undefined });
+        else navigation.push('HomeBox', { ...from, tab: 'rooms' });
+      }}
+    />
+  );
   // The first page and the tabs are drawn under the dashboard's name; every other page is pushed.
   const tabPage = !head || head.tab;
   // The tabs' other pages, read ahead once this one is here, so a tap on a tab opens at once.
@@ -390,11 +417,12 @@ function Dashboard({
       />
       {/* A page may list up to 96 lights: a list draws only the rows on screen. */}
       <FlatList<DashRow>
+        ref={list}
         style={{ flex: 1 }}
         contentContainerStyle={{
           paddingHorizontal: DASH_SIDE,
           paddingTop: tabPage ? 0 : 6,
-          paddingBottom: 28 + insets.bottom,
+          paddingBottom: 28 + bottomRoom,
         }}
         data={rows}
         keyExtractor={(row) => row.key}
@@ -413,12 +441,7 @@ function Dashboard({
                     <DashboardName here={here} view={view} o={o} navigation={navigation} />
                     {!greeting ? (
                       <Text size={13} color={theme.colors.mut}>
-                        {w.top.home}
-                        {clock
-                          ? o.timeZone
-                            ? ` · ${o.timeZone.split('/').at(-1)?.replaceAll('_', ' ')}`
-                            : ''
-                          : ` · ${dashboardDateLine(o)}`}
+                        {clock ? here.name : `${here.name} · ${dashboardDateLine(o)}`}
                       </Text>
                     ) : null}
                   </View>
@@ -427,6 +450,8 @@ function Dashboard({
                 <DashboardName here={here} view={view} o={o} navigation={navigation} />
               )}
               {headerLine}
+              {/* Above the picture, which on these pages stands above the tabs. */}
+              {lifted ? notice : null}
               {lifted ? (
                 <View style={{ marginTop: 14 }}>
                   <DashSections sections={[lifted]} ctx={ctx} />
@@ -441,6 +466,7 @@ function Dashboard({
                   onPress={setPage}
                 />
               ) : null}
+              {lifted ? null : notice}
             </View>
           ) : head ? (
             <View style={{ gap: 4 }}>
@@ -457,6 +483,7 @@ function Dashboard({
                 </View>
               ) : null}
               {headerLine}
+              {notice}
             </View>
           ) : null
         }
@@ -582,7 +609,7 @@ export function Tabs({
           </Text>
           {b.count ? (
             <Text
-              size={11}
+              size={12}
               mono
               color={c.lit}
               style={{
@@ -623,6 +650,12 @@ function NavRow({
   const theme = useTheme();
   const w = homeDashboardWords(o.locale);
   const id = view.dashboard.id;
+  const bar = useHomePlacesBar();
+  // Home is the first page there: Android's Back goes to it from another page before it leaves.
+  useHomeBack(
+    navigation,
+    bar && page !== view.dashboard.pages[0]?.key ? () => navigation.setParams({ page: undefined }) : null,
+  );
   const right = (
     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
       {edit ? (
@@ -642,12 +675,16 @@ function NavRow({
         label={w.top.menuLabel}
         title={view.dashboard.name}
         items={[
-          {
-            id: 'rooms',
-            title: w.top.roomsDevices,
-            onPick: () =>
-              navigation.push('HomeBox', { box: here.box, tab: 'rooms', back: view.dashboard.name }),
-          },
+          ...(bar
+            ? []
+            : [
+                {
+                  id: 'rooms',
+                  title: w.top.roomsDevices,
+                  onPick: () =>
+                    navigation.push('HomeBox', { box: here.box, tab: 'rooms', back: view.dashboard.name }),
+                },
+              ]),
           {
             id: 'manage',
             title: w.top.manage,

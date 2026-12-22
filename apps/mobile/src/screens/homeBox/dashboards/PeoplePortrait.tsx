@@ -13,7 +13,7 @@ import Heart from 'lucide-react-native/icons/heart';
 import Navigation from 'lucide-react-native/icons/navigation';
 import ShoppingBag from 'lucide-react-native/icons/shopping-bag';
 import { useState } from 'react';
-import { type DimensionValue, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Text } from '../../../theme/Text';
 import { CircleHelp, Dumbbell, House, type LucideIcon, MapPin } from '../../../ui/icons';
 
@@ -44,14 +44,11 @@ export function Face({
   person,
   photo,
   initial,
-  raise = 0,
 }: {
   person: Pick<DashPeopleRow, 'person' | 'name'>;
   photo: ReturnType<typeof usePhoto>;
   /** The size of the initial. */
   initial: number;
-  /** Keeps the initial clear of words at the bottom. */
-  raise?: DimensionValue;
 }) {
   if (photo.photo)
     return (
@@ -72,7 +69,6 @@ export function Face({
         {
           alignItems: 'center',
           justifyContent: 'center',
-          paddingBottom: raise,
           backgroundColor: toneFor(person.person),
         },
       ]}

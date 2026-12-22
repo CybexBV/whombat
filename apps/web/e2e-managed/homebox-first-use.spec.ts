@@ -24,7 +24,7 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { homeRuleEditorWords } from '@whombat/client/home-box';
 import { homeDeviceSetupWords, homeEverydayWords } from '@whombat/client/home-box-app';
-import { claimFresh, claimHomeByLink, fake, fresh, homeBox, signIn } from './support';
+import { claimFresh, claimHomeByLink, connectorFamily, fake, fresh, homeBox, signIn } from './support';
 
 interface Variant {
   lang: 'en' | 'nl';
@@ -60,7 +60,7 @@ async function place(page: Page, id: 'home' | 'rooms') {
 }
 
 async function chooseConnector(page: Page, maker: 'matter' | 'zigbee') {
-  await page.locator(`[data-home-connector-family="${maker}"]`).click();
+  await (await connectorFamily(page, maker)).click();
   await page
     .locator(`[data-home-connector-detail="${maker}"] header [data-home-connector-action="device"]`)
     .click();
@@ -647,16 +647,16 @@ for (const v of VARIANTS) {
       await expect(page.locator(`[data-home-rule-switch="${rule}"]`)).toHaveAttribute('aria-checked', 'true');
     });
 
-    await test.step('Automations lists the routine alone again, on', async () => {
-      await page.locator(`a[href="${base}/automations"]`).first().click();
+    await test.step('Routines lists the routine alone again, on', async () => {
+      await page.locator('[data-home-rule-back]').click();
       await expect(page.locator(`[data-home-rule="${rule}"]`)).toHaveAttribute('data-home-rule-on', 'true', {
         timeout: 20_000,
       });
       await expect(page.locator('[data-home-rule]')).toHaveCount(1);
-      await fits(page, 'Automations');
+      await fits(page, 'Routines');
     });
 
-    await test.step('the keyboard reaches Flows and Scripts from the top of Automations', async () => {
+    await test.step('the keyboard reaches Flows and Scripts from the top of Routines', async () => {
       const jump = page.locator('[data-home-flows-jump]');
       await expect(jump).toBeVisible();
       await jump.press('Enter');

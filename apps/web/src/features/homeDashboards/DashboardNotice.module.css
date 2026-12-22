@@ -1,0 +1,99 @@
+/* What needs someone, in the calm of Home's own cards: one card, a row for each matter. */
+.card {
+  margin-top: 14px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+}
+
+.row {
+  display: flex;
+  align-items: stretch;
+}
+
+.row + .row {
+  border-top: 1px solid var(--line);
+}
+
+.way {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 14px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+}
+
+a.way,
+button.way,
+.hide {
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  a.way:hover,
+  button.way:hover,
+  .hide:hover {
+    background: var(--sf2);
+  }
+}
+
+.way:focus-visible,
+.hide:focus-visible {
+  outline-offset: -2px;
+  border-radius: var(--radius-card);
+}
+
+.icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-button);
+  background: var(--sf2);
+  color: var(--ink2);
+}
+
+.warn {
+  background: color-mix(in srgb, var(--warn) 9%, transparent);
+  color: var(--warn-text);
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+}
+
+.text b {
+  font-size: 0.90625rem;
+  font-weight: 600;
+}
+
+.text small {
+  display: block;
+  color: var(--mut);
+  font-size: 0.8125rem;
+}
+
+.end {
+  flex: none;
+  color: var(--mut);
+}
+
+.hide {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  border: 0;
+  background: none;
+  color: var(--mut);
+}

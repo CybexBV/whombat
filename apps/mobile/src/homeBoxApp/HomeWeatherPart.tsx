@@ -194,7 +194,7 @@ function SquareMap({
   label: string;
 }) {
   const theme = useTheme();
-  const text = { fill: theme.colors.ink2, fontSize: 9 } as const;
+  const text = { fill: theme.colors.ink2, fontSize: 12 } as const;
   return (
     <View accessible accessibilityRole="image" accessibilityLabel={label}>
       <Svg viewBox="0 0 250 150" width="100%" height={170}>

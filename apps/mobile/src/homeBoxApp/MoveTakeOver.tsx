@@ -154,7 +154,7 @@ function Circle({ r }: { r: HomeMoveTakeRow }) {
       ) : r.show === 'switching' ? (
         <ActivityIndicator size="small" color={theme.colors.mut} style={{ transform: [{ scale: 0.6 }] }} />
       ) : (
-        <Text size={11.5} mono color={theme.colors.ink2}>
+        <Text size={12} mono color={theme.colors.ink2}>
           {String(r.n)}
         </Text>
       )}

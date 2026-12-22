@@ -133,3 +133,19 @@ a.secondary:hover {
   font-size: 15px;
   cursor: pointer;
 }
+
+/*
+ * Where a page asks for it (`data-finger` on the root: Home does), a button keeps its look on a phone or a touch screen
+ * and a finger hits it anywhere in 44px.
+ */
+@media (max-width: 720px), (pointer: coarse) {
+  :where(:root[data-finger]) :where(.button, .iconButton) {
+    position: relative;
+  }
+
+  :root[data-finger] :is(.button, .iconButton)::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
+  }
+}

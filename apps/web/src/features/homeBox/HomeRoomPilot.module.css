@@ -292,7 +292,7 @@
   align-items: center;
   gap: 8px;
   color: var(--mut);
-  font: 500 0.71875rem / 1.4 var(--font-mono);
+  font: 500 0.75rem / 1.4 var(--font-mono);
   letter-spacing: var(--type-label-tracking);
   text-transform: uppercase;
 }

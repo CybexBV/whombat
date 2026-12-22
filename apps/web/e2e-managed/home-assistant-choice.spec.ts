@@ -392,7 +392,7 @@ test('a scheduled valve may only close, and Chat explains a refused opening in t
     when: { on: 'time', at: '06:00' },
     value: 60,
   });
-  const dialog = await openQuestion(page, await homePage(page, key, '/automations'));
+  const dialog = await openQuestion(page, await homePage(page, key, '/routines'));
   await dialog.getByLabel('Help with').selectOption('rule');
   const device = dialog.getByRole('combobox', { name: 'Device', exact: true });
   await expect(device.getByRole('option', { name: /Floor heating/ })).toHaveCount(1);
@@ -419,7 +419,7 @@ test('a scheduled valve may only close, and Chat explains a refused opening in t
   await shots(page, info, 'valve-refused');
   // The fake keeps saved rules in memory. Check before reloading.
   const thread = page.url();
-  await inTab(page, `/homebox/${key}/automations`);
+  await inTab(page, `/homebox/${key}/routines`);
   await expect(page.locator('[data-home-ask]')).toBeVisible();
   await expect(page.locator('[data-home-rule]').filter({ hasText: 'Morning heat' })).toHaveCount(0);
   // A reloaded tab has no binding to this valve. It cannot say that this reply is reviewable.
@@ -475,7 +475,7 @@ test('a routine of several devices from a reviewed question is saved switched of
     await homeAsk(page, 'suggestRoutine', ROUTINE);
     // Automations opened as the phone opens it.
     const one = await askForRoutine(
-      await homePage(page, key, '/automations', true),
+      await homePage(page, key, '/routines', true),
       0,
       'When everyone leaves, turn off the kitchen lights, lower the heating to 17 °C, switch to Away and arm the alarm.',
     );
@@ -515,7 +515,7 @@ test('a routine of several devices from a reviewed question is saved switched of
 
   // From here on the journey stays in this tab: the fake Home box keeps saved automations in the page's memory only.
   await test.step('Automations has the new one, switched off', async () => {
-    await inTab(page, `/homebox/${key}/automations`);
+    await inTab(page, `/homebox/${key}/routines`);
     const rule = page.locator('[data-home-rule]').filter({ hasText: ROUTINE.name });
     await expect(rule).toHaveAttribute('data-home-rule-on', 'false', { timeout: 30_000 });
     await expect(page.locator('[data-home-ask]')).toBeVisible({ timeout: 30_000 });
@@ -549,7 +549,7 @@ test('a routine of several devices from a reviewed question is saved switched of
   });
 
   await test.step('Ask on Automations says the assistant may not help with this here, and only the first one was saved', async () => {
-    const ask = await homePage(page, key, '/automations');
+    const ask = await homePage(page, key, '/routines');
     await expect(page.locator('[data-home-rule]').filter({ hasText: ROUTINE.name })).toHaveCount(1);
     await expect(page.locator('[data-home-rule]').filter({ hasText: later.name })).toHaveCount(0);
     const dialog = await openQuestion(page, ask);

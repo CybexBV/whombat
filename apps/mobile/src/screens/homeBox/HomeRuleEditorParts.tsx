@@ -1301,7 +1301,7 @@ function Listed({ title, items }: { title: string; items: string[] }) {
   const theme = useTheme();
   return (
     <View style={{ gap: 3 }}>
-      <Text size={10.5} weight={500} mono tracking={0.06} color={theme.colors.mut}>
+      <Text size={12} weight={500} mono tracking={0.06} color={theme.colors.mut}>
         {title.toUpperCase()}
       </Text>
       {items.map((s) => (

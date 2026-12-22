@@ -106,13 +106,18 @@ export function useHomeOverview(api: HomeBoxApi | null, enabled = true) {
 }
 
 /** One room page (`room`). Kept current by live `values` and `changed` messages. */
-export function useHomeRoom(api: HomeBoxApi | null, room: RoomId | null | undefined, enabled = true) {
+export function useHomeRoom(
+  api: HomeBoxApi | null,
+  room: RoomId | null | undefined,
+  enabled = true,
+  staleTime = 60_000,
+) {
   return useQuery({
     queryKey: homeBoxQueryKey('room', { room: room ?? '' }),
     queryFn: () => (api as HomeBoxApi).call('room', { room: room as RoomId }),
     enabled: api !== null && enabled && !!room,
     retry: retryReadOnce,
-    staleTime: 60_000,
+    staleTime,
   });
 }
 

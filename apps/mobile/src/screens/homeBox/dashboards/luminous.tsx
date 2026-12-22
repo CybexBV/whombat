@@ -1,8 +1,8 @@
 /**
  * Home's default dashboard on the phone, in the approved Pulse Luminous look: the lights hero (the house at dusk, lit by
  * how many lights are on, with the rooms they are on in and a confirmed Turn all off), then the rooms by floor as tiles
- * or a list, each group folding away, with Find a room. A tile opens its room; its bulb opens the room's own controls,
- * never guessing which lamp to switch. Everything drawn here comes from the overview the page already reads (one read
+ * or a list, each group folding away, with Find a room. A tile opens its room; its bulb switches the room's one lamp, or
+ * opens the room's own controls where there are more, never guessing which lamp to switch. Everything drawn here comes from the overview the page already reads (one read
  * for the whole home, none per room).
  */
 import type { HomeViewOptions } from '@whombat/client/home-box';
@@ -12,12 +12,18 @@ import {
   type DashRoomGroup,
   type DashRoomIcon,
   dashRoomIcon,
+  dashRoomLamp,
   dashRoomReadings,
   homeDashboardWords,
   lightsOffErrorText,
   lightsOffText,
 } from '@whombat/client/home-box-app';
-import { lightsWhereKey, useHomeLightsOff } from '@whombat/client/home-box-app/react';
+import {
+  type DashAct,
+  type DashPress,
+  lightsWhereKey,
+  useHomeLightsOff,
+} from '@whombat/client/home-box-app/react';
 import { homeDusk as DUSK, homeLights, type NativeTheme, roomTones as TONES } from '@whombat/tokens';
 import { Image as PictureView } from 'expo-image';
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -149,7 +155,7 @@ function RoomGlyph({ name, size }: { name: string; size: number }) {
 function Temperature({ text, size, quiet = false }: { text: string; size: number; quiet?: boolean }) {
   const theme = useTheme();
   const m = /^(.*?)\s?(°[CF])$/.exec(text);
-  const unitSize = Math.round(size * 0.76);
+  const unitSize = Math.max(12, Math.round(size * 0.76));
   return (
     <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 1 }}>
       <Text size={size} mono tracking={-0.05} color={quiet ? theme.colors.mut : theme.colors.ink}>
@@ -267,65 +273,68 @@ export function LightsHero({
             />
           )}
         </View>
-        <View style={{ paddingVertical: 20, paddingHorizontal: 17, maxWidth: wide ? '55%' : '68%' }}>
-          {onHeadline ? (
-            <Touchable
-              accessibilityRole="link"
-              accessibilityLabel={summary.title}
-              feedback="fade"
-              ringRadius={8}
-              hitSlop={{ top: 8, bottom: 8 }}
-              onPress={onHeadline}
-              style={headStyle}
+        <View style={{ paddingVertical: 20, paddingHorizontal: 17 }}>
+          <View style={{ maxWidth: wide ? '52%' : '65%' }}>
+            {onHeadline ? (
+              <Touchable
+                accessibilityRole="link"
+                accessibilityLabel={summary.title}
+                feedback="fade"
+                ringRadius={8}
+                hitSlop={{ top: 8, bottom: 8 }}
+                onPress={onHeadline}
+                style={headStyle}
+              >
+                {headline}
+              </Touchable>
+            ) : (
+              <View style={headStyle}>{headline}</View>
+            )}
+            <View
+              style={{
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                columnGap: 4,
+                marginTop: 6,
+                marginBottom: off ? 16 : 0,
+              }}
             >
-              {headline}
-            </Touchable>
-          ) : (
-            <View style={headStyle}>{headline}</View>
-          )}
-          <View
-            style={{
-              flexDirection: 'row',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              columnGap: 4,
-              marginTop: 6,
-              marginBottom: off ? 16 : 0,
-            }}
-          >
-            {summary.rooms.map((r, i) => (
-              <Fragment key={r.room}>
-                {i > 0 ? (
-                  <Text size={13} color={DUSK.sub}>
-                    ·
-                  </Text>
-                ) : null}
-                {onRoom ? (
-                  <Touchable
-                    accessibilityRole="link"
-                    accessibilityLabel={r.name}
-                    feedback="fade"
-                    ringRadius={6}
-                    hitSlop={{ top: 12, bottom: 12 }}
-                    onPress={() => onRoom(r.room)}
-                  >
+              {summary.rooms.map((r, i) => (
+                <Fragment key={r.room}>
+                  {i > 0 ? (
+                    <Text size={13} color={DUSK.sub}>
+                      ·
+                    </Text>
+                  ) : null}
+                  {onRoom ? (
+                    <Touchable
+                      accessibilityRole="link"
+                      accessibilityLabel={r.name}
+                      feedback="fade"
+                      ringRadius={6}
+                      hitSlop={{ top: 12, bottom: 12 }}
+                      onPress={() => onRoom(r.room)}
+                    >
+                      <Text size={13} lh={1.35} color={DUSK.sub}>
+                        {r.name}
+                      </Text>
+                    </Touchable>
+                  ) : (
                     <Text size={13} lh={1.35} color={DUSK.sub}>
                       {r.name}
                     </Text>
-                  </Touchable>
-                ) : (
-                  <Text size={13} lh={1.35} color={DUSK.sub}>
-                    {r.name}
-                  </Text>
-                )}
-              </Fragment>
-            ))}
-            {summary.suffix ? (
-              <Text size={13} lh={1.35} weight={summary.rooms.length ? 600 : 400} color={DUSK.sub}>
-                {summary.suffix}
-              </Text>
-            ) : null}
+                  )}
+                </Fragment>
+              ))}
+              {summary.suffix ? (
+                <Text size={13} lh={1.35} weight={summary.rooms.length ? 600 : 400} color={DUSK.sub}>
+                  {summary.suffix}
+                </Text>
+              ) : null}
+            </View>
           </View>
+          {/* Beside the words' own width: with the largest text “Alles uitzetten” needs more of the card than they do. */}
           {off ? (
             <Touchable
               accessibilityRole="button"
@@ -334,11 +343,11 @@ export function LightsHero({
               disabled={off.disabled}
               feedback="fade"
               ringRadius={10}
-              hitSlop={hitSlopFor(34)}
+              hitSlop={hitSlopFor(36)}
               onPress={off.onPress}
               style={{
                 alignSelf: 'flex-start',
-                height: 34,
+                minHeight: 36,
                 paddingHorizontal: 11,
                 borderRadius: 10,
                 borderWidth: 1,
@@ -352,7 +361,7 @@ export function LightsHero({
               testID="dash-lights-hero-off"
             >
               <Power size={16} color={DUSK.offInk} strokeWidth={1.9} />
-              <Text size={13} weight={600} color={DUSK.offInk}>
+              <Text size={13} weight={600} color={DUSK.offInk} numberOfLines={1} style={{ flexShrink: 1 }}>
                 {w.overview.turnOff}
               </Text>
             </Touchable>
@@ -450,6 +459,8 @@ export interface RoomActions {
   open: (room: DashRoomCardView) => void;
   /** The bulb: the room's own light controls. */
   lights: (room: DashRoomCardView) => void;
+  /** The page's own taps, for the bulb of a room with one lamp; absent while nothing may be switched here. */
+  taps?: { act: (key: string, what: DashAct, room: string) => void; press: DashPress | null };
 }
 
 /** Groups of rooms (a floor each), with Find a room and grid or list at the top right of the first. */
@@ -546,7 +557,16 @@ function RoomGroupView({
         open ? undefined : { borderBottomWidth: 1, borderBottomColor: theme.colors.line, paddingBottom: 2 }
       }
     >
-      <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, marginBottom: open ? 8 : 0 }}>
+      {/* A long name, or large text, puts the tools on a line of their own instead of cutting the name. */}
+      <View
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          minHeight: 44,
+          marginBottom: open ? 8 : 0,
+        }}
+      >
         {group.title || group.rooms.length ? (
           <Touchable
             accessibilityRole="button"
@@ -555,7 +575,7 @@ function RoomGroupView({
             feedback="fade"
             ringRadius={8}
             onPress={onFold}
-            style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 7, flexShrink: 1 }}
+            style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}
           >
             <Text size={19} weight={700} tracking={-0.025} numberOfLines={1} style={{ flexShrink: 1 }}>
               {group.title ?? w.overview.rooms}
@@ -607,7 +627,7 @@ function RoomTools({
   const theme = useTheme();
   const c = luminousColors(theme);
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
       <Touchable
         accessibilityRole="button"
         accessibilityLabel={labels.find}
@@ -642,11 +662,12 @@ function RoomTools({
               accessibilityState={{ selected: on, checked: on }}
               feedback="none"
               ringRadius={7}
-              hitSlop={hitSlopFor(26)}
+              // 44 to touch with the pair's own edge: up and down, and each on its own side.
+              hitSlop={{ top: 4, bottom: 4, [kind === 'grid' ? 'left' : 'right']: 4 }}
               onPress={() => onLayout(kind)}
               style={{
-                width: 32,
-                height: 26,
+                width: 40,
+                height: 36,
                 borderRadius: 7,
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -735,7 +756,7 @@ function RoomTile({
           <RoomGlyph name={r.name} size={22} />
           {blinds ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, flexShrink: 1 }}>
-              <Text size={11} color={theme.colors.mut} numberOfLines={1} style={{ flexShrink: 1 }}>
+              <Text size={12} color={theme.colors.mut} numberOfLines={1} style={{ flexShrink: 1 }}>
                 {blinds.text}
               </Text>
             </View>
@@ -869,7 +890,7 @@ function RoomList({
   );
 }
 
-/** A room's bulb: lit while any of its lights is on; it opens the room's own light controls. */
+/** A room's bulb: lit while any of its lights is on. The switch of a room's one lamp, else the way to its lights. */
 function RoomBulb({
   room: r,
   actions,
@@ -884,13 +905,25 @@ function RoomBulb({
   const w = homeDashboardWords(o.locale);
   const on = r.lightsOn ?? 0;
   const label = w.overview.lights.replace('{room}', r.name);
+  const { taps } = actions;
+  const lamp = taps ? dashRoomLamp(r) : null;
+  const waiting = !!lamp && taps?.press?.key === lamp.key && taps.press.state === 'sending';
   return (
     <Touchable
-      accessibilityRole="button"
-      accessibilityLabel={on > 0 ? `${label}, ${w.rooms.lightsOn(on, { count: on })}` : label}
+      {...(lamp
+        ? {
+            accessibilityRole: 'switch',
+            accessibilityLabel: lamp.label,
+            accessibilityState: { checked: lamp.on, busy: waiting },
+            onPress: () => taps?.act(lamp.key, { kind: 'control', ...lamp.set }, r.room),
+          }
+        : {
+            accessibilityRole: 'button',
+            accessibilityLabel: on > 0 ? `${label}, ${w.rooms.lightsOn(on, { count: on })}` : label,
+            onPress: () => actions.lights(r),
+          })}
       feedback="fade"
       ringRadius={22}
-      onPress={() => actions.lights(r)}
       style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
       testID={`dash-room-lights-${r.room}`}
     >
@@ -901,12 +934,13 @@ function RoomBulb({
           borderRadius: 16,
           alignItems: 'center',
           justifyContent: 'center',
-          backgroundColor: on > 0 ? c.lit : c.inset,
-          borderWidth: on > 0 ? 0 : 1,
-          borderColor: theme.colors.line,
+          backgroundColor: waiting ? theme.colors.sf : on > 0 ? c.lit : c.inset,
+          borderWidth: waiting ? 2 : on > 0 ? 0 : 1,
+          borderStyle: waiting ? 'dashed' : 'solid',
+          borderColor: waiting ? theme.colors.ink2 : theme.colors.line,
         }}
       >
-        {on > 0 ? (
+        {on > 0 && !waiting ? (
           <GlowBulb size={19} color={c.litInk} />
         ) : (
           <Lightbulb size={17} color={theme.colors.ink2} strokeWidth={1.85} />

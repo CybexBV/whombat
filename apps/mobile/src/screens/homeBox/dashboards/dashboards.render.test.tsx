@@ -11,6 +11,7 @@ import { HomeBoxV2Error } from '@whombat/client/home-box/v2';
 import {
   type DashboardsList,
   type DashboardView,
+  dashboardEverydayLayout,
   dashPage,
   dashSections,
   homeAppApi,
@@ -155,6 +156,24 @@ describe('the start dashboard on the phone', () => {
     expect(screen.texts()).toContain('Family');
     expect(screen.texts()).not.toContain(WAS_HOME);
     expect(hasButton(screen, W.top.menuLabel)).toBe(true);
+  });
+
+  it('has the home’s own name under a dashboard that starts with a clock', async () => {
+    const here = hereFor('owner', 'family');
+    const made = await here.app.call('dashboards.save', { dashboard: dashboardEverydayLayout([], 'en') });
+    const screen = await drawIn(
+      here,
+      <DashboardScreen
+        here={here}
+        id={made.id}
+        pageKey={null}
+        asStart={false}
+        navigation={navigationStub() as unknown as Nav}
+      />,
+    );
+    await until(screen, () => screen.texts().includes(made.name));
+    expect(screen.texts()).toContain(here.name);
+    await screen.unmount();
   });
 
   it('only reads rooms ahead when both the app and start screen are visible', async () => {

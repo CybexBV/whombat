@@ -137,6 +137,11 @@
   grid-template-columns: repeat(2, 1fr);
 }
 
+/* Twice, so it wins over the sidebar's own badge, whichever sheet loads last. */
+.joinCount.joinCount {
+  font-size: 12px;
+}
+
 /* From Home API 2.13: People and Settings sit apart from the household's five places. */
 .navAfter {
   margin-top: 12px;
@@ -212,8 +217,10 @@
   }
 }
 
-@media (max-width: 370px) {
-  .tab {
-    font-size: 11px;
+/* On a phone or a touch screen a finger has 44px everywhere: the control itself, or the room around one that keeps its look. */
+@media (max-width: 720px), (pointer: coarse) {
+  .barButton,
+  .noticeButton {
+    min-height: 44px;
   }
 }

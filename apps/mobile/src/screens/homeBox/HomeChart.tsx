@@ -18,10 +18,10 @@ import { useTheme } from '../../theme/theme';
 import { textMetrics } from '../../theme/type';
 import { swatchColor } from '../../ui/swatchColor';
 
-const MONO = textMetrics({ size: 11, family: 'mono' }).fontFamily;
+const MONO = textMetrics({ size: 12, family: 'mono' }).fontFamily;
 const SANS = textMetrics({ size: 12.5, family: 'sans' }).fontFamily;
-/** A mono letter's width at 11 (DM Mono, 0.6 em), and a sans one's at 12.5, roughly. */
-const MONO_CHAR = 6.6;
+/** A mono letter's width at 12 (DM Mono, 0.6 em), and a sans one's at 12.5, roughly. */
+const MONO_CHAR = 7.2;
 const SANS_CHAR = 6.4;
 const PAD = { top: 14, bottom: 24 };
 
@@ -152,7 +152,7 @@ export function HomeDayChart({
                     y={y(v) + 4}
                     textAnchor="end"
                     fontFamily={MONO}
-                    fontSize={11}
+                    fontSize={12}
                     fill={theme.colors.mut}
                   >
                     {plan.tick(v)}
@@ -165,7 +165,7 @@ export function HomeDayChart({
                     y={height - 6}
                     textAnchor={i === 0 ? 'start' : i === words.length - 1 ? 'end' : 'middle'}
                     fontFamily={MONO}
-                    fontSize={11}
+                    fontSize={12}
                     fill={theme.colors.mut}
                   >
                     {t.label}
@@ -186,7 +186,7 @@ export function HomeDayChart({
                       x={x(now) + 4}
                       y={PAD.top + 10}
                       fontFamily={MONO}
-                      fontSize={11}
+                      fontSize={12}
                       fill={theme.colors.mut}
                     >
                       {nowWord}

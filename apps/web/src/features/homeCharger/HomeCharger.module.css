@@ -5,7 +5,7 @@
 
 .label {
   color: var(--mut);
-  font: 500 0.6875rem / 1.45 var(--font-mono);
+  font: 500 0.75rem / 1.45 var(--font-mono);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -642,6 +642,7 @@
 }
 
 .tab.tab {
+  min-width: 44px;
   min-height: 44px;
   margin: 0;
   padding: 9px 0 10px;
@@ -829,7 +830,7 @@
   right: 100%;
   margin-right: 8px;
   color: var(--mut);
-  font: 500 0.65625rem / 1.4 var(--font-mono);
+  font: 500 0.75rem / 1.4 var(--font-mono);
   white-space: nowrap;
   transform: translateY(-50%);
 }
@@ -905,7 +906,7 @@
   padding: 0 3px;
   background: var(--sf);
   color: var(--ink2);
-  font: 500 0.6875rem / 1.4 var(--font-mono);
+  font: 500 0.75rem / 1.4 var(--font-mono);
   white-space: nowrap;
 }
 
@@ -919,7 +920,7 @@
   height: 16px;
   margin: 6px 0 0 46px;
   color: var(--mut);
-  font: 500 0.65625rem / 1.5 var(--font-mono);
+  font: 500 0.75rem / 1.5 var(--font-mono);
 }
 
 .marks span {

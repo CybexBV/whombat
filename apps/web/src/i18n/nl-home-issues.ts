@@ -39,7 +39,7 @@ export const NL_HOME_ISSUES = {
   'homeDoors.door.rooms': 'Ruimtes',
   'homeDoors.door.energy': 'Energie',
   'homeDoors.door.devices': 'Apparaten',
-  'homeDoors.door.routine': 'Nieuwe automatisering',
+  'homeDoors.door.routine': 'Nieuwe routine',
   'homeDoors.door.ask': 'Stel een vraag',
   'homeDoors.opens': 'Opent {page} in Whombat Home',
 } as const satisfies Record<keyof typeof EN_HOME_ISSUES, MessageEntry>;

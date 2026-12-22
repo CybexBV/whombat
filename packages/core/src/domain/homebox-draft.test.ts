@@ -154,7 +154,7 @@ describe('HOMEBOX_MCP_TOOLS', () => {
       failure: null,
       keyNeeded: null,
     });
-    expect(draft.title).toBe('Drafted a home automation');
+    expect(draft.title).toBe('Drafted a home routine');
     expect(draft.important).toBe(true);
   });
 });

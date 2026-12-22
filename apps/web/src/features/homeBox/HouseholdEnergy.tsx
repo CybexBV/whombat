@@ -92,7 +92,8 @@ export function HouseholdEnergy({
     </Card>
   ) : null;
   const charging = view?.charging ?? null;
-  const empty = view && charging?.state === 'none' && !charging.facts.length && !view.comfort.length;
+  const empty =
+    view && charging?.state === 'none' && !charging.facts.length && !view.comfort.length && !view.comfortRest;
   const blocked = charging?.state === 'blocked';
   const side =
     charging && (blocked || charging.facts.length > 0 || (charging.state === 'unknown' && read.active));
@@ -143,9 +144,14 @@ export function HouseholdEnergy({
               <Card title={w.energy.comfort} data="comfort">
                 {view.comfort.length ? (
                   <Rows rows={view.comfort} base={base} links={false} />
-                ) : (
+                ) : view.comfortRest ? null : (
                   <p className={s.quiet}>{w.energy.noClimate}</p>
                 )}
+                {view.comfortRest ? (
+                  <p className={s.quiet} data-household-comfort-rest="">
+                    {view.comfortRest}
+                  </p>
+                ) : null}
                 <Rows rows={[view.headroom]} base={base} links={false} />
                 <More href={`${base}/routines`}>{w.act.seeGoals}</More>
               </Card>

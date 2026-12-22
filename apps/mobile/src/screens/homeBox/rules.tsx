@@ -3,7 +3,7 @@
  * docs/design-handoff/home-automations/, the iPhone app's pictures): an automation's row (its name opening its page,
  * the switch beside it, the Home box's sentence, its last run with its mark, where it stands with Home Assistant, Edit
  * with the assistant under the lines and what keeps it from working in amber), the
- * Scenes card with its buttons and the line a press leaves, and a room's Automations here. Words and lines come from
+ * Scenes card with its buttons and the line a press leaves, and a room's Routines here. Words and lines come from
  * `@whombat/client/home-box`'s views; colours only from the theme. From Home API 2.40 a scene with player steps says so
  * to screen readers, asks first when steps ask the person (`HomeSceneMedia.tsx`), and lists each step's outcome.
  */
@@ -307,7 +307,7 @@ export function HomeAssistantButton({
 }
 
 /**
- * A button of the editors (Edit, New automation, New scene): an icon and its words, quiet, or filled as the page's one
+ * A button of the editors (Edit, New routine, New scene): an icon and its words, quiet, or filled as the page's one
  * primary button. 44 tall.
  */
 export function HomeEditorButton({
@@ -836,9 +836,9 @@ export function HomeScenesCard({
   );
 }
 
-/* A room's automations ----------------------------------------------------------------------------------------- */
+/* A room's routines ----------------------------------------------------------------------------------------- */
 
-/** Automations here, closing a room's page: its count and how many are on, All automations, the rows. */
+/** Routines here, closing a room's page: its count and how many are on, All routines, the rows. */
 export function HomeRoomRulesCard({
   rules,
   count,

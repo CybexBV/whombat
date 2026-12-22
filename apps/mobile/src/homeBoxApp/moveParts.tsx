@@ -215,7 +215,7 @@ export function Kicker({ text }: { text: string }) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
       <HaMark size={14} />
-      <Text size={11} weight={500} mono uppercase tracking={0.08} color={theme.colors.mut}>
+      <Text size={12} weight={500} mono uppercase tracking={0.08} color={theme.colors.mut}>
         {text}
       </Text>
     </View>

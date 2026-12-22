@@ -13,10 +13,9 @@ import {
   type HomeTarget,
   type HomeViewOptions,
   homeBoxWords,
-  homeDevicesView,
 } from '@whombat/client/home-box';
 import { homeBoxQueryKey, type useHomeDevices } from '@whombat/client/home-box/react';
-import { homeChannelsWords, homeDiscoveryWords } from '@whombat/client/home-box-app';
+import { homeChannelsWords, homeDevicesListView, homeDiscoveryWords } from '@whombat/client/home-box-app';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { homeDevicesInput, homeDevicesPages } from '../../data/homeSection';
@@ -83,7 +82,7 @@ export function DevicesTab({
     }),
   });
   const list = homeDevicesPages(pages.map((p) => p.data));
-  const view = list ? homeDevicesView(list, filter, valuesInAll, o) : null;
+  const view = list ? homeDevicesListView(list, filter, valuesInAll, o) : null;
   const first = pages[0];
   const more = list?.next ?? null;
   const loadingMore = pages.some((p) => p.isFetching && !p.data);
@@ -193,7 +192,8 @@ export function DevicesTab({
                 name={row.name}
                 nameAfter={row.room}
                 where={row.where}
-                whereAfter={row.compare.label}
+                // Only while Home compares anything: else every row would say the same nothing.
+                whereAfter={view.compared ? row.compare.label : null}
                 // Not responding or a low battery (Home API 2.8), small under the name.
                 note={row.health?.label ?? null}
                 noteWarn

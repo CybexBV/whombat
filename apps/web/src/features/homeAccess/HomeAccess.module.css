@@ -731,3 +731,17 @@
   min-width: 44px;
   min-height: 44px;
 }
+
+/* On a phone or a touch screen a finger has 44px everywhere: the control itself, or the room around one that keeps its look. */
+@media (max-width: 720px), (pointer: coarse) {
+  .name {
+    display: inline-block;
+    position: relative;
+  }
+
+  .name::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
+  }
+}

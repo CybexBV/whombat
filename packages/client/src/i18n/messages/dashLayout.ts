@@ -18,9 +18,6 @@ export const DASH_LAYOUT_WORDS = treeCatalogs(
     today: 'Today',
     customise: 'Customise',
     clock: 'Switch between 12 and 24 hours',
-    phone: 'Show phone layout',
-    desktop: 'Show desktop layout',
-
     overview: 'Overview',
     living: 'Living room',
     outside: 'Outside',
@@ -42,9 +39,6 @@ export const DASH_LAYOUT_WORDS = treeCatalogs(
     today: 'Vandaag',
     customise: 'Aanpassen',
     clock: 'Wissel tussen 12 en 24 uur',
-    phone: 'Toon telefoonindeling',
-    desktop: 'Toon desktopindeling',
-
     overview: 'Overzicht',
     living: 'Woonkamer',
     outside: 'Buiten',

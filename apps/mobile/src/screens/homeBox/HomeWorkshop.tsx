@@ -1,6 +1,6 @@
 /**
  * The routine workshop on the phone (Home API 2.21, `rules.workshop`), for owners and admins in their own session: the
- * Templates card on Automations (use one, change or remove a household one, undo), and on an automation's page the
+ * Templates card on Routines (use one, change or remove a household one, undo), and on a routine's page the
  * check of what it would do now, Make a template, who each run's messages reached and the runs it skipped with why.
  * The shared `useHomeTemplate*` and `useHomeRule*` hooks do the work; this file draws what they give, in their words.
  */
@@ -31,10 +31,10 @@ export { homeWorkshopHere, type WorkshopHere } from './HomeWorkshopParts';
 /** An automation's body, as its page reads it. */
 type RuleBody = Parameters<typeof useHomeRuleDryRun>[2];
 
-/* Templates on Automations --------------------------------------------------------------------------------------- */
+/* Templates on Routines --------------------------------------------------------------------------------------- */
 
 /**
- * Templates, at the end of the Automations tab for owners and admins, and after it what `helpers` brings (the helpers
+ * Templates, at the end of the Routines page for owners and admins, and after it what `helpers` brings (the helpers
  * and event permissions, drawn by their own component).
  */
 export function HomeWorkshopTemplates({

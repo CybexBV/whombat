@@ -105,6 +105,8 @@ export default defineConfig({
       // Baselines for screens without a mock: one set for every platform (fonts are web fonts).
       snapshotPathTemplate: '{testDir}/__screenshots__/{testFilePath}/{arg}{ext}',
       expect: {
+        // A project's own `expect` replaces the one above, its wait with it.
+        timeout: 15_000,
         toHaveScreenshot: {
           animations: 'disabled',
           caret: 'hide',

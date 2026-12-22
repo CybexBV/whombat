@@ -62,7 +62,7 @@ function linesFor(language) {
  */
 const HOME_TEXT = {
   title: 'Whombat Home',
-  run: 'An automation at home sent a message',
+  run: 'A routine at home sent a message',
   update: 'An update of your home needs a look',
   backup: 'Your home’s backups need a look',
   security: 'Your home needs a look',
@@ -71,7 +71,7 @@ const HOME_TEXT = {
 
 const HOME_TEXT_NL = {
   title: 'Whombat Home',
-  run: 'Een automatisering thuis stuurde een bericht',
+  run: 'Een routine thuis stuurde een bericht',
   update: 'Een update van je huis vraagt aandacht',
   backup: 'De back-ups van je huis vragen aandacht',
   security: 'Je huis vraagt aandacht',

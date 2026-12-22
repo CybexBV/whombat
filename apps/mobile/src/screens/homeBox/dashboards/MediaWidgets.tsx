@@ -187,7 +187,7 @@ function LinkButton({ label, onPress }: { label: string; onPress: () => void }) 
       ringRadius={8}
       style={{ minHeight: 44, minWidth: 44, justifyContent: 'center', paddingHorizontal: 4 }}
     >
-      <Text size={14} weight={600} color={theme.colors.brand}>
+      <Text size={14} weight={600} color={theme.colors.brand} numberOfLines={1}>
         {label}
       </Text>
     </Touchable>

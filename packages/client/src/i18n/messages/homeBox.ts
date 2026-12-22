@@ -468,12 +468,12 @@ export const HOME_BOX_WORDS = treeCatalogs(
       setting: 'Control',
       settingOn: 'On.',
       settingOnText:
-        'Everyone on this Whombat can switch lights, blinds and heating, in Home and on screens. Turn it off to pause all control at once.',
+        'Everyone in this home can switch lights, blinds and heating, in Home and on screens. Turn it off to pause all control at once.',
       settingOnNote: 'Home Assistant keeps running beside it, so its automations may change something back.',
       settingPaused: 'Paused',
       settingPausedText:
         'since {time} by {whoObject}. Home sends nothing to any device until an owner turns this back on.',
-      settingPausedNote: 'Everyone on this Whombat sees that control is paused, and by whom.',
+      settingPausedNote: 'Everyone in this home sees that control is paused, and by whom.',
       setItHere: 'Set it here',
       setItHereSub: 'Home sends it straight to the {device}',
       deviceWords: {
@@ -1066,13 +1066,13 @@ export const HOME_BOX_WORDS = treeCatalogs(
       setting: 'Bediening',
       settingOn: 'Aan.',
       settingOnText:
-        'Iedereen op deze Whombat kan lampen, zonwering en verwarming bedienen, in Thuis en op schermen. Zet het uit om alle bediening in één keer te pauzeren.',
+        'Iedereen in dit huis kan lampen, zonwering en verwarming bedienen, in Thuis en op schermen. Zet het uit om alle bediening in één keer te pauzeren.',
       settingOnNote:
         'Home Assistant blijft ernaast draaien, dus zijn automatiseringen kunnen iets terugzetten.',
       settingPaused: 'Gepauzeerd',
       settingPausedText:
         'sinds {time} door {whoObject}. Thuis stuurt niets naar welk apparaat dan ook tot een eigenaar dit weer aanzet.',
-      settingPausedNote: 'Iedereen op deze Whombat ziet dat de bediening gepauzeerd is, en door wie.',
+      settingPausedNote: 'Iedereen in dit huis ziet dat de bediening gepauzeerd is, en door wie.',
       setItHere: 'Hier instellen',
       setItHereSub: 'Thuis stuurt het rechtstreeks naar de {device}',
       deviceWords: {

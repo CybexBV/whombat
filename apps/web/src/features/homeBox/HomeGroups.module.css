@@ -375,7 +375,7 @@ label.pickItem input {
   overflow-x: auto;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 720px), (pointer: coarse) {
   .showSwitch label {
     display: inline-flex;
     align-items: center;

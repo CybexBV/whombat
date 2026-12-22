@@ -10,6 +10,7 @@ import type { HomeAppApi } from '@whombat/client/home-box-app';
 import { WhombatLive } from '../../modules/whombat-live';
 import { forgetPlaceChoice } from '../homePresence/file';
 import { forgetLive } from '../homePresence/live';
+import { forgetHomeKept } from '../screens/homeBox/homeKept';
 import { phoneHomeAgentLinks } from './agentLinks';
 import type { HomeDevice } from './device';
 import { dropHomeBox } from './held';
@@ -35,7 +36,8 @@ export function forgetHomeOnPhone(
     .stop(box)
     .catch(() => {});
   device.own.remove(box);
-  // Nobody's assistant choice for a home this phone no longer keeps stays behind.
+  // Nobody's assistant choice, folds or hidden lines for a home this phone no longer keeps stay behind.
   if (!device.demo) phoneHomeAgentLinks().forgetHome(box);
+  forgetHomeKept(box);
   dropHomeBox(box, device);
 }

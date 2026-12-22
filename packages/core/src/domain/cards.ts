@@ -419,7 +419,7 @@ const CARD_KIND_NAMES: Readonly<Record<(typeof CARD_KINDS)[number], string>> = {
   findmy_watch: 'A watch',
   thing_watch: 'A watch',
   finance_question: 'A question about your books',
-  homebox_draft: 'A home automation',
+  homebox_draft: 'A home routine',
 };
 
 /** The first non-empty line of a string field, or null. */

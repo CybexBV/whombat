@@ -6,7 +6,9 @@
  * keeps today's tabs. Words come from the catalogs, so these check facts (labels, values, calls), not sentences.
  */
 
-import { homeBoxWords, homeRulesWords } from '@whombat/client/home-box';
+import { useQueryClient } from '@tanstack/react-query';
+import { homeBoxWords } from '@whombat/client/home-box';
+import { useHomeRoom } from '@whombat/client/home-box/react';
 import {
   type HomeAppApi,
   homeAppApi,
@@ -26,9 +28,10 @@ import {
   type FakeHomePerson,
   type FakeHouseholdScenario,
 } from '@whombat/client/home-box-app/fake';
+import { useHomeLive } from '@whombat/client/home-box-app/react';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
-import type { ComponentProps, ReactNode } from 'react';
-import { Alert, Linking } from 'react-native';
+import { type ComponentProps, type ReactNode, useEffect, useState } from 'react';
+import { Alert, Linking, StyleSheet } from 'react-native';
 import { act, type ReactTestInstance } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../../data/BurrowProvider';
@@ -39,6 +42,7 @@ import { memoryStore, STORAGE_KEYS } from '../../lib/kv';
 import { deferred } from '../../test/deferred';
 import { renderOnPhone } from '../../test/render';
 import { ThemeProvider } from '../../theme/theme';
+import { meetsMinTouchTarget } from '../../ui/touchTarget';
 import { EnergySettings } from './EnergyPeriod';
 import { EnergyPricesPart } from './EnergyPrices';
 import { HomeScreen } from './HomeScreen';
@@ -82,7 +86,6 @@ const P = homeEnergyPricesWords('en');
 const E = homeEnergyWords('en');
 const D = homeDashboardWords('en');
 const W = homeBoxWords('en');
-const R = homeRulesWords('en');
 const NOW = Date.parse('2026-12-12T21:01:30Z');
 
 /**
@@ -115,10 +118,15 @@ function hereFor(
   const name = homeBoxName(entry);
   const base = homeAppApi(() => fake.connection.session());
   const calls: { call: string; input: unknown }[] = [];
+  /** A room (or only `room`) is answered only once this is, when a test sets it. */
+  const slow: { answer: ReturnType<typeof deferred<void>> | null; room?: string } = { answer: null };
   const app: HomeAppApi = {
     call: ((call, input) => {
       calls.push({ call, input });
       if (options.noTariff && call === 'energy.tariff') return Promise.resolve({ tariff: null });
+      const waits = !slow.room || (input as { room?: string }).room === slow.room;
+      if (call === 'room' && slow.answer && waits)
+        return slow.answer.promise.then(() => base.call(call, input));
       return base.call(call, input);
     }) as HomeAppApi['call'],
   };
@@ -138,7 +146,7 @@ function hereFor(
     powers: homePowers(as),
     forget: () => {},
   };
-  return { here, calls };
+  return { here, calls, fake, slow };
 }
 
 function navigationStub() {
@@ -211,21 +219,10 @@ describe('a Home box at 2.13 on the phone', () => {
   it('opens on Home: what needs the person, with the one button that goes there', async () => {
     const { here, calls } = hereFor('ready');
     const home = await drawHome(here);
-    await home.until(() => tabLabels(home).length > 0);
-    expect(tabLabels(home).slice(0, 5)).toEqual([
-      H.nav.home,
-      H.nav.rooms,
-      H.nav.routines,
-      H.nav.energy,
-      H.nav.activity,
-    ]);
-    // Devices and Automations stay reachable after the five.
-    expect(tabLabels(home)).toEqual(expect.arrayContaining([W.tabs.devices, R.tab.label]));
-    expect(
-      home.pressables('tab').find((t) => t.props.accessibilityLabel === H.nav.home)?.props.accessibilityState,
-    ).toMatchObject({ selected: true });
     await home.until(() => home.labels().some((l) => l.startsWith(`${H.act.seeEnergy} · `)));
     expect(home.texts()).toEqual(expect.arrayContaining([H.home.around, H.home.upNext]));
+    // The bar under the page has the five places (`homePlaces.render.test.tsx`): no row of tabs says them again.
+    expect(tabLabels(home)).toEqual([]);
     const action = home.labels().find((l) => l.startsWith(`${H.act.seeEnergy} · `));
     await home.press(home.button(action ?? '?'));
     expect(home.navigation.setParams).toHaveBeenCalledWith({ tab: 'energy' });
@@ -283,19 +280,40 @@ describe('a Home box at 2.13 on the phone', () => {
     await home.screen.unmount();
   });
 
-  it('keeps household tabs when reopening a known box while it reconnects', async () => {
-    const { here } = hereFor('ready');
-    const home = await drawHome({
-      ...here,
-      state: { phase: 'connecting' },
-      version: { major: 2, minor: 21 },
-      role: null,
-      powers: { setUp: false, decide: false },
-    });
-    await home.until(() => tabLabels(home).length > 0);
-    expect(tabLabels(home)[0]).toBe(H.nav.home);
-    expect(tabLabels(home)).toContain(H.nav.routines);
-    await home.screen.unmount();
+  it('keeps the household’s Rooms when reopening a known box while it reconnects, with Compare where it has it', async () => {
+    for (const [minor, parts] of [
+      [21, [W.tabs.rooms, W.tabs.devices, W.tabs.compare]],
+      [23, [W.tabs.rooms, W.tabs.devices]],
+    ] as const) {
+      const { here } = hereFor('ready');
+      const home = await drawHome(
+        {
+          ...here,
+          state: { phase: 'connecting' },
+          version: { major: 2, minor },
+          role: null,
+          powers: { setUp: false, decide: false },
+        },
+        'rooms',
+      );
+      await home.until(() => tabLabels(home).length > 0);
+      expect(tabLabels(home).map((l) => l.split(',')[0])).toEqual(parts);
+      await home.screen.unmount();
+    }
+  });
+
+  it('opens Rooms from a link to Compare once the home has none', async () => {
+    for (const [minor, part] of [
+      [21, W.tabs.compare],
+      [23, W.tabs.rooms],
+    ] as const) {
+      const { here } = hereFor('ready', 'member', { minor });
+      const home = await drawHome({ ...here, version: { major: 2, minor } }, 'compare');
+      await home.until(() => tabLabels(home).length > 0);
+      const open = home.pressables('tab').filter((t) => t.props.accessibilityState?.selected);
+      expect(open.map((t) => String(t.props.accessibilityLabel).split(',')[0])).toEqual([part]);
+      await home.screen.unmount();
+    }
   });
 
   it('keeps today’s tabs on an older Home box', async () => {
@@ -348,6 +366,153 @@ describe('Home’s default dashboard for someone without a start, at 2.13', () =
     await home.screen.unmount();
   });
 
+  it('switches the one lamp of a room whose page it read, from its bulb; a room it never read opens', async () => {
+    const { here, calls } = hereFor('ready', 'owner');
+    const navigation = navigationStub();
+    /** The person looked at the bedroom before. */
+    const Seen = () => {
+      useHomeRoom(here.api, 'bedroom');
+      return null;
+    };
+    const drawn = await draw(
+      here,
+      <>
+        <Seen />
+        <HomeScreen
+          navigation={navigation as unknown as ComponentProps<typeof HomeScreen>['navigation']}
+          route={{ key: 'home', name: 'Home', params: { back: 'Chat' } }}
+        />
+      </>,
+    );
+    const home = { ...drawn, navigation };
+    const bulb = (room: string) => byId(home, `dash-room-lights-${room}`);
+    await home.until(() => bulb('bedroom')?.props.accessibilityRole === 'switch');
+    expect(bulb('bedroom')?.props.accessibilityState).toMatchObject({ checked: false });
+    await home.press(bulb('bedroom'));
+    await home.until(() => calls.some((c) => c.call === 'control'));
+    expect(calls.find((c) => c.call === 'control')?.input).toMatchObject({
+      device: 'bedroom-lamp',
+      value: true,
+    });
+    expect(navigation.push).not.toHaveBeenCalled();
+    // The living room has one lamp too, but nothing read it: no guess, and no read of its own either.
+    expect(bulb('living-room')?.props.accessibilityRole).toBe('button');
+    expect(calls.filter((c) => c.call === 'room').map((c) => c.input)).toEqual([{ room: 'bedroom' }]);
+    await home.press(bulb('living-room'));
+    expect(navigation.push).toHaveBeenLastCalledWith(
+      'HomeRoom',
+      expect.objectContaining({ room: 'living-room' }),
+    );
+    await home.screen.unmount();
+  });
+
+  it('goes by the lamp the room has now, also after another came or its own left', async () => {
+    const { here, fake, calls, slow } = hereFor('ready', 'owner');
+    /** The app hears what the home says; the person looked at the bedroom before and left it. */
+    const Heard = () => {
+      useHomeLive(here.connection, useQueryClient());
+      const [left, setLeft] = useState(false);
+      const read = useHomeRoom(here.api, left ? null : 'bedroom');
+      useEffect(() => {
+        if (read.data) setLeft(true);
+      }, [read.data]);
+      return null;
+    };
+    const home = await draw(
+      here,
+      <>
+        <Heard />
+        <HomeScreen
+          navigation={navigationStub() as unknown as ComponentProps<typeof HomeScreen>['navigation']}
+          route={{ key: 'home', name: 'Home', params: { back: 'Chat' } }}
+        />
+      </>,
+    );
+    const bulb = () =>
+      home.screen.all('Pressable').find((n) => n.props.testID === 'dash-room-lights-bedroom')?.props;
+    await home.until(() => bulb()?.accessibilityLabel === 'Bedside lamp, Bedroom');
+    const told = () => act(async () => fake.emit({ kind: 'changed', what: ['devices', 'rooms'] }));
+    // While the room is read again the bulb stays that lamp's; a tap goes once the home has answered.
+    const sent = () => calls.filter((c) => c.call === 'control').map((c) => c.input);
+    const rooms = () => calls.filter((c) => c.call === 'room').length;
+    const asked = rooms();
+    slow.answer = deferred<void>();
+    await told();
+    await home.until(() => rooms() > asked);
+    expect(bulb()?.accessibilityLabel).toBe('Bedside lamp, Bedroom');
+    await act(async () => {
+      bulb()?.onPress({});
+    });
+    expect(sent()).toEqual([]);
+    await act(async () => slow.answer?.resolve());
+    await home.until(() => sent().length === 1);
+    expect(sent()).toMatchObject([{ device: 'bedroom-lamp', value: true }]);
+    slow.answer = null;
+    const things = fake.home.homeState?.devices ?? [];
+    const at = things.findIndex((x) => x.id === 'bedroom-lamp');
+    const lamp = things[at];
+    if (!lamp) throw new Error('no bedside lamp');
+    things.push({
+      ...lamp,
+      id: 'bedroom-shelf',
+      name: 'Shelf light',
+      mainId: 'bedroom-shelf.on',
+      values: lamp.values.map((v) => ({ ...v, id: 'bedroom-shelf.on' })),
+    });
+    await told();
+    await home.until(() => bulb()?.accessibilityRole === 'button');
+    things[at] = { ...lamp, room: 'hall' };
+    await told();
+    await home.until(() => bulb()?.accessibilityLabel === 'Shelf light, Bedroom');
+    expect(bulb()?.accessibilityRole).toBe('switch');
+    await home.screen.unmount();
+  });
+
+  it('goes by the room that was tapped while two rooms swap their lamps', async () => {
+    const { here, fake, calls, slow } = hereFor('ready', 'owner');
+    const Heard = () => {
+      useHomeLive(here.connection, useQueryClient());
+      useHomeRoom(here.api, 'bedroom');
+      useHomeRoom(here.api, 'living-room');
+      return null;
+    };
+    const home = await draw(
+      here,
+      <>
+        <Heard />
+        <HomeScreen
+          navigation={navigationStub() as unknown as ComponentProps<typeof HomeScreen>['navigation']}
+          route={{ key: 'home', name: 'Home', params: { back: 'Chat' } }}
+        />
+      </>,
+    );
+    const bulb = (room: string) =>
+      home.screen.all('Pressable').find((n) => n.props.testID === `dash-room-lights-${room}`)?.props;
+    await home.until(() => bulb('bedroom')?.accessibilityLabel === 'Bedside lamp, Bedroom');
+    await home.until(() => bulb('living-room')?.accessibilityRole === 'switch');
+    const things = fake.home.homeState?.devices ?? [];
+    const at = things.findIndex((x) => x.id === 'bedroom-lamp');
+    const other = things.findIndex((x) => x.kind === 'light' && x.room === 'living-room');
+    const [lamp, second] = [things[at], things[other]];
+    if (!lamp || !second) throw new Error('no two lamps');
+    things[at] = { ...lamp, room: 'living-room' };
+    things[other] = { ...second, room: 'bedroom' };
+    // The living room answers at once, the bedroom later.
+    slow.room = 'bedroom';
+    slow.answer = deferred<void>();
+    await act(async () => fake.emit({ kind: 'changed', what: ['devices', 'rooms'] }));
+    await home.until(() => bulb('living-room')?.accessibilityLabel === 'Bedside lamp, Living room');
+    expect(bulb('bedroom')?.accessibilityLabel).toBe('Bedside lamp, Bedroom');
+    await act(async () => {
+      bulb('bedroom')?.onPress({});
+    });
+    expect(bulb('bedroom')?.accessibilityState).toMatchObject({ busy: true });
+    await act(async () => slow.answer?.resolve());
+    await home.until(() => bulb('bedroom')?.accessibilityLabel === `${second.name}, Bedroom`);
+    expect(calls.some((c) => c.call === 'control')).toBe(false);
+    await home.screen.unmount();
+  });
+
   it('asks before Turn all off, then has Home switch the whole home’s lights off', async () => {
     const alert = vi.spyOn(Alert, 'alert');
     const { here, calls } = hereFor('ready', 'owner');
@@ -362,6 +527,25 @@ describe('Home’s default dashboard for someone without a start, at 2.13', () =
     await home.until(() => calls.some((c) => c.call === 'lights.off'));
     expect(calls.find((c) => c.call === 'lights.off')?.input).toMatchObject({ where: { home: true } });
     alert.mockRestore();
+    await home.screen.unmount();
+  });
+
+  it('gives a finger 44 on Grid view and List view and on Turn all off, whose words stay on one line', async () => {
+    const { here } = hereFor('ready', 'owner');
+    const home = await drawHome(here);
+    await home.until(() => byId(home, 'dash-lights-hero-off') !== undefined);
+    const drawn = (id: string) => {
+      const { style, hitSlop } = byId(home, id)?.props ?? {};
+      const s = StyleSheet.flatten(typeof style === 'function' ? style({ pressed: false }) : style);
+      return { width: Number(s.width ?? 200), height: Number(s.height ?? s.minHeight), hitSlop };
+    };
+    for (const id of ['dash-rooms-grid', 'dash-rooms-list', 'dash-lights-hero-off'])
+      expect(meetsMinTouchTarget(drawn(id), drawn(id).hitSlop)).toBe(true);
+    // Side by side: each grows to its own side, never over the other.
+    expect(drawn('dash-rooms-grid').hitSlop).not.toHaveProperty('right');
+    expect(drawn('dash-rooms-list').hitSlop).not.toHaveProperty('left');
+    const words = home.screen.all('Text').find((n) => n.props.children === D.overview.turnOff);
+    expect(words?.props.numberOfLines).toBe(1);
     await home.screen.unmount();
   });
 

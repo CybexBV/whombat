@@ -86,9 +86,10 @@ export function HouseholdEnergyPart({ base, api }: { base: HouseholdBase; api: H
           <HouseholdCard title={w.energy.comfort}>
             {view.comfort.length ? (
               <HouseholdRows rows={view.comfort} />
-            ) : (
+            ) : view.comfortRest ? null : (
               <HouseholdQuiet text={w.energy.noClimate} />
             )}
+            {view.comfortRest ? <HouseholdQuiet text={view.comfortRest} /> : null}
             <HouseholdRowView row={view.headroom} />
             <HouseholdMore
               label={w.act.seeGoals}

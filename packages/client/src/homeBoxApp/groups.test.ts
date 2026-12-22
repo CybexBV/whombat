@@ -235,7 +235,7 @@ describe('a room changed, a lock added, a light removed', () => {
       write: 'none',
       writeText: 'Not used',
     });
-    expect(v.rulesMore).toBe('2 more automations');
+    expect(v.rulesMore).toBe('2 more routines');
   });
 
   it('never offers a preview that lets a pending member be written by an edit', () => {
@@ -366,7 +366,7 @@ describe('a group made from scratch, changed and removed', () => {
     });
     expect(p.holdsUp).toBe(true);
     expect(p.title).toBe('Make Bedroom lamps');
-    expect(p.helper).toBe('Automations can read it as helper.bedroom-lamps-on.');
+    expect(p.helper).toBe('Routines can read it as helper.bedroom-lamps-on.');
     expect(p.noRules).not.toBeNull();
   });
 
@@ -428,13 +428,13 @@ describe('a group made from scratch, changed and removed', () => {
     expect(p.members.every((m) => m.loses)).toBe(true);
   });
 
-  it('says what a saved change did, and the automations it holds', () => {
+  it('says what a saved change did, and the routines it holds', () => {
     const saved = GroupsOutputSchema.parse(GROUP_EXAMPLES.confirm.output) as Extract<
       GroupsOutput,
       { status: 'saved' }
     >;
     expect(homeGroupSavedText(saved, 'Study power', o)).toBe(
-      'Approved. Home writes Study power as you saw it. 1 automation is held until someone checks it.',
+      'Approved. Home writes Study power as you saw it. 1 routine is held until someone checks it.',
     );
     expect(homeGroupSavedText({ ...saved, again: true }, 'Study power', o)).toContain('already saved');
   });

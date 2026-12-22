@@ -343,7 +343,7 @@
   outline-offset: -2px;
   border-radius: 4px;
 }
-.cameraChoice .choose {
+.cameraChoice .choose.choose {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -493,5 +493,23 @@
   .btn,
   .tap {
     transition: none;
+  }
+}
+
+/* On a phone or a touch screen a finger has 44px everywhere: the control itself, or the room around one that keeps its look. */
+@media (max-width: 720px), (pointer: coarse) {
+  .btn,
+  .choose {
+    min-height: 44px;
+  }
+
+  .link {
+    position: relative;
+  }
+
+  .link::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
   }
 }

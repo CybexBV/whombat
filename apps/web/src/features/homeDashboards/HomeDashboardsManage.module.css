@@ -63,6 +63,7 @@
 }
 .dlActs {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   align-items: center;
 }
@@ -257,7 +258,7 @@
   border-radius: var(--radius-tag);
   background: var(--sf2);
   color: var(--mut);
-  font: 500 0.625rem var(--font-mono);
+  font: 500 0.75rem var(--font-mono);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -305,7 +306,7 @@
   padding: 11px 12px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  font: 500 0.65625rem var(--font-mono);
+  font: 500 0.75rem var(--font-mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--mut);
@@ -533,7 +534,7 @@
   overflow: auto;
 }
 .vh {
-  font: 500 0.65625rem var(--font-mono);
+  font: 500 0.75rem var(--font-mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--mut);
@@ -960,5 +961,39 @@ button.pageOptions {
   .arrangeGrid .ehead .ehActs button {
     background: none;
     border-color: transparent;
+  }
+}
+
+/* On a phone or a touch screen a finger has 44px everywhere: the control itself, or the room around one that keeps its look. */
+@media (max-width: 720px), (pointer: coarse) {
+  .epage {
+    gap: 0;
+    padding: 0;
+  }
+  .epage,
+  .epageName,
+  .eadd,
+  .eitems .eadd,
+  .eitem,
+  .pfind,
+  .field,
+  .ttl,
+  .segc button {
+    min-height: 44px;
+  }
+  .grip,
+  .x,
+  .eitem .x,
+  .ehActs button {
+    width: 44px;
+    height: 44px;
+  }
+  .ehActs .size {
+    width: auto;
+    min-width: 44px;
+  }
+  /* The dots stay where they were: the room around them is the card's own edge and the gap. */
+  .eh > .grip {
+    margin: 0 -10px;
   }
 }

@@ -20,6 +20,7 @@ import { createElement, type ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { homeAppApi } from './api';
+import { homeBigHomeWords } from './bigHome';
 import {
   createFakeHomeApp,
   FAKE_IMPACT_DEVICE,
@@ -277,6 +278,85 @@ describe('Energy', () => {
     expect(householdPrice(null, O).headline).toBe(w.energy.costUnknown);
   });
 
+  describe('comfort at home', () => {
+    /** The story's thermostat in other rooms: what each is set to (null: it hasn't said), and in which room. */
+    async function withThermostats(rooms: { room: string; setTo: number | null; old?: boolean }[]) {
+      const { input } = await read('ready');
+      const page = must(input.house?.pages[0]);
+      const kept = page.page.targets.filter((t) => t.kind !== 'climate');
+      const one = must(page.page.targets.find((t) => t.kind === 'climate'));
+      const at = Date.parse(page.page.at);
+      const targets = rooms.map(({ room, setTo, old }, i): typeof one => ({
+        ...one,
+        target: `ht_climate${String.fromCharCode(97 + i)}aaaaaaaa`,
+        room,
+        device: `thermostat-${i}`,
+        channels: { setpoint: `thermostat-${i}.set` },
+        state:
+          setTo === null
+            ? { basis: 'unknown', why: 'missing' }
+            : {
+                basis: 'measured',
+                reading: { kind: 'number', value: setTo, unit: '°C' },
+                source: `thermostat-${i}.set`,
+                freshness: {
+                  state: old ? 'stale' : 'fresh',
+                  at: new Date(at - 60_000).toISOString(),
+                  validUntil: new Date(at + (old ? -1_000 : 600_000)).toISOString(),
+                },
+              },
+      }));
+      return {
+        ...input,
+        rooms: new Map([...ROOMS, ['study', 'Study'], ['hall', 'Hall'], ['attic', 'Attic']]),
+        house: { pages: [{ ...page, page: { ...page.page, targets: [...kept, ...targets] } }] },
+      };
+    }
+    const b = homeBigHomeWords('en').comfort;
+
+    it('gives a row to a set temperature Home knows, and counts the rest in one line', async () => {
+      const input = await withThermostats([
+        { room: 'study', setTo: 19.5 },
+        { room: 'hall', setTo: null },
+        { room: 'attic', setTo: null },
+      ]);
+      const energy = householdEnergyView(input);
+      expect(energy.comfort).toHaveLength(1);
+      // What it is set to is no measurement of the room.
+      expect(energy.comfort[0]?.title).toBe('Study · set to 19.5 °C');
+      expect(energy.comfortRest).toBe(b.unsaid(2));
+      expect(energy.comfort.map((r) => r.detail)).not.toContain(w.comfort.unknown);
+      // Home has the same row, and none for the two that say nothing.
+      const around = householdHomeView(input).around.filter((r) => r.glyph === 'thermometer');
+      expect(around.map((r) => r.title)).toEqual(['Study · set to 19.5 °C']);
+    });
+
+    it('is that line alone when no room has anything to say', async () => {
+      const energy = householdEnergyView(await withThermostats([{ room: 'hall', setTo: null }]));
+      expect(energy.comfort).toEqual([]);
+      expect(energy.comfortRest).toBe(b.unsaid(1));
+      // One that said it once, too long ago to go by, did say something.
+      const old = householdEnergyView(await withThermostats([{ room: 'hall', setTo: 20, old: true }]));
+      expect(old.comfort).toEqual([]);
+      expect(old.comfortRest).toBe(b.unsaidLately(1));
+    });
+
+    it('keeps a room with a comfort goal, saying its goal and that only the set temperature is unknown', async () => {
+      const energy = householdEnergyView(await withThermostats([{ room: 'living-room', setTo: null }]));
+      expect(energy.comfort[0]?.title).toBe('Living room');
+      expect(energy.comfort[0]?.detail).toContain('20–22 °C');
+      expect(energy.comfort[0]?.detail).not.toContain(w.comfort.unknown);
+      expect(energy.comfortRest).toBeNull();
+    });
+
+    it('still says a measurement is out of date where it was one', async () => {
+      const { input } = await read('stale');
+      const energy = householdEnergyView(input);
+      expect(energy.comfort.map((r) => r.detail)).toEqual([w.comfort.unknown]);
+      expect(energy.comfortRest).toBeNull();
+    });
+  });
+
   it('says the price is being asked for while Home connects, not that it isn’t set', () => {
     expect(householdPrice(undefined, O, true).detail).toBe(w.energy.costAsking);
     // A tariff Home said it doesn't have stays not set, also while asking again.
@@ -343,6 +423,103 @@ describe('Activity', () => {
     expect(lines).toContain(w.activity.feedback.confirmedNow);
     expect(lines.some((l) => /\b0 seconds/.test(l))).toBe(false);
     expect(householdHomeView(input).lastReply?.detail).not.toMatch(/\b0 seconds/);
+  });
+
+  describe('when an answer came', () => {
+    // 22:01:30 on Saturday 12 December in Amsterdam.
+    const at = (iso: string) => Date.parse(iso);
+    /** One light asked to go off at `asked`, answered at `answered`; it reads `now` at Home's time now. */
+    async function answered(asked: string, answeredAt: string, now = false, clock?: 'untrusted') {
+      const { input } = await read('calm');
+      const page = must(input.house?.pages[0]);
+      const light = must(page.page.targets.find((t) => t.kind === 'light' && t.channels.power));
+      const channel = must(light.channels.power);
+      const homeNow = Date.parse(page.page.at);
+      const target: typeof light = {
+        ...light,
+        name: 'Porch light',
+        hold: null,
+        state: {
+          basis: 'measured',
+          reading: { kind: 'on', on: now },
+          source: channel,
+          freshness: {
+            state: 'fresh',
+            at: new Date(homeNow - 1_000).toISOString(),
+            validUntil: new Date(homeNow + 600_000).toISOString(),
+          },
+        },
+        decision: {
+          request: 'req-porch-01',
+          at: new Date(at(asked)).toISOString(),
+          requested: { action: 'power', value: false },
+          reason: 'manual',
+          result: {
+            kind: 'chosen',
+            chosen: { action: 'power', value: false },
+            channel,
+            feedback: {
+              status: 'confirmed',
+              at: new Date(at(answeredAt)).toISOString(),
+              reading: { kind: 'on', on: false },
+            },
+          },
+        },
+      };
+      const next = {
+        ...input,
+        house: {
+          pages: [{ ...page, page: { ...page.page, targets: [target], ...(clock ? { clock } : {}) } }],
+        },
+      };
+      return {
+        line: must(householdActivityView(next).events[0]).lines[1] ?? '',
+        reply: householdHomeView(next).lastReply?.detail ?? '',
+      };
+    }
+
+    it('counts seconds within two minutes, also past midnight', async () => {
+      const { line } = await answered('2026-12-12T20:00:00Z', '2026-12-12T20:00:25Z');
+      expect(line).toContain('25');
+      const night = await answered('2026-12-11T22:59:50Z', '2026-12-11T23:00:15Z');
+      expect(night.line).toContain('25');
+      expect(night.line).not.toMatch(/\d\d:\d\d/);
+    });
+
+    it('says the time a little later the same day', async () => {
+      const { line } = await answered('2026-12-12T14:40:00Z', '2026-12-12T14:45:00Z');
+      expect(line).toContain('15:45');
+      expect(line).not.toMatch(/Dec/);
+    });
+
+    it('says what happened, with the day, when the answer came ten minutes or more later or on another day', async () => {
+      for (const [asked, came, day] of [
+        ['2026-12-12T14:00:00Z', '2026-12-12T14:45:00Z', '12'],
+        ['2026-12-10T14:00:00Z', '2026-12-12T14:45:00Z', '12'],
+        ['2026-12-10T22:57:00Z', '2026-12-10T23:01:00Z', '11'],
+      ] as const) {
+        const { line, reply } = await answered(asked, came);
+        for (const text of [line, reply]) {
+          expect(text).toContain('No answer');
+          expect(text).toContain('off since');
+          expect(text).toContain('Dec');
+          expect(text).toContain(day);
+          expect(text).not.toContain('onfirmed');
+        }
+      }
+    });
+
+    it('claims no “since” once the light reads otherwise', async () => {
+      const { line } = await answered('2026-12-10T14:00:00Z', '2026-12-12T14:45:00Z', true);
+      expect(line).toContain('No answer');
+      expect(line).not.toContain('since');
+      expect(line).toContain('15:45');
+    });
+
+    it('gives no time of day while Home’s clock isn’t set', async () => {
+      const { line } = await answered('2026-12-10T14:00:00Z', '2026-12-12T14:45:00Z', false, 'untrusted');
+      expect(line).toBe(w.activity.feedback.confirmedNow);
+    });
   });
 });
 

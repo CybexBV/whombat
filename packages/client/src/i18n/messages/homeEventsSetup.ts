@@ -70,9 +70,8 @@ export const HOME_EVENTS_SETUP_WORDS = treeCatalogs(
       owner: 'Only the owner can set the price limit, on the home network or Home’s own Link.',
       contract:
         'Home may not use your contract prices yet, so this never holds. Turn on “Use contract prices for control” in Energy.',
-      notSaved:
-        'The automation is saved, but its price limit isn’t. Until it is, the automation doesn’t run.',
-      open: 'Open the automation',
+      notSaved: 'The routine is saved, but its price limit isn’t. Until it is, the routine doesn’t run.',
+      open: 'Open the routine',
     },
     lead: 'A calendar, or a message from another device.',
     add: 'Add',
@@ -226,9 +225,8 @@ export const HOME_EVENTS_SETUP_WORDS = treeCatalogs(
         'Alleen de eigenaar kan de prijsgrens instellen, op het thuisnetwerk of via de eigen Link van Home.',
       contract:
         'Home mag je contractprijzen nog niet gebruiken, dus dit klopt nooit. Zet bij Energie “Contractprijzen gebruiken voor aansturing” aan.',
-      notSaved:
-        'De automatisering is opgeslagen, maar de prijsgrens niet. Tot die er is, werkt de automatisering niet.',
-      open: 'Automatisering openen',
+      notSaved: 'De routine is opgeslagen, maar de prijsgrens niet. Tot die er is, werkt de routine niet.',
+      open: 'Routine openen',
     },
     lead: 'Een agenda, of een bericht van een ander apparaat.',
     add: 'Toevoegen',

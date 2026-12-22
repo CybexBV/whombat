@@ -14,8 +14,8 @@ export const HOME_ENERGY_SETUP_WORDS = treeCatalogs(
     on: 'Home steers your energy',
     onAdvice: 'Home gives advice about your energy',
     turnOff: 'Turn it off? Home puts back what it set and leaves your equipment alone.',
-    byRule: 'This home turns it on and off in Automations.',
-    openRule: 'Open automation',
+    byRule: 'This home turns it on and off in Routines.',
+    openRule: 'Open routine',
     moved: 'Home brought over the setup you had. Go through it once and save it.',
     state: {
       off: 'Off',
@@ -514,8 +514,8 @@ export const HOME_ENERGY_SETUP_WORDS = treeCatalogs(
     on: 'Thuis stuurt je energie',
     onAdvice: 'Thuis geeft advies over je energie',
     turnOff: 'Uitzetten? Thuis zet terug wat het heeft ingesteld en laat je apparaten met rust.',
-    byRule: 'In dit huis zet je dit aan en uit bij Automatiseringen.',
-    openRule: 'Automatisering openen',
+    byRule: 'In dit huis zet je dit aan en uit bij Routines.',
+    openRule: 'Routine openen',
     moved: 'Thuis heeft je eerdere instelling overgenomen. Loop hem een keer na en bewaar hem.',
     state: {
       off: 'Uit',

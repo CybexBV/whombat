@@ -142,7 +142,7 @@ export function HouseholdActivity({ o }: { o: HomeViewOptions }) {
                       {r.time}
                     </time>
                     <h3>{r.title}</h3>
-                    <p>{r.evidence}</p>
+                    {r.evidence ? <p>{r.evidence}</p> : null}
                     {r.replies.map((reply) => (
                       <p key={reply}>{reply}</p>
                     ))}

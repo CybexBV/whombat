@@ -5,7 +5,21 @@ them once they have been tried on Beta.
 
 ## 22 December 2026
 
-- [Home] Any button in the house can start an automation: push it and Home finds it. One step switches a whole room off.
+- [Home] The Whombat Home app has a bar at the bottom with Home, Rooms, Routines, Energy and Activity, also on your
+  dashboard.
+- [Home] Room pages and the wall screen keep showing whether a KNX, Hue or Matter light is on, however long ago it last
+  changed.
+- [Home] Your dashboard says in one line when something needs you: control is paused, someone wants to join, or devices
+  don’t respond.
+- [Home] A light you switch off on the Lights page stays there until you leave, so you can switch it back on. You also
+  see each light’s room and can dim it there.
+- [Home] In a room with one lamp, the bulb on the room’s card switches that lamp straight away.
+- [Home] Routines is one page now, with every routine by room. In a big home, rooms and routines start folded, so you
+  scroll far less.
+- [Home] The Who’s home card takes much less space, so your rooms come sooner.
+- [Home] The outside temperature on Rooms comes from a sensor that is really outside.
+- [Home] Text and buttons in Home are easier to read and tap, and long lists of readings no longer overlap.
+- [Home] Any button in the house can start a routine: push it and Home finds it. One step switches a whole room off.
 - [Home] Energy tells you when to charge the car, heat water or save your battery, and why. Set up your equipment and
   main fuse once. For now Home only gives advice; what it already steered, it goes on steering.
 - [Home] Set up any KNX device in the app: lights, plugs, blinds, thermostats, floor valves, sensors and wall buttons.
@@ -18,7 +32,7 @@ them once they have been tried on Beta.
   which room and what to do. It does so from the start for the owners and admins; choose who else is
   warned. Keep your certified detectors: Home doesn't replace them.
 - [Home] The alarm still only rehearses. You can now take the steps towards a real one, set a personal code and see what
-  happened. An automation that starts from the alarm waits until the alarm is real, and its history says so.
+  happened. A routine that starts from the alarm waits until the alarm is real, and its history says so.
 - [Home] Send a test message to your own phone or browser, to hear whether it rings.
 - [Home] Climate shows each room, how warm it is and what Home would do, also for a floor that heats and cools. Choose
   rooms and valves from what Home found, and check them by hand. It still only rehearses.

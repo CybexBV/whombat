@@ -77,3 +77,10 @@
   font-size: 12.5px;
   line-height: 1.35;
 }
+
+/* Where a page asks for a finger's room (`data-finger` on the root: Home does): rows of 44px on a phone or a touch screen. */
+@media (max-width: 720px), (pointer: coarse) {
+  :root[data-finger] .menuItem {
+    padding-block: 14px;
+  }
+}

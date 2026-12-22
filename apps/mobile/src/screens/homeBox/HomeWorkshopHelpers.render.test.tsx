@@ -153,7 +153,7 @@ describe('helpers on the phone', () => {
   it('sets a switch and starts a timer by hand, and says why a combined value is unknown', async () => {
     const { writes, until, pressables, press, tap, type, has } = await setup('admin');
     expect(has('Stopped')).toBe(true);
-    expect(has('Used by 1 automation')).toBe(true);
+    expect(has('Used by 1 routine')).toBe(true);
     expect(has(W.reading.unknown)).toBe(true);
     expect(has(W.problem.stale)).toBe(true);
     await press(pressables('switch').find((n) => n.props.accessibilityLabel === 'Guests'));
@@ -188,7 +188,7 @@ describe('helpers on the phone', () => {
     await type('Name', 'Tea');
     await type('Minutes', '4');
     await type('Seconds', '0');
-    const word = screen.all('TextInput').find((n) => n.props.accessibilityLabel === 'Name in automations');
+    const word = screen.all('TextInput').find((n) => n.props.accessibilityLabel === 'Name in routines');
     expect(word?.props.value).toBe('tea');
     await tap('Save');
     await until(() => writes.length === 1);
@@ -206,7 +206,7 @@ describe('helpers on the phone', () => {
     await until(() => has(/Undone/));
   });
 
-  it('asks before removing, and won’t offer Remove while automations use it', async () => {
+  it('asks before removing, and won’t offer Remove while routines use it', async () => {
     const { writes, until, tap, button, has } = await setup('owner');
     await tap('Remove Hall timer');
     expect(has(/Hall light/)).toBe(true);
@@ -220,7 +220,7 @@ describe('helpers on the phone', () => {
 });
 
 describe('events from outside on the phone', () => {
-  it('lets the owner choose the automations and fields that hear a source', async () => {
+  it('lets the owner choose the routines and fields that hear a source', async () => {
     const { screen, writes, until, pressables, press, tap, has } = await setup('owner');
     expect(has(/Readable/)).toBe(true);
     await tap('Change who hears it · Doorbell');

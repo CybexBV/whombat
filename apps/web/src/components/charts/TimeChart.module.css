@@ -18,7 +18,7 @@
 
 .svg text {
   fill: var(--mut);
-  font: 400 11px var(--font-mono);
+  font: 400 var(--axis-text, 11px) var(--font-mono);
 }
 
 .grid {

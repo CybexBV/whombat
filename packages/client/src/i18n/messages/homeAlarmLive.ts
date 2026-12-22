@@ -304,7 +304,7 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       panics: { off: 'Not offered', silent: 'Without a sound', audible: 'With the sirens' },
       panicLine:
         'You see the button once the alarm is real. In a rehearsal it would warn nobody, so it isn’t there.',
-      routines: 'Automations may turn it on in',
+      routines: 'Routines may turn it on in',
       routinesLine: 'Never from who is home, and never off.',
       words: 'It means open or active when it reads',
       wordsNone: 'Choose at least one word.',
@@ -328,8 +328,8 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       mode: 'Mode',
       pickMode: 'Choose a mode',
       armNote:
-        'Works only in modes the owner opened to automations in the alarm setup, and never from who is home. If a door is open the alarm stays off, and its people get a message.',
-      neverOff: 'No automation turns the alarm off.',
+        'Works only in modes the owner opened to routines in the alarm setup, and never from who is home. If a door is open the alarm stays off, and its people get a message.',
+      neverOff: 'No routine turns the alarm off.',
       waits: 'This routine waits until the alarm is real.',
       when: {
         disarmed: 'The alarm turns off',
@@ -445,7 +445,7 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
     by: {
       person: 'by {name}',
       code: 'with {name}’s code',
-      rule: 'by an automation',
+      rule: 'by a routine',
       alarm: 'by itself',
       gone: 'by someone who left',
     },
@@ -747,7 +747,7 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       panics: { off: 'Niet aangeboden', silent: 'Zonder geluid', audible: 'Met de sirenes' },
       panicLine:
         'Je ziet de knop zodra het alarm echt is. In een oefening zou hij niemand waarschuwen, dus dan staat hij er niet.',
-      routines: 'Automatiseringen mogen het aanzetten in',
+      routines: 'Routines mogen het aanzetten in',
       routinesLine: 'Nooit door wie er thuis is, en nooit uit.',
       words: 'Hij is open of actief bij de stand',
       wordsNone: 'Kies minstens één woord.',
@@ -771,8 +771,8 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
       mode: 'Stand',
       pickMode: 'Kies een stand',
       armNote:
-        'Werkt alleen in standen die de eigenaar in de alarminstellingen voor automatiseringen openzette, en nooit door wie er thuis is. Staat er een deur open, dan blijft het alarm uit en krijgen de mensen ervan bericht.',
-      neverOff: 'Geen enkele automatisering zet het alarm uit.',
+        'Werkt alleen in standen die de eigenaar in de alarminstellingen voor routines openzette, en nooit door wie er thuis is. Staat er een deur open, dan blijft het alarm uit en krijgen de mensen ervan bericht.',
+      neverOff: 'Geen enkele routine zet het alarm uit.',
       waits: 'Deze routine wacht tot het alarm echt werkt.',
       when: {
         disarmed: 'Het alarm gaat uit',
@@ -889,7 +889,7 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
     by: {
       person: 'door {name}',
       code: 'met de code van {name}',
-      rule: 'door een automatisering',
+      rule: 'door een routine',
       alarm: 'vanzelf',
       gone: 'door iemand die weg is',
     },

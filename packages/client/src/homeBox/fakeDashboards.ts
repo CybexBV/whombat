@@ -810,12 +810,32 @@ export function createFakeHomeDashboards(options: FakeHomeDashboardsOptions): Fa
       .filter(
         (row) => !namedDevices.has(row.id) && (everyLight || (row.room !== null && shownRooms.has(row.room))),
       )
-      .map((row) => ({
-        value: switchOf(rowValues(row), row.id)?.id ?? `${row.id}.on`,
-        name: row.name,
-        room: row.room,
-        on: lightOn(rowValues(row), row.id),
-      }))
+      .map((row) => {
+        const sw = switchOf(rowValues(row), row.id);
+        const level = levelOf(rowValues(row), row.id);
+        const main = sw ?? level;
+        return {
+          // By its switch, or by its level when it has none.
+          value: main?.id ?? `${row.id}.on`,
+          name: row.name,
+          room: row.room,
+          on: lightOn(rowValues(row), row.id),
+          // Whether it can be set, for a room with one lamp. With All lights each light draws its own slider, so its
+          // row has the level too, as one always has that is switched by its level.
+          control: Boolean(main?.writable && main.range),
+          ...(everyLight || !sw
+            ? {
+                level: level
+                  ? {
+                      value: level.id,
+                      percent: percentOf(level),
+                      control: Boolean(level.writable && level.range),
+                    }
+                  : null,
+              }
+            : {}),
+        };
+      })
       .sort((a, b) => Number(b.on) - Number(a.on));
     return {
       dashboard: d,

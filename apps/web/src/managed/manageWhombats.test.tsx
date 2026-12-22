@@ -18,7 +18,9 @@ import { createRegistry, fingerprintOf, type HomeRow, WHOMBAT_NAME_MAX } from '@
 import { whombatIdentityWords } from '@whombat/client/unified';
 import { HOSTED_APP_RP_ID, passkeyEnrollChallengeBase64url } from '@whombat/protocol/session';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { homeKept, keepForHome } from '../features/homeBoxApp/homeKept';
 import { OWN_HOME_BOXES_KEY } from '../features/homeBoxApp/stores';
+import { acquireWarmWebHomeQueryClient } from '../features/homeBoxApp/warmPool';
 import { MOBILE_TEXT } from '../features/mobile/copy';
 import { whombatIdentities } from '../features/unified/whombatIdentity';
 import { HOME_TEXT, WHOMBAT_LINK_TEXT as T } from '../i18n/clientWords/managed';
@@ -631,6 +633,11 @@ describe('a Whombat Home without a Whombat', () => {
   it('one nothing reaches from a browser: Forget on this browser takes it off this browser’s list', async () => {
     const user = userEvent.setup({ delay: null });
     keep([own({ ownLink: false, host: null })]);
+    keepForHome('floors', FAKE_HOME_BOX.key, '{"ground-floor":true}');
+    keepForHome('notice', FAKE_HOME_BOX.key, '{"devices":2}');
+    const warm = acquireWarmWebHomeQueryClient(FAKE_HOME_BOX.key);
+    warm.client.setQueryData(['presence'], { people: ['Mara'] });
+    warm.release();
     flow(undefined);
     const section = await screen.findByRole('region', { name: homesTitle });
     expect(within(section).queryByRole('link', { name: HOME_TEXT.openName('Linden Lane') })).toBeNull();
@@ -641,6 +648,11 @@ describe('a Whombat Home without a Whombat', () => {
     await user.click(within(section).getByRole('button', { name: HOME_TEXT.forgetIt }));
     await waitFor(() => expect(screen.queryByRole('region', { name: homesTitle })).toBeNull());
     expect(kept()).toEqual([]);
+    // What was folded or hidden on its pages goes with it, as when it is forgotten there.
+    expect(homeKept('floors', FAKE_HOME_BOX.key)).toBeNull();
+    expect(homeKept('notice', FAKE_HOME_BOX.key)).toBeNull();
+    // And what it answered before.
+    await waitFor(() => expect(warm.client.getQueryData(['presence'])).toBeUndefined());
   });
 
   it('an unclaimed Whombat Home with a claimUrl shows Claim and opens /add?claim=<device>', async () => {

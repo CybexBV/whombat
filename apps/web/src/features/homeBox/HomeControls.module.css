@@ -633,10 +633,24 @@
 
 .colourRange input[type="range"] {
   width: 100%;
-  height: 8px;
-  border-radius: var(--radius-pill);
+  height: 18px;
+  margin: -3px 0;
+  background: none;
   appearance: none;
   cursor: pointer;
+}
+
+/* The coloured strip (`--strip`) is the track's, so the slider around it can be as high as a finger needs. */
+.colourRange input[type="range"]::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--strip);
+}
+
+.colourRange input[type="range"]::-moz-range-track {
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--strip);
 }
 
 .colourRange input[type="range"]:focus-visible {
@@ -647,6 +661,8 @@
 .colourRange input[type="range"]::-webkit-slider-thumb {
   width: 18px;
   height: 18px;
+  box-sizing: border-box;
+  margin-top: -5px;
   border: 2px solid var(--ink2);
   border-radius: 50%;
   background: var(--sf);
@@ -669,4 +685,45 @@
 /* A light's swatch beside its switch. */
 .tgColour {
   gap: 12px;
+}
+
+/* On a phone or a touch screen a finger has 44px everywhere: the control itself, or the room around one that keeps its look. */
+@media (max-width: 720px), (pointer: coarse) {
+  .colourRange input[type="range"] {
+    height: 44px;
+    margin: -14px 0 -10px;
+  }
+
+  .toggle::before {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
+  }
+
+  .name,
+  .swatch {
+    position: relative;
+  }
+
+  .name::after,
+  .swatch::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
+  }
+
+  .slider {
+    height: 44px;
+  }
+
+  .stop,
+  .stepper button {
+    width: 44px;
+    height: 44px;
+  }
+
+  .choices button {
+    min-width: 44px;
+    height: 44px;
+  }
 }

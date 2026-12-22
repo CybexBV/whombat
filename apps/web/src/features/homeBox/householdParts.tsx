@@ -247,18 +247,10 @@ export function useStamp(read: Pick<HouseholdRead, 'input' | 'status' | 'cached'
 
 /* Where a row leads ---------------------------------------------------------------------------------------------- */
 
-/** A household link's address under the Home box's pages (`base`). A routine's row opens its own page. */
-export function householdHref(base: string, to: Exclude<HouseholdLink, null>, row?: string): string {
-  switch (to.kind) {
-    case 'place':
-      return to.place === 'home' ? base : `${base}/${to.place}`;
-    case 'room':
-      return `${base}/rooms/${encodeURIComponent(to.room)}`;
-    default:
-      return row?.startsWith('rule:')
-        ? `${base}/automations/${encodeURIComponent(row.slice('rule:'.length))}`
-        : `${base}/automations`;
-  }
+/** A household link's address under the Home box's pages (`base`). */
+export function householdHref(base: string, to: Exclude<HouseholdLink, null>): string {
+  if (to.kind === 'room') return `${base}/rooms/${encodeURIComponent(to.room)}`;
+  return to.place === 'home' ? base : `${base}/${to.place}`;
 }
 
 /* Glyphs and marks ----------------------------------------------------------------------------------------------- */
@@ -401,7 +393,7 @@ export function Rows({
           tone={r.tone}
           title={r.title}
           detail={r.detail}
-          href={links && r.to ? householdHref(base, r.to, r.id) : null}
+          href={links && r.to ? householdHref(base, r.to) : null}
           data={r.id}
         />
       ))}

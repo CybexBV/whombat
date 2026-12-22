@@ -2,7 +2,7 @@
  * Open the persisted thread as a fresh visit, then keep the review and the handoff in that tab. */
 import { expect, type Page, type TestInfo, test } from '@playwright/test';
 import type { FakeHomeAskControls } from '../src/managed/fake/homeAsk';
-import { claimFresh, claimHomeByLink, fake, fresh, homeBox, signIn } from './support';
+import { claimFresh, claimHomeByLink, connectorFamily, fake, fresh, homeBox, signIn } from './support';
 
 type World = { __WHOMBAT_FAKE__: { homeAsk: FakeHomeAskControls } };
 
@@ -108,7 +108,7 @@ for (const language of ['en', 'nl'] as const) {
       const { key } = await ownerWithHome(page);
       await page.evaluate(() => (window as unknown as World).__WHOMBAT_FAKE__.homeAsk.on());
       await page.goto(`/homebox/${key}/connectors?lang=${language}`);
-      await page.locator('[data-home-connector-family="hue"]').click({ timeout: 30_000 });
+      await (await connectorFamily(page, 'hue')).click();
       const detail = page.locator('[data-home-connector-detail="hue"]');
       await detail.getByRole('combobox').selectOption('start');
       await detail.locator('[data-home-ask]').click();

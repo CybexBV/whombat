@@ -5,8 +5,8 @@
  * the lights hero and the rooms by floor from the overview the page already reads; then the climate rows of Around the
  * house, Up next (Home's own next changes and pause ends, never a preview) and the last reply. Without the overview's
  * rooms, Home says that nothing needs the person and Around the house lists the rooms as before. Turn all off asks
- * first and goes through Home's own lights-off call; while the session is away or control is paused nothing here
- * changes anything at home.
+ * first and goes through Home's own lights-off call, and the bulb of a room with one lamp switches it; while the
+ * session is away or control is paused nothing here changes anything at home.
  * Cameras, alarm rehearsal, players and workflow controls have their own cards.
  */
 import {
@@ -24,6 +24,7 @@ import { useTheme } from '../../theme/theme';
 import { CircleAlert, CircleCheck } from '../../ui/icons';
 import { AccessLookHere } from './access/DoorsHere';
 import { LightsHero, type RoomActions, RoomGroups, useWholeHomeOff } from './dashboards/luminous';
+import { useRoomLamps } from './dashboards/useRoomLamps';
 import { HomeAlarmHere } from './HomeAlarm';
 import { HomeSafetyHere } from './HomeSafety';
 import { HomeWorkflowsCardHere } from './HomeWorkflows';
@@ -69,19 +70,18 @@ export function HouseholdHomeTab({
   const summary = useMemo(() => (overview ? dashLightSummary(overview, o) : null), [overview, o]);
   const live = state.problem !== 'lost' && (groups.length > 0 || !!summary);
   // Turn all off only while Home is read live and nothing holds control.
-  const { off, note } = useWholeHomeOff(
-    summary?.on ?? 0,
-    canSwitch && state.active && !state.cached && !state.pause,
-    o,
-  );
+  const may = canSwitch && state.active && !state.cached && !state.pause;
+  const { off, note } = useWholeHomeOff(summary?.on ?? 0, may, o);
+  const lamps = useRoomLamps(groups, may, o);
   const empty =
     !live && input && houseTargetList(input.house).length === 0 && (input.plans?.goals.length ?? 0) === 0
       ? w.empty.home
       : null;
-  // The bulb and the tile both open the room: its own controls name each lamp, so nothing is guessed here.
+  // The bulb of a room with one lamp is that lamp's switch once its room was read; any other opens the room.
   const actions: RoomActions = {
     open: (r) => go({ kind: 'room', room: r.room }),
     lights: (r) => go({ kind: 'room', room: r.room }),
+    ...(lamps.taps ? { taps: lamps.taps } : {}),
   };
   const shown = view && !empty ? view : null;
   // With the rooms drawn as tiles, Around the house keeps what the tiles don't say: the comfort of each room.
@@ -110,7 +110,7 @@ export function HouseholdHomeTab({
           note={note}
         />
       ) : null}
-      {live ? <RoomGroups groups={groups} o={o} actions={actions} /> : null}
+      {live ? <RoomGroups groups={lamps.groups} o={o} actions={actions} /> : null}
       {shown ? (
         <>
           {!live || around.length > 0 ? (

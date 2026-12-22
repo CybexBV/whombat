@@ -121,6 +121,16 @@ the reverse, access, private evidence and legacy totals. The app checks cover th
 existing room and Android snapshot paths. These checks do not certify new app code,
 signed devices, physical equipment, screen reader usability or household acceptance.
 
+### Changed since these mocks (HOM-340 and HOM-343, 22 December 2026)
+
+- The phone app has the same bar at the bottom as the web at phone width, also under a start dashboard. A tap switches in
+  place. Back goes to Home first.
+- Routines holds every routine by room, before the preferences and goals. There is no second list and no separate
+  Automations page.
+- Rooms opens on the rooms, with Devices as its other tab and the mode and Who's home after them. Floors fold, and rooms
+  without devices are one line for whoever may manage them.
+- The wall shows what is on first and folds the rest under one line. Its labels stay neutral.
+
 ### iPhone follow-up
 
 Keep the iPhone app available and the widget disabled. The two iPhone drawings are

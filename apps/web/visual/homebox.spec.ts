@@ -14,7 +14,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Page } from '@playwright/test';
 import { REPO_ROOT } from '@whombat/visual-tools';
-import { expect, openApp, settle, THEMES, type Theme, test } from './support/harness';
+import { expect, openApp, readableInReference, settle, THEMES, type Theme, test } from './support/harness';
 
 const MOCK_FILE = resolve(REPO_ROOT, 'docs/design-handoff/home-box/index.html');
 const BOX = '12D3KooWQ9bS5mVd4yTtKX3hZJvnU6b1mRk8pEwzFq2cN7oAxGhL';
@@ -86,6 +86,7 @@ async function openMock(page: Page, screen: string, theme: Theme) {
   await page.emulateMedia({ colorScheme: theme });
   await page.goto(`${pathToFileURL(MOCK_FILE).href}?screen=${screen}&theme=${theme}&shot=1`);
   await page.evaluate(() => document.fonts.ready);
+  await readableInReference(page);
 }
 
 async function openHomeApp(page: Page, path: string, theme: Theme, who: 'owner' | 'member' = 'owner') {

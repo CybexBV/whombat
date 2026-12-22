@@ -11,7 +11,6 @@ import {
   type HomeViewOptions,
   homeDay,
   homeDevicePageView,
-  homeDevicesView,
   homeHeaderView,
   homeList,
   type Maker,
@@ -24,6 +23,7 @@ import {
   homeAccessSpoken,
   homeChannelSetupOffered,
   homeChannelsWords,
+  homeDevicesListView,
   homeDiscoverySpoken,
   homeDiscoveryWords,
   homePowers,
@@ -161,7 +161,7 @@ export function DevicesTab({
     : search.maker
       ? ({ kind: 'maker', maker: search.maker } as const)
       : ({ kind: 'all' } as const);
-  const view = list ? homeDevicesView(list, filter, values, o) : null;
+  const view = list ? homeDevicesListView(list, filter, values, o) : null;
   const more = list?.next ?? null;
   const loadingMore = pages.some((p) => p.isFetching && !p.data);
   const choose = (next: (typeof filter)['kind'], maker?: Maker) =>
@@ -234,7 +234,7 @@ export function DevicesTab({
                     <th>{w.devices.colKind}</th>
                     <th>{w.devices.colWhere}</th>
                     <th className={styles.num}>{w.devices.colNow}</th>
-                    <th>{w.devices.colHa}</th>
+                    {view.compared ? <th>{w.devices.colHa}</th> : null}
                   </tr>
                 </thead>
                 <tbody>
@@ -251,22 +251,24 @@ export function DevicesTab({
                         <td className={styles.num} data-home-value={row.id}>
                           {row.now}
                         </td>
-                        <td>
-                          <span className={cx(styles.cmp, row.compare.tone === 'warn' && styles.cmpWarn)}>
-                            <span
-                              className={cx(
-                                styles.st,
-                                row.compare.tone === 'ok'
-                                  ? styles.stOk
-                                  : row.compare.tone === 'warn'
-                                    ? styles.stWarn
-                                    : styles.stOff,
-                              )}
-                              aria-hidden="true"
-                            />
-                            {row.compare.label}
-                          </span>
-                        </td>
+                        {view.compared ? (
+                          <td>
+                            <span className={cx(styles.cmp, row.compare.tone === 'warn' && styles.cmpWarn)}>
+                              <span
+                                className={cx(
+                                  styles.st,
+                                  row.compare.tone === 'ok'
+                                    ? styles.stOk
+                                    : row.compare.tone === 'warn'
+                                      ? styles.stWarn
+                                      : styles.stOff,
+                                )}
+                                aria-hidden="true"
+                              />
+                              {row.compare.label}
+                            </span>
+                          </td>
+                        ) : null}
                       </tr>
                     );
                   })}
@@ -280,7 +282,8 @@ export function DevicesTab({
                         {row.name} <span className={cx(styles.muted, styles.off)}>· {row.room}</span>
                       </b>
                       <small>
-                        <span className={styles.mono}>{row.where}</span> · {row.compare.label}
+                        <span className={styles.mono}>{row.where}</span>
+                        {view.compared ? ` · ${row.compare.label}` : null}
                       </small>
                     </div>
                     <div className={styles.val}>

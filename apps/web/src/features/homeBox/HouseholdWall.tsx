@@ -4,19 +4,22 @@
  * Blind 1), the value and one action each; no favourite, scene, name, reason, person or history. A tap reviews the
  * choice in a confirmation first; Home reviews it again and it is sent once, then the tile waits for its reading and
  * Check again only reads. Leave ends the view and drops what it read. An expired or missing view says it's unavailable.
- * The screen stays awake where the browser allows.
+ * What is on comes first; on a wall with many lights the ones that are off are one line that opens them. The screen stays
+ * awake where the browser allows.
  */
 import { useNavigate } from '@tanstack/react-router';
-import { type SharedTileView, sharedScreenView } from '@whombat/client/home-box-app';
+import { type SharedTileView, sharedScreenView, sharedWallView } from '@whombat/client/home-box-app';
 import { useSharedChoice, useSharedLeave, useSharedTargets } from '@whombat/client/home-box-app/react';
 import { formatLocaleOf } from '@whombat/core/i18n';
-import { Blinds, CircleCheck, Lightbulb, LockKeyhole, RefreshCw, WifiOff } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Blinds, ChevronDown, CircleCheck, Lightbulb, LockKeyhole, RefreshCw, WifiOff } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
+import { Icon } from '../../components/Icon';
 import { useWebI18n } from '../../i18n/provider';
 import type { HomeBoxHere } from '../homeBoxApp/context';
 import { useWakeLock } from '../screens/wakeLock';
 import s from './Household.module.css';
+import wall from './HouseholdWall.module.css';
 import {
   Announcer,
   Button,
@@ -58,6 +61,8 @@ export function HouseholdWall({ here: box }: { here: HomeBoxHere }) {
   const [asking, setAsking] = useState<SharedTileView | null>(null);
   const [busy, setBusy] = useState(false);
   const [expiryTick, setExpiryTick] = useState(0);
+  const [restOpen, setRestOpen] = useState(false);
+  const restId = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
   const open = box.state.phase === 'open';
   const expiresAt = shared.data ? Date.parse(shared.data.page.expires) : Number.NaN;
@@ -130,6 +135,29 @@ export function HouseholdWall({ here: box }: { here: HomeBoxHere }) {
   const loading = !shared.data && !shared.isError;
   const failed = !shared.data && shared.isError;
   const ready = view.state === 'ready';
+  const { tiles, rest } = sharedWallView(view.tiles, o.locale);
+  const tileCard = (tile: SharedTileView) => (
+    <section
+      key={tile.target}
+      className={cx(s.card, s.tile, tile.lit && s.glow)}
+      data-household-tile={tile.label}
+    >
+      <Mark icon={tile.kind === 'blind' ? Blinds : Lightbulb} tone={tile.lit ? 'amber' : null} />
+      <h2 className={s.tileLabel}>{tile.label}</h2>
+      <strong className={s.tileValue}>{tile.value}</strong>
+      {/* Without a reading the value says so already. */}
+      {tile.hint === tile.value ? null : <p>{tile.hint}</p>}
+      {open && tile.action ? (
+        <Button label={tile.action.spoken} onClick={() => setAsking(tile)} disabled={busy}>
+          {tile.action.label}
+        </Button>
+      ) : open && tile.pending ? (
+        <Button icon={RefreshCw} onClick={() => void check()}>
+          {w.act.check}
+        </Button>
+      ) : null}
+    </section>
+  );
 
   return (
     <div className={s.wall} data-theme="dark" data-home-wall="" data-household-wall={view.state}>
@@ -171,29 +199,26 @@ export function HouseholdWall({ here: box }: { here: HomeBoxHere }) {
               <div className={s.kicker}>{view.heading}</div>
               {view.stamp ? <span className={s.stamp}>{view.stamp}</span> : null}
             </div>
-            <div className={s.tiles}>
-              {view.tiles.map((tile) => (
-                <section
-                  key={tile.target}
-                  className={cx(s.card, s.tile, tile.lit && s.glow)}
-                  data-household-tile={tile.label}
+            {tiles.length || !rest ? <div className={s.tiles}>{tiles.map(tileCard)}</div> : null}
+            {rest ? (
+              <div className={cx(wall.rest, !tiles.length && wall.alone)} data-household-wall-rest="">
+                <button
+                  type="button"
+                  className={wall.line}
+                  aria-expanded={restOpen}
+                  aria-controls={restOpen ? restId : undefined}
+                  onClick={() => setRestOpen(!restOpen)}
                 >
-                  <Mark icon={tile.kind === 'blind' ? Blinds : Lightbulb} tone={tile.lit ? 'amber' : null} />
-                  <h2 className={s.tileLabel}>{tile.label}</h2>
-                  <strong className={s.tileValue}>{tile.value}</strong>
-                  <p>{tile.hint}</p>
-                  {open && tile.action ? (
-                    <Button label={tile.action.spoken} onClick={() => setAsking(tile)} disabled={busy}>
-                      {tile.action.label}
-                    </Button>
-                  ) : open && tile.pending ? (
-                    <Button icon={RefreshCw} onClick={() => void check()}>
-                      {w.act.check}
-                    </Button>
-                  ) : null}
-                </section>
-              ))}
-            </div>
+                  {rest.line}
+                  <Icon icon={ChevronDown} size={26} className={cx(wall.chevron, restOpen && wall.up)} />
+                </button>
+                {restOpen ? (
+                  <div id={restId} className={cx(s.tiles, wall.small)}>
+                    {rest.tiles.map(tileCard)}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
           </>
         )}
         <div className={s.actions}>

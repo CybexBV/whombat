@@ -138,9 +138,18 @@
   right: 0;
   bottom: 0;
   color: var(--ink2);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   padding: 3px 7px;
   border-start-start-radius: var(--radius-small);
+}
+
+@media (max-width: 720px), (pointer: coarse) {
+  /* In the map's corner, so a finger's room goes up. */
+  a.credit::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc(100% - 44px)) 0 0;
+  }
 }
 .bar {
   gap: 10px;

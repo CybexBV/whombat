@@ -1,9 +1,10 @@
 /**
  * A dashboard on the web, in Whombat Home's own look (Home API 2.14; docs/design-handoff/home-dashboards/, HOM-287):
- * Home opens on the person's start dashboard when they have one, with “Rooms and devices” one tap away; any dashboard
+ * Home opens on the person's start dashboard when they have one; any dashboard
  * they may see opens at `dashboards/<id>`. On a tab page the dashboard's name is the title, with its menu (the other
- * dashboards and Manage), Rooms and devices and the pencil at its end; the date line under it; then its tabs, underlined on
- * every screen. Every other page is pushed: Back to the first
+ * dashboards and Manage) and the pencil at its end; the date line (under a clock, the home's name) under it; then its
+ * tabs, underlined on every screen. What needs someone is said under them, above the picture (`DashboardNotice.tsx`).
+ * Every other page is pushed: Back to the first
  * page, named after it, its title and its line. From Home API 2.15 each page is read on its own. Read tabs and
  * linked rooms ahead and show what the dashboard already knows about a room while its own answer comes.
  */
@@ -22,13 +23,13 @@ import {
   dashboardWidgetRooms,
   dashGreeting,
   dashHead,
-  dashLayoutWords,
   dashLightSummary,
   dashMayChange,
   dashPage,
   dashResolves,
   dashSections,
   dashValueNames,
+  homeBoxName,
   homeDashboardPagesSpoken,
   homeDashboardsSpoken,
   homeDashboardWords,
@@ -51,15 +52,12 @@ import {
   EvCharger,
   Fan,
   House,
-  Layers,
   Lightbulb,
-  Monitor,
   Moon,
   PanelsTopLeft,
   Pencil,
   Plug,
   SlidersHorizontal,
-  Smartphone,
   Sun,
   Thermometer,
   Users,
@@ -75,6 +73,7 @@ import { useThemeWords } from '../../i18n/localeWords';
 import { SceneAskDialog, useHomeScenePressOptions, useSceneMediaNames } from '../homeBox/HomeSceneMedia';
 import { type HomeBoxHere, useHomeApi, useHomeBoxHere } from '../homeBoxApp/context';
 import { canSwitchLights } from './DashboardLights';
+import { DashboardNotice } from './DashboardNotice';
 import { type DashCtx, DashDateLine, DashRoomPreview, DashSections } from './dashboardSections';
 import { readsAhead } from './dashParts';
 import s from './HomeDashboards.module.css';
@@ -228,7 +227,16 @@ export function HomeDashboardPage({
       </div>
     );
   return (
-    <Dashboard here={here} view={view} pageKey={pageKey} o={o} asStart={asStart} paged={paged} live={live} />
+    <Dashboard
+      here={here}
+      view={view}
+      pageKey={pageKey}
+      o={o}
+      asStart={asStart}
+      paged={paged}
+      live={live}
+      read={read}
+    />
   );
 }
 
@@ -241,6 +249,7 @@ export function Dashboard({
   paged,
   live = false,
   preview = false,
+  read = null,
 }: {
   here: HomeBoxHere;
   view: DashboardView;
@@ -252,6 +261,8 @@ export function Dashboard({
   /** A cached answer being checked again still shows its readings, but cannot enable a control. */
   live?: boolean;
   preview?: boolean;
+  /** The page's own read, so a page that couldn't be read again says from when it is. */
+  read?: ReturnType<typeof useHomeDashboard> | null;
 }) {
   const w = homeDashboardWords(o.locale);
   const api = useHomeApi();
@@ -314,7 +325,6 @@ export function Dashboard({
   const lifted = page && (page === first || page.bar) ? dashboardLightingBand(sections) : null;
   const clock = page && (page === first || page.bar) ? dashboardClockBand(sections) : null;
   const illustrated = clock ?? lifted;
-  const [phone, setPhone] = useState(false);
   const navigate = useNavigate();
   const band =
     lifted ??
@@ -377,6 +387,7 @@ export function Dashboard({
   const narrow = useNarrow(root, 600);
   const head = page ? dashHead(view, page, homeLights, o) : null;
   const greeting = dashGreeting(sections);
+  const notice = preview ? null : <DashboardNotice here={here} overview={overview} read={read} o={o} />;
   const edit =
     may && (!head || head.tab) ? (
       <Link
@@ -391,12 +402,7 @@ export function Dashboard({
       </Link>
     ) : null;
   return (
-    <div
-      ref={root}
-      className={cx(s.root, phone && clock && s.phoneLayout)}
-      data-dash={view.dashboard.id}
-      data-dash-page={current}
-    >
+    <div ref={root} className={s.root} data-dash={view.dashboard.id} data-dash-page={current}>
       <div className={s.dash}>
         {!head || head.tab ? (
           <>
@@ -408,32 +414,18 @@ export function Dashboard({
                 </h1>
                 {illustrated && !greeting ? (
                   <p className={s.widgetWhen}>
-                    {w.top.home}
-                    {clock
-                      ? o.timeZone
-                        ? ` · ${o.timeZone.split('/').at(-1)?.replaceAll('_', ' ')}`
-                        : ''
-                      : ` · ${dashboardDateLine(o)}`}
+                    {clock ? homeBoxName(here.entry) : `${homeBoxName(here.entry)} · ${dashboardDateLine(o)}`}
                   </p>
                 ) : null}
               </div>
               <div className={s.acts}>
-                {clock ? (
-                  <button
-                    type="button"
-                    className={cx(s.btn, s.btnSm, s.btnIcon, s.phoneToggle)}
-                    aria-label={phone ? dashLayoutWords(o.locale).desktop : dashLayoutWords(o.locale).phone}
-                    onClick={() => setPhone((v) => !v)}
-                  >
-                    <Icon icon={phone ? Monitor : Smartphone} size={16} />
-                  </button>
-                ) : null}
                 {illustrated ? <DashboardTheme /> : null}
-                <RoomsAndDevices here={here} label={w.top.roomsDevices} />
                 {edit}
               </div>
             </div>
             {greeting ? <DashDateLine section={greeting} ctx={ctx} /> : null}
+            {/* Above the picture, which on these pages stands above the tabs. */}
+            {illustrated ? notice : null}
             {clock ? (
               <div className={s.widgetHero}>
                 <DashSections sections={[clock]} ctx={ctx} />
@@ -472,6 +464,7 @@ export function Dashboard({
                 ))}
               </nav>
             ) : null}
+            {illustrated ? null : notice}
           </>
         ) : (
           <>
@@ -490,6 +483,7 @@ export function Dashboard({
               </p>
             ) : null}
             {greeting ? <DashDateLine section={greeting} ctx={ctx} /> : null}
+            {notice}
           </>
         )}
         <div className={s.body}>
@@ -573,21 +567,6 @@ function DashboardMenu({
       </button>
       {menu.element}
     </>
-  );
-}
-
-/** “Rooms and devices”: Home's tabs as they were, words at desktop width and the icon alone on a phone. */
-export function RoomsAndDevices({ here, label }: { here: HomeBoxHere; label: string }) {
-  return (
-    <Link
-      to={`${here.base}/rooms` as never}
-      className={cx(s.btn, s.btnSm)}
-      aria-label={label}
-      data-dash-rooms=""
-    >
-      <Icon icon={Layers} size={16} />
-      <span className={s.rdLabel}>{label}</span>
-    </Link>
   );
 }
 

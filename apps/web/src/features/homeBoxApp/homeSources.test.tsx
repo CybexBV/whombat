@@ -325,9 +325,11 @@ describe('What can start a routine', () => {
     fireEvent.click(setup.getByRole('button', { name: e.check }));
     fireEvent.click(await setup.findByRole('button', { name: e.save }));
     const once = await at('[data-home-event-once]');
-    const saved = (await Promise.all(calls.mock.results.map((r) => r.value))).find(
-      (out) => (out as { once?: unknown }).once,
-    ) as unknown as { once: { secret: string } };
+    // Among everything Routines asks, some of it unknown to this made-up home.
+    const answers = await Promise.allSettled(calls.mock.results.map((r) => r.value));
+    const saved = answers
+      .map((a) => (a.status === 'fulfilled' ? a.value : null))
+      .find((out) => (out as { once?: unknown } | null)?.once) as unknown as { once: { secret: string } };
     expect(once.textContent).toContain(saved.once.secret);
     // Leaving without it takes a second look.
     fireEvent.click(within(once).getByRole('button', { name: e.leave }));

@@ -169,6 +169,11 @@
   gap: 4px;
 }
 
+/* Room for the seven side by side: where it isn't there, they go to a line of their own together. */
+.fields:has(> .days) {
+  flex-basis: 21rem;
+}
+
 .day {
   height: 1.875rem;
   min-width: 44px;
@@ -250,7 +255,7 @@
 .listTitle {
   margin: 12px 20px 0;
   color: var(--mut);
-  font: 500 0.65625rem var(--font-mono);
+  font: 500 0.75rem var(--font-mono);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -432,6 +437,31 @@
     flex-basis: 100%;
   }
 
+  /* The seven days share one line where each has a finger's 44px and its word, else two lines of four and three. The room
+     is counted in the reader's own text size. */
+  .fields:has(> .days) {
+    container: days / inline-size;
+  }
+
+  .days {
+    display: grid;
+    flex: 1 1 100%;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 2px;
+    max-width: 26rem;
+  }
+
+  @container days (min-width: 20rem) {
+    .days {
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+    }
+  }
+
+  .days .day {
+    min-width: 0;
+    padding: 0;
+  }
+
   /* Each row's own buttons stay at its right, beside its kind and fields. */
   .partHead {
     display: grid;
@@ -507,4 +537,23 @@
   padding: 10px;
   line-height: 1.5;
   font-size: 1rem;
+}
+
+/* On a phone or a touch screen a finger has 44px everywhere: the control itself, or the room around one that keeps its look. */
+@media (max-width: 720px), (pointer: coarse) {
+  .input,
+  .select,
+  .day,
+  .iconBtn {
+    min-height: 44px;
+  }
+
+  .iconBtn {
+    width: 44px;
+  }
+
+  .check,
+  .nameField input {
+    min-height: 44px;
+  }
 }

@@ -100,19 +100,18 @@ describe('Automations on a shared Home box', () => {
     expect(saved?.reviewed).toBe(reviewDigest({ of: 'draft', draft: saved?.draft as string }));
   });
 
-  it('is a tab after Energy at Home API 2.1, and from 2.23 no Compare follows it', async () => {
+  it('is no tab where Routines is a place, and from 2.23 Rooms has no Compare either', async () => {
     open('owner', BASE);
     await waitForEl('[data-home-section="paired"]');
     // At 2.13 the start is Home; this Home box doesn't answer the house's read, so Rooms shows there once it says so.
     const tabs = await screen.findByRole('navigation', { name: W.tabs.label });
-    await waitFor(() => expect(within(tabs).getByRole('link', { name: R.tab.label })).toBeTruthy());
-    const names = within(tabs)
-      .getAllByRole('link')
-      .map((l) => l.textContent ?? '');
-    const at = names.findIndex((n) => n.startsWith(R.tab.label));
-    expect(names[at - 1]).toContain(W.tabs.energy);
-    // From 2.23 the move from Home Assistant has no Compare: the made-up Home box speaks it.
-    expect(names.some((n) => n.startsWith(W.tabs.compare))).toBe(false);
+    await waitFor(() =>
+      expect(
+        within(tabs)
+          .getAllByRole('link')
+          .map((l) => l.textContent),
+      ).toEqual([W.tabs.rooms, W.tabs.devices]),
+    );
   });
 
   it('gives an owner switches and the move’s line with Open, and a member only words', async () => {
@@ -329,7 +328,7 @@ describe('Automations on a shared Home box', () => {
     expect(document.querySelector('[data-home-rule-edit]')).toBeNull();
   });
 
-  it('asks before deleting an automation, and goes back to the tab after', async () => {
+  it('asks before deleting a routine, and goes back to Routines after', async () => {
     const user = userEvent.setup();
     const { hub, rule, history } = open('owner', BASE);
     const id = rule('Afternoon sun');
@@ -344,7 +343,7 @@ describe('Automations on a shared Home box', () => {
     await user.click(
       within(await screen.findByRole('dialog')).getByRole('button', { name: R.page.deleteYes }),
     );
-    await waitFor(() => expect(history.location.pathname).toBe(`${BASE}/automations`));
+    await waitFor(() => expect(history.location.pathname).toBe(`${BASE}/routines`));
     expect(hub.app.rules.rows().some((r) => r.rule === id)).toBe(false);
   });
 
@@ -367,7 +366,9 @@ describe('Automations on a shared Home box', () => {
     open('member', `${BASE}/rooms/kitchen`);
     const here = await waitForEl('[data-home-room-rules="kitchen"]');
     expect(here.querySelectorAll('[data-home-rule]').length).toBeGreaterThan(0);
-    expect(within(here).getByRole('link', { name: R.room.all })).toBeTruthy();
+    expect(within(here).getByRole('link', { name: R.room.all }).getAttribute('href')).toBe(
+      `${BASE}/routines`,
+    );
   });
 });
 

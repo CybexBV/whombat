@@ -34,7 +34,7 @@ import {
 } from '@whombat/home-api/v2';
 import { elapsedNow } from '../homeBox/elapsed';
 import type { HomeViewOptions } from '../homeBox/when';
-import { homeClock, homeDayKey } from '../homeBox/when';
+import { homeClock, homeClockNear, homeDayKey } from '../homeBox/when';
 import { HOME_ROOM_WORDS } from '../i18n/messages/homeRoom';
 import { clientTree, type ReadTree } from '../i18n/tree';
 import type { RoomMemory, RoomPolicy, RoomPress, RoomPressRead } from './roomPilotMemory';
@@ -313,10 +313,18 @@ function clock(c: Ctx, at: string | number): string {
 /**
  * Something that happened, in one of the room's lines: `timed` with its time of day (`{time}`), or, while Home's clock
  * isn't set, `untimed`, the same fact without one. Home can't vouch for a time of day then, and no “minutes ago” is made
- * up in its place.
+ * up in its place. A time from another day than `near` (now, or the row it stands in) says its day: a quiet lamp's last
+ * word can be days old and still hold.
  */
-function pastLine(c: Ctx, at: string | number, timed: string, untimed: string): string {
-  return c.clock === 'untrusted' ? untimed : timed.replace('{time}', clock(c, at));
+function pastLine(
+  c: Ctx,
+  at: string | number,
+  timed: string,
+  untimed: string,
+  near: string | number = c.now,
+): string {
+  const when = typeof at === 'number' ? iso(at) : at;
+  return c.clock === 'untrusted' ? untimed : timed.replace('{time}', homeClockNear(when, near, c.o));
 }
 
 /** What an end's words need: the room's words, how to show a time, Home's time now and whether its clock is set. */
@@ -498,7 +506,7 @@ function whyOf(c: Ctx, t: LogicalTarget): string {
   const f = t.state.basis === 'unknown' ? null : t.state.freshness;
   const at = f && 'at' in f ? Date.parse(f.at) : null;
   if (at !== null && c.now - at <= 120_000) return w.justReported;
-  return at !== null ? w.reportedAt.replace('{time}', clock(c, at)) : w.justReported;
+  return at !== null ? w.reportedAt.replace('{time}', homeClockNear(iso(at), c.now, c.o)) : w.justReported;
 }
 
 function problemWhy(c: Ctx, t: LogicalTarget): string | null {
@@ -1055,7 +1063,7 @@ function activityRows(c: Ctx): RoomActivityRow[] {
         at: feedback.at,
         glyph: 'check',
         title: t.name,
-        detail: pastLine(c, d.at, w.why.yours, w.untimed.yours).replace(
+        detail: pastLine(c, d.at, w.why.yours, w.untimed.yours, feedback.at).replace(
           '{value}',
           valueWord(c, chosen ?? false),
         ),
@@ -1067,7 +1075,7 @@ function activityRows(c: Ctx): RoomActivityRow[] {
     const value = valueWord(c, chosen ?? false);
     const u = w.untimed;
     const fill = (timed: string, untimed: string) =>
-      pastLine(c, d.at, timed, untimed).replace('{value}', value);
+      pastLine(c, d.at, timed, untimed, feedback.at).replace('{value}', value);
     let detail: string;
     let glyph: RoomActivityGlyph = 'bulb';
     switch (d.reason) {
@@ -1076,12 +1084,13 @@ function activityRows(c: Ctx): RoomActivityRow[] {
         const r = c.results.get(t.target);
         const back = chosen === true && r?.status === 'confirmed';
         detail = back
-          ? pastLine(c, feedback.at, w.why.wallBackOn, u.wallBackOn)
+          ? pastLine(c, feedback.at, w.why.wallBackOn, u.wallBackOn, feedback.at)
           : pastLine(
               c,
               feedback.at,
               chosen ? w.why.wallOn : w.why.wallOff,
               chosen ? w.why.wallOnNow : w.why.wallOffNow,
+              feedback.at,
             );
         break;
       }

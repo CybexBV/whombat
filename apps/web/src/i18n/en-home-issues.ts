@@ -41,7 +41,7 @@ export const EN_HOME_ISSUES = {
   'homeDoors.door.rooms': 'Rooms',
   'homeDoors.door.energy': 'Energy',
   'homeDoors.door.devices': 'Devices',
-  'homeDoors.door.routine': 'New automation',
+  'homeDoors.door.routine': 'New routine',
   'homeDoors.door.ask': 'Ask a question',
   'homeDoors.opens': 'Opens {page} in Whombat Home',
 } as const;

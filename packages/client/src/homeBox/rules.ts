@@ -3,7 +3,7 @@
  * `docs/design-handoff/home-automations/`): a rule's row with its sentence, its last run and why, where it stands with
  * Home Assistant and what keeps it from working; the Automations tab's groups and counts, and its line of the move
  * while Home Assistant still runs some; a rule's page; and the line under a room's scene buttons. Pure: the web, the phone and the screens read the same
- * words. Inside, an automation is a rule; people only read “automation”.
+ * words. Inside, one of Home's own is a rule; people read “routine”.
  */
 import { formatLocaleList, formatLocaleOf } from '@whombat/core/i18n';
 import type { DeviceRow, Reading, RoomCard, SetBy } from '@whombat/home-api';
@@ -30,10 +30,13 @@ import { HOME_MOVE_WORDS } from '../i18n/messages/homeMove';
 import { formatHomeNumber, formatHomeReading } from './format';
 import { homeInSeason, homeMonthAt, homeMonths, homeWholeDay } from './lightSteps';
 import { homeMediaSceneWords, homeSceneMediaMissed, type SceneMediaOutcome } from './mediaScene';
+import { homeRoutineWords } from './routinesPage';
 import { type HomeViewOptions, homeClock, homeDayKey } from './when';
 
 // A scene's player steps (2.40) are read beside its buttons, editor and press, through the same entry.
 export * from './mediaScene';
+// The one Routines page (2.13) is the same rules, folded by room.
+export * from './routinesPage';
 // A rule's burst (2.37) is read beside its row and page, through the same entry as every other rule view.
 export * from './ruleBurst';
 
@@ -125,6 +128,10 @@ export const NO_RULE_NAMES: HomeRuleNames = {
 };
 
 export interface HomeRulesOptions extends HomeViewOptions {
+  /** The Home API 2 minor the Home box speaks: below 13 its words are the Automations tab's. Absent: today's. */
+  minor?: number | null;
+  /** The Home Assistant lines a list says once above its rows; a row whose line is one of them leaves it out. */
+  haSaid?: ReadonlySet<HomeRuleHaShared>;
   names?: HomeRuleNames;
   /** The assistant who changes automations for this person (“Dusty”); null when they have none here. */
   agent?: string | null;
@@ -589,6 +596,19 @@ export function homeRunLine(
 /** How long “just now” lasts after Home switched Home Assistant's version off. */
 const JUST_NOW_MS = 2 * 60_000;
 
+/** The Home Assistant lines many rules can share: it can't be read now, or it still runs its own version. */
+export type HomeRuleHaShared = 'unknown' | 'stillRuns';
+
+/** Which of those lines a rule has; null for a line of its own, or none. */
+export function homeRuleHaShared(row: Pick<RuleRow, 'on' | 'takesOver'>): HomeRuleHaShared | null {
+  const takes = row.takesOver;
+  if (takes.some((c) => c.state === 'unknown')) return 'unknown';
+  const still = row.on
+    ? takes.some((c) => c.state === 'on')
+    : takes.length > 0 && !takes.every((c) => c.state === 'off');
+  return still ? 'stillRuns' : null;
+}
+
 /** Where a rule stands with Home Assistant, in one line; null when it takes nothing over. */
 export function homeRuleHaLine(
   row: Pick<RuleRow, 'on' | 'takesOver'>,
@@ -599,9 +619,9 @@ export function homeRuleHaLine(
   if (o.switching === 'off') return w.switchingOn;
   const takes = row.takesOver;
   if (takes.length === 0) return null;
-  if (takes.some((c) => c.state === 'unknown')) return w.unknown;
+  const shared = homeRuleHaShared(row);
+  if (shared) return w[shared];
   if (row.on) {
-    if (takes.some((c) => c.state === 'on')) return w.stillRuns;
     const at = takes
       .map((c) => c.switched?.at)
       .filter((x): x is string => !!x)
@@ -613,8 +633,7 @@ export function homeRuleHaLine(
     if (!day) return w.tookNow;
     return takes.length > 1 ? fill(w.tookMany, { count: String(takes.length), day }) : fill(w.took, { day });
   }
-  if (takes.every((c) => c.state === 'off')) return w.offBoth;
-  return w.stillRuns;
+  return w.offBoth;
 }
 
 /* Problems ------------------------------------------------------------------------------------------------------- */
@@ -681,6 +700,8 @@ export function homeRuleRowView(
   const w = homeRulesWords(o.locale);
   const names = o.names ?? NO_RULE_NAMES;
   const rooms = row.rooms.map((r) => names.room(r)).filter((n): n is string => !!n);
+  // While its switch waits, the line says what Home Assistant is asked to do, which no other row says.
+  const shared = o.switching ? null : homeRuleHaShared(row);
   return {
     rule: row.rule,
     name: row.name,
@@ -688,7 +709,7 @@ export function homeRuleRowView(
     on: row.on,
     where: row.rooms.length > 1 && rooms.length ? formatLocaleList(rooms, o.locale) : null,
     run: homeRunLine(row.lastRun, o),
-    ha: homeRuleHaLine(row, o),
+    ha: shared && o.haSaid?.has(shared) ? null : homeRuleHaLine(row, o),
     note: o.failed ? w.note.notTaken : homeRuleProblemNote(row, o),
     switchLabel: row.name,
   };
@@ -760,16 +781,16 @@ export function homeRulesTabView(
 }
 
 /**
- * The tab's closing line, by who reads it and whether they have an assistant here. Owners and admins change an
- * automation themselves with Edit and New automation, so the line never says an assistant is needed for it.
+ * The list's closing line, by who reads it and whether they have an assistant here. Owners and admins change a
+ * routine themselves with Edit and New routine, so the line never says an assistant is needed for it.
  */
 export function homeRulesClosing(
   role: HomeRole | null | undefined,
   agent: string | null,
   _home: string,
-  o: HomeViewOptions = {},
+  o: HomeViewOptions & Pick<HomeRulesOptions, 'minor'> = {},
 ): string {
-  const w = homeRulesWords(o.locale).tab;
+  const w = homeRoutineWords(o.locale, o.minor).tab;
   if (!homeRulesMayChange(role)) return `${w.closing} ${w.closingEditorMember}`;
   if (agent) return `${w.closing} ${fill(w.closingEditorAgent, { agent })}`;
   return `${w.closing} ${w.closingEditor}`;
@@ -1297,9 +1318,12 @@ function sceneMissed(
 
 /* A room's automations ------------------------------------------------------------------------------------------- */
 
-/** “3 automations · 2 on”. */
-export function homeRoomRulesCount(rules: readonly Pick<RuleRow, 'on'>[], o: HomeViewOptions = {}): string {
-  const w = homeRulesWords(o.locale).room;
+/** “3 routines · 2 on”. */
+export function homeRoomRulesCount(
+  rules: readonly Pick<RuleRow, 'on'>[],
+  o: HomeViewOptions & Pick<HomeRulesOptions, 'minor'> = {},
+): string {
+  const w = homeRoutineWords(o.locale, o.minor).room;
   return w.count(rules.length, { on: String(rules.filter((r) => r.on).length) });
 }
 

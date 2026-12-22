@@ -308,3 +308,12 @@
     border-top: none;
   }
 }
+
+/* On a phone or a touch screen a finger has 44px everywhere: the control itself, or the room around one that keeps its look. */
+@media (max-width: 720px), (pointer: coarse) {
+  .close {
+    width: 44px;
+    height: 44px;
+    margin: -6px;
+  }
+}

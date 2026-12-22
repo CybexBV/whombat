@@ -43,6 +43,7 @@ import { View } from 'react-native';
 import { Text } from '../../../theme/Text';
 import { TextInput } from '../../../theme/TextInput';
 import { useTheme } from '../../../theme/theme';
+import { mixColor } from '../../../ui/HomeMark';
 import {
   ArrowUp,
   BellRing,
@@ -391,7 +392,7 @@ function TileCard({ widget, ctx }: { widget: NonNullable<ReturnType<typeof dashT
       >
         <Text
           size={12}
-          color={failed ? theme.colors.bad : lit ? tone : theme.colors.mut}
+          color={failed ? theme.colors.bad : lit ? mixColor(tone, theme.colors.ink, 0.68) : theme.colors.mut}
           style={{ flexShrink: 1 }}
         >
           {sending

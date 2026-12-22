@@ -1,13 +1,22 @@
 /** A view of the same room sections on a saved dashboard and on Home's built-in start. */
+import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { type HomeViewOptions, homeRoomPageView } from '@whombat/client/home-box';
-import { useHomeBoxStatus, useHomeOverview, useHomeRoom } from '@whombat/client/home-box/react';
+import {
+  homeBoxQueryKey,
+  useHomeBoxStatus,
+  useHomeOverview,
+  useHomeRoom,
+} from '@whombat/client/home-box/react';
 import {
   type DashRoomCardView,
   type DashRoomGroup,
   type DashRoomIcon,
   dashRoomIcon,
+  dashRoomLamp,
+  dashRoomLampStill,
   dashRoomReadings,
+  dashRoomReadLamp,
   homeDashboardWords,
 } from '@whombat/client/home-box-app';
 import { useRoomPilotChoice } from '@whombat/client/home-box-app/react';
@@ -86,6 +95,8 @@ function loadDisplay(): Display {
 }
 
 type RoomLink = Pick<DashCtx, 'link' | 'prefetch'>;
+/** The page's own taps: a room's one lamp goes the way a light's row does. */
+type RoomTaps = Pick<DashCtx, 'act' | 'press'>;
 type DisplayState = {
   display: Display;
   update: (d: Partial<Display>) => void;
@@ -96,6 +107,8 @@ type DisplayState = {
   o: HomeViewOptions;
   nav: RoomLink | undefined;
   showLights: ((room: DashRoomCardView) => void) | null;
+  /** Null while nothing here may be switched. */
+  taps: RoomTaps | null;
 };
 const RoomContext = createContext<DisplayState | null>(null);
 export function useRoomDisplay() {
@@ -112,12 +125,14 @@ export function RoomDisplay({
   active,
   o,
   nav,
+  taps,
   children,
 }: {
   groups: readonly DashRoomGroup[];
   active: boolean;
   o: HomeViewOptions;
   nav?: RoomLink;
+  taps: RoomTaps;
   children: ReactNode;
 }) {
   const [display, setDisplay] = useState(loadDisplay);
@@ -146,6 +161,7 @@ export function RoomDisplay({
         o,
         nav,
         showLights: active ? showLights : null,
+        taps: active ? taps : null,
       }}
     >
       {children}
@@ -203,9 +219,10 @@ function LightRows({ id, o }: { id: string; o: HomeViewOptions }) {
     .columns.flat()
     .find((g) => g.group === 'lights');
   return (
-    <div>
+    <div className={d.lights}>
       {ctx.paused ? <p className={s.quiet}>{w.page.paused}</p> : null}
-      {lights ? <DeviceRows rows={lights.rows} o={o} /> : null}
+      {/* Where a light is wired says nothing to someone who wants it off. */}
+      {lights ? <DeviceRows rows={lights.rows.map((row) => ({ ...row, where: '' }))} o={o} /> : null}
     </div>
   );
 }
@@ -359,8 +376,16 @@ export function DashboardGroup({ group }: { group: DashRoomGroup }) {
 }
 
 function Room({ room: r, list }: { room: DashRoomCardView; list: boolean }) {
-  const { nav, display, showLights, o } = useRoomDisplay();
+  const { nav, display, showLights, taps, o } = useRoomDisplay();
   const base = useHomeBase();
+  // Home's built-in start has no rows of lights. A room with one light that the app already read names its lamp, and is
+  // kept current for it: the home says when a room changed, so its page doesn't grow old by itself. A room nobody opened
+  // isn't read for its bulb.
+  const cache = useQueryClient();
+  const names = !!taps && r.lamp === undefined && r.lightsOf === 1;
+  const known = names && cache.getQueryData(homeBoxQueryKey('room', { room: r.room })) !== undefined;
+  const read = useHomeRoom(useHomeApi(), names ? r.room : null, known, Number.POSITIVE_INFINITY);
+  const lamp = dashRoomLamp(names ? { ...r, lamp: dashRoomReadLamp(read, o) } : r);
   const page = r.page && nav ? nav.link(r.page) : null;
   const glyph = dashRoomIcon(r.name);
   const lit = !!r.lightsOn;
@@ -419,7 +444,29 @@ function Room({ room: r, list }: { room: DashRoomCardView; list: boolean }) {
           ) : null}
         </span>
       </Link>
-      {light && showLights ? (
+      {lamp && taps ? (
+        <button
+          type="button"
+          role="switch"
+          className={d.bulb}
+          aria-checked={lamp.on}
+          aria-label={lamp.label}
+          aria-busy={(taps.press?.key === lamp.key && taps.press.state === 'sending') || undefined}
+          title={lamp.label}
+          onClick={() =>
+            taps.act(
+              lamp.key,
+              { kind: 'control', ...lamp.set },
+              names ? () => dashRoomLampStill(read, lamp.key, o) : undefined,
+            )
+          }
+          data-dash-lamp={lamp.key}
+        >
+          <span>
+            <Icon icon={Lightbulb} size={18} />
+          </span>
+        </button>
+      ) : light && showLights ? (
         <button
           type="button"
           className={d.bulb}

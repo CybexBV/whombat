@@ -61,7 +61,7 @@ export function DashTiles({
               <>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
                   {TileIcon ? <TileIcon size={12} color={theme.colors.mut} strokeWidth={1.75} /> : null}
-                  <Text size={10.5} weight={500} mono uppercase tracking={0.06} color={theme.colors.mut}>
+                  <Text size={12} weight={500} mono uppercase tracking={0.06} color={theme.colors.mut}>
                     {tile.label}
                   </Text>
                 </View>

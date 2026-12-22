@@ -285,7 +285,7 @@ function ComparePlot({
         {plot.ticks.map((t) => (
           <Text
             key={t.label}
-            size={11}
+            size={12}
             mono
             color={theme.colors.mut}
             style={{ position: 'absolute', left: -Y_W, top: t.at * PLOT_H - 8 }}
@@ -391,7 +391,7 @@ function TimeTick({ at, width, label }: { at: number; width: number; label: stri
   const [own, setOwn] = useState(0);
   return (
     <Text
-      size={11}
+      size={12}
       mono
       color={theme.colors.mut}
       numberOfLines={1}
@@ -454,7 +454,7 @@ function Figure({ caps, value, unit }: { caps: string; value: string; unit?: str
   const theme = useTheme();
   return (
     <View style={{ flex: 1, minWidth: 0 }}>
-      <Text size={11} mono tracking={0.065} color={theme.colors.mut} style={{ textTransform: 'uppercase' }}>
+      <Text size={12} mono tracking={0.065} color={theme.colors.mut} style={{ textTransform: 'uppercase' }}>
         {caps}
       </Text>
       <Text size={27} weight={600} tracking={-0.055} lh={1.24} style={{ marginVertical: 2 }}>
@@ -536,7 +536,7 @@ function UsageBody({ view, busy, locale }: { view: DashUsageView; busy: boolean;
                   />
                 ) : null}
                 <Text
-                  size={11}
+                  size={12}
                   mono
                   color={theme.colors.mut}
                   numberOfLines={1}
@@ -628,7 +628,7 @@ function GaugeWidget({ widget, ctx }: { widget: DashGaugeWidget; ctx: DashCtx })
         </Text>
         <View style={{ marginTop: -7, alignItems: 'center' }}>
           <Small>{g.name}</Small>
-          <Text size={11} mono tracking={-0.045} color={theme.colors.mut} style={{ marginTop: 3 }}>
+          <Text size={12} mono tracking={-0.045} color={theme.colors.mut} style={{ marginTop: 3 }}>
             {g.range}
           </Text>
         </View>

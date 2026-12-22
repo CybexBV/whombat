@@ -123,7 +123,7 @@ describe('helpers', () => {
     await shown();
     const timer = document.querySelector('[data-home-helper="hall-timer"]') as HTMLElement;
     expect(within(timer).getByText('Stopped')).toBeTruthy();
-    expect(within(timer).getByText(/Used by 1 automation/)).toBeTruthy();
+    expect(within(timer).getByText(/Used by 1 routine/)).toBeTruthy();
     const derived = document.querySelector('[data-home-helper="downstairs"]') as HTMLElement;
     expect(within(derived).getByText('Unknown')).toBeTruthy();
     expect(derived.querySelector('[data-home-helper-problem-now]')).not.toBeNull();
@@ -158,7 +158,7 @@ describe('helpers', () => {
     expect(writes).toEqual([]);
     await user.click(within(form).getByRole('radio', { name: /Weekly schedule/ }));
     await user.click(within(form).getByRole('button', { name: 'Sat' }));
-    expect((within(form).getByLabelText('Name in automations') as HTMLInputElement).value).toBe('mode');
+    expect((within(form).getByLabelText('Name in routines') as HTMLInputElement).value).toBe('mode');
     await user.click(within(form).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0]).toEqual({
@@ -178,7 +178,7 @@ describe('helpers', () => {
     expect(await screen.findByText(/Undone/)).toBeTruthy();
   });
 
-  it('asks before removing, and won’t offer Remove while automations use it', async () => {
+  it('asks before removing, and won’t offer Remove while routines use it', async () => {
     const { writes, user } = setup('owner');
     await shown();
     await user.click(screen.getByRole('button', { name: 'Remove Hall timer' }));
@@ -193,7 +193,7 @@ describe('helpers', () => {
 });
 
 describe('events from outside', () => {
-  it('lets the owner choose the automations and fields that hear a source', async () => {
+  it('lets the owner choose the routines and fields that hear a source', async () => {
     const { writes, user } = setup('owner');
     await shown();
     const doorbell = document.querySelector('[data-home-source="he_doorbellaaaaaaaa"]') as HTMLElement;

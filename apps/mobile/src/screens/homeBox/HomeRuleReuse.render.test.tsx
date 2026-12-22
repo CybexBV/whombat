@@ -13,7 +13,7 @@ import { HomeRuleReuse } from './HomeRuleReuse';
 // The hook's words, as it would give them: this checks where each goes, not the catalog.
 const W = {
   copy: 'Copy',
-  title: 'Copy automation',
+  title: 'Copy routine',
   close: 'Close',
   cancel: 'Cancel',
   saved: 'Saved',

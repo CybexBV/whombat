@@ -307,6 +307,20 @@ export async function lineMasks(locator: Locator, region: Rect): Promise<Rect[]>
 }
 
 /**
+ * No text in Whombat Home is under 12px (docs/decisions/home.md HOM-342), while its older mocks have labels and badges of
+ * 10 and 11. Those are drawn at 12 in the mock too, so a page is still measured against it in everything else. Parents
+ * come before their children, whose size may follow from theirs.
+ */
+export async function readableInReference(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    for (const el of document.querySelectorAll<HTMLElement>('body *')) {
+      const words = [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.nodeValue?.trim());
+      if (words && Number.parseFloat(getComputedStyle(el).fontSize) < 12) el.style.fontSize = '12px';
+    }
+  });
+}
+
+/**
  * The desktop mock's crew by the fixture world's names (Whombat one-agent.md OA-01, OA-08): its Dusty, the agent that
  * asks for the deploy, and Banjo, whose run it is, are the one agent (Neo); what another crew member did is a person's
  * there (Hazel's review is Mara's). Every text node of the reference, in either case (“DUSTY IS ASKING”), now and as

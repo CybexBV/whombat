@@ -897,7 +897,7 @@ export const CLIENT_EN = {
   'push.generic': 'Whombat needs you',
   // A home's push without a preview (its own backups, updates and box problems come without one)
   'push.home.title': 'Whombat Home',
-  'push.home.run': 'An automation at home sent a message',
+  'push.home.run': 'A routine at home sent a message',
   'push.home.update': 'An update of your home needs a look',
   'push.home.backup': 'Your home’s backups need a look',
   'push.home.security': 'Your home needs a look',
@@ -2051,7 +2051,7 @@ export const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   'push.generic': 'Whombat heeft je nodig',
   // A home's push without a preview (its own backups, updates and box problems come without one)
   'push.home.title': 'Whombat Home',
-  'push.home.run': 'Een automatisering thuis stuurde een bericht',
+  'push.home.run': 'Een routine thuis stuurde een bericht',
   'push.home.update': 'Een update van je huis vraagt aandacht',
   'push.home.backup': 'De back-ups van je huis vragen aandacht',
   'push.home.security': 'Je huis vraagt aandacht',

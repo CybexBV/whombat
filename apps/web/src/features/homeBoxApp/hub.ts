@@ -39,7 +39,7 @@ import type { HomeMigrateWhombat } from '@whombat/client/home-box-app/react';
 import type { ApplianceSession, OpenRelayMemory, RelaySocketFactory } from '@whombat/client/session';
 import type { WhombatPoolSnapshot } from '@whombat/client/unified';
 import type { WebSocketLike } from '@whombat/secure-channel';
-import { webHomeAgentLinks } from './agentLinks';
+import { forgetHomeKept } from './homeKept';
 import { disableHomeWebPush } from './homeNotify';
 import { claimWarmWebHomeConnection, dropWarmWebHome } from './warmPool';
 
@@ -336,8 +336,8 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
     rename: (box, name) => own.rename(box, name),
     forget(box) {
       own.remove(box);
-      // Nobody's assistant choice for a home this browser no longer keeps stays behind.
-      webHomeAgentLinks().forgetHome(box);
+      // Nobody's assistant choice, folds or hidden lines for a home this browser no longer keeps stay behind.
+      forgetHomeKept(box);
       const connection = connections.get(box);
       connections.delete(box);
       if (connections.size === 0) detachWakeListeners?.();

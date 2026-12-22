@@ -3,7 +3,7 @@ import { treeCatalogs } from '../tree';
 /**
  * Making and changing Whombat Home's automations and scenes in the apps, without the assistant (docs/decisions/home.md
  * HOM-185, HOM-186): the automation editor's parts, the scene editor, what keeps a form from being checked, and the Home
- * box's refusals in plain words. Inside, an automation is a rule; people only read “automation”.
+ * box's refusals in plain words. Inside, one of Home's own is a rule; people read “routine”.
  */
 export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
   'homeRuleEditor',
@@ -22,7 +22,7 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       lights:
         'Home needs a current, available on/off switch for every light in this room. Check the lights or choose them individually below.',
       sharing: 'No one is sharing presence. Check presence settings or choose a different start.',
-      changed: 'This review could not be confirmed. Check your saved automations before trying again.',
+      changed: 'This review could not be confirmed. Check your saved routines before trying again.',
       presence: 'Arrivals count only for people who share presence.',
       departure:
         'Home can tell everyone has left only if everyone shares presence and has reported Away in the last 12 hours.',
@@ -32,18 +32,18 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       turnOff: 'Switch off {lights}.',
       away: 'Then switch to Away.',
       guests: 'With Guests on, skip every step.',
-      save: 'Review the steps in the editor. Saving leaves the automation off.',
+      save: 'Review the steps in the editor. Saving leaves the routine off.',
     },
     open: {
-      newRule: 'New automation',
+      newRule: 'New routine',
       edit: 'Edit',
       newScene: 'New scene',
       editScenes: 'Edit scenes',
     },
     rule: {
-      newTitle: 'New automation',
+      newTitle: 'New routine',
       editTitle: 'Change “{name}”',
-      back: 'Automations',
+      back: 'Routines',
       name: 'Name',
       namePlaceholder: 'Hall light at night',
       when: 'When',
@@ -66,7 +66,7 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       up: 'Move up',
       down: 'Move down',
       kind: 'Kind',
-      program: 'This automation is one of the Home box’s own programs, so it can’t be changed here.',
+      program: 'This routine is one of the Home box’s own programs, so it can’t be changed here.',
     },
     when: {
       value: 'A value changes',
@@ -216,8 +216,8 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       none: 'No buttons yet. Add one in Connectors.',
       gone: 'A button that isn’t here any more',
       switches: 'This button also switches {names} by itself.',
-      both: 'A short or long push also counts as “pushed down”. Both automations will run.',
-      twice: 'A short or long push also counts as “pushed down”, so this automation runs twice.',
+      both: 'A short or long push also counts as “pushed down”. Both routines will run.',
+      twice: 'A short or long push also counts as “pushed down”, so this routine runs twice.',
       roomless: 'Not in a room',
     },
     find: {
@@ -249,7 +249,7 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       choose: 'Choose what goes off',
       gone: 'A room that isn’t here any more',
       title: 'What goes off with this room',
-      sub: 'For an automation that switches {room} off. Lights go off unless you leave them out. A device goes off only when you choose it.',
+      sub: 'For a routine that switches {room} off. Lights go off unless you leave them out. A device goes off only when you choose it.',
       lightsHead: 'Lights',
       devicesHead: 'Devices',
       none: 'There are no lights or plugs in this room.',
@@ -267,10 +267,10 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
     },
     page: {
       title: 'What it does',
-      sub: 'The automations each button starts.',
+      sub: 'The routines each button starts.',
       none: 'Starts nothing yet.',
-      make: 'Make an automation',
-      makeFor: 'Make an automation for {name}',
+      make: 'Make a routine',
+      makeFor: 'Make a routine for {name}',
       rename: 'Rename',
       renameFor: 'Rename {name}',
       renameScene: 'Rename scene {number}',
@@ -355,7 +355,7 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       title: 'Give it a title of at most 80 characters.',
       message: 'Write a message of at most 200 characters.',
       event_hold: 'An event lasts only a moment, so it can’t wait for it to last. Set the minutes to 0.',
-      not_for_scenes: 'A scene sets devices only. An automation can set this.',
+      not_for_scenes: 'A scene sets devices only. A routine can set this.',
       pick_alert: 'Choose which alert.',
       pick_answer: 'Choose an answer that alert offers.',
       break_through: 'Only an urgent alert can come through quiet hours. Mark it urgent, or let it wait.',
@@ -387,8 +387,7 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
         'Who is home never moves a gate, garage door or lock: a phone that is missing doesn’t mean nobody is there. Use a fixed time instead, or send a reminder.',
       door_answer:
         'An answer to an alert never moves a gate, garage door or lock. Someone does that in the app.',
-      door_later:
-        '“Undo later” never moves a gate, garage door or lock. Make a separate automation for that.',
+      door_later: '“Undo later” never moves a gate, garage door or lock. Make a separate routine for that.',
       pick_phase: 'Choose at least one.',
       arms_from_presence:
         'Who is home can’t turn the alarm on: a phone that is missing doesn’t mean an empty house. Send a reminder instead.',
@@ -408,14 +407,14 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       device: 'A device it names isn’t on the Home box any more.',
       value: 'A value it names isn’t on the Home box any more.',
       scene: 'A scene it applies isn’t on the Home box any more.',
-      rule: 'This automation isn’t on the Home box any more.',
+      rule: 'This routine isn’t on the Home box any more.',
       draft: 'This version waited too long. Change something to check it again.',
       readOnly: '{value} can only be read, not set.',
       outOfRange: '{value} can’t be set to that.',
-      fullRules: 'The Home box keeps as many automations as it can.',
+      fullRules: 'The Home box keeps as many routines as it can.',
       fullScenes: 'The Home box keeps as many scenes as it can.',
-      notAllowed: 'Only owners and admins change automations and scenes.',
-      notEditable: 'This automation can’t be changed here. You can switch it on or off, or remove it.',
+      notAllowed: 'Only owners and admins change routines and scenes.',
+      notEditable: 'This routine can’t be changed here. You can switch it on or off, or remove it.',
       unreachable: 'The Home box doesn’t answer now. Try again in a moment.',
       other: 'The Home box couldn’t check this. Try again.',
       person: 'A person it names isn’t on the Home box any more.',
@@ -447,8 +446,8 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       delete: 'Delete this scene',
       deleteAsk: 'Delete “{name}”? Its button goes at once.',
       deleteAskUsed: {
-        one: 'Delete “{name}”? 1 automation applies it and will say so until you change it.',
-        other: 'Delete “{name}”? {count} automations apply it and will say so until you change them.',
+        one: 'Delete “{name}”? 1 routine applies it and will say so until you change it.',
+        other: 'Delete “{name}”? {count} routines apply it and will say so until you change them.',
       },
       deleteYes: 'Delete',
       deleteFailed: 'Couldn’t delete it. Try again.',
@@ -497,10 +496,9 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
         idle: 'Waiting',
       },
       note: {
-        off: 'Nobody may hear “{source}” now, so it reaches no automation.',
-        not_permitted:
-          '“{source}” reaches only the automations the owner lets hear it, and this isn’t one yet.',
-        new: 'Once it’s saved, the owner chooses whether this automation hears “{source}”.',
+        off: 'Nobody may hear “{source}” now, so it reaches no routine.',
+        not_permitted: '“{source}” reaches only the routines the owner lets hear it, and this isn’t one yet.',
+        new: 'Once it’s saved, the owner chooses whether this routine hears “{source}”.',
         not_ready: '“{source}” can’t pass anything on right now.',
       },
     },
@@ -522,7 +520,7 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
         'Voor elke lamp in deze kamer moet Home een actuele, beschikbare aan-uitknop hebben. Controleer de lampen of kies ze hieronder apart.',
       sharing: 'Niemand deelt aanwezigheid. Controleer de instellingen of kies een ander startmoment.',
       changed:
-        'Home kon dit voorstel niet bevestigen. Controleer je opgeslagen automatiseringen voordat je het opnieuw probeert.',
+        'Home kon dit voorstel niet bevestigen. Controleer je opgeslagen routines voordat je het opnieuw probeert.',
       presence: 'Thuiskomen telt alleen voor mensen die hun aanwezigheid delen.',
       departure:
         'Om te weten dat de laatste persoon weg is, moet iedereen op deze Home-box de aanwezigheid delen en in de afgelopen 12 uur Afwezig hebben gemeld.',
@@ -532,18 +530,18 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       turnOff: 'Zet de volgende lampen uit. {lights}.',
       away: 'Schakel daarna over naar Afwezig.',
       guests: 'Als Gasten aanstaat, slaat Home alle stappen over.',
-      save: 'Controleer de stappen hieronder. Na het opslaan staat de automatisering uit.',
+      save: 'Controleer de stappen hieronder. Na het opslaan staat de routine uit.',
     },
     open: {
-      newRule: 'Nieuwe automatisering',
+      newRule: 'Nieuwe routine',
       edit: 'Wijzig',
       newScene: 'Nieuwe scène',
       editScenes: 'Wijzig scènes',
     },
     rule: {
-      newTitle: 'Nieuwe automatisering',
+      newTitle: 'Nieuwe routine',
       editTitle: '“{name}” wijzigen',
-      back: 'Automatiseringen',
+      back: 'Routines',
       name: 'Naam',
       namePlaceholder: 'Ganglamp ’s avonds',
       when: 'Wanneer',
@@ -566,8 +564,7 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       up: 'Omhoog',
       down: 'Omlaag',
       kind: 'Soort',
-      program:
-        'Deze automatisering is een eigen programma van de Home-box, dus je kunt hem hier niet wijzigen.',
+      program: 'Deze routine is een eigen programma van de Home-box, dus je kunt hem hier niet wijzigen.',
     },
     when: {
       value: 'Een waarde verandert',
@@ -717,8 +714,8 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       none: 'Nog geen knoppen. Voeg er een toe bij Connectors.',
       gone: 'Een knop die er niet meer is',
       switches: 'Deze knop schakelt {names} ook zelf.',
-      both: 'Kort of lang drukken telt ook als “ingedrukt”. Beide automatiseringen gaan dan af.',
-      twice: 'Kort of lang drukken telt ook als “ingedrukt”, dus deze automatisering gaat dan twee keer af.',
+      both: 'Kort of lang drukken telt ook als “ingedrukt”. Beide routines gaan dan af.',
+      twice: 'Kort of lang drukken telt ook als “ingedrukt”, dus deze routine gaat dan twee keer af.',
       roomless: 'Niet in een kamer',
     },
     find: {
@@ -750,7 +747,7 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       choose: 'Kies wat uitgaat',
       gone: 'Een kamer die er niet meer is',
       title: 'Wat gaat uit met deze kamer',
-      sub: 'Voor een automatisering die {room} uitzet. Lampen gaan uit, tenzij je ze overslaat. Een apparaat gaat alleen uit als je het kiest.',
+      sub: 'Voor een routine die {room} uitzet. Lampen gaan uit, tenzij je ze overslaat. Een apparaat gaat alleen uit als je het kiest.',
       lightsHead: 'Lampen',
       devicesHead: 'Apparaten',
       none: 'Er zijn geen lampen of stekkers in deze kamer.',
@@ -768,10 +765,10 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
     },
     page: {
       title: 'Wat hij doet',
-      sub: 'De automatiseringen die elke knop start.',
+      sub: 'De routines die elke knop start.',
       none: 'Start nog niets.',
-      make: 'Automatisering maken',
-      makeFor: 'Automatisering maken voor {name}',
+      make: 'Routine maken',
+      makeFor: 'Routine maken voor {name}',
       rename: 'Naam wijzigen',
       renameFor: 'Naam van {name} wijzigen',
       renameScene: 'Naam van scène {number} wijzigen',
@@ -857,7 +854,7 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       message: 'Schrijf een bericht van hooguit 200 tekens.',
       event_hold:
         'Een gebeurtenis duurt maar even, dus hij kan niet wachten tot die blijft. Zet de minuten op 0.',
-      not_for_scenes: 'Een scène stelt alleen apparaten in. Een automatisering kan dit wel.',
+      not_for_scenes: 'Een scène stelt alleen apparaten in. Een routine kan dit wel.',
       pick_alert: 'Kies welke melding.',
       pick_answer: 'Kies een antwoord dat die melding biedt.',
       break_through:
@@ -891,7 +888,7 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       door_answer:
         'Een antwoord op een melding beweegt nooit een poort, garagedeur of slot. Dat doet iemand in de app.',
       door_later:
-        '“Later terugzetten” beweegt nooit een poort, garagedeur of slot. Maak daar een aparte automatisering voor.',
+        '“Later terugzetten” beweegt nooit een poort, garagedeur of slot. Maak daar een aparte routine voor.',
       pick_phase: 'Kies er minstens één.',
       arms_from_presence:
         'Wie er thuis is kan het alarm niet aanzetten: een telefoon die weg is betekent geen leeg huis. Stuur liever een herinnering.',
@@ -911,15 +908,14 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       device: 'Een apparaat dat hij noemt staat niet meer op de Home-box.',
       value: 'Een waarde die hij noemt staat niet meer op de Home-box.',
       scene: 'Een scène die hij zet staat niet meer op de Home-box.',
-      rule: 'Deze automatisering staat niet meer op de Home-box.',
+      rule: 'Deze routine staat niet meer op de Home-box.',
       draft: 'Deze versie wachtte te lang. Wijzig iets om hem opnieuw te controleren.',
       readOnly: '{value} kun je alleen lezen, niet instellen.',
       outOfRange: '{value} kan daar niet op gezet worden.',
-      fullRules: 'De Home-box heeft al zoveel automatiseringen als hij kan bewaren.',
+      fullRules: 'De Home-box heeft al zoveel routines als hij kan bewaren.',
       fullScenes: 'De Home-box heeft al zoveel scènes als hij kan bewaren.',
-      notAllowed: 'Alleen eigenaren en beheerders wijzigen automatiseringen en scènes.',
-      notEditable:
-        'Deze automatisering kan hier niet worden gewijzigd. Je kunt hem aan- of uitzetten, of weghalen.',
+      notAllowed: 'Alleen eigenaren en beheerders wijzigen routines en scènes.',
+      notEditable: 'Deze routine kan hier niet worden gewijzigd. Je kunt hem aan- of uitzetten, of weghalen.',
       unreachable: 'De Home-box antwoordt nu niet. Probeer het zo opnieuw.',
       other: 'De Home-box kon dit niet controleren. Probeer het opnieuw.',
       person: 'Iemand die erin staat is niet meer op de Home-box.',
@@ -951,8 +947,8 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       delete: 'Deze scène verwijderen',
       deleteAsk: '“{name}” verwijderen? De knop verdwijnt meteen.',
       deleteAskUsed: {
-        one: '“{name}” verwijderen? 1 automatisering zet hem en zegt dat tot je hem wijzigt.',
-        other: '“{name}” verwijderen? {count} automatiseringen zetten hem en zeggen dat tot je ze wijzigt.',
+        one: '“{name}” verwijderen? 1 routine zet hem en zegt dat tot je hem wijzigt.',
+        other: '“{name}” verwijderen? {count} routines zetten hem en zeggen dat tot je ze wijzigt.',
       },
       deleteYes: 'Verwijder',
       deleteFailed: 'Kon hem niet verwijderen. Probeer het opnieuw.',
@@ -1001,10 +997,10 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
         idle: 'Wacht',
       },
       note: {
-        off: 'Niemand mag “{source}” nu horen, dus het bereikt geen automatisering.',
+        off: 'Niemand mag “{source}” nu horen, dus het bereikt geen routine.',
         not_permitted:
-          'Alleen de automatiseringen die de eigenaar kiest horen “{source}”, en deze hoort daar nog niet bij.',
-        new: 'Als hij bewaard is, kiest de eigenaar of deze automatisering “{source}” hoort.',
+          'Alleen de routines die de eigenaar kiest horen “{source}”, en deze hoort daar nog niet bij.',
+        new: 'Als hij bewaard is, kiest de eigenaar of deze routine “{source}” hoort.',
         not_ready: '“{source}” kan nu niets doorgeven.',
       },
     },

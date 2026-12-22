@@ -320,8 +320,8 @@ the email schedule when the box can send mail. Owners can also change Link’s o
 where Link offers them (`settings/NotificationEmail.tsx`). Whombat Home is an independent box opened
 directly over the person's sealed app session (`/homebox/<key>` on the web, `homeBoxApp/screens.tsx` and
 `screens/homeBox/` on the phone; `@whombat/client` `homeBox/` and `homeBoxApp/`, [home.md](../decisions/home.md)):
-Rooms, Devices, Energy, Automations, Compare, People and Settings (from Home API 2.13 Home, Rooms, Routines, Energy
-and Activity first, below), with its own controls, recovery code, backups, updates and Home Assistant migration (`HomeMigratePage.tsx`, phone `MovePage.tsx`).
+Home, Rooms, Routines, Energy and Activity, People and Settings (below Home API 2.13 Rooms, Devices, Energy,
+Automations and Compare as tabs), with its own controls, recovery code, backups, updates and Home Assistant migration (`HomeMigratePage.tsx`, phone `MovePage.tsx`).
 An owner or admin with an open Whombat of their own can ask a private Chat about energy or a device.
 On a phone, the assisted flow opens on the web so review and confirmation share one authenticated tab.
 The app reads a snapshot directly from Home. It previews the destination and exact message, including any
@@ -422,7 +422,7 @@ and Change to open the helper. Words and views come from `@whombat/client` `home
 always the workshop's. At 2.29 the rule editors read helpers from `rules.helpers`, so a counter or a number without a
 unit is tested and set as a number. While the session is away the cards keep what Home said last and send nothing.
 
-Groups (Home API 2.26, `groups`) sit beside templates and helpers on the Automations tab (web
+Groups (Home API 2.26, `groups`) sit beside templates and helpers on Routines (web
 `features/homeBox/HomeGroups.tsx`, phone `screens/homeBox/HomeGroups.tsx`). They are the owner's alone, reads too,
 on the home network or the box's own Link; the card isn't drawn for anyone else, and the cached answers are dropped
 when the person stops being the owner. Words, views and the four changes come from `@whombat/client`
@@ -494,11 +494,12 @@ From Home API 2.13, Home's built-in dashboard reads the cached or live overview 
 `homeBoxApp/dashboardHome.ts` group rooms by floor and use the whole home's light count. The dashboard adds no
 per-room reads on open. The app asks before switching all lights off and keeps cached and paused views read-only.
 When a room opens, its name and available readings come from the matching room in the overview while its
-details load. The web opens light controls on demand and the phone opens the room. When a saved start is chosen,
+details load. The bulb of a room with one lamp that can be set switches it (`dashRoomLamp`; on the built-in start only
+once the app has read that room), and with more lights it opens them. When a saved start is chosen,
 its first Lights on figure uses the same design and links to its configured page. Neither path writes a dashboard or a start preference.
 A Home box that speaks Home API 2.14 has dashboards ([design](../design-handoff/home-dashboards/NOTES.md),
 [contract](../contracts/home-dashboards.md)): Home opens on the person's start dashboard (`dashboards` answers `start`),
-with Rooms and devices one tap away. Without a start it shows the built-in view (web
+and Rooms has its own place in the menu. Without a start it shows the built-in view (web
 `features/homeDashboards/HomeDashboard.tsx`, `HomeDashboardStart` in `HomeSection.tsx`; phone `HomeBoxStart` in
 `screens/homeBox/dashboards/DashboardScreen.tsx`, drawn by `HomeBoxScreen`). Rooms run two across on phones and up to four across on desktop, with a list option and search. Pages marked
 `bar` appear as underlined tabs. Every other page has Back to the first. A dashboard pushed over another screen (a room tile's page) goes back to that screen. From Home API 2.15
@@ -518,8 +519,13 @@ After consent it monitors Home first, then other circles within the OS limit, ch
 The selected phone sends a place id and optionally a device name. The box derives Home or Away and evaluates arrivals
 and departures. Only the sender can see their optional visits. The app drops them on loss of access. Searching for
 an address sends that query to OpenStreetMap. A precise pin and fresh battery readings each have separate controls.
-The card answers first who's home (`dashPeopleCard.ts`, shared by web and phone): portraits for who's home, a row for
-everybody else with where they are.
+The card answers first who's home (`dashPeopleCard.ts`, shared by web and phone): small portraits side by side for
+who's home, a row for everybody else with where they are, and since when in the details and the spoken label.
+A page of all lights keeps every light that was on while it is open, in its place (`dashKeptLights.ts`, pure: the page
+hands back what it kept with each answer), so one that was switched off can be switched on again (HOM-342).
+On every dashboard page one quiet line says what needs someone (`dashNotice.ts`, web `DashboardNotice.tsx`, phone
+`dashboards/DashboardNotice.tsx`; HOM-341): control paused, a join waiting for the owner, devices that don't respond, low
+batteries. The number a person hid stays on their device and nothing else about it.
 From Home API 2.51 “almost home” is a choice of its own (`settings.arrival`). When the phone leaves a saved place 1.5 to
 100 km from home it also watches a circle around home at half the distance (`homeBoxApp/geofenceTrip.ts`). Crossing it, the
 phone estimates the second half from the first and from up to five earlier trips it keeps to itself, and sends only
@@ -559,8 +565,11 @@ the whole home, each floor and each room, and a lights section takes up to 96; `
 saves the whole dashboard once with the revision it was opened at, saying plainly when someone else saved first
 (`conflict`: their version opens) or it grew too big (`too_big`); a live change meanwhile leaves the edit as it is
 (`useHomeDashboardEditing`).
-On a 2.38 Home box, Manage dashboards can create a personal four-page layout from the devices the viewer can
-see (`dashboardLayout.ts`). It leaves the start choice alone. A leading whole-home lights band sits above the
+On a 2.38 Home box, Manage dashboards can create a personal layout from the devices the viewer can see
+(`dashboardLayout.ts`): an overview, one room, outside and insights. The room's page is about the living room, else the
+room with the most to show, and takes every card from that room; without one it is left out. A new date line offers a
+temperature as outside only from a room the home marks so or a sensor that says so (`dashOutside.ts`), in the order in which the
+Home box chooses its own. The layout leaves the start choice alone. A leading whole-home lights band sits above the
 tabs on widget pages. The web uses a two-column grid where it fits. The phone keeps page order in one column.
 `dashboardVisibilityReact.ts` evaluates Show when on the displayed page. Unknown conditions stay visible.
 `dashboardSnapshot` treats restored readings as old and removes a cached forecast. Pages with contacts refresh
@@ -595,11 +604,17 @@ This browser saves its start page locally by home and person. An explicit link t
 and browser registrations are grouped by transport. A registration that reports `previews` lets the person
 change that preference through `notify.settings.set`. On the phone, **This phone** holds notification permission,
 battery sharing and widgets where supported. **Phones & browsers** lists the person’s registrations, and
-**Notifications** holds alert types and quiet hours. A settings link opens over the searchable list. On the web the sidebar holds them and below 1024 px
+**Notifications** holds alert types and quiet hours. A settings link opens over the searchable list. On the web the sidebar holds the five places and below 1024 px
 they are bottom tabs (`features/homeBoxApp/HomeBoxShell.tsx`, routes `/homebox/<key>`, `/rooms`, `/routines`, `/energy`,
-`/activity`; screens `features/homeBox/Household*.tsx`); on the phone they lead the Home box's tab row
-(`screens/homeBox/PlannerHomeTab.tsx`, `RoutinesTab.tsx`, `PlannerEnergyCard.tsx`, `ActivityTab.tsx`,
-`PlannerSettings.tsx`). Every word and fact comes from `@whombat/client` `homeBoxApp/household.ts` and
+`/activity`; screens `features/homeBox/Household*.tsx`); on the phone they are a bar at the bottom, also under a start
+dashboard (`screens/homeBox/HomePlacesBar.tsx`, drawn by `homeBoxApp/screens.tsx`). The open place is the page's own
+address there, so a tap pushes nothing and Android's Back goes to Home before it leaves
+(`screens/homeBox/HouseholdHomeTab.tsx`, `RoutinesTab.tsx`, `HouseholdEnergyCard.tsx`, `ActivityTab.tsx`,
+`HouseholdSettings.tsx`). Each thing has one place (HOM-340): Rooms has the tabs Rooms and Devices, and Routines is one
+page with every routine by room (`homeBox/routinesPage.ts`), the preferences and goals, what Home plans, and what makes
+routines. `/automations` leads to it. A big home starts folded (HOM-343): floors with more than 12 rooms
+(`homeBoxApp/bigHome.ts`, kept per home on the device) and routines with more than 20 (kept while the home stays open),
+and a line about Home Assistant that three or more routines share stands once above them. Every word and fact comes from `@whombat/client` `homeBoxApp/household.ts` and
 `householdSetup.ts` (pure, Home's clock), the reads from `householdReact.ts` (`targets` across the house, `plans`,
 `rules.decisions`, `devices.impact`, `energy.diagnostics`, `targets.shared`) and the words from
 `i18n/messages/homeHousehold.ts`. Only what Home supplied is shown: a missing price, reading, charge or reply stays
@@ -705,9 +720,9 @@ keeps each control's request id and what it shows until the device reports it, a
 the screen's unlock. The screen page sends each control as `screen.control` on the screen's own session and reads the
 screen again at once (`screenMode/ScreenMode.tsx`); in fixture mode `/use-as-screen?as=kitchenwall` is the kitchen wall
 against the made-up Home box ([home.md](../decisions/home.md)). With the fixture's Home box paired, the fake screens add the kitchen wall
-(`desk/fakeHomebox.ts`). A shared Home box at Home API 2.1 adds Automations (web `features/homeBox/HomeRules.tsx`,
-`/homebox/<key>/automations`, and an automation's page under it; phone `screens/homeBox/
-AutomationsTab.tsx` and `HomeRuleScreen.tsx`), a room's Scenes card and Automations here, and
+(`desk/fakeHomebox.ts`). A shared Home box at Home API 2.1 adds routines (web `features/homeBox/HomeRules.tsx`, the list
+on `/homebox/<key>/routines` and a routine's page under `/automations/<rule>`; phone `screens/homeBox/
+AutomationsTab.tsx`, the first part of Routines, and `HomeRuleScreen.tsx`), a room's Scenes card and Routines here, and
 Rooms' whole-home scenes. Which Home API the Home box speaks comes from its session (`api` on the open connection); the
 words and views are `homeBox/rules.ts`, the reads and the switch `homeBoxApp/rulesReact.ts` (every page of `rules`,
 patched by `rule_ran` and a switch's answer in `homeBoxApp/rulesCache.ts`), and the made-up Home box's automations and
@@ -750,7 +765,7 @@ each page with the switch) that reads every page of `rules.operations` for it an
 A refusal with `operation` stays in the review and reads it again; one held only for its check takes it over anyway
 with the digest just reviewed. Both editors read their draft's review as it settles, keep Save shut until Home would
 accept it, and send `reviewed` with the save; an automation's page shows its approval and Approve again; Bring in's
-preview and commit count the calls Home has no operation for. At the end of Automations, **What Bring in left with
+preview and commit count the calls Home has no operation for. At the end of Routines, **What Bring in left with
 Home Assistant** opens that list a page at a time (`view: 'gaps'`) and shows imported lighting routines from 2.32. Reads, views and words: `homeBoxApp/operationReview.ts`, `operationReviewReact.ts`; members never ask.
 From Home API 2.8 Rooms starts with the person's favourites (web `features/homeBox/HomeQuick.tsx`, phone
 `screens/homeBox/QuickAccess.tsx`): tiles that act in one tap and an edit mode over `favourites.set`, with “All lights
@@ -1244,7 +1259,7 @@ A person's press also needs their own rights. For Ask me, the confirmation carri
 the person saw. The result lists how each step went. Shared screens and older apps can apply only the
 scene's ordinary values. A scene with only player steps stays out of their lists.
 
-From 2.36 owners and admins have **Flows** and **Scripts** on Automations. Both apps use
+From 2.36 owners and admins have **Flows** and **Scripts** on Routines. Both apps use
 `homeBoxApp/flowsReact.ts` for `rules.flows` and the existing operation review for the effects of a draft.
 A flow keeps each script as reviewed. Changing a script leaves those copies alone until the person edits
 the flow and reviews it again. A save leaves the flow switched off. A live rules change refreshes both
@@ -1253,7 +1268,7 @@ lists. The editors close when the person, role, session or box changes.
 From 2.37 **Energy** uses `equipment.review` in the owner's session on the home network. Only a missing
 pin offers choices. The preview names the model, allowed writes and bounds. Confirmation repeats those choices
 with a single-use token in the same session within five minutes. The driver checks the device again before use.
-The Automations list and detail read `burst` from the saved rule to explain which commands need spacing.
+The list of routines and a routine's page read `burst` from the saved rule to explain which commands need spacing.
 Home refuses to start an oversized run. The owner or admin can switch it off and review an edit.
 
 The owner can review **Online accounts** in Settings on the home network or the Home box's own Link

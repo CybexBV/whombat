@@ -132,6 +132,24 @@ describe('who is home', () => {
     expect(fix).not.toHaveBeenCalled();
   });
 
+  it('leaves out a title that only says what the card is', () => {
+    render(<People title="Who’s home" ctx={ctx} />);
+    expect(screen.getByRole('region', { name: 'Who’s home' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'You’re home' })).toBeTruthy();
+    expect(screen.queryByText('Who’s home')).toBeNull();
+  });
+
+  it('says since when someone is home in their label and details, not on the card', async () => {
+    const user = userEvent.setup();
+    update({ rows: [me, { ...other, state: 'home', since: '2026-12-21T07:30:00Z' }] });
+    render(card);
+    const ines = button('Ines Rahman, Home since 08:30');
+    expect(ines.textContent).toContain('Ines');
+    expect(screen.getByRole('region', { name: 'Family' }).textContent).not.toMatch(/08:30|09:00/);
+    await user.click(ines);
+    expect(within(screen.getByRole('dialog')).getByText('Home since 08:30')).toBeTruthy();
+  });
+
   it('says who left where, then from halfway about when they’ll be home', async () => {
     const user = userEvent.setup();
     const away = { ...other, state: 'away' as const, since: at, left: school, leftAt: at };

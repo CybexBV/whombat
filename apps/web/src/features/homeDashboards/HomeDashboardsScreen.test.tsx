@@ -67,7 +67,9 @@ describe('a dashboard away from Home’s start', () => {
     expect(preview?.textContent).toContain('21.8');
     expect(preview?.textContent).not.toContain('21.2'); // Living room
     expect(preview?.textContent).toContain('—');
-    expect(room.querySelector('button, input, [role="slider"], [role="switch"]')).toBeNull();
+    // Hiding a row of what needs a look changes nothing at home; no control of the home is there yet.
+    const controls = [...room.querySelectorAll('button, input, [role="slider"], [role="switch"]')];
+    expect(controls.filter((el) => !el.closest('[data-dash-notice]'))).toEqual([]);
 
     release();
     await waitFor(() => expect(ceiling().matches(':enabled')).toBe(true), SLOW);

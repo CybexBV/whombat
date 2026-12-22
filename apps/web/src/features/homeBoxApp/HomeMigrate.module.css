@@ -53,7 +53,7 @@
   gap: 8px;
   margin: 0 0 8px;
   color: var(--mut);
-  font: 500 0.6875rem var(--font-mono);
+  font: 500 0.75rem var(--font-mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -824,7 +824,7 @@
   border-radius: 50%;
   box-shadow: inset 0 0 0 1.5px var(--line2);
   color: var(--ink2);
-  font: 500 0.71875rem var(--font-mono);
+  font: 500 0.75rem var(--font-mono);
 }
 
 .nb.done {
@@ -1452,5 +1452,23 @@
   .dacts .btn {
     width: 100%;
     min-height: 48px;
+  }
+}
+
+/* On a phone or a touch screen a finger has 44px everywhere: the control itself, or the room around one that keeps its look. */
+@media (max-width: 720px), (pointer: coarse) {
+  .btn,
+  .btn.sm,
+  .qlink {
+    min-height: 44px;
+  }
+
+  .gs .pick select {
+    min-height: 44px;
+  }
+
+  .disc {
+    width: 44px;
+    height: 44px;
   }
 }

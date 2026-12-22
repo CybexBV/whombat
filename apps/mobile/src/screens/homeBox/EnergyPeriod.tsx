@@ -72,8 +72,8 @@ import { EnergyProviderHeader } from './EnergyProviderEditor';
 import { HomeDayChart } from './HomeChart';
 import { HomeCard, HomeCardHead, HomeIconTile, HomeSmallButton, HomeTiles } from './parts';
 
-const MONO = textMetrics({ size: 11, family: 'mono' }).fontFamily;
-const MONO_CHAR = 6.6;
+const MONO = textMetrics({ size: 12, family: 'mono' }).fontFamily;
+const MONO_CHAR = 7.2;
 const PAD = { top: 10, bottom: 24 };
 
 /** The Home box these pages are about while it speaks energy for any home (2.8); the version is kept on a drop. */
@@ -326,7 +326,7 @@ export function HomeEnergyBars({
                       y={y(v) + 4}
                       textAnchor="end"
                       fontFamily={MONO}
-                      fontSize={11}
+                      fontSize={12}
                       fill={theme.colors.mut}
                     >
                       {tick(v)}
@@ -339,7 +339,7 @@ export function HomeEnergyBars({
                       y={height - 6}
                       textAnchor={k === 0 && t.index === 0 ? 'start' : 'middle'}
                       fontFamily={MONO}
-                      fontSize={11}
+                      fontSize={12}
                       fill={view.now === t.index ? theme.colors.ink : theme.colors.mut}
                     >
                       {t.label}

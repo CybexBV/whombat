@@ -39,7 +39,7 @@ async function edit(maker: HomeSourceMaker | null, locale = 'en') {
   const writes = () => calls.mock.calls.filter(([name]) => name === 'sources.set').map(([, input]) => input);
   const client = makeHomeBoxQueryClient();
   const live = (sources: HomeSources) => client.setQueryData(homeBoxQueryKey('sources'), sources);
-  live(before);
+  client.setQueryData(homeBoxQueryKey('sources'), before, { updatedAt: Date.now() - 1_000 });
   const router = createRouter({ routeTree: createRootRoute(), history: createMemoryHistory() });
   const row = (connection = app.connection) => (
     <WebI18nProvider initialLocale={locale}>
@@ -58,6 +58,10 @@ async function edit(maker: HomeSourceMaker | null, locale = 'en') {
     </WebI18nProvider>
   );
   const view = render(row());
+  // The page comes to a session that was open already, so it reads once by itself.
+  await waitFor(() => expect(read).toHaveBeenCalledOnce());
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  read.mockClear();
   const switchBox = () => {
     // The old connection is still open while another home is shown.
     const other = { ...app.session, box: 'other' };

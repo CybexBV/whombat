@@ -26,6 +26,7 @@ import { DASH_HOUSEHOLD_WORDS } from './dashHousehold';
 import { DASH_INSIGHTS_WORDS } from './dashInsights';
 import { DASH_LAYOUT_WORDS } from './dashLayout';
 import { DASH_MEDIA_WORDS } from './dashMedia';
+import { DASH_NOTICE_WORDS } from './dashNotice';
 import { DASH_OUTDOOR_WORDS } from './dashOutdoor';
 import { DASH_ROUTINES_WORDS } from './dashRoutines';
 import { DESK_WORDS } from './desk';
@@ -42,6 +43,7 @@ import { HOME_ALERTS_WORDS } from './homeAlerts';
 import { HOME_APP_SENSORS_WORDS } from './homeAppSensors';
 import { HOME_ASK_GATE_WORDS } from './homeAskGate';
 import { HOME_ASSISTANCE_WORDS } from './homeAssistance';
+import { HOME_BIG_HOME_WORDS } from './homeBigHome';
 import { HOME_BOX_WORDS } from './homeBox';
 import { HOME_BOX_APP_WORDS } from './homeBoxApp';
 import { HOME_RULES_WORDS } from './homeBoxRules';
@@ -89,6 +91,7 @@ import { HOME_QUESTION_WORDS } from './homeQuestion';
 import { HOME_QUICK_WORDS } from './homeQuickAccess';
 import { HOME_RECOVERY_WORDS } from './homeRecovery';
 import { HOME_ROOM_WORDS } from './homeRoom';
+import { HOME_ROUTINES_PAGE_WORDS } from './homeRoutinesPage';
 import { HOME_RULE_EDITOR_WORDS } from './homeRuleEditor';
 import { HOME_RULE_REUSE_WORDS } from './homeRuleReuse';
 import { HOME_SAFETY_WORDS } from './homeSafety';
@@ -154,6 +157,7 @@ const AREAS = [
   HOME_ACCESS_WORDS,
   HOME_BOX_APP_WORDS,
   HOME_RULES_WORDS,
+  HOME_ROUTINES_PAGE_WORDS,
   HOME_HEALTH_WORDS,
   HOME_RULE_EDITOR_WORDS,
   HOME_RULE_REUSE_WORDS,
@@ -169,6 +173,7 @@ const AREAS = [
   HOME_ENERGY_PROVIDER_WORDS,
   HOME_MODES_WORDS,
   HOME_QUICK_WORDS,
+  HOME_BIG_HOME_WORDS,
   DASH_HOUSEHOLD_WORDS,
   DASH_CONTROLS_WORDS,
   DASH_INSIGHTS_WORDS,
@@ -179,6 +184,7 @@ const AREAS = [
   DASH_COMFORT_WORDS,
   DASH_CHARTS_WORDS,
   DASH_MEDIA_WORDS,
+  DASH_NOTICE_WORDS,
   HOME_DASHBOARDS_WORDS,
   PEOPLE_CARD_WORDS,
   PEOPLE_MOBILE_WORDS,

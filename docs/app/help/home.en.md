@@ -139,7 +139,7 @@ Without Link, the owner can allow signed updates over the internet in the Home b
 ## Your assistant
 
 Home runs your home by itself, also without the internet. You can choose your own Whombat as an assistant. It can
-explain what happened and draft automations. Only Home changes your home, and only after you confirm.
+explain what happened and draft routines. Only Home changes your home, and only after you confirm.
 
 **Sign in or stay local.** Home needs no account. To add an assistant, sign in with your Whombat’s account, or create
 one. You can also keep Home local and add an assistant later.
@@ -161,7 +161,7 @@ Home box, your choice stays on the device you’re using.
 | Permission | What it allows |
 |---|---|
 | Read | When you ask, share what Home reads, such as readings and energy. |
-| Suggest | Draft automations for you to review. |
+| Suggest | Draft routines for you to review. |
 | Control | Suggest a setting. Home changes it after you confirm. |
 
 The first time you choose a Whombat, Read and Suggest are on and Control is off. Each permission needs the one above
@@ -169,24 +169,24 @@ it. When you switch Whombats, Home keeps your settings for Read and Suggest and 
 
 ### Ask and review
 
-Owners and admins tap Ask my Whombat on Energy or a device, or New with my Whombat in Automations. You see exactly what
+Owners and admins tap Ask my Whombat on Energy or a device, or New with my Whombat on Routines. You see exactly what
 you share before you tap Share and ask. It goes to your private Chat and its AI provider, nowhere else. Your assistant
 can’t look into Home or watch it live. It knows only what you shared, as it was then.
 
 - *“Why did my car stop charging last night?”* Open the charger, tap Ask my Whombat and choose Check a device. Turn on
   Include readings and the last day’s history. Home shares its readings and its own decisions from that time. The
   answer explains what they show, or says that they don’t show why.
-- *“When everyone leaves the house, turn off the lights, lower the heating and activate the alarm.”* In Automations,
+- *“When everyone leaves the house, turn off the lights, lower the heating and activate the alarm.”* On Routines,
   tap New with my Whombat and choose Plan a routine. Home drafts the steps for the lights and the heating. The alarm is
   listed under Not included. Home’s alarm is a rehearsal. A routine cannot arm it. For Home to know everyone
   has left, everyone on the box must share presence and have recently reported being away.
 
-Before your Whombat can draft an automation, Home checks which devices it may include. Even a light switch can
+Before your Whombat can draft a routine, Home checks which devices it may include. Even a light switch can
 share a connection with a garage door. If your Home box needs an update for this check, you can still ask about
 a device and use the controls yourself.
 
 When a suggestion offers Review in Home, Home checks your access and the current state of your home again. Nothing
-changes until you confirm. A new automation starts off. Turn it on in Automations when you’re ready. A review
+changes until you confirm. A new routine starts off. Turn it on under Routines when you’re ready. A review
 works once, for ten minutes, in the same browser tab.
 
 On your phone, asking, reviewing and connecting a Whombat continue at app.whombat.com in your browser, where you are
@@ -216,7 +216,7 @@ turning it off keeps its disk and your data.
 ### Running both on one machine
 
 - Whombat gets its own share of memory, storage and network. Home keeps running when Whombat stops or restarts. Your
-  automations run on Home, also without the internet or the assistant.
+  routines run on Home, also without the internet or the assistant.
 - Home still needs no account. Whombat is claimed as usual.
 - Back up each one on its own. Home’s backups don’t include Whombat.
 - Both run on one machine. When it is off, both are off.
@@ -229,7 +229,7 @@ devices and its routines stay as they are.
 
 ## If you also use Whombat
 
-- **Ask my Whombat.** Your own Whombat can explain things and draft automations for your home. See
+- **Ask my Whombat.** Your own Whombat can explain things and draft routines for your home. See
   [Your assistant](#your-assistant).
 - **Your homes.** In your browser, open a home from Whombat’s sidebar or Inbox. If you’re signed in to that home
   here, the Inbox also shows its rooms, energy use and anything that needs a look, with the time it was checked.
@@ -257,7 +257,7 @@ Whombat never controls your home, and its Inbox never sends you an alert.
   your earlier trips. It goes away when you head elsewhere or don’t arrive. It works from about 1.5 to 100 km away.
 - **Places.** Owners and admins can add shared places by address, pin or current location and adjust the radius.
   Everyone in the home can see the saved locations. Address searches go to OpenStreetMap.
-  Your phone checks these circles locally and reports which one matches. Automations can use arrivals and departures.
+  Your phone checks these circles locally and reports which one matches. Routines can use arrivals and departures.
 - **Live location.** In People on your phone, open My live location and choose Turn on live location. Allow precise location all the time. This works even if you are the only person in the home. Your Home box keeps only your latest pin in memory. Open the card on the phone or web to check its age and accuracy.
 - **Show map** shows the latest live location in the person’s details. The pin updates automatically. Under the map you can see how old the location is and how accurate it is. The app remembers your choice on this device for this home. OpenStreetMap receives requests for the visible area and can infer an approximate location. Choose **Hide map** to stop loading it. This leaves tracking and sharing unchanged.
 - It starts private. To share, both you and the people you choose must share whether you’re home. Select their names and choose Share live location. Make private ends sharing. Stop live location on the sending phone turns off updates. If the box is offline, the last pin can stay visible for up to an hour.

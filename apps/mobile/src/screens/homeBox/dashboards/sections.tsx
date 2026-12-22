@@ -7,6 +7,7 @@ import { ChargerSection, EnergySection } from './EnergySections';
  * its own line under its light, ▲ ■ ▼ for a blind, the set point under its thermostat). Controls send through the
  * dashboard's tap hook and stay greyed while control is paused. A page is drawn as rows (`dashRows`) for a list that
  * draws only what is on screen: a page may list 96 lights, so a lights card is a row for its head and a row per light.
+ * The lights on now are one row: that card remembers which lights were on while the page is open.
  */
 
 import { type HomeSceneRow, type HomeViewOptions, homeBoxWords } from '@whombat/client/home-box';
@@ -16,6 +17,7 @@ import {
   type DashBlindView,
   type DashboardView,
   type DashClimateView,
+  type DashKeptLights,
   type DashLightView,
   type DashRoomCardView,
   type DashRoomPreviewSection,
@@ -23,6 +25,7 @@ import {
   type DashSwitchView,
   type DashTileView,
   dashboardSectionWidth,
+  dashKeepLights,
   dashLayoutWords,
   dashLightSummary,
   dashLightsOffNote,
@@ -44,8 +47,9 @@ import {
   useHomeModeSet,
 } from '@whombat/client/home-box-app/react';
 import List from 'lucide-react-native/icons/list';
-import { type ReactNode, useMemo } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Alert, View } from 'react-native';
+import { type AppNavigation, useAppNavigation } from '../../../navigation/appNavigation';
 import { Text } from '../../../theme/Text';
 import { useTheme } from '../../../theme/theme';
 import {
@@ -64,7 +68,6 @@ import {
   Thermometer,
 } from '../../../ui/icons';
 import { Touchable } from '../../../ui/Touchable';
-import { hitSlopFor } from '../../../ui/touchTarget';
 import { HomeCard, HomeCardHead, HomeHeading, HomeRow } from '../parts';
 import { RoomDial, RoomWindow, TemperatureChoice } from '../RoomCards';
 import { ChartWidgets } from './ChartWidgets';
@@ -145,22 +148,20 @@ type LightsSection = Extract<DashSectionView, { kind: 'lights' }>;
 type EverySection = Extract<DashSectionView, { kind: 'all_lights' }>;
 
 /**
- * A page as rows for a list: a section is one row, except that a lights card (a section's or the lights on now) is a
- * row for its head and a row per light, so a long page draws only the lights on screen. `open`: the next row goes on
- * with the same card, so no gap comes between them.
+ * A page as rows for a list: a section is one row, except that a lights card is a row for its head and a row per light,
+ * so a long page draws only the lights on screen. `open`: the next row goes on with the same card, so no gap comes
+ * between them.
  */
 export type DashRow =
   | { key: string; kind: 'preview'; section: DashRoomPreviewSection; open: false }
   | { key: string; kind: 'pair'; section: DashSectionView; other: DashSectionView | null; open: false }
   | { key: string; kind: 'section'; section: DashSectionView; open: false; customise?: boolean }
   | { key: string; kind: 'lightsTop'; section: LightsSection; open: boolean }
-  | { key: string; kind: 'everyTop'; section: EverySection; open: boolean }
+  | { key: string; kind: 'every'; section: EverySection; open: false }
   | {
       key: string;
       kind: 'light';
       light: DashLightView;
-      /** Its room under its name (the lights on now, from all over the home). */
-      withRoom: boolean;
       /** Straight under the card's head: no line above it. */
       first: boolean;
       open: boolean;
@@ -210,13 +211,12 @@ export function dashRows(sections: readonly DashSectionView[]): DashRow[] {
     }
     // The date line is drawn under the title, not among the sections.
     if (section.kind === 'greeting') return [];
-    const lights = (list: readonly DashLightView[], withRoom: boolean, afterHead: boolean) =>
+    const lights = (list: readonly DashLightView[], afterHead: boolean) =>
       list.map(
         (light, i): DashRow => ({
           key: `${section.key}:${light.key}`,
           kind: 'light',
           light,
-          withRoom,
           first: afterHead && i === 0,
           open: i < list.length - 1,
         }),
@@ -224,13 +224,9 @@ export function dashRows(sections: readonly DashSectionView[]): DashRow[] {
     if (section.kind === 'lights')
       return [
         { key: `${section.key}:top`, kind: 'lightsTop', section, open: section.lights.length > 0 },
-        ...lights(section.lights, false, !section.all),
+        ...lights(section.lights, !section.all),
       ];
-    if (section.kind === 'all_lights')
-      return [
-        { key: `${section.key}:top`, kind: 'everyTop', section, open: section.lights.length > 0 },
-        ...lights(section.lights, true, true),
-      ];
+    if (section.kind === 'all_lights') return [{ key: section.key, kind: 'every', section, open: false }];
     return [{ key: section.key, kind: 'section', section, open: false }];
   });
 }
@@ -327,9 +323,10 @@ export function DashRowView({ row, ctx }: { row: DashRow; ctx: DashCtx }) {
               accessibilityRole="button"
               feedback="fade"
               onPress={ctx.configureWidget}
-              hitSlop={{ top: 12, bottom: 12, left: 5, right: 5 }}
+              hitSlop={{ left: 5, right: 5 }}
+              style={{ minHeight: 44, justifyContent: 'center' }}
             >
-              <Text size={14} weight={600}>
+              <Text size={14} weight={600} numberOfLines={1}>
                 {dashLayoutWords(ctx.o.locale).customise}
               </Text>
             </Touchable>
@@ -342,16 +339,12 @@ export function DashRowView({ row, ctx }: { row: DashRow; ctx: DashCtx }) {
           <LightsTop section={row.section} ctx={ctx} />
         </CardPart>
       );
-    case 'everyTop':
-      return (
-        <CardPart top bottom={!row.open}>
-          <EveryLightOnTop section={row.section} ctx={ctx} />
-        </CardPart>
-      );
+    case 'every':
+      return <EveryLightOn section={row.section} ctx={ctx} />;
     case 'light':
       return (
         <CardPart bottom={!row.open}>
-          <LightRow light={row.light} withRoom={row.withRoom} first={row.first} ctx={ctx} />
+          <LightRow light={row.light} withRoom={false} first={row.first} ctx={ctx} />
         </CardPart>
       );
   }
@@ -789,6 +782,7 @@ function LuminousRooms({
     prefetch: ctx.prefetch,
     open: (r) => (r.page ? ctx.open(r.page) : luminous.openRoom(r.room)),
     lights: (r) => luminous.openRoom(r.room),
+    ...(ctx.still ? {} : { taps: ctx }),
   };
   return (
     <RoomGroups
@@ -1017,18 +1011,32 @@ function LightsTop({ section, ctx }: { section: LightsSection; ctx: DashCtx }) {
   );
 }
 
-/** The lights on now: the card's head with All lights off, what didn't go, or that every light is off. */
-function EveryLightOnTop({ section, ctx }: { section: EverySection; ctx: DashCtx }) {
+/** How many lights the card draws at once; the rest follow right after, so a page of many opens as fast. */
+const FIRST_LIGHTS = 12;
+
+/**
+ * The lights on now: the card's head with All lights off, what didn't go, then a row per light. One that goes off stays
+ * as Off until the page is left, so a tap can be undone; while none has been on, the card says every light is off.
+ */
+function EveryLightOn({ section, ctx }: { section: EverySection; ctx: DashCtx }) {
   const theme = useTheme();
+  const navigation: Partial<Pick<AppNavigation, 'addListener'>> = useAppNavigation();
+  const [before, setBefore] = useState<DashKeptLights | null>(null);
+  const [drawn, setDrawn] = useState(FIRST_LIGHTS);
+  useEffect(() => setDrawn(Number.POSITIVE_INFINITY), []);
+  // The screen stays under one opened over it: leaving it starts the list again, as closing it does.
+  useEffect(() => navigation.addListener?.('blur', () => setBefore(null)), [navigation]);
+  const kept = dashKeepLights(before, section, ctx.w.values.off);
+  if (kept !== before) setBefore(kept);
   const w = ctx.w.allLights;
   const key = 'lights-off:home';
   const press = ctx.press?.key === key ? ctx.press : null;
   const busy = press?.state === 'sending';
   const failed =
     press?.state === 'done' && press.lightsOff ? dashLightsOffNote(press.lightsOff, ctx.o) : null;
-  const lit = section.lights.length > 0;
+  const lit = kept.lights.some((l) => l.on);
   return (
-    <>
+    <HomeCard>
       <HomeCardHead
         icon={Lightbulb}
         lit={lit}
@@ -1046,7 +1054,11 @@ function EveryLightOnTop({ section, ctx }: { section: EverySection; ctx: DashCtx
         }
       />
       {failed ? <WarnLine text={failed} pad /> : null}
-      {lit ? null : (
+      {kept.lights.length > 0 ? (
+        kept.lights
+          .slice(0, drawn)
+          .map((light, i) => <LightRow key={light.key} light={light} withRoom first={i === 0} ctx={ctx} />)
+      ) : (
         <Text
           size={14}
           lh={1.45}
@@ -1056,7 +1068,7 @@ function EveryLightOnTop({ section, ctx }: { section: EverySection; ctx: DashCtx
           {w.noneOn}
         </Text>
       )}
-    </>
+    </HomeCard>
   );
 }
 
@@ -1207,13 +1219,16 @@ function Climate({
         }
       />
       {c.dial?.draft ? (
-        <TemperatureChoice
-          key={c.dial.draft.target.value}
-          draft={c.dial.draft}
-          w={homeBoxWords(ctx.o.locale).room}
-          disabled={ctx.still}
-          onSet={(target, value) => ctx.act(`${sectionKey}:set`, { kind: 'control', target, value })}
-        />
+        // The card's own padding: the button lines up with the rows above it.
+        <View testID="dash-set-temperature" style={{ paddingHorizontal: 16, paddingBottom: 16 }}>
+          <TemperatureChoice
+            key={c.dial.draft.target.value}
+            draft={c.dial.draft}
+            w={homeBoxWords(ctx.o.locale).room}
+            disabled={ctx.still}
+            onSet={(target, value) => ctx.act(`${sectionKey}:set`, { kind: 'control', target, value })}
+          />
+        </View>
       ) : null}
       {c.modes && c.mode ? (
         <DevRow
@@ -1245,9 +1260,10 @@ function Climate({
                   }
                   feedback="wash"
                   ringRadius={7}
-                  hitSlop={hitSlopFor(38)}
+                  hitSlop={{ top: 3, bottom: 3 }}
                   style={{
                     height: 38,
+                    minWidth: 44,
                     paddingHorizontal: 11,
                     alignItems: 'center',
                     justifyContent: 'center',

@@ -8,8 +8,8 @@
  * owner has paused control every page starts with a card that says so. A Home box at 1.1 only watches: no controls and
  * the old words. A shared Home box at Home API 2.1 runs automations and scenes by itself: an Automations tab, an
  * automation's page and scene buttons (docs/design-handoff/home-automations/). From
- * Home API 2.13 its start is Home, beside Routines and Activity, with Rooms at its own address and the house's part of
- * Energy above the Energy tab (docs/design-handoff/home-everywhere/). Every answer is the Home request's (`homeBox.call`), kept only in memory; the live message
+ * Home API 2.13 its start is Home, beside Rooms (with Devices as its other tab), Routines (every automation, in place of
+ * the tab), Energy with the house's part of it above, and Activity (docs/design-handoff/home-everywhere/). Every answer is the Home request's (`homeBox.call`), kept only in memory; the live message
  * (`homeBox.message`) changes a value on screen the moment it arrives, and unpairing takes the place and all it read
  * away.
  */
@@ -248,7 +248,7 @@ function Paired({
     page = !household ? (
       <ToStart />
     ) : view.place === 'routines' ? (
-      <HouseholdRoutines o={o} />
+      <HouseholdRoutines o={o} w={w} />
     ) : (
       <HouseholdActivity o={o} />
     );
@@ -270,6 +270,8 @@ function Paired({
   else if (view.kind === 'home') page = <HomeDashboardStart o={o} fallback={tabPage('rooms')} />;
   // Rooms has an address of its own only where Home is the start.
   else if (view.tab === 'rooms' && !household) page = <ToStart />;
+  // Routines has every automation there, so the tab's address leads to it.
+  else if (view.tab === 'automations' && household) page = <ToRoutines />;
   else if (view.tab === 'energy' && household)
     page = <HouseholdEnergy o={o} existing={<EnergyTab o={o} w={w} />} fallback={tabPage('energy')} />;
   // From Home API 2.23 the move has no Compare: Home only reads until Take over.
@@ -278,6 +280,10 @@ function Paired({
 
   /** A tab's page; `start`: it stands for the Home box's start, so its title stays the home's. */
   function tabPage(tab: HomeTab, start = false): ReactNode {
+    const modes = tab === 'rooms' && here ? <HomeModes here={here} o={o} /> : null;
+    // Where Home is the start, it has the mode and who's home: Rooms opens on the rooms, and these come after.
+    const roomsFirst = household && !start;
+    const nav = homeHouseholdWords(o.locale).nav;
     return (
       <>
         <HomeHead
@@ -288,14 +294,15 @@ function Paired({
           w={w}
           overview={overview.data}
           rules={spoken}
-          // Where Home is the start, these tabs are Rooms' place, and its title says so.
-          title={household && !start ? homeHouseholdWords(o.locale).nav.rooms : w.section.placeName}
+          household={household}
+          // Where Home is the start, these tabs are Rooms' place, and its title says so; Energy is a place of its own.
+          title={household && !start ? (tab === 'energy' ? nav.energy : nav.rooms) : w.section.placeName}
         />
         <div className={styles.body}>
           {bannerFor(tab === 'rooms')}
           {tab === 'rooms' && here ? <EverydaySetupCard o={o} /> : null}
           {tab === 'rooms' && here ? <HomeMigrateCard here={here} overview={move} /> : null}
-          {tab === 'rooms' && here ? <HomeModes here={here} o={o} /> : null}
+          {roomsFirst ? null : modes}
           {tab === 'rooms' ? (
             overview.isError ? (
               <Problem
@@ -325,6 +332,7 @@ function Paired({
           ) : (
             <CompareTab o={o} w={w} owner={owner} day={compareDay} onDay={onCompareDay} />
           )}
+          {roomsFirst ? modes : null}
         </div>
       </>
     );
@@ -350,6 +358,12 @@ function ToStart() {
   return <Navigate to={base as never} replace />;
 }
 
+/** From the Automations tab's address to Routines, with what follows it (`#…`, `?…`) kept. */
+function ToRoutines() {
+  const base = useHomeBase();
+  return <Navigate to={`${base}/routines` as never} search={true as never} hash={true} replace />;
+}
+
 /* Header ------------------------------------------------------------------------------------------------------- */
 
 function HomeHead({
@@ -360,6 +374,7 @@ function HomeHead({
   w,
   overview,
   rules,
+  household,
   title,
 }: {
   box: PairedBox;
@@ -370,6 +385,8 @@ function HomeHead({
   overview: Overview | undefined;
   /** The Home box runs automations: Automations is a tab, between Energy and Compare. */
   rules: boolean;
+  /** The Home box has a place of its own for Energy and for its routines, so neither is a tab of Rooms. */
+  household: boolean;
   title: string;
 }) {
   const navigate = useNavigate();
@@ -381,7 +398,9 @@ function HomeHead({
   const here = useHomeBoxHere();
   const head = homeHeaderView(box, overview, o, here?.state.phase === 'connecting');
   const compare = !here || !homeMoveSpoken(here.version);
-  const tabs = homeTabsView(overview, { ...o, rules }).filter((t) => compare || t.id !== 'compare');
+  const tabs = homeTabsView(overview, { ...o, rules: rules && !household }).filter(
+    (t) => (compare || t.id !== 'compare') && !(household && t.id === 'energy'),
+  );
   const quick = useHomeQuickHere();
   const quickWords = useLocaleWords(homeQuickWords);
   return (
@@ -445,23 +464,25 @@ function HomeHead({
         <span>{head.live}</span>
         {head.counts ? <span className={styles.hidePhone}>{head.counts}</span> : null}
       </p>
-      <nav className={styles.tabs} aria-label={w.tabs.label}>
-        {tabs.map((t) => (
-          <HomeLink
-            key={t.id}
-            target={{ kind: 'tab', tab: t.id }}
-            className={styles.tab}
-            {...(t.id === tab ? { 'aria-current': 'page' as const } : {})}
-          >
-            {t.label}
-            {t.count !== null ? (
-              <small className={styles.tabCount} title={t.countLabel ?? undefined}>
-                {t.count}
-              </small>
-            ) : null}
-          </HomeLink>
-        ))}
-      </nav>
+      {tabs.some((t) => t.id === tab) ? (
+        <nav className={styles.tabs} aria-label={w.tabs.label}>
+          {tabs.map((t) => (
+            <HomeLink
+              key={t.id}
+              target={{ kind: 'tab', tab: t.id }}
+              className={styles.tab}
+              {...(t.id === tab ? { 'aria-current': 'page' as const } : {})}
+            >
+              {t.label}
+              {t.count !== null ? (
+                <small className={styles.tabCount} title={t.countLabel ?? undefined}>
+                  {t.count}
+                </small>
+              ) : null}
+            </HomeLink>
+          ))}
+        </nav>
+      ) : null}
     </>
   );
 }

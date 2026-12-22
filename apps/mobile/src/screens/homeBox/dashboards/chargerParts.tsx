@@ -68,7 +68,7 @@ export function ChargerLabel({ text, color, fit }: { text: string; color?: strin
   return (
     <Text
       mono
-      size={11}
+      size={12}
       weight={500}
       tracking={fit ? 0.03 : 0.06}
       uppercase

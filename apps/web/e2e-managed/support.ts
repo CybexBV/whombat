@@ -3,7 +3,7 @@
  * (`src/managed/fake/world.ts`), driven through `window.__WHOMBAT_FAKE__`.
  */
 import { readFileSync } from 'node:fs';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 export interface Card {
   device: string;
@@ -274,4 +274,13 @@ export async function claimHomeByLink(page: Page, name = 'Mara Okafor'): Promise
   if (await later.isVisible()) await later.click();
   await expect(page).toHaveURL(/\/homebox\/12D3KooW[^/?#]+/, { timeout: 20_000 });
   return decodeURIComponent(/\/homebox\/([^/?#]+)/.exec(page.url())?.[1] ?? '');
+}
+
+/** A brand's row among those a home can add: behind Add connector once the home has some. */
+export async function connectorFamily(page: Page, maker: string): Promise<Locator> {
+  const family = page.locator(`[data-home-connector-family="${maker}"]`);
+  const add = page.getByRole('button', { name: /^(Add connector|Connector toevoegen)$/ });
+  await expect(family.or(add).first()).toBeVisible({ timeout: 30_000 });
+  if (!(await family.isVisible())) await add.click();
+  return family;
 }

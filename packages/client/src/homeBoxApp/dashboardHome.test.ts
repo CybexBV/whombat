@@ -1,6 +1,16 @@
-import type { Overview, RoomCard } from '@whombat/home-api';
-import { describe, expect, it } from 'vitest';
-import { dashHomeGroups, dashLightSummary, dashRoomIcon, dashRoomReadings } from './dashboardHome';
+import type { DeviceRow, Overview, RoomCard, RoomPage } from '@whombat/home-api';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  type DashRoomRead,
+  dashHomeGroups,
+  dashLightSummary,
+  dashRoomIcon,
+  dashRoomLamp,
+  dashRoomLampStill,
+  dashRoomPageLamp,
+  dashRoomReadings,
+  dashRoomReadLamp,
+} from './dashboardHome';
 
 const room = (id: string, on: number | null): RoomCard => ({
   id,
@@ -34,6 +44,7 @@ describe('Home’s default dashboard', () => {
     );
     expect(groups).toHaveLength(1);
     expect(groups[0]?.rooms.map((r) => r.lightsOn)).toEqual([1, 0, null, 1]);
+    expect(groups[0]?.rooms.map((r) => r.lightsOf)).toEqual([2, 2, 0, 2]);
     expect(groups[0]?.rooms[0]).toMatchObject({ name: 'Kitchen', temperature: '21,5 °C', page: null });
   });
   it('links the lit rooms, never attributing the home total to a partial set', () => {
@@ -83,5 +94,150 @@ describe('Home’s default dashboard', () => {
         dashRoomIcon,
       ),
     ).toEqual(['kitchen', 'laundry', 'living', 'office', 'bedroom', 'entry', 'other']);
+  });
+});
+
+describe('a room card’s bulb', () => {
+  const value = (id: string, on: boolean, writable = true) => ({
+    id,
+    name: 'Power',
+    reading: { kind: 'on' as const, on },
+    since: null,
+    compare: 'matches' as const,
+    writable,
+    range: { kind: 'on' as const },
+  });
+  const lampRow = (id: string, more: Partial<DeviceRow> = {}): DeviceRow => ({
+    id,
+    name: 'Desk lamp',
+    room: 'study',
+    roomName: 'Study',
+    kind: 'light',
+    maker: 'knx',
+    where: '1/1/30',
+    main: value(`${id}.on`, true),
+    more: [],
+    compare: 'matches',
+    ...more,
+  });
+  const page = (devices: DeviceRow[]): RoomPage => ({
+    room: room('study', 1),
+    floorName: 'Ground floor',
+    tiles: {
+      temperature: null,
+      humidity: null,
+      lights: { on: 1, of: devices.length, since: null },
+      power: null,
+    },
+    groups: devices.length ? [{ group: 'lights', devices }] : [],
+  });
+  const o = { locale: 'en' };
+  /** The study's card while its one light is on. */
+  const one = { name: 'Study', lightsOn: 1, lightsOf: 1 };
+
+  it('switches the room’s one lamp, named after the lamp and the room', () => {
+    const lamp = dashRoomPageLamp(page([lampRow('desk')]), o);
+    expect(dashRoomLamp({ ...one, lamp })).toEqual({
+      key: 'desk.on',
+      on: true,
+      label: 'Desk lamp, Study',
+      set: { target: { device: 'desk', control: 'on', value: 'desk.on' }, value: false },
+    });
+    // It follows the card's own count, so the bulb and the card never disagree.
+    expect(dashRoomLamp({ ...one, lightsOn: 0, lamp })).toMatchObject({
+      on: false,
+      set: { value: true },
+    });
+  });
+
+  it('switches a lamp that only has a level by that level', () => {
+    const level = {
+      ...value('desk.level', true),
+      reading: { kind: 'number' as const, value: 40, unit: '%' as const },
+      range: { kind: 'number' as const, min: 0, max: 100, step: 1, unit: '%' as const },
+    };
+    const lamp = dashRoomPageLamp(page([lampRow('desk', { main: level })]), o);
+    expect(lamp).toMatchObject({ on: true, level: 40, switch: null });
+    expect(dashRoomLamp({ ...one, lamp })?.set).toMatchObject({
+      target: { value: 'desk.level' },
+      value: 0,
+    });
+  });
+
+  it('is no switch for more lights, an unread room or a lamp that can’t be set from here', () => {
+    expect(dashRoomPageLamp(page([lampRow('desk'), lampRow('shelf')]), o)).toBeNull();
+    expect(dashRoomPageLamp(page([]), o)).toBeNull();
+    expect(dashRoomPageLamp(undefined, o)).toBeNull();
+    const read = dashRoomPageLamp(page([lampRow('desk', { main: value('desk.on', true, false) })]), o);
+    expect(dashRoomLamp({ ...one, lamp: read })).toBeNull();
+    expect(dashRoomLamp(one)).toBeNull();
+  });
+
+  it('is no switch once the card counts another light, whatever was read of its room before', () => {
+    const lamp = dashRoomPageLamp(page([lampRow('desk')]), o);
+    expect(dashRoomLamp({ ...one, lightsOf: 2, lamp })).toBeNull();
+    expect(dashRoomLamp({ name: 'Study', lightsOn: 1, lamp })).toBeNull();
+  });
+
+  it('is no switch for a lamp that hasn’t said whether it is on', () => {
+    const quiet = { ...value('desk.on', false), reading: null };
+    expect(dashRoomPageLamp(page([lampRow('desk', { main: quiet })]), o)).toBeNull();
+    const level = {
+      ...quiet,
+      id: 'desk.level',
+      range: { kind: 'number' as const, min: 0, max: 100, step: 1, unit: '%' as const },
+    };
+    expect(dashRoomPageLamp(page([lampRow('desk', { main: level })]), o)).toBeNull();
+  });
+
+  describe('whose room the app read', () => {
+    const settled = { isStale: false, isFetching: false, isError: false };
+    const read = (devices: DeviceRow[], more: Partial<DashRoomRead> = {}): DashRoomRead => ({
+      data: page(devices),
+      ...settled,
+      ...more,
+    });
+    const named = (r: DashRoomRead) => dashRoomReadLamp(r, o)?.key;
+
+    it('stays that lamp’s switch while the room is read again, not once its page is out of date', () => {
+      expect(named(read([lampRow('desk')]))).toBe('desk.on');
+      expect(named(read([lampRow('desk')], { isStale: true, isFetching: true }))).toBe('desk.on');
+      expect(named(read([lampRow('desk')], { isStale: true }))).toBeUndefined();
+      expect(named(read([lampRow('desk')], { isError: true }))).toBeUndefined();
+      expect(named({ ...settled, data: undefined, isFetching: true })).toBeUndefined();
+    });
+
+    it('sends a tap at once while its page is current', async () => {
+      const refetch = vi.fn();
+      expect(await dashRoomLampStill({ ...read([lampRow('desk')]), refetch }, 'desk.on', o)).toBe(true);
+      expect(refetch).not.toHaveBeenCalled();
+    });
+
+    it('has a tap wait for the room’s new page, and drops it when the lamp isn’t the room’s one any more', async () => {
+      const still = (answer: DashRoomRead) =>
+        dashRoomLampStill(
+          {
+            ...read([lampRow('desk')], { isStale: true, isFetching: true }),
+            refetch: async () => answer,
+          },
+          'desk.on',
+          o,
+        );
+      expect(await still(read([lampRow('desk')]))).toBe(true);
+      expect(await still(read([lampRow('shelf')]))).toBe(false);
+      expect(await still(read([lampRow('desk'), lampRow('shelf')]))).toBe(false);
+      expect(await still(read([lampRow('desk')], { isError: true }))).toBe(false);
+    });
+
+    it('keeps a tap waiting while the room is read once more, but not for longer than a person waits', async () => {
+      const waiting = read([lampRow('desk')], { isStale: true, isFetching: true });
+      const answers = [waiting, waiting, read([lampRow('desk')])];
+      const refetch = vi.fn(async () => answers.shift() ?? waiting);
+      expect(await dashRoomLampStill({ ...waiting, refetch }, 'desk.on', o)).toBe(true);
+      expect(refetch).toHaveBeenCalledTimes(3);
+      expect(await dashRoomLampStill({ ...waiting, refetch }, 'desk.on', o, 60)).toBe(false);
+      const never = { ...waiting, refetch: () => new Promise<DashRoomRead>(() => {}) };
+      expect(await dashRoomLampStill(never, 'desk.on', o, 20)).toBe(false);
+    });
   });
 });

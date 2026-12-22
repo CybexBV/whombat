@@ -23,9 +23,11 @@ import type {
   HomeDashboardWords,
 } from '@whombat/client/home-box-app';
 import {
+  type DashKeptLights,
   dashBlocks,
   dashboardSectionWidth,
   dashboardUsesGrid,
+  dashKeepLights,
   dashLayoutWords,
   dashLightsOffNote,
   dashLightToggle,
@@ -62,7 +64,7 @@ import {
   Thermometer,
   TriangleAlert,
 } from 'lucide-react';
-import { type CSSProperties, Fragment, type ReactNode, useId, useMemo, useRef } from 'react';
+import { type CSSProperties, Fragment, type ReactNode, useId, useMemo, useRef, useState } from 'react';
 import { useRowMenu } from '../../app/shell/ContextMenu';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -103,7 +105,8 @@ export interface DashCtx {
   w: HomeDashboardWords;
   app: HomeAppApi;
   api: HomeBoxApi;
-  act: (key: string, what: DashAct) => void;
+  /** `ready`: the tap waits until that says it may go. */
+  act: (key: string, what: DashAct, ready?: () => Promise<boolean>) => void;
   press: DashPress | null;
   dimmers?: DashDimmers;
   /** Where a page of this dashboard is. */
@@ -254,6 +257,7 @@ export function DashSections({ sections, ctx }: { sections: readonly DashSection
       groups={sections.filter((s) => s.kind === 'rooms')}
       o={ctx.o}
       nav={ctx}
+      taps={ctx}
       active={!!ctx.canSwitch}
     >
       {dashboardUsesGrid(sections) ? (
@@ -712,7 +716,10 @@ function AllLightsRow({
   );
 }
 
-/** Every light on now in the whole home, with All lights off at once in the card's head. */
+/**
+ * Every light on now in the whole home, with All lights off at once in the card's head. One that goes off stays as Off
+ * until the page closes, so a tap can be undone.
+ */
 function EveryLightOn({
   section,
   ctx,
@@ -725,7 +732,10 @@ function EveryLightOn({
   const press = ctx.press?.key === key ? ctx.press : null;
   const failed =
     press?.state === 'done' && press.lightsOff ? dashLightsOffNote(press.lightsOff, ctx.o) : null;
-  const lit = section.lights.length > 0;
+  const [before, setBefore] = useState<DashKeptLights | null>(null);
+  const kept = dashKeepLights(before, section, ctx.w.values.off);
+  if (kept !== before) setBefore(kept);
+  const lit = kept.lights.some((l) => l.on);
   return (
     <section className={s.card}>
       <CardHead
@@ -753,8 +763,8 @@ function EveryLightOn({
           <span>{failed}</span>
         </p>
       ) : null}
-      {lit ? (
-        section.lights.map((l) => <LightRow key={l.key} light={l} ctx={ctx} withRoom />)
+      {kept.lights.length > 0 ? (
+        kept.lights.map((l) => <LightRow key={l.key} light={l} ctx={ctx} withRoom />)
       ) : (
         <p className={cx(s.quiet, s.pad)}>{w.noneOn}</p>
       )}
@@ -937,13 +947,15 @@ function Climate({
         }
       />
       {c.dial?.draft ? (
-        <TemperatureChoice
-          key={c.dial.draft.target.value}
-          draft={c.dial.draft}
-          w={homeBoxWords(ctx.o.locale).room}
-          disabled={ctx.canSwitch === false}
-          onSet={(target, value) => ctx.act(`${sectionKey}:set`, { kind: 'control', target, value })}
-        />
+        <div className={s.pad} data-dash-set-temperature="">
+          <TemperatureChoice
+            key={c.dial.draft.target.value}
+            draft={c.dial.draft}
+            w={homeBoxWords(ctx.o.locale).room}
+            disabled={ctx.canSwitch === false}
+            onSet={(target, value) => ctx.act(`${sectionKey}:set`, { kind: 'control', target, value })}
+          />
+        </div>
       ) : null}
       {c.modes && c.mode ? (
         <DevRow

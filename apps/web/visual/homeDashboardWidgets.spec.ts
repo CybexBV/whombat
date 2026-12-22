@@ -5,8 +5,9 @@ import { expect, settle, THEMES, test } from './support/harness';
 
 const box = '12D3KooWQ9bS5mVd4yTtKX3hZJvnU6b1mRk8pEwzFq2cN7oAxGhL';
 const tabs = {
-  overview: ['favourites', 'open_now', 'compare', 'health'],
-  living: ['media', 'air', 'colour_light', 'holds'],
+  overview: ['favourites', 'open_now', 'compare', 'health', 'holds'],
+  // The living room's own lamp, beside its thermostat; it has no humidity and no player, so no card for those.
+  living: ['colour_light'],
   outside: ['weather', 'camera', 'garden', 'alarm'],
   insights: ['activity', 'usage'],
 };
@@ -30,7 +31,8 @@ for (const theme of THEMES) {
         await expect(dash).toHaveAttribute('data-dash-page', key);
         if (key === 'overview')
           await expect(dash.locator('[data-dash-widget="compare"] [role="group"] svg').first()).toBeVisible();
-        if (key === 'living') await expect(dash.locator('[data-dash-widget="air"]')).toContainText('49%');
+        if (key === 'living')
+          await expect(dash.locator('[data-dash-widget="colour_light"]')).toContainText('Reading lamp');
         await settle(page);
         await page.screenshot({ path: info.outputPath(`${key}-${theme}-${width}.png`) });
         const cards = dash.locator('[data-dash-widget]');

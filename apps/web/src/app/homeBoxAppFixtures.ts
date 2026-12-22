@@ -5,6 +5,11 @@
  * `localStorage['whombat:fixture-homeboxes']` names whose app it is (`owner`, `admin` or `member`).
  */
 
+import {
+  addFakeManyRoutines,
+  type FakeRoutineStory,
+  isFakeRoutineStory,
+} from '@whombat/client/home-box/fake';
 import { HomeBoxV2Error, homeV2Lang, type WhombatHomeApi } from '@whombat/client/home-box/v2';
 import { type HomeSeen, joinCodeOf } from '@whombat/client/home-box-app';
 import {
@@ -139,6 +144,12 @@ export const HOME_TAKEOVER_FIXTURE_KEY = 'whombat:fixture-home-takeover';
 export const HOME_CHARGER_FIXTURE_KEY = 'whombat:fixture-home-charger';
 
 /**
+ * A whole house's 156 routines instead of the made-up home's own few: `away` while Home Assistant can't be read, `still`
+ * while it runs its own version of most.
+ */
+export const HOME_ROUTINES_FIXTURE_KEY = 'whombat:fixture-home-routines';
+
+/**
  * The made-up home's gate, garage door and lock (Home API 2.55), in the words of `fakeAccessSetup`: a story and what
  * differs from it (`closed`, `openLong hold`, `noRight away`). Without it the home has none, and its counts stay.
  */
@@ -213,6 +224,17 @@ function homeChargerFixture(): FakeChargerSetup | undefined {
     const stored =
       typeof localStorage === 'undefined' ? null : localStorage.getItem(HOME_CHARGER_FIXTURE_KEY);
     return stored ? fakeChargerSetup(stored) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The fixture home's many routines, or undefined for its own few. */
+function homeRoutinesFixture(): FakeRoutineStory | undefined {
+  try {
+    const stored =
+      typeof localStorage === 'undefined' ? null : localStorage.getItem(HOME_ROUTINES_FIXTURE_KEY);
+    return isFakeRoutineStory(stored) ? stored : undefined;
   } catch {
     return undefined;
   }
@@ -485,6 +507,8 @@ export function fixtureHomeBoxHub(
     ...(homeButtonsFixture() && { buttons: true }),
     ...(energySetup !== undefined && { energySetup }),
   });
+  const routines = homeRoutinesFixture();
+  if (routines) addFakeManyRoutines(app.rules, routines);
   const takeOver = options.takeOver === false ? undefined : (options.takeOver ?? homeTakeOverFixture());
   if (takeOver === 'paused') {
     const night = app.rules.rows().find((row) => row.name === 'Good night');

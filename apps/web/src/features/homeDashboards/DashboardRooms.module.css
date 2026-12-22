@@ -360,7 +360,7 @@
   font-size: 14px;
 }
 .temp small {
-  font-size: 0.76em;
+  font-size: max(0.76em, 12px);
   margin-left: 2px;
   color: var(--ink2);
 }
@@ -406,6 +406,15 @@
 }
 .on .bulb svg {
   fill: color-mix(in srgb, var(--avatar-ink) 24%, transparent);
+}
+/* A lamp that was asked and hasn't answered: the same dashed edge as a dimmer's waiting knob. */
+.bulb[aria-busy="true"] span {
+  border: 2px dashed var(--ink2);
+  background: var(--sf);
+  color: var(--ink2);
+}
+.lights small:empty {
+  display: none;
 }
 span.bulb {
   pointer-events: none;
@@ -463,7 +472,7 @@ button.bulb:hover span {
   .scene {
     border-radius: var(--radius-card-large);
     padding: 15px;
-    gap: 7px;
+    gap: 8px;
   }
   .art {
     min-height: 146px;
@@ -489,11 +498,11 @@ button.bulb:hover span {
     gap: 4px;
   }
   .scene .power {
-    min-height: 40px;
+    min-height: 44px;
     font-size: 13px;
   }
   .action {
-    margin-top: 6px;
+    margin-top: 12px;
   }
   .head:has(.tools) .litCount {
     display: none;
@@ -505,7 +514,7 @@ button.bulb:hover span {
     right: 43px;
     white-space: nowrap;
     overflow: hidden;
-    font-size: 11px;
+    font-size: 12px;
     gap: 2px;
   }
   .grid .fact[data-kind="blinds"] svg {
@@ -525,20 +534,13 @@ button.bulb:hover span {
   .count {
     font-size: 13px;
   }
+  /* The room around the last button's picture reaches into the page's edge, so the three fit beside a floor's name. */
   .tools {
     gap: 0;
-  }
-  .tool,
-  .picker button {
-    height: 44px;
-    width: 40px;
+    margin-inline-end: -12px;
   }
   .picker {
     padding: 0;
-  }
-  .picker button {
-    height: 38px;
-    width: 36px;
   }
   .grid .room {
     border-radius: var(--radius-panel);
@@ -615,6 +617,38 @@ button.bulb:hover span {
 @container overview (max-width: 260px) {
   .grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/*
+ * On a phone or a touch screen a finger has 44px everywhere. The summary's links stack close, so each takes the room
+ * between them: the rooms cut off a long name, so theirs is padding, which their own edge doesn't cut.
+ */
+@media (max-width: 720px), (pointer: coarse) {
+  .total a {
+    position: relative;
+  }
+  .total a::after {
+    content: "";
+    position: absolute;
+    inset: -14px 0 -2px;
+  }
+  .locations a {
+    min-width: 44px;
+    padding: 6px 0 18px;
+    margin: -6px 0 -18px;
+  }
+  .scene .power,
+  .fold {
+    min-height: 44px;
+  }
+  .tool,
+  .picker button {
+    width: 44px;
+    height: 44px;
+  }
+  .picker {
+    padding: 0;
   }
 }
 

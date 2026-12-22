@@ -58,6 +58,7 @@ import {
 } from './fakeSetup';
 import { type HomeBoxApi, homeBoxOutput } from './index';
 
+export { addFakeManyRoutines, type FakeRoutineStory, isFakeRoutineStory } from './fakeManyRoutines';
 export { FAKE_RECOVERY_CODE, type FakeHaProblem };
 
 /**

@@ -411,6 +411,10 @@
   line-height: 1.45;
 }
 
+.names small {
+  font-size: 12px;
+}
+
 .tag {
   display: inline-block;
   padding: 0 7px;
@@ -558,6 +562,29 @@
   .handInput,
   .handText,
   .check {
+    min-height: 44px;
+  }
+}
+
+/* On a phone or a touch screen a finger has 44px everywhere: the control itself, or the room around one that keeps its look. */
+@media (max-width: 720px), (pointer: coarse) {
+  .handInput,
+  .handText,
+  .check {
+    min-height: 44px;
+  }
+
+  .stepBtn {
+    width: 44px;
+  }
+
+  .close {
+    width: 44px;
+    height: 44px;
+    margin: -6px;
+  }
+
+  .kind {
     min-height: 44px;
   }
 }

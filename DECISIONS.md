@@ -536,6 +536,10 @@ decision gets a row in the section it belongs to.
 | HOM-330 | Detectors warn by message in any home. The alarm rehearses until a release opens it, and no screen makes that look like protection. No app keeps a code or shows duress. (`home.md`) |
 | HOM-331 | The owner connects cameras, players, brokers, weather and triggers in the app. Home shows who answers before a login goes there, and a login never comes back. (`home.md`) |
 | HOM-332 | A device that never announces itself is added by its address. Home looks at that one address, the person says it is theirs, and a move keeps everything. (`home.md`) |
+| HOM-340 | Home, Rooms, Routines, Energy and Activity each have one place on the web and the phone. What Home runs by itself is called a routine. (`home.md`) |
+| HOM-341 | A dashboard says in one line what needs someone. A ready-made one fills its room page from one room. (`home.md`) |
+| HOM-342 | A light that goes off stays on the Lights page until you leave it. The bulb of a room with one lamp switches that lamp. (`home.md`) |
+| HOM-343 | In a big home floors and routines start folded, empty rooms are hidden and a fact many rows share is said once. (`home.md`) |
 
 ## Conversations and behaviour
 

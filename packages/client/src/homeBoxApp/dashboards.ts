@@ -47,6 +47,7 @@ import { clientTree } from '../i18n/catalog';
 import { HOME_BOX_WORDS } from '../i18n/messages/homeBox';
 import { HOME_DASHBOARDS_WORDS } from '../i18n/messages/homeDashboards';
 import type { DashWidgetSection } from './dashboardWidgets';
+import type { DashLightsNow } from './dashKeptLights';
 import { type DashRoomPreviewSection, roomPreviewSections } from './dashRoomPreview';
 
 /** Whether a Home box keeps dashboards: Home API 2.14 on. */
@@ -513,6 +514,8 @@ export interface DashAllOffView {
 export interface DashRoomCardView {
   /** No bulb when the room has no lights. */
   lightsOn: number | null;
+  /** How many lights it has; absent where nobody counted them. */
+  lightsOf?: number | undefined;
   blindPosition?: number | undefined;
   room: string;
   name: string;
@@ -521,6 +524,8 @@ export interface DashRoomCardView {
   temperature: string | null;
   facts: HomeFactView[];
   spoken: string;
+  /** The room's one light, where it has just one and the page's answer names it: its bulb switches that lamp. */
+  lamp?: DashLightView | null;
 }
 
 export interface DashPageRowView {
@@ -617,7 +622,8 @@ export type DashSectionView =
       count: string;
       lit: boolean;
     })
-  | (SectionBase & { kind: 'all_lights'; lights: DashLightView[]; sub: string | null })
+  /** Every light of the answer, on or off: the page draws those that were on while it is open (`dashKeepLights`). */
+  | (SectionBase & { kind: 'all_lights'; sub: string | null } & DashLightsNow)
   | (SectionBase & { kind: 'scenes'; scenes: { scene: string; name: string }[] })
   | (SectionBase & { kind: 'blinds'; blinds: DashBlindView[]; sub: string })
   | (SectionBase & { kind: 'climate'; climate: DashClimateView })
@@ -839,10 +845,26 @@ function roomCard(
     page,
     temperature: temp,
     lightsOn: room.lightsTotal > 0 ? room.lightsOn : null,
+    lightsOf: room.lightsTotal,
     blindPosition: overviewRoom?.facts.find((f) => f.fact === 'blinds')?.closed,
     facts: shown,
     spoken: [room.name, temp, ...shown.map((f) => f.text)].filter(Boolean).join(', '),
+    lamp: roomLamp(view, room, o),
   };
+}
+
+/**
+ * The lamp of a room with one light, from the answer's own rows; null where they don't name exactly that one, or don't
+ * say it can be set from here (a Home box from before it said so).
+ */
+function roomLamp(
+  view: DashboardView,
+  room: DashboardView['rooms'][number],
+  o: HomeViewOptions,
+): DashLightView | null {
+  if (room.lightsTotal !== 1) return null;
+  const rows = view.lights.filter((l) => l.room === room.room);
+  return rows.length === 1 && rows[0]?.control ? dashLight(view, rows[0].value, o) : null;
 }
 
 /** A page's sections, each with everything it draws; a section whose things are all gone is left out. */
@@ -1048,15 +1070,19 @@ export function dashSections(input: DashPageInput): DashSectionView[] {
         return;
       }
       case 'all_lights': {
-        const lights = view.lights
-          .filter((l) => l.on)
-          .map((l) => dashLight(view, l.value, o, true))
-          .filter((l): l is DashLightView => l !== null);
+        const lights = view.lights.flatMap((l) => {
+          const light = dashLight(view, l.value, o, true);
+          // The answer of a page without rooms names none: a light's room is the overview's then.
+          const room = light?.room ?? (l.room ? overviewRooms.get(l.room)?.name : null) ?? null;
+          return light ? [{ ...light, room }] : [];
+        });
         const home = input.homeLights;
         out.push({
           ...base,
           kind: 'all_lights',
           lights,
+          place: `${view.dashboard.id}/${page.key}`,
+          whole: home !== null && view.lights.length >= home.of,
           sub: home ? fill(w.allLights.sub, { on: home.on, all: home.of }) : null,
         });
         return;
@@ -1444,3 +1470,4 @@ export function dashManageRows(
 }
 
 export { type DashSpark, dashSpark } from './dashboardSpark';
+export { type DashKeptLights, type DashLightsNow, dashKeepLights } from './dashKeptLights';

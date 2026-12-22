@@ -5,14 +5,14 @@ import { treeCatalogs } from '../tree';
  * Scripts cards, making and changing a flow or a script without the assistant, Home Assistant or YAML, what keeps one
  * from being checked, what changed, the try-out that sends nothing, saving switched off, undo and the Home box's
  * refusals. English beside Dutch, in the informal “je” of docs/decisions/i18n.md. A flow is a rule inside; people read
- * “flow” and “automation”.
+ * “flow” and “routine”.
  */
 export const HOME_FLOWS_WORDS = treeCatalogs(
   'homeFlows',
   {
     card: {
       title: 'Flows',
-      sub: 'Automations that choose, wait, repeat and reuse scripts. Made here, without Home Assistant.',
+      sub: 'Routines that choose, wait, repeat and reuse scripts. Made here, without Home Assistant.',
       jump: 'Flows and scripts',
       new: 'New flow',
       none: 'No flows yet. Start one with New flow.',
@@ -31,7 +31,7 @@ export const HOME_FLOWS_WORDS = treeCatalogs(
       open: 'Open',
       openLabel: 'Open {name}',
       count: { one: '1 flow', other: '{count} flows' },
-      switchNote: 'A flow is saved switched off. Switch it on from its row in Automations.',
+      switchNote: 'A flow is saved switched off. Switch it on from its row in Routines.',
     },
     scripts: {
       title: 'Scripts',
@@ -270,7 +270,7 @@ export const HOME_FLOWS_WORDS = treeCatalogs(
       undoUntil: 'You can undo this until {time}.',
       undo: 'Undo',
       undone: 'Undone. Nothing was sent.',
-      openRule: 'Open the automation',
+      openRule: 'Open the routine',
     },
     dry: {
       title: 'If it started now',
@@ -317,14 +317,13 @@ export const HOME_FLOWS_WORDS = treeCatalogs(
       too_deep: 'Its steps or scripts go more than three levels deep.',
       too_many_steps: 'It has more than 64 steps, with the scripts it runs.',
       too_many_calls: 'It runs scripts more than 16 times.',
-      plain_rule:
-        'It only sets, applies scenes and waits, one after the other. Make it as an automation instead.',
+      plain_rule: 'It only sets, applies scenes and waits, one after the other. Make it a routine instead.',
       not_found: 'Something it names is gone from Home.',
       not_controllable: 'It sets something that can’t be set.',
       not_readable: 'It reads something that can’t be read that way.',
       unsupported_option: 'A light doesn’t take one of its options.',
       budget: 'Its repeats could run more than 256 steps in one go.',
-      burst: 'It would send more at once than Home lets automations send.',
+      burst: 'It would send more at once than Home lets routines send.',
       aScript: 'A script',
     },
     shape: {
@@ -335,7 +334,7 @@ export const HOME_FLOWS_WORDS = treeCatalogs(
       too_many_names: 'It keeps more than 16 numbers, inputs and waits.',
       let_in_parallel: 'A number can’t be set in a side-by-side branch.',
       stop_in_parallel: 'A side-by-side branch can’t stop the run.',
-      helper_step: 'A flow can’t set a helper. Use an automation for that.',
+      helper_step: 'A flow can’t set a helper. Use a routine for that.',
       too_many_steps: 'It has more than 64 steps.',
       too_big: 'It’s too big for Home to keep.',
       slot_gone: 'An input fills a step that isn’t there.',
@@ -372,7 +371,7 @@ export const HOME_FLOWS_WORDS = treeCatalogs(
     },
     refused: {
       not_found: 'It’s gone, or the check ran out. Check it again.',
-      not_flow: 'That automation isn’t a flow.',
+      not_flow: 'That routine isn’t a flow.',
       stale: 'Someone changed it since you opened it. Open it again to see their change.',
       problems: 'Home or a script changed since the check. Check it again.',
       review_changed: 'What it sends changed since you read it. Read it again, then save.',
@@ -461,7 +460,7 @@ export const HOME_FLOWS_WORDS = treeCatalogs(
   {
     card: {
       title: 'Flows',
-      sub: 'Automatiseringen die kiezen, wachten, herhalen en scripts hergebruiken. Hier gemaakt, zonder Home Assistant.',
+      sub: 'Routines die kiezen, wachten, herhalen en scripts hergebruiken. Hier gemaakt, zonder Home Assistant.',
       jump: 'Flows en scripts',
       new: 'Nieuwe flow',
       none: 'Nog geen flows. Begin er een met Nieuwe flow.',
@@ -481,7 +480,7 @@ export const HOME_FLOWS_WORDS = treeCatalogs(
       open: 'Openen',
       openLabel: '{name} openen',
       count: { one: '1 flow', other: '{count} flows' },
-      switchNote: 'Een flow wordt uitgeschakeld bewaard. Zet hem aan vanaf zijn rij in Automatiseringen.',
+      switchNote: 'Een flow wordt uitgeschakeld bewaard. Zet hem aan vanaf zijn rij in Routines.',
     },
     scripts: {
       title: 'Scripts',
@@ -722,7 +721,7 @@ export const HOME_FLOWS_WORDS = treeCatalogs(
       undoUntil: 'Je kunt dit ongedaan maken tot {time}.',
       undo: 'Ongedaan maken',
       undone: 'Ongedaan gemaakt. Er is niets verstuurd.',
-      openRule: 'De automatisering openen',
+      openRule: 'De routine openen',
     },
     dry: {
       title: 'Als hij nu startte',
@@ -770,13 +769,13 @@ export const HOME_FLOWS_WORDS = treeCatalogs(
       too_many_steps: 'Hij heeft meer dan 64 stappen, met de scripts die hij uitvoert.',
       too_many_calls: 'Hij voert meer dan 16 keer een script uit.',
       plain_rule:
-        'Hij stelt alleen in, past scènes toe en wacht, de een na de ander. Maak hem als automatisering.',
+        'Hij stelt alleen in, past scènes toe en wacht, de een na de ander. Maak er een routine van.',
       not_found: 'Iets wat hij noemt is weg uit Home.',
       not_controllable: 'Hij stelt iets in wat niet in te stellen is.',
       not_readable: 'Hij leest iets wat zo niet te lezen is.',
       unsupported_option: 'Een lamp neemt een van zijn opties niet.',
       budget: 'Zijn herhalingen kunnen in één keer meer dan 256 stappen uitvoeren.',
-      burst: 'Hij zou meer tegelijk versturen dan Home automatiseringen laat versturen.',
+      burst: 'Hij zou meer tegelijk versturen dan een routine van Home mag.',
       aScript: 'Een script',
     },
     shape: {
@@ -787,7 +786,7 @@ export const HOME_FLOWS_WORDS = treeCatalogs(
       too_many_names: 'Hij houdt meer dan 16 getallen, invoeren en wachtstappen bij.',
       let_in_parallel: 'Een getal kan niet in een tak naast elkaar worden ingesteld.',
       stop_in_parallel: 'Een tak naast elkaar kan de uitvoering niet stoppen.',
-      helper_step: 'Een flow kan geen hulpwaarde instellen. Gebruik daar een automatisering voor.',
+      helper_step: 'Een flow kan geen hulpwaarde instellen. Gebruik daar een routine voor.',
       too_many_steps: 'Hij heeft meer dan 64 stappen.',
       too_big: 'Hij is te groot voor Home om te bewaren.',
       slot_gone: 'Een invoer vult een stap in die er niet is.',
@@ -824,7 +823,7 @@ export const HOME_FLOWS_WORDS = treeCatalogs(
     },
     refused: {
       not_found: 'Het is weg, of de controle is verlopen. Laat het opnieuw controleren.',
-      not_flow: 'Die automatisering is geen flow.',
+      not_flow: 'Die routine is geen flow.',
       stale: 'Iemand heeft hem gewijzigd sinds je hem opende. Open hem opnieuw om die wijziging te zien.',
       problems: 'Home of een script is gewijzigd sinds de controle. Laat het opnieuw controleren.',
       review_changed: 'Wat hij verstuurt is gewijzigd sinds je het las. Lees het opnieuw en bewaar dan.',

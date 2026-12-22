@@ -861,18 +861,20 @@ export type DashboardRoom = z.infer<typeof DashboardRoom>;
 /**
  * A light, by its switch (or by its level when it has none), with whether it is on now; the apps keep `on` and the
  * rooms' counts current from `values`. From 2.16 a light a `lights` section names carries what draws and controls it,
- * since its switch and level are no values of the answer then: `control` and `level`. Other lights have neither.
+ * since its switch and level are no values of the answer then: `control` and `level`. Another light may carry them too,
+ * while the answer has room: both on a page of all the lights, elsewhere `control`, with the level of a light that has
+ * nothing else. A Home box from before this leaves both out.
  */
 export const DashboardLight = z.object({
   value: ValueId,
   name: Name,
   room: RoomId.nullable(),
   on: z.boolean(),
-  /** From 2.16, on a light a `lights` section names: whether `value` is set from here; false: it is only read. */
+  /** From 2.16: whether `value` is set from here; false: it is only read. Absent: the answer doesn't say. */
   control: z.boolean().optional(),
   /**
-   * From 2.16, on a light a `lights` section names: its level, which may be `value` itself; null when it only
-   * switches. A light without a switch is switched by its level, to 100 and 0.
+   * From 2.16: its level, which may be `value` itself; null when it only switches. Absent: the answer doesn't say. A
+   * light without a switch is switched by its level, to 100 and 0.
    */
   level: DashboardLightLevel.nullable().optional(),
 });

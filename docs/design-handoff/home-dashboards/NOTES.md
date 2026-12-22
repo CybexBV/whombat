@@ -1,5 +1,18 @@
 # Whombat Home · dashboards · design mocks
 
+## Changed since these mocks (HOM-340 to HOM-342, 22 December 2026)
+
+These points win over the drawings below.
+
+- The header has no Rooms and devices button and no preview switch for a phone's width: Rooms is in the menu, and in the
+  phone app in the bar at the bottom.
+- Under a clock dashboard's title stands the home's name, not the time zone's city.
+- One quiet line under the title says when something needs someone. Nothing is drawn when all is well.
+- The bulb on the card of a room with one lamp switches that lamp. With more lights it opens them.
+- The page of all lights keeps a light that goes off in its place until the person leaves.
+- Readings and figures wrap at 150 px a tile, two across on a phone. Their labels are at least 12 px.
+- The Who's home card is compact: small portraits side by side, one row for everybody else.
+
 ## Default dashboard (HOM-288)
 
 This update takes precedence over the earlier start page in `index.html`. Use the dusk artwork in

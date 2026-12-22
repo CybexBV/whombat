@@ -267,7 +267,7 @@ describe('Copy to another room', () => {
     expect(document.querySelector('[data-home-rule-reuse-error]')?.textContent).toContain(WORDS.expired);
     expect(screen.queryByRole('alert')).toBeNull();
     // Any other trouble with the review is still an alert.
-    again({ error: 'The automation changed' });
+    again({ error: 'The routine changed' });
     expect(screen.getByRole('alert').textContent).toContain('changed');
     again({ seconds: 12, error: null });
     await user.click(save());

@@ -242,7 +242,7 @@ function MapPanel({
               paddingHorizontal: 6,
             }}
           >
-            <Text size={11} color={c.ink2}>
+            <Text size={12} color={c.ink2}>
               {MAP_CREDIT}
             </Text>
           </View>

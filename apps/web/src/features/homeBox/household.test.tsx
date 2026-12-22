@@ -6,10 +6,15 @@
  * neutral labels only. A Home box below 2.13 keeps today's frame and pages. Words come from the shared catalogs, so
  * rewording doesn't mean editing these.
  */
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { homeBoxWords } from '@whombat/client/home-box';
-import { homeBoxAppWords, homeBoxPath, homeHouseholdWords } from '@whombat/client/home-box-app';
+import {
+  homeBoxAppWords,
+  homeBoxPath,
+  homeDashboardWords,
+  homeHouseholdWords,
+} from '@whombat/client/home-box-app';
 import { FAKE_HOME_BOX, type FakeHouseholdScenario } from '@whombat/client/home-box-app/fake';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -110,6 +115,142 @@ describe('Whombat Home on a Home box at 2.13', () => {
     expect(named()).not.toContain('dashboards.save');
     expect(named()).not.toContain('dashboards.start.set');
     expect(named()).not.toContain('lights.off');
+  });
+
+  it('makes the bulb of a room it read the switch of its one lamp, and stops once there are more or another', async () => {
+    const user = userEvent.setup();
+    const { hub, calls } = open('calm', `${BASE}/rooms/bedroom`, 'owner');
+    await screen.findByRole('switch', { name: 'Bedside lamp' });
+    const places = screen.getByRole('navigation', { name: W.nav.label });
+    await user.click(within(places).getByRole('link', { name: w.nav.home }));
+    const bulb = (room: string) =>
+      document.querySelector<HTMLElement>(`[data-dash-room="${room}"] button`)?.dataset.dashLamp;
+    await waitFor(() => expect(bulb('bedroom')).toBe('bedroom-lamp.on'));
+    // The study has one lamp too, but nobody opened it: its bulb opens its lights, and it isn't read for that.
+    const study = document.querySelector('[data-dash-room="study"] button');
+    expect(study?.getAttribute('aria-haspopup')).toBe('dialog');
+    await user.click(screen.getByRole('switch', { name: 'Bedside lamp, Bedroom' }));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.name === 'control').map((c) => c.input)).toMatchObject([
+        { device: 'bedroom-lamp', value: true },
+      ]),
+    );
+
+    const told = () => act(async () => hub.app.emit({ kind: 'changed', what: ['devices', 'rooms'] }));
+    const things = hub.app.home.homeState?.devices ?? [];
+    const at = things.findIndex((x) => x.id === 'bedroom-lamp');
+    const lamp = things[at];
+    if (!lamp) throw new Error('no bedside lamp');
+    things.push({
+      ...lamp,
+      id: 'bedroom-shelf',
+      name: 'Shelf light',
+      mainId: 'bedroom-shelf.on',
+      values: lamp.values.map((v) => ({ ...v, id: 'bedroom-shelf.on' })),
+    });
+    await told();
+    await waitFor(() => expect(bulb('bedroom')).toBeUndefined());
+    // The bedside lamp went to another room: the room's one lamp is the other one now.
+    things[at] = { ...lamp, room: 'hall' };
+    await told();
+    await waitFor(() => expect(bulb('bedroom')).toBe('bedroom-shelf.on'));
+    expect(calls.filter((c) => c.name === 'room').map((c) => c.input)).not.toContainEqual({ room: 'study' });
+  });
+
+  it('has a tap on that bulb wait while the room is read again, and drops it when the lamp has moved', async () => {
+    const user = userEvent.setup();
+    const { hub, calls } = open('calm', `${BASE}/rooms/bedroom`, 'owner');
+    await screen.findByRole('switch', { name: 'Bedside lamp' });
+    const places = screen.getByRole('navigation', { name: W.nav.label });
+    await user.click(within(places).getByRole('link', { name: w.nav.home }));
+    const bulb = () => screen.findByRole('switch', { name: 'Bedside lamp, Bedroom' });
+    await bulb();
+    const sent = () => calls.filter((c) => c.name === 'control').map((c) => c.input);
+    // The home takes a while to answer for the room.
+    const { session } = hub.app;
+    const call = session.call.bind(session);
+    let answer: (() => void)[] = [];
+    session.call = (async (name: string, input: unknown) => {
+      if (name === 'room') await new Promise<void>((resolve) => answer.push(resolve));
+      return call(name as never, input as never);
+    }) as typeof session.call;
+    const told = () => act(async () => hub.app.emit({ kind: 'changed', what: ['devices'] }));
+    const answered = () =>
+      act(async () => {
+        for (const go of answer) go();
+        answer = [];
+      });
+
+    await told();
+    await waitFor(() => expect(answer).toHaveLength(1));
+    // Still the lamp's switch: another device changed. The tap goes once the home has answered, also when that takes
+    // two answers.
+    await user.click(await bulb());
+    expect((await bulb()).getAttribute('aria-busy')).toBe('true');
+    await told();
+    await waitFor(() => expect(answer).toHaveLength(2));
+    expect(sent()).toEqual([]);
+    await answered();
+    await waitFor(() => expect(sent()).toMatchObject([{ device: 'bedroom-lamp', value: true }]));
+
+    const things = hub.app.home.homeState?.devices ?? [];
+    const at = things.findIndex((x) => x.id === 'bedroom-lamp');
+    const lamp = things[at];
+    if (!lamp) throw new Error('no bedside lamp');
+    await told();
+    await waitFor(() => expect(answer.length).toBeGreaterThan(0));
+    await user.click(await bulb());
+    things[at] = { ...lamp, room: 'hall' };
+    await answered();
+    await waitFor(() => expect(screen.queryByRole('switch', { name: 'Bedside lamp, Bedroom' })).toBeNull());
+    // Dropped, and said.
+    await screen.findByText(homeDashboardWords('en').page.failedAct);
+    expect(sent()).toHaveLength(1);
+  });
+
+  it('reads Home again on the way back to it: what changed meanwhile wasn’t heard', async () => {
+    const user = userEvent.setup();
+    const here = setUp('calm', 'owner');
+    // The session keeps what the home said when it opened.
+    const overview = await here.hub.app.session.call('overview', {});
+    const inner = here.hub.connection(FAKE_HOME_BOX.key);
+    if (!inner) throw new Error('expected fixture connection');
+    const opened = { ...inner.state(), start: { overview } } as ReturnType<typeof inner.state>;
+    const wrapped: typeof inner = { ...inner, state: () => opened };
+    here.hub.connection = (box) => (box === FAKE_HOME_BOX.key ? wrapped : null);
+    const { history } = renderApp(`${BASE}/rooms/bedroom`, here.services);
+    await screen.findByRole('switch', { name: 'Bedside lamp' });
+    const places = screen.getByRole('navigation', { name: W.nav.label });
+    await user.click(within(places).getByRole('link', { name: w.nav.home }));
+    await screen.findByRole('switch', { name: 'Bedside lamp, Bedroom' });
+    const lit = () => document.querySelector('[data-dashboard-lights]')?.getAttribute('aria-label');
+    const before = lit();
+
+    await act(async () => history.push('/settings'));
+    await waitFor(() => expect(document.querySelector('[data-dash-room]')).toBeNull());
+    const things = here.hub.app.home.homeState?.devices ?? [];
+    const at = things.findIndex((x) => x.id === 'bedroom-lamp');
+    const lamp = things[at];
+    if (!lamp) throw new Error('no bedside lamp');
+    things[at] = { ...lamp, room: 'hall' };
+    things.push({
+      ...lamp,
+      id: 'bedroom-shelf',
+      name: 'Shelf light',
+      mainId: 'bedroom-shelf.on',
+      values: lamp.values.map((v) => ({
+        ...v,
+        id: 'bedroom-shelf.on',
+        reading: { kind: 'on' as const, on: true },
+      })),
+    });
+    await act(async () => here.hub.app.emit({ kind: 'changed', what: ['devices', 'rooms'] }));
+
+    await act(async () => history.push(BASE));
+    const shelf = await screen.findByRole('switch', { name: 'Shelf light, Bedroom' });
+    expect(shelf.getAttribute('aria-checked')).toBe('true');
+    expect(lit()).not.toBe(before);
+    expect(screen.queryByRole('switch', { name: 'Bedside lamp, Bedroom' })).toBeNull();
   });
 
   it('keeps rooms readable with control paused, without a switch or all-off action', async () => {

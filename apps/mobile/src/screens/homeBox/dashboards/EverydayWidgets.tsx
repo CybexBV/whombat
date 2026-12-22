@@ -46,7 +46,7 @@ import {
   useHomeHealth,
   useHomeScenes,
 } from '@whombat/client/home-box-app/react';
-import type { NativeTheme } from '@whombat/tokens';
+import { homeLights, type NativeTheme } from '@whombat/tokens';
 import HeartPulse from 'lucide-react-native/icons/heart-pulse';
 import { type ReactNode, useMemo, useState } from 'react';
 import { View } from 'react-native';
@@ -128,12 +128,12 @@ function mix(a: string, b: string, share: number): string {
   return `#${out.join('')}`;
 }
 
-/** The widgets' tones: lit in the chart orange (darkened toward ink for text), problems in `bad`. */
+/** The widgets' tones: lit in the chart orange (its text in a lit bulb's own colour), problems in `bad`. */
 function tones(theme: NativeTheme) {
   const orange = theme.chart.chart2;
   return {
     orange,
-    lit: mix(orange, theme.colors.ink, 0.24),
+    lit: homeLights[theme.dark ? 'dark' : 'light'].light,
     warm: mix(theme.colors.sf, orange, 0.12),
     warmLine: mix(theme.colors.line2, orange, 0.4),
     bad: theme.colors.bad,
@@ -197,7 +197,7 @@ function HeadLink({ label, disabled, onPress }: { label: string; disabled?: bool
       feedback="fade"
       style={{ paddingVertical: 6, opacity: disabled ? 0.45 : 1 }}
     >
-      <Text size={14} weight={600} color={theme.colors.brand}>
+      <Text size={14} weight={600} color={theme.colors.brand} numberOfLines={1}>
         {label}
       </Text>
     </Touchable>
@@ -953,7 +953,7 @@ function Health({ title, ctx }: { title: string; ctx: DashCtx }) {
         ...(divided ? { paddingLeft: 18, borderLeftWidth: 1, borderLeftColor: theme.colors.line } : {}),
       }}
     >
-      <Text size={11} lh={1.45} mono tracking={0.065} color={theme.colors.mut}>
+      <Text size={12} lh={1.45} mono tracking={0.065} color={theme.colors.mut}>
         {label.toLocaleUpperCase()}
       </Text>
       <Text size={29} weight={600} lh={1.24} tracking={-0.055} color={n > 0 ? color : theme.colors.ink}>

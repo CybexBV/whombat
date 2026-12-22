@@ -1,7 +1,8 @@
 /**
  * Home's Rooms tab and a room's page (docs/decisions/home.md): tiles, each floor's rooms as cards, a room's devices. On
  * a shared Home box at Home API 2.1 also the scenes (the whole home's on Rooms, a room's on its page) and, closing a
- * room's page, its automations. A room on the room-first pilot (Home API 2.13) leads with its lights instead
+ * room's page, its automations. From Home API 2.13 the rooms come before scenes, favourites and managing the home; a floor
+ * folds by its heading (`RoomsFloors`). A room on the room-first pilot (Home API 2.13) leads with its lights instead
  * (`HomeRoomPilot`).
  */
 
@@ -11,7 +12,6 @@ import {
   type HomeFactIcon,
   type HomeViewOptions,
   homeBoxWords,
-  homeFloorsView,
   homeNoRoomView,
   homeRoomPageView,
   homeRoomPreviewView,
@@ -20,7 +20,14 @@ import {
   type PairedBox,
 } from '@whombat/client/home-box';
 import { useHomeOverview, useHomeRoom } from '@whombat/client/home-box/react';
-import { type HomeOverview, homeHouseholdWords } from '@whombat/client/home-box-app';
+import {
+  type HomeOverview,
+  homeDiscoverySpoken,
+  homeFoldFloorsView,
+  homeHouseholdWords,
+  homePowers,
+  householdSpoken,
+} from '@whombat/client/home-box-app';
 import { useHomeMoveReadsNote, useRoomPilotChoice } from '@whombat/client/home-box-app/react';
 import {
   Activity,
@@ -77,6 +84,7 @@ import {
 } from './homeParts';
 import { RoomCards, RoomHeader } from './RoomCards';
 import rc from './RoomCards.module.css';
+import { FloorSection, useFloorFolds } from './RoomsFloors';
 
 /* Rooms -------------------------------------------------------------------------------------------------------- */
 
@@ -97,11 +105,13 @@ export function RoomsTab({
   overview: NonNullable<ReturnType<typeof useHomeOverview>['data']>;
   o: HomeViewOptions;
 }) {
-  const floors = homeFloorsView(overview, o);
   const noRoom = homeNoRoomView(overview, o);
   const { ctx } = useHomeControls();
   // While Home only reads until Take over (Home API 2.23), the move's line closes Rooms instead.
   const here = useHomeBoxHere();
+  const { folds, set: setFold } = useFloorFolds(here?.box ?? 'own', overview.floors);
+  const manage = !!here && homePowers(here.role ?? 'member').setUp && homeDiscoverySpoken(here.version);
+  const floors = homeFoldFloorsView(overview, { manage, folds }, o);
   const reads = useHomeMoveReadsNote(
     here?.app ?? null,
     here?.version,
@@ -115,66 +125,64 @@ export function RoomsTab({
     () => new Map(overview.floors.flatMap((f) => f.rooms.map((r) => [r.id, r.name] as const))),
     [overview.floors],
   );
-  // A floor's “All off” only where it has lights.
-  const lit = new Set(
-    overview.floors
-      .filter((f) => f.rooms.some((r) => r.facts.some((fact) => fact.fact === 'lights')))
-      .map((f) => f.id),
-  );
   // From 2.8 the overview counts the devices needing a look.
   const counts = (overview as { health?: HealthCounts }).health;
   const health = useHomeHealthHere(counts);
   const lookRooms = healthRooms(health);
+  const favourites = <FavouritesCard roomNames={roomNames} />;
+  // Every floor with a room can take another, also one that shows no rooms here.
+  const withRooms = overview.floors.filter((f) => f.rooms.length > 0);
+  const manageBar = (
+    <RoomsManageBar floors={withRooms} empty={overview.devices === 0 && withRooms.length === 0} />
+  );
+  // Where Home has its own start, Rooms is for the rooms: they come before the rest. A home without devices keeps its
+  // first steps on top.
+  const roomsFirst =
+    householdSpoken(here?.version?.major === 2 ? here.version.minor : null) && overview.devices > 0;
   return (
     <>
-      <FavouritesCard roomNames={roomNames} />
-      <RoomsManageBar floors={floors} empty={overview.devices === 0 && floors.length === 0} />
+      {roomsFirst ? null : favourites}
+      {roomsFirst ? null : manageBar}
       <Tiles tiles={overviewTiles(overview, o)} />
       <HomeHealthCard counts={counts} health={health} o={o} />
-      <HomeScenesCard />
+      {roomsFirst ? null : <HomeScenesCard />}
       {floors.map((f) => (
-        <section key={f.id} className={styles.stack} aria-labelledby={`home-floor-${f.id}`}>
-          <div className={styles.floor}>
-            <h2 id={`home-floor-${f.id}`}>{f.name}</h2>
-            <span>{f.count}</span>
-            {quick && lit.has(f.id) ? (
-              <span className={styles.floorEnd}>
-                <PlaceLightsOff where={{ floor: f.id }} name={f.name} />
-              </span>
-            ) : null}
-          </div>
-          <div className={styles.rooms}>
-            {f.rooms.map((r) => (
-              <HomeLink
-                key={r.id}
-                target={{ kind: 'room', room: r.id }}
-                className={cx(styles.card, styles.room)}
-              >
-                <div className={styles.roomTop}>
-                  <h3>{r.name}</h3>
-                  <span className={styles.temp}>{r.temperature ?? ''}</span>
-                </div>
-                <div className={styles.facts}>
-                  {r.facts.map((f) => (
-                    <span
-                      key={f.key}
-                      className={cx(
-                        styles.fact,
-                        f.tone === 'on' && styles.factOn,
-                        f.tone === 'em' && styles.factEm,
-                        f.tone === 'warn' && styles.factWarn,
-                      )}
-                    >
-                      <Icon icon={FACT_ICONS[f.icon]} size={15} />
-                      {f.text}
-                    </span>
-                  ))}
-                  <RoomHealthMark count={lookRooms.get(r.id)} o={o} />
-                </div>
-              </HomeLink>
-            ))}
-          </div>
-        </section>
+        <FloorSection
+          key={f.id}
+          floor={f}
+          onOpen={(open) => setFold(f.id, open)}
+          end={quick && f.hasLights ? <PlaceLightsOff where={{ floor: f.id }} name={f.name} /> : null}
+        >
+          {f.rooms.map((r) => (
+            <HomeLink
+              key={r.id}
+              target={{ kind: 'room', room: r.id }}
+              className={cx(styles.card, styles.room)}
+            >
+              <div className={styles.roomTop}>
+                <h3>{r.name}</h3>
+                <span className={styles.temp}>{r.temperature ?? ''}</span>
+              </div>
+              <div className={styles.facts}>
+                {r.facts.map((f) => (
+                  <span
+                    key={f.key}
+                    className={cx(
+                      styles.fact,
+                      f.tone === 'on' && styles.factOn,
+                      f.tone === 'em' && styles.factEm,
+                      f.tone === 'warn' && styles.factWarn,
+                    )}
+                  >
+                    <Icon icon={FACT_ICONS[f.icon]} size={15} />
+                    {f.text}
+                  </span>
+                ))}
+                <RoomHealthMark count={lookRooms.get(r.id)} o={o} />
+              </div>
+            </HomeLink>
+          ))}
+        </FloorSection>
       ))}
       {noRoom ? (
         <>
@@ -197,6 +205,9 @@ export function RoomsTab({
           </HomeLink>
         </>
       ) : null}
+      {roomsFirst ? <HomeScenesCard /> : null}
+      {roomsFirst ? favourites : null}
+      {roomsFirst ? manageBar : null}
       {note ? <ShadowLine text={note} icon={reads ? Eye : ctx.switching ? Info : undefined} /> : null}
     </>
   );

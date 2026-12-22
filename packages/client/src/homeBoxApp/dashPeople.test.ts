@@ -7,7 +7,7 @@ import {
 import { PEOPLE } from '@whombat/home-api/v2/examples';
 import { describe, expect, it } from 'vitest';
 import { dashPeopleExpiry, dashPeopleNow, dashPeopleRows } from './dashPeople';
-import { peopleCard, peopleStatus, peopleTripProgress } from './dashPeopleCard';
+import { peopleCard, peopleCardName, peopleStatus, peopleTripProgress } from './dashPeopleCard';
 
 const { mara, teo, ines } = PEOPLE;
 const at = '2026-12-21T11:30:00.000Z';
@@ -213,6 +213,12 @@ describe('what the card says', () => {
       'You, A and 2 others are home',
     );
     expect(card([row('Carla', 'home'), home], 'nl')?.title).toBe('Jij en Carla zijn thuis');
+  });
+
+  it('keeps a title of the person’s own, and drops one that only says what the card is', () => {
+    expect(peopleCardName('The Okafors')).toBe('The Okafors');
+    for (const said of ['Who’s home', "who's home?", 'Wie is er thuis', 'People & locations', ' ', null])
+      expect(peopleCardName(said)).toBeNull();
   });
 
   it('names who is out rather than saying the house is empty: some people may not share', () => {

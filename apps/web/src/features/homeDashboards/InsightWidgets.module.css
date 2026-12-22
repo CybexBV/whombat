@@ -244,7 +244,7 @@
   height: 15px;
   margin-top: 7px;
   color: var(--mut);
-  font: 11px var(--font-mono);
+  font: 12px var(--font-mono);
 }
 
 .ticks > span {
@@ -515,5 +515,27 @@
   }
   .step {
     width: 44px;
+  }
+}
+
+/* On a phone or a touch screen a finger has 44px everywhere: the control itself, or the room around one that keeps its look. */
+@media (max-width: 720px), (pointer: coarse) {
+  .key button {
+    min-height: 44px;
+  }
+
+  .step {
+    width: 44px;
+    height: 44px;
+  }
+
+  .link {
+    position: relative;
+  }
+
+  .link::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
   }
 }

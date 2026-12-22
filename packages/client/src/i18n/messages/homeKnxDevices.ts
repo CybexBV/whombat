@@ -228,8 +228,8 @@ export const HOME_KNX_DEVICES_WORDS = treeCatalogs(
       removeHint: 'Home forgets this device and its history. Nothing changes in KNX itself.',
       confirmRemove: 'Remove this device',
       used: {
-        one: '1 automation or scene uses this device.',
-        other: '{count} automations and scenes use this device.',
+        one: '1 routine or scene uses this device.',
+        other: '{count} routines and scenes use this device.',
       },
       expiry: 'This check holds for five minutes.',
       sharedReads: '{names} also listens to {address}.',
@@ -522,8 +522,8 @@ export const HOME_KNX_DEVICES_WORDS = treeCatalogs(
       removeHint: 'Home vergeet dit apparaat en zijn geschiedenis. In KNX zelf verandert niets.',
       confirmRemove: 'Dit apparaat verwijderen',
       used: {
-        one: '1 automatisering of scène gebruikt dit apparaat.',
-        other: '{count} automatiseringen en scènes gebruiken dit apparaat.',
+        one: '1 routine of scène gebruikt dit apparaat.',
+        other: '{count} routines en scènes gebruiken dit apparaat.',
       },
       expiry: 'Deze controle geldt vijf minuten.',
       sharedReads: '{names} luistert ook naar {address}.',

@@ -147,7 +147,7 @@ Zonder Link kan de eigenaar in de instellingen van de Home-box ondertekende upda
 ## Je assistent
 
 Home regelt je huis zelf, ook zonder internet. Je kunt je eigen Whombat als assistent kiezen. Die kan uitleggen
-wat er gebeurde en automatiseringen opstellen. Alleen Home verandert iets in je huis, en pas als jij bevestigt.
+wat er gebeurde en routines opstellen. Alleen Home verandert iets in je huis, en pas als jij bevestigt.
 
 **Inloggen of lokaal blijven.** Voor Home heb je geen account nodig. Wil je een assistent, log dan in met het account
 van je Whombat, of maak er een. Of houd Home lokaal: het werkt dan helemaal, zonder assistent. Je kunt er later een
@@ -170,7 +170,7 @@ Met een oudere Home-box blijft je keuze op het apparaat dat je gebruikt.
 | Toestemming | Wat het toestaat |
 |---|---|
 | Lezen | Als je iets vraagt, delen wat Home meet, zoals waarden en energie. |
-| Voorstellen | Automatiseringen opstellen die jij bekijkt. |
+| Voorstellen | Routines opstellen die jij bekijkt. |
 | Bedienen | Een instelling voorstellen. Home wijzigt die nadat je bevestigt. |
 
 De eerste keer dat je een Whombat kiest, staan Lezen en Voorstellen aan en Bedienen uit. Elke toestemming heeft die
@@ -180,26 +180,26 @@ Bedienen uit.
 ### Vragen en bekijken
 
 Eigenaars en beheerders tikken op Vraag mijn Whombat bij Energie of een apparaat, of op Nieuw met mijn Whombat bij
-Automatiseringen. Je ziet precies wat je deelt voordat je op Delen en vragen tikt. Het gaat naar je privéchat en de
+Routines. Je ziet precies wat je deelt voordat je op Delen en vragen tikt. Het gaat naar je privéchat en de
 AI-aanbieder daarvan, nergens anders heen. Je assistent kan niet in Home kijken en ziet je huis niet live. Hij weet
 alleen wat je deelde, zoals het toen was.
 
 - *“Waarom stopte mijn auto vannacht met laden?”* Open de laadpaal, tik op Vraag mijn Whombat en kies Een apparaat
   controleren. Zet Waarden en de afgelopen dag delen aan. Home deelt zijn waarden en zijn eigen beslissingen van die
   tijd. Het antwoord legt uit wat daarin staat, of zegt dat het daar niet uit blijkt.
-- *“Als iedereen weg is, doe de lampen uit, zet de verwarming lager en zet het alarm aan.”* Tik bij Automatiseringen
+- *“Als iedereen weg is, doe de lampen uit, zet de verwarming lager en zet het alarm aan.”* Tik bij Routines
   op Nieuw met mijn Whombat en kies Een routine plannen. Home stelt de stappen voor de lampen en de verwarming op. Het
   alarm staat onder Niet inbegrepen. Het alarm van Home is een oefening. Een routine kan het niet aanzetten.
   Home weet pas dat iedereen weg is als iedereen op deze Home-box aanwezigheid deelt en kort geleden heeft
   gemeld weg te zijn.
 
-Voordat je Whombat een automatisering voorstelt, controleert Home welke apparaten erin mogen. Zelfs een lichtschakelaar
+Voordat je Whombat een routine voorstelt, controleert Home welke apparaten erin mogen. Zelfs een lichtschakelaar
 kan een aansluiting delen met een garagedeur. Als je Home-box hiervoor een update nodig heeft, kun je nog steeds
 vragen stellen over een apparaat en het zelf bedienen.
 
 Zie je Bekijken in Home bij een voorstel, dan controleert Home opnieuw je toegang en de situatie in huis. Er
-verandert niets tot je bevestigt. Een nieuwe automatisering sla je uitgeschakeld op. Zet hem aan in
-Automatiseringen als je zover bent. Bekijken werkt één keer, tien minuten lang, in hetzelfde browsertabblad.
+verandert niets tot je bevestigt. Een nieuwe routine sla je uitgeschakeld op. Zet hem aan bij
+Routines als je zover bent. Bekijken werkt één keer, tien minuten lang, in hetzelfde browsertabblad.
 
 Op je telefoon gaan vragen, bekijken en een Whombat verbinden verder op app.whombat.com in je browser, waar je bij
 allebei bent ingelogd. De browser bereikt de Home-box via zijn eigen Link. Houd je Home lokaal, dan kun je nog
@@ -229,7 +229,7 @@ Is Whombat eenmaal geïnstalleerd, dan blijven de schijf en je gegevens bewaard 
 Goed om te weten:
 
 - Whombat krijgt een eigen deel van het geheugen, de opslag en het netwerk. Home blijft werken als Whombat stopt of
-  opnieuw start. Je automatiseringen draaien op Home, ook zonder internet of assistent.
+  opnieuw start. Je routines draaien op Home, ook zonder internet of assistent.
 - Voor Home heb je nog steeds geen account nodig. Whombat claim je zoals altijd.
 - Maak van elk een eigen back-up. De back-ups van Home bevatten Whombat niet.
 - Ze draaien op één machine. Staat die uit, dan staan ze allebei uit.
@@ -242,7 +242,7 @@ Home, de apparaten en de routines blijven zoals ze zijn.
 
 ## Als je ook Whombat gebruikt
 
-- **Vraag mijn Whombat.** Je eigen Whombat kan dingen uitleggen en automatiseringen voor je huis opstellen. Zie
+- **Vraag mijn Whombat.** Je eigen Whombat kan dingen uitleggen en routines voor je huis opstellen. Zie
   [Je assistent](#je-assistent).
 - **Je huizen.** Open in je browser een huis via de zijbalk of de Inbox van Whombat. Ben je hier ingelogd op dat
   huis, dan zie je in de Inbox ook de kamers, het energieverbruik, wat aandacht vraagt en wanneer dat is

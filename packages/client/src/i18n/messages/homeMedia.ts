@@ -2,7 +2,7 @@ import { treeCatalogs } from '../tree';
 
 /**
  * Local media players and displays on a Home box (Home API 2.35, `docs/contracts/home-media.md`): each player's state
- * as Home last heard it, one action at a time with what came of it, an automation's player and screen steps in Home's
+ * as Home last heard it, one action at a time with what came of it, a routine's player and screen steps in Home's
  * own words, and the owner's or admin's review and grant of those steps. Every action is sent once: nothing here ever
  * says it will try again.
  */
@@ -92,7 +92,7 @@ export const HOME_MEDIA_WORDS = treeCatalogs(
       lineDay: 'Last: {act}, {outcome}, by {by} on {date}',
       by: {
         person: 'a person',
-        rule: 'an automation',
+        rule: 'a routine',
         scene: 'a scene',
         screen: 'a shared screen',
         voice: 'voice',
@@ -239,18 +239,18 @@ export const HOME_MEDIA_WORDS = treeCatalogs(
     },
     review: {
       title: 'Players and screens',
-      sub: 'What this automation does with players and screens, as the Home box checks it now.',
+      sub: 'What this routine does with players and screens, as the Home box checks it now.',
       loading: 'Reading what it does with players and screens…',
       failed: 'The review couldn’t be read.',
-      none: 'This automation has no player or screen steps.',
-      gone: 'This automation isn’t on the Home box any more.',
+      none: 'This routine has no player or screen steps.',
+      gone: 'This routine isn’t on the Home box any more.',
       place: 'Step {n}',
       placeUntil: 'Undo step {n}',
       placeOther: 'Player step {n}',
       otherRooms: 'Reaches other rooms',
       reaches: 'Reaches {names}',
       fanOut: 'Together the steps reach {count} players.',
-      fanOutOver: 'Together the steps reach {count} players; one automation may reach at most {max}.',
+      fanOutOver: 'Together the steps reach {count} players; one routine may reach at most {max}.',
       blocks: 'This can’t be granted until the steps marked are fixed.',
       ok: 'Ready to grant',
       noGrant:
@@ -292,13 +292,13 @@ export const HOME_MEDIA_WORDS = treeCatalogs(
       revokedNow: 'Revoked. Its steps stop acting.',
       grantRefused: {
         route: 'Granting works only on your home network or through the Home box’s own Link.',
-        unknown_subject: 'This automation isn’t on the Home box any more.',
+        unknown_subject: 'This routine isn’t on the Home box any more.',
         stale: 'The steps changed since you read them. Check them again before you grant.',
         blocked: 'Fix the steps marked before you grant.',
-        no_media: 'This automation has no player or screen steps.',
+        no_media: 'This routine has no player or screen steps.',
       },
       revokeRefused: {
-        unknown_subject: 'This automation isn’t on the Home box any more.',
+        unknown_subject: 'This routine isn’t on the Home box any more.',
         no_grant: 'There was no grant to revoke.',
       },
       lost: 'No answer came, so it isn’t known whether it changed. The review is read again; nothing is sent again by itself.',
@@ -351,7 +351,7 @@ export const HOME_MEDIA_WORDS = treeCatalogs(
       unknown: 'Home doesn’t list this player now. The step is kept exactly as it is.',
       noPlayers: 'No players or screens you may control yet.',
       grantNote:
-        'A step on a player or screen acts only after an owner or admin grants it on the automation’s page.',
+        'A step on a player or screen acts only after an owner or admin grants it on the routine’s page.',
     },
   },
   {
@@ -439,7 +439,7 @@ export const HOME_MEDIA_WORDS = treeCatalogs(
       lineDay: 'Laatst: {act}, {outcome}, door {by} op {date}',
       by: {
         person: 'iemand',
-        rule: 'een automatisering',
+        rule: 'een routine',
         scene: 'een scène',
         screen: 'een gedeeld scherm',
         voice: 'spraak',
@@ -587,19 +587,18 @@ export const HOME_MEDIA_WORDS = treeCatalogs(
     },
     review: {
       title: 'Spelers en schermen',
-      sub: 'Wat deze automatisering met spelers en schermen doet, zoals de Home-box het nu controleert.',
+      sub: 'Wat deze routine met spelers en schermen doet, zoals de Home-box het nu controleert.',
       loading: 'Lezen wat het met spelers en schermen doet…',
       failed: 'De controle kon niet worden gelezen.',
-      none: 'Deze automatisering heeft geen stappen voor spelers of schermen.',
-      gone: 'Deze automatisering staat niet meer op de Home-box.',
+      none: 'Deze routine heeft geen stappen voor spelers of schermen.',
+      gone: 'Deze routine staat niet meer op de Home-box.',
       place: 'Stap {n}',
       placeUntil: 'Terugdraaistap {n}',
       placeOther: 'Spelerstap {n}',
       otherRooms: 'Bereikt andere ruimtes',
       reaches: 'Bereikt {names}',
       fanOut: 'Samen bereiken de stappen {count} spelers.',
-      fanOutOver:
-        'Samen bereiken de stappen {count} spelers; één automatisering mag er hoogstens {max} bereiken.',
+      fanOutOver: 'Samen bereiken de stappen {count} spelers; één routine mag er hoogstens {max} bereiken.',
       blocks: 'Dit kan pas toestemming krijgen als de gemarkeerde stappen zijn opgelost.',
       ok: 'Klaar voor toestemming',
       noGrant:
@@ -643,13 +642,13 @@ export const HOME_MEDIA_WORDS = treeCatalogs(
       revokedNow: 'Ingetrokken. De stappen stoppen.',
       grantRefused: {
         route: 'Toestemming geven werkt alleen op je thuisnetwerk of via de eigen Link van de Home-box.',
-        unknown_subject: 'Deze automatisering staat niet meer op de Home-box.',
+        unknown_subject: 'Deze routine staat niet meer op de Home-box.',
         stale: 'De stappen zijn veranderd sinds je ze las. Controleer ze opnieuw voor je toestemming geeft.',
         blocked: 'Los eerst de gemarkeerde stappen op.',
-        no_media: 'Deze automatisering heeft geen stappen voor spelers of schermen.',
+        no_media: 'Deze routine heeft geen stappen voor spelers of schermen.',
       },
       revokeRefused: {
-        unknown_subject: 'Deze automatisering staat niet meer op de Home-box.',
+        unknown_subject: 'Deze routine staat niet meer op de Home-box.',
         no_grant: 'Er was geen toestemming om in te trekken.',
       },
       lost: 'Er kwam geen antwoord, dus het is niet bekend of het is veranderd. De controle wordt opnieuw gelezen; er wordt niets vanzelf opnieuw verstuurd.',
@@ -702,7 +701,7 @@ export const HOME_MEDIA_WORDS = treeCatalogs(
       unknown: 'Home kent deze speler nu niet. De stap blijft precies zoals hij is.',
       noPlayers: 'Nog geen spelers of schermen die je mag bedienen.',
       grantNote:
-        'Een stap voor een speler of scherm werkt pas als een eigenaar of beheerder er toestemming voor geeft op de pagina van de automatisering.',
+        'Een stap voor een speler of scherm werkt pas als een eigenaar of beheerder er toestemming voor geeft op de pagina van de routine.',
     },
   },
 );
