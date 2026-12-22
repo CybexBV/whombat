@@ -83,6 +83,7 @@ import { HOME_QUESTION_WORDS } from './homeQuestion';
 import { HOME_QUICK_WORDS } from './homeQuickAccess';
 import { HOME_RECOVERY_WORDS } from './homeRecovery';
 import { HOME_ROOM_WORDS } from './homeRoom';
+import { HOME_ROUTINES_PAGE_WORDS } from './homeRoutinesPage';
 import { HOME_RULE_EDITOR_WORDS } from './homeRuleEditor';
 import { HOME_RULE_REUSE_WORDS } from './homeRuleReuse';
 import { HOME_SETUP_WORDS } from './homeSetup';
@@ -144,6 +145,7 @@ const AREAS = [
   HOME_BOX_WORDS,
   HOME_BOX_APP_WORDS,
   HOME_RULES_WORDS,
+  HOME_ROUTINES_PAGE_WORDS,
   HOME_HEALTH_WORDS,
   HOME_RULE_EDITOR_WORDS,
   HOME_RULE_REUSE_WORDS,

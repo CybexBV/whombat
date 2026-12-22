@@ -2,16 +2,17 @@ import { treeCatalogs } from '../tree';
 
 /**
  * Whombat Home's automations and scenes (Home API 2.1; docs/decisions/home.md, the design in
- * docs/design-handoff/home-automations/): the Automations tab with its line of the move while Home Assistant still runs
- * some, an automation's page, scene buttons in rooms and on Rooms, and the Scenes widget on screens. Inside, a Home automation is a
- * rule; people only ever read “automation” (Dutch “automatisering”).
+ * docs/design-handoff/home-automations/): the list of routines with its line of the move while Home Assistant still runs
+ * some, a routine's page, scene buttons in rooms and on Rooms, and the Scenes widget on screens. Inside, one of Home's
+ * own is a rule; people read “routine” (Dutch “routine”), and “automation” (“automatisering”) for Home Assistant's own.
+ * A Home box below Home API 2.13 keeps its Automations tab and its words (`homeRoutinesPage.ts`, `before`).
  */
 export const HOME_RULES_WORDS = treeCatalogs(
   'homeRules',
   {
     tab: {
       label: 'Automations',
-      find: 'Find an automation',
+      find: 'Find a routine',
       show: 'Show',
       all: 'All',
       on: 'On',
@@ -20,20 +21,19 @@ export const HOME_RULES_WORDS = treeCatalogs(
       editWith: 'Edit with {agent}',
       wholeHome: 'Whole home',
       severalRooms: 'Several rooms',
-      count: { one: '1 automation', other: '{count} automations' },
-      none: 'No automations yet.',
-      noneFound: 'No automation matches “{find}”.',
-      closing: 'Automations run on the Home box, so they keep working when Whombat or the internet is away.',
+      count: { one: '1 routine', other: '{count} routines' },
+      none: 'No routines yet.',
+      noneFound: 'No routine matches “{find}”.',
+      closing: 'Routines run on the Home box, so they keep working when Whombat or the internet is away.',
       closingAgent: 'To change one, tell {agent}: nothing changes until you save it.',
       closingNoAgent:
         'They change by talking to the assistant of a Whombat that may read {home}, and none of yours does. You can switch them on and off here.',
       closingMember: 'Owners and admins switch them, and change them with their assistant.',
-      // The three lines above are the earlier wording, kept as they were; owners and admins now edit automations here.
-      closingEditor:
-        'Change one with Edit, or make one with New automation. Nothing changes until you save it.',
+      // The three lines above are the earlier wording, kept as they were; owners and admins now edit them here.
+      closingEditor: 'Change one with Edit, or make one with New routine. Nothing changes until you save it.',
       closingEditorAgent: 'Change one with Edit, or tell {agent}. Nothing changes until you save it.',
       closingEditorMember: 'Owners and admins switch them on and off, and change them.',
-      loadError: 'Couldn’t read the automations. Try again.',
+      loadError: 'Couldn’t read the routines. Try again.',
       retry: 'Try again',
     },
     card: {
@@ -165,13 +165,12 @@ export const HOME_RULES_WORDS = treeCatalogs(
       yourAssistant: 'your assistant',
     },
     page: {
-      back: 'Automations',
+      back: 'Routines',
       on: 'On',
       off: 'Off',
       wholeHome: 'Whole home',
       made: 'Made by {name} on {day}',
-      sentenceNote:
-        'The Home box writes this sentence from the automation itself, so it always says what runs.',
+      sentenceNote: 'The Home box writes this sentence from the routine itself, so it always says what runs.',
       lately: 'What it did lately',
       latelySub: 'And why, each time',
       showAll: 'Show all runs',
@@ -242,7 +241,7 @@ export const HOME_RULES_WORDS = treeCatalogs(
       settingsAgent: 'To change these, tell {agent}.',
       settingsNoAgent: 'They change by talking to the assistant of a Whombat that may read {home}.',
       settingsMember: 'Owners and admins change these with their assistant.',
-      delete: 'Delete this automation',
+      delete: 'Delete this routine',
       deleteNote: 'Home Assistant’s version goes back on.',
       deleteNoteNone: 'It stops at once.',
       deleteAsk: 'Delete “{name}”? Home Assistant’s “{counterpart}” goes back on.',
@@ -250,8 +249,8 @@ export const HOME_RULES_WORDS = treeCatalogs(
       deleteAskNone: 'Delete “{name}”? It stops at once.',
       deleteYes: 'Delete',
       cancel: 'Cancel',
-      loadError: 'Couldn’t read this automation. Try again.',
-      gone: 'This automation isn’t there any more.',
+      loadError: 'Couldn’t read this routine. Try again.',
+      gone: 'This routine isn’t there any more.',
     },
     scenes: {
       title: 'Scenes',
@@ -276,9 +275,9 @@ export const HOME_RULES_WORDS = treeCatalogs(
       failed: '{scene} couldn’t be set. Try again.',
     },
     room: {
-      title: 'Automations here',
-      count: { one: '1 automation · {on} on', other: '{count} automations · {on} on' },
-      all: 'All automations',
+      title: 'Routines here',
+      count: { one: '1 routine · {on} on', other: '{count} routines · {on} on' },
+      all: 'All routines',
     },
     agent: {
       editRule: 'I’d like to change the automation “{name}” on {home}.',
@@ -318,14 +317,14 @@ export const HOME_RULES_WORDS = treeCatalogs(
       dlgThen: 'Home Assistant’s version goes off, and Home’s runs from now on.',
       dlgThenGroup: {
         one: 'Home Assistant’s “{automation}” goes off, and Home’s version runs from now on.',
-        other: 'Home Assistant’s “{automation}” goes off, and Home’s {count} automations run from now on.',
+        other: 'Home Assistant’s “{automation}” goes off, and Home’s {count} routines run from now on.',
       },
       dlgKeep: 'Keep checking',
       dlgHeldTitle: 'Take over while it waits?',
       dlgHeld: {
         suggestion: '“{name}” waits for a suggestion from Home’s AI that nobody accepted yet.',
         deleted_part:
-          '“{name}” waits because an automation made from the same Home Assistant automation was deleted, so Home’s version may not do everything that one does.',
+          '“{name}” waits because a routine made from the same Home Assistant automation was deleted, so Home’s version may not do everything that one does.',
       },
       dlgHeldKeep: 'Keep waiting',
       ownerOnlyHeld: 'Only the owner can take it over while it waits.',
@@ -371,7 +370,7 @@ export const HOME_RULES_WORDS = treeCatalogs(
     },
     lock: {
       locked: 'Can’t be changed here',
-      text: 'This automation has steps the app can’t show in full. It runs exactly as it came over. You can switch it on or off, or remove it. To change it, make a new one and remove this one.',
+      text: 'This routine has steps the app can’t show in full. It runs exactly as it came over. You can switch it on or off, or remove it. To change it, make a new one and remove this one.',
       more: 'And steps the app can’t show',
     },
     burst: {
@@ -426,7 +425,7 @@ export const HOME_RULES_WORDS = treeCatalogs(
   {
     tab: {
       label: 'Automatiseringen',
-      find: 'Zoek een automatisering',
+      find: 'Zoek een routine',
       show: 'Toon',
       all: 'Alle',
       on: 'Aan',
@@ -435,21 +434,20 @@ export const HOME_RULES_WORDS = treeCatalogs(
       editWith: 'Wijzig met {agent}',
       wholeHome: 'Hele huis',
       severalRooms: 'Meerdere ruimtes',
-      count: { one: '1 automatisering', other: '{count} automatiseringen' },
-      none: 'Nog geen automatiseringen.',
-      noneFound: 'Geen automatisering past bij “{find}”.',
-      closing:
-        'Automatiseringen draaien op de Home-box, dus ze blijven werken als Whombat of internet weg is.',
+      count: { one: '1 routine', other: '{count} routines' },
+      none: 'Nog geen routines.',
+      noneFound: 'Geen routine past bij “{find}”.',
+      closing: 'Routines draaien op de Home-box, dus ze blijven werken als Whombat of internet weg is.',
       closingAgent: 'Wil je er een wijzigen, vertel het {agent}: er verandert niets tot je het bewaart.',
       closingNoAgent:
         'Ze veranderen door te praten met de assistent van een Whombat die {home} mag lezen, en geen van de jouwe mag dat. Aan- en uitzetten kan hier.',
       closingMember: 'Eigenaren en beheerders zetten ze aan en uit, en wijzigen ze met hun assistent.',
       closingEditor:
-        'Een wijzigen doe je met Wijzig, een nieuwe maken met Nieuwe automatisering. Er verandert niets tot je het bewaart.',
+        'Een wijzigen doe je met Wijzig, een nieuwe maken met Nieuwe routine. Er verandert niets tot je het bewaart.',
       closingEditorAgent:
         'Een wijzigen doe je met Wijzig, of vertel het {agent}. Er verandert niets tot je het bewaart.',
       closingEditorMember: 'Eigenaren en beheerders zetten ze aan en uit, en wijzigen ze.',
-      loadError: 'Kon de automatiseringen niet lezen. Probeer het opnieuw.',
+      loadError: 'Kon de routines niet lezen. Probeer het opnieuw.',
       retry: 'Opnieuw proberen',
     },
     card: {
@@ -584,13 +582,12 @@ export const HOME_RULES_WORDS = treeCatalogs(
       yourAssistant: 'je assistent',
     },
     page: {
-      back: 'Automatiseringen',
+      back: 'Routines',
       on: 'Aan',
       off: 'Uit',
       wholeHome: 'Hele huis',
       made: 'Gemaakt door {name} op {day}',
-      sentenceNote:
-        'De Home-box schrijft deze zin uit de automatisering zelf, dus hij zegt altijd wat er draait.',
+      sentenceNote: 'De Home-box schrijft deze zin uit de routine zelf, dus hij zegt altijd wat er draait.',
       lately: 'Wat hij laatst deed',
       latelySub: 'En waarom, elke keer',
       showAll: 'Toon alle keren',
@@ -666,7 +663,7 @@ export const HOME_RULES_WORDS = treeCatalogs(
       settingsAgent: 'Wil je die wijzigen, vertel het {agent}.',
       settingsNoAgent: 'Die veranderen door te praten met de assistent van een Whombat die {home} mag lezen.',
       settingsMember: 'Eigenaren en beheerders wijzigen deze met hun assistent.',
-      delete: 'Verwijder deze automatisering',
+      delete: 'Verwijder deze routine',
       deleteNote: 'De versie van Home Assistant gaat weer aan.',
       deleteNoteNone: 'Hij stopt meteen.',
       deleteAsk: '“{name}” verwijderen? “{counterpart}” in Home Assistant gaat weer aan.',
@@ -674,8 +671,8 @@ export const HOME_RULES_WORDS = treeCatalogs(
       deleteAskNone: '“{name}” verwijderen? Hij stopt meteen.',
       deleteYes: 'Verwijderen',
       cancel: 'Annuleren',
-      loadError: 'Kon deze automatisering niet lezen. Probeer het opnieuw.',
-      gone: 'Deze automatisering is er niet meer.',
+      loadError: 'Kon deze routine niet lezen. Probeer het opnieuw.',
+      gone: 'Deze routine is er niet meer.',
     },
     scenes: {
       title: 'Scènes',
@@ -702,9 +699,9 @@ export const HOME_RULES_WORDS = treeCatalogs(
       failed: '{scene} lukte niet. Probeer het opnieuw.',
     },
     room: {
-      title: 'Automatiseringen hier',
-      count: { one: '1 automatisering · {on} aan', other: '{count} automatiseringen · {on} aan' },
-      all: 'Alle automatiseringen',
+      title: 'Routines hier',
+      count: { one: '1 routine · {on} aan', other: '{count} routines · {on} aan' },
+      all: 'Alle routines',
     },
     agent: {
       editRule: 'Ik wil de automatisering “{name}” op {home} wijzigen.',
@@ -745,14 +742,14 @@ export const HOME_RULES_WORDS = treeCatalogs(
       dlgThenGroup: {
         one: '“{automation}” van Home Assistant gaat uit, en de versie van Thuis draait vanaf nu.',
         other:
-          '“{automation}” van Home Assistant gaat uit, en de {count} automatiseringen van Thuis draaien vanaf nu.',
+          '“{automation}” van Home Assistant gaat uit, en de {count} routines van Thuis draaien vanaf nu.',
       },
       dlgKeep: 'Blijven controleren',
       dlgHeldTitle: 'Overnemen terwijl hij wacht?',
       dlgHeld: {
         suggestion: '“{name}” wacht op een voorstel van de AI van Thuis dat nog niemand accepteerde.',
         deleted_part:
-          '“{name}” wacht omdat een automatisering uit dezelfde automatisering van Home Assistant is verwijderd, dus de versie van Thuis doet misschien niet alles wat die doet.',
+          '“{name}” wacht omdat een routine uit dezelfde automatisering van Home Assistant is verwijderd, dus de versie van Thuis doet misschien niet alles wat die doet.',
       },
       dlgHeldKeep: 'Blijf wachten',
       ownerOnlyHeld: 'Alleen de eigenaar kan hem overnemen terwijl hij wacht.',
@@ -797,7 +794,7 @@ export const HOME_RULES_WORDS = treeCatalogs(
     },
     lock: {
       locked: 'Kan hier niet worden gewijzigd',
-      text: 'Deze automatisering heeft stappen die de app niet helemaal kan laten zien. Hij werkt precies zoals hij is overgekomen. Je kunt hem aan- of uitzetten, of weghalen. Wil je hem anders, maak dan een nieuwe en haal deze weg.',
+      text: 'Deze routine heeft stappen die de app niet helemaal kan laten zien. Hij werkt precies zoals hij is overgekomen. Je kunt hem aan- of uitzetten, of weghalen. Wil je hem anders, maak dan een nieuwe en haal deze weg.',
       more: 'En stappen die de app niet kan laten zien',
     },
     burst: {
