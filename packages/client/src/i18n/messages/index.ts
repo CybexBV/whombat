@@ -26,6 +26,7 @@ import { DASH_HOUSEHOLD_WORDS } from './dashHousehold';
 import { DASH_INSIGHTS_WORDS } from './dashInsights';
 import { DASH_LAYOUT_WORDS } from './dashLayout';
 import { DASH_MEDIA_WORDS } from './dashMedia';
+import { DASH_NOTICE_WORDS } from './dashNotice';
 import { DASH_OUTDOOR_WORDS } from './dashOutdoor';
 import { DASH_ROUTINES_WORDS } from './dashRoutines';
 import { DESK_WORDS } from './desk';
@@ -171,6 +172,7 @@ const AREAS = [
   DASH_COMFORT_WORDS,
   DASH_CHARTS_WORDS,
   DASH_MEDIA_WORDS,
+  DASH_NOTICE_WORDS,
   HOME_DASHBOARDS_WORDS,
   PEOPLE_CARD_WORDS,
   PEOPLE_MOBILE_WORDS,

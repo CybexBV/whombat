@@ -120,6 +120,7 @@ export * from './dashEveryday';
 export * from './dashHousehold';
 export * from './dashInsights';
 export * from './dashMediaWidgets';
+export * from './dashNotice';
 export * from './dashOutdoor';
 export type { DashPeopleRow } from './dashPeople';
 export * from './dashPeopleCard';

@@ -75,6 +75,7 @@ import { useThemeWords } from '../../i18n/localeWords';
 import { SceneAskDialog, useHomeScenePressOptions, useSceneMediaNames } from '../homeBox/HomeSceneMedia';
 import { type HomeBoxHere, useHomeApi, useHomeBoxHere } from '../homeBoxApp/context';
 import { canSwitchLights } from './DashboardLights';
+import { DashboardNotice } from './DashboardNotice';
 import { type DashCtx, DashDateLine, DashRoomPreview, DashSections } from './dashboardSections';
 import { readsAhead } from './dashParts';
 import s from './HomeDashboards.module.css';
@@ -228,7 +229,16 @@ export function HomeDashboardPage({
       </div>
     );
   return (
-    <Dashboard here={here} view={view} pageKey={pageKey} o={o} asStart={asStart} paged={paged} live={live} />
+    <Dashboard
+      here={here}
+      view={view}
+      pageKey={pageKey}
+      o={o}
+      asStart={asStart}
+      paged={paged}
+      live={live}
+      read={read}
+    />
   );
 }
 
@@ -241,6 +251,7 @@ export function Dashboard({
   paged,
   live = false,
   preview = false,
+  read = null,
 }: {
   here: HomeBoxHere;
   view: DashboardView;
@@ -252,6 +263,8 @@ export function Dashboard({
   /** A cached answer being checked again still shows its readings, but cannot enable a control. */
   live?: boolean;
   preview?: boolean;
+  /** The page's own read, so a page that couldn't be read again says from when it is. */
+  read?: ReturnType<typeof useHomeDashboard> | null;
 }) {
   const w = homeDashboardWords(o.locale);
   const api = useHomeApi();
@@ -377,6 +390,7 @@ export function Dashboard({
   const narrow = useNarrow(root, 600);
   const head = page ? dashHead(view, page, homeLights, o) : null;
   const greeting = dashGreeting(sections);
+  const notice = preview ? null : <DashboardNotice here={here} overview={overview} read={read} o={o} />;
   const edit =
     may && (!head || head.tab) ? (
       <Link
@@ -434,6 +448,8 @@ export function Dashboard({
               </div>
             </div>
             {greeting ? <DashDateLine section={greeting} ctx={ctx} /> : null}
+            {/* Above the picture, which on these pages stands above the tabs. */}
+            {illustrated ? notice : null}
             {clock ? (
               <div className={s.widgetHero}>
                 <DashSections sections={[clock]} ctx={ctx} />
@@ -472,6 +488,7 @@ export function Dashboard({
                 ))}
               </nav>
             ) : null}
+            {illustrated ? null : notice}
           </>
         ) : (
           <>
@@ -490,6 +507,7 @@ export function Dashboard({
               </p>
             ) : null}
             {greeting ? <DashDateLine section={greeting} ctx={ctx} /> : null}
+            {notice}
           </>
         )}
         <div className={s.body}>

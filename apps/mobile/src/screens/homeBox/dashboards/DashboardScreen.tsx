@@ -63,6 +63,7 @@ import { useHomeBack, useHomePlaceAgain, useHomePlacesBar, useRoomOverBar } from
 import { HomeSceneAskSheet, useHomeScenePlace, useHomeSceneRowsById } from '../HomeSceneMedia';
 import { useHomeOptions } from '../parts';
 import { useHomeScreenInSight } from '../useHomeScreenInSight';
+import { DashboardNotice } from './DashboardNotice';
 import { luminousColors } from './luminous';
 import { DASH_SIDE, DashMenu, DashQuiet } from './parts';
 import {
@@ -190,6 +191,7 @@ export function DashboardScreen({
       o={o}
       asStart={asStart}
       paged={paged}
+      read={read}
       navigation={navigation}
       {...(back !== undefined && { back })}
     />
@@ -204,6 +206,7 @@ function Dashboard({
   o,
   asStart,
   paged,
+  read,
   navigation,
   back,
 }: {
@@ -215,6 +218,8 @@ function Dashboard({
   asStart: boolean;
   /** Each page is read on its own (Home API 2.15). */
   paged: boolean;
+  /** The page's own read, so an old page says from when it is. */
+  read: ReturnType<typeof useHomeDashboard>;
   navigation: Nav;
   back?: string;
 }) {
@@ -360,6 +365,23 @@ function Dashboard({
     ) : greeting ? (
       <DashDateLine section={greeting} ctx={ctx} />
     ) : null;
+  const placesBar = useHomePlacesBar();
+  const notice = (
+    <DashboardNotice
+      here={here}
+      overview={overview}
+      read={read}
+      o={o}
+      open={(to) => {
+        const from = { box: here.box, back: view.dashboard.name };
+        if (to === 'control') navigation.push('HomeBoxSettings', { ...from, section: 'control' });
+        else if (to === 'people') navigation.push('HomeBoxPeople', from);
+        // Over the bar Rooms is a place of this same page, as its own tab opens it.
+        else if (placesBar) navigation.setParams({ tab: 'rooms', page: undefined });
+        else navigation.push('HomeBox', { ...from, tab: 'rooms' });
+      }}
+    />
+  );
   // The first page and the tabs are drawn under the dashboard's name; every other page is pushed.
   const tabPage = !head || head.tab;
   // The tabs' other pages, read ahead once this one is here, so a tap on a tab opens at once.
@@ -432,6 +454,8 @@ function Dashboard({
                 <DashboardName here={here} view={view} o={o} navigation={navigation} />
               )}
               {headerLine}
+              {/* Above the picture, which on these pages stands above the tabs. */}
+              {lifted ? notice : null}
               {lifted ? (
                 <View style={{ marginTop: 14 }}>
                   <DashSections sections={[lifted]} ctx={ctx} />
@@ -446,6 +470,7 @@ function Dashboard({
                   onPress={setPage}
                 />
               ) : null}
+              {lifted ? null : notice}
             </View>
           ) : head ? (
             <View style={{ gap: 4 }}>
@@ -462,6 +487,7 @@ function Dashboard({
                 </View>
               ) : null}
               {headerLine}
+              {notice}
             </View>
           ) : null
         }
