@@ -34,6 +34,7 @@ import {
 } from './dashboardPreview';
 import { type DashPageInput, dashSections, homeDashboardWords } from './dashboards';
 import { useHomeDashboard } from './dashboardsReact';
+import { dashGreetingValues, dashOutsideRooms } from './dashOutside';
 import { useHomeScenes } from './rulesReact';
 
 type Made = NonNullable<ReturnType<typeof dashSectionOf>>;
@@ -309,7 +310,10 @@ export function useDashPicker(editor: DashboardEditor, kind: DashboardSectionKin
   const pageList = draft.pages
     .filter((_, i) => i !== draft.page)
     .map((p) => ({ key: p.key, title: p.title }));
-  const groups = (pick === 'values' ? dashPickGroups(kind, values, find, e.noRoom) : [])
+  // A date line only offers a temperature that is outside.
+  const outside = dashOutsideRooms(overview.data);
+  const offered = kind === 'greeting' ? dashGreetingValues(values, outside) : values;
+  const groups = (pick === 'values' ? dashPickGroups(kind, offered, find, e.noRoom) : [])
     .map((g) => ({ ...g, values: g.values.filter((v) => unit === null || dashPickUnit(v) === unit) }))
     .filter((g) => g.values.length > 0);
   // Find goes by Lights on and All off too; one picked and hidden by it stays picked.
@@ -323,6 +327,7 @@ export function useDashPicker(editor: DashboardEditor, kind: DashboardSectionKin
         const devicesPicked = new Set(chosen.map((v) => v.device));
         return dashSectionOf(kind, {
           values: chosen,
+          outside,
           deviceValues: values.filter((v) => devicesPicked.has(v.device)),
           chart,
           all,

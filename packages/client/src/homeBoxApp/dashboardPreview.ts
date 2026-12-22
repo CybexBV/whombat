@@ -25,6 +25,7 @@ import {
   dashSections,
   type HomeDashboardWords,
 } from './dashboards';
+import { dashGreetingValues, dashOutsideRooms } from './dashOutside';
 
 export interface DashHistory {
   draft: DashDraft;
@@ -277,8 +278,10 @@ export function dashboardLibrary(
           Number(b.deviceKind === 'climate' && !b.writable) -
           Number(a.deviceKind === 'climate' && !a.writable),
       );
+    const outside = dashOutsideRooms(input.overview);
     const made = dashSectionOf(kind, {
-      values: examplePicks(kind, matches),
+      values: kind === 'greeting' ? dashGreetingValues(matches, outside) : examplePicks(kind, matches),
+      outside,
       deviceValues: values,
       rooms,
       scenes,
