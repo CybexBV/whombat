@@ -939,6 +939,49 @@ describe('managing dashboards', () => {
   });
 });
 
+describe('a page of every light', () => {
+  const spoken = { ...o, now: new Date() };
+  async function lightsPage() {
+    const app = createFakeHomeApp({ as: 'owner', dashboards: 'family' });
+    const overview = await app.session.call('overview', {});
+    const answer = await app.session.call('dashboard', { id: FAKE_DASHBOARD_IDS.family, page: 'lights' });
+    return { overview, answer: DashboardView.parse(answer) };
+  }
+  const everyLight = (view: DashboardView, overview: Parameters<typeof dashSections>[0]['overview']) => {
+    const page = dashPage(view, 'lights');
+    if (!page) throw new Error('no lights page');
+    const homeLights = { on: 1, of: view.lights.length };
+    const section = dashSections({ view, page, homeLights, overview, o: spoken })[0];
+    if (section?.kind !== 'all_lights') throw new Error('no page of every light');
+    return section;
+  };
+
+  it('lists every light with its room, also where the answer names no rooms', async () => {
+    const { overview, answer } = await lightsPage();
+    expect(answer.rooms).toEqual([]);
+    const { lights, whole } = everyLight(answer, overview);
+    expect(lights).toHaveLength(answer.lights.length);
+    expect(lights.find((l) => l.key === 'kitchen-ceiling.on')?.room).toBe('Kitchen');
+    expect(whole).toBe(true);
+    // Without the overview the name stands alone.
+    expect(everyLight(answer, null).lights[0]?.room).toBeNull();
+  });
+
+  it('draws a slider for a row that carries its level, and leaves a row without one as it is', async () => {
+    const { overview, answer } = await lightsPage();
+    const ceiling = () => {
+      const light = everyLight(answer, overview).lights.find((l) => l.key === 'kitchen-ceiling.on');
+      if (!light) throw new Error('no ceiling light');
+      return light;
+    };
+    expect(ceiling()).toMatchObject({ dimmable: true, dim: { value: 'kitchen-ceiling.level' } });
+    expect(ceiling().level).toBeGreaterThan(0);
+    // As a Home box answers it today.
+    answer.lights = answer.lights.map(({ control: _control, level: _level, ...l }) => l);
+    expect(ceiling()).toMatchObject({ dimmable: false, dim: null, switch: { value: 'kitchen-ceiling.on' } });
+  });
+});
+
 describe('a room with one lamp', () => {
   const page: DashboardPage = {
     key: 'home',

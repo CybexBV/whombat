@@ -1062,9 +1062,12 @@ export function dashSections(input: DashPageInput): DashSectionView[] {
         return;
       }
       case 'all_lights': {
-        const lights = view.lights
-          .map((l) => dashLight(view, l.value, o, true))
-          .filter((l): l is DashLightView => l !== null);
+        const lights = view.lights.flatMap((l) => {
+          const light = dashLight(view, l.value, o, true);
+          // The answer of a page without rooms names none: a light's room is the overview's then.
+          const room = light?.room ?? (l.room ? overviewRooms.get(l.room)?.name : null) ?? null;
+          return light ? [{ ...light, room }] : [];
+        });
         const home = input.homeLights;
         out.push({
           ...base,

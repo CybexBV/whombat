@@ -810,12 +810,31 @@ export function createFakeHomeDashboards(options: FakeHomeDashboardsOptions): Fa
       .filter(
         (row) => !namedDevices.has(row.id) && (everyLight || (row.room !== null && shownRooms.has(row.room))),
       )
-      .map((row) => ({
-        value: switchOf(rowValues(row), row.id)?.id ?? `${row.id}.on`,
-        name: row.name,
-        room: row.room,
-        on: lightOn(rowValues(row), row.id),
-      }))
+      .map((row) => {
+        const sw = switchOf(rowValues(row), row.id);
+        const level = levelOf(rowValues(row), row.id);
+        const main = sw ?? level;
+        return {
+          // By its switch, or by its level when it has none.
+          value: main?.id ?? `${row.id}.on`,
+          name: row.name,
+          room: row.room,
+          on: lightOn(rowValues(row), row.id),
+          // With All lights each light of the home draws its own slider, so its row carries what that needs.
+          ...(everyLight
+            ? {
+                control: Boolean(main?.writable && main.range),
+                level: level
+                  ? {
+                      value: level.id,
+                      percent: percentOf(level),
+                      control: Boolean(level.writable && level.range),
+                    }
+                  : null,
+              }
+            : {}),
+        };
+      })
       .sort((a, b) => Number(b.on) - Number(a.on));
     return {
       dashboard: d,
