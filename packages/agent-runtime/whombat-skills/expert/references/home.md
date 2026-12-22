@@ -545,8 +545,10 @@ A Home owner or admin who also has their own Whombat can choose **Ask my Whombat
 **New with my Whombat** in Automations. Home works without any of this. In the Whombat Home app these continue on
 app.whombat.com, where the person is signed in to both, and the whole review happens in that one browser tab.
 In Settings → Your assistant, the Home app lists Whombats from the signed-in Link account and the saved
-passkey list. **Connect in the browser** opens the assistant page directly on Android. Sign in there if asked,
-connect the Whombat and choose **Use** when it’s online. Close the tab to return to Home.
+passkey list. Tap **Use** beside the Whombat you want and confirm with your passkey. Home checks that you
+own it and have a private Chat there. Where the app offers **Connect in the browser**, you can also connect
+there and choose **Use** when it’s online. A new browser may ask for your passkey to open this home first.
+Signing in to your account alone doesn’t give that browser access to the home.
 
 The person can pick one Whombat for this home, choose each time or turn assistance off. A new choice allows
 questions and automation drafts. Suggesting an immediate setting needs a separate opt-in. A switch of assistant

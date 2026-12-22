@@ -1,10 +1,8 @@
 /**
  * A home's assistant on the phone (docs/decisions/product-apps.md): which of the person's Whombats answers their
- * questions about this home. Whombat Home holds no session with a Whombat, so the phone lists the Whombats its account
- * and passkey name as not connected here and hands connecting and picking to the website's assistant page of this home
- * (`useHomeWebHandoff`), after the person read what happens there. An owner's or admin's choice is kept by the Home box
- * where it can (Home API 2.47): what they pick on the website shows here, with what it may do. Elsewhere the phone keeps
- * the person's own word only: pick each time, off, or skipped. Nothing picked keeps Ask as it always was.
+ * questions about this home. On a tap the phone checks one Whombat with the person's
+ * passkey, then closes the session. The Home box keeps the choice from Home API 2.47. Older boxes use this device.
+ * The browser remains available where a native passkey is unavailable.
  *
  * Opened with `setup` right after claiming a home, it is the optional last step: Skip goes to the home and isn't offered
  * again. The owner also sees the assistant the Home box itself can run, for a home with no Whombat.
@@ -28,7 +26,7 @@ import {
   homeAgentLinkWords,
   useHomeAgentLink,
 } from '@whombat/client/home-box-app/react';
-import { useMemo, useRef, useState } from 'react';
+import { useContext, useMemo, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { usePhoneFrame } from '../managed/phoneFrame';
@@ -36,11 +34,12 @@ import { Card, type Dot, ErrorLine, LinkRow, Row } from '../managed/ui';
 import { useAppNavigation } from '../navigation/appNavigation';
 import { SettingSwitch } from '../settings/SettingSwitch';
 import { SettingsPage } from '../settings/SettingsPageFrame';
+import { useSettingsScroll } from '../settings/settingsScroll';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { MessageCircleQuestion } from '../ui/icons';
 import { Button } from '../ui/primitives';
-import { phoneHomeAgentInputs, phoneHomeAgentLinks } from './agentLinks';
+import { PhoneAssistantConnect, phoneHomeAgentInputs, phoneHomeAgentLinks } from './agentLinks';
 import { useHomeDevice } from './device';
 import { HomeAssistantHost } from './HomeAssistantHost';
 import { HomeWebHandoffSheet } from './HomeQuestionHandoff';
@@ -199,6 +198,9 @@ function Assistant({ here, back, setup }: { here: HomeBoxHere; back?: string; se
   const who = useWho(here);
   const frame = usePhoneFrame();
   const control = device?.demo ? null : frame?.account?.control;
+  const scroll = useSettingsScroll();
+  const pickerY = useRef(0);
+  const connectForPick = useContext(PhoneAssistantConnect);
   const inputs = useMemo(() => phoneHomeAgentInputs(device ?? NO_DEVICE, control), [device, control]);
   // Spread, so the page reads the same with a client that doesn't take the Home box's connection yet.
   const kept = { connection: here.connection };
@@ -206,6 +208,7 @@ function Assistant({ here, back, setup }: { here: HomeBoxHere; back?: string; se
     ...kept,
     who,
     ...inputs,
+    ...(device?.passkeys && !device.demo && connectForPick && { connectForPick }),
     // The demo's made-up home keeps nothing on the phone.
     ...(device?.demo || !device ? { store: demoStore() } : { store: phoneHomeAgentLinks() }),
     locale: rawLocale,
@@ -232,11 +235,14 @@ function Assistant({ here, back, setup }: { here: HomeBoxHere; back?: string; se
       : link.kind === 'off'
         ? { title: p.now.off, body: w.resolved.off }
         : { title: p.now.manual, body: w.resolved.manual };
+  const native = discovery.candidates.some(view.canConnect);
+  const [picking, setPicking] = useState<string | null>(null);
   const lead = direct && web.handoff ? web.handoff.lines.join(' ') : p.phone.note;
   const note = view.sync === 'waiting' ? lead : `${lead} ${p.phone.kept[view.sync]}`;
 
   return (
     <SettingsPage
+      scroll={scroll}
       title={setup ? fillWords(p.setup.title, { home: here.name }) : w.title}
       lead={setup ? p.setup.lead : p.lead}
       {...(back !== undefined && { back })}
@@ -256,12 +262,7 @@ function Assistant({ here, back, setup }: { here: HomeBoxHere; back?: string; se
       ) : null}
 
       <Card label={p.section.now}>
-        <Row
-          first
-          title={now.title}
-          body={now.body}
-          {...(chosen && { dot: 'mut' as const, dotLabel: w.availability.closed })}
-        />
+        <Row first title={now.title} body={now.body} />
       </Card>
 
       {chosen ? (
@@ -280,68 +281,86 @@ function Assistant({ here, back, setup }: { here: HomeBoxHere; back?: string; se
         </Card>
       ) : null}
 
-      <Card label={p.section.whombats}>
-        <View
-          style={{
-            paddingHorizontal: 16,
-            paddingTop: 12,
-            paddingBottom: discovery.candidates.length ? 0 : 12,
-          }}
-        >
-          <Text
-            size={13.5}
-            lh={1.45}
-            color={theme.colors.ink2}
-            accessibilityLiveRegion="polite"
-            testID="home-assistant-state"
+      <View
+        onLayout={(e) => {
+          pickerY.current = e.nativeEvent.layout.y;
+        }}
+      >
+        <Card label={p.section.whombats}>
+          <View
+            style={{
+              paddingHorizontal: 16,
+              paddingTop: 12,
+              paddingBottom: discovery.candidates.length ? 0 : 12,
+            }}
           >
-            {failed
-              ? fillWords(p.directoryFailed, { look: w.look })
-              : signIn
-                ? p.signIn.line
-                : w.state[discovery.state]}
-          </Text>
-        </View>
-        {discovery.candidates.map((c) => (
-          <Candidate
-            key={c.id}
-            c={c}
-            view={view}
-            inUse={chosen !== null && c.appliance !== null && c.appliance === chosen.pin.appliance}
-            p={p}
-          />
-        ))}
-        <View style={{ padding: 16, gap: 10 }}>
-          {failed ? <Button label={w.look} variant="secondary" onPress={view.look} /> : null}
-          {signIn ? <Button label={p.signIn.button} variant="secondary" onPress={signIn} /> : null}
-          <Text size={13} lh={1.45} color={theme.colors.mut} testID="home-assistant-note">
-            {note}
-          </Text>
-          {direct && web.stage === 'failed' && web.handoff ? (
-            <>
-              <ErrorLine text={web.handoff.failed} />
-              <Text selectable size={13}>
-                {web.handoff.url}
-              </Text>
-            </>
-          ) : null}
-          <Button
-            label={p.phone.connect}
-            variant={discovery.candidates.length ? 'primary' : 'secondary'}
-            disabled={!web.handoff}
-            busy={direct && web.stage === 'away'}
-            onPress={connect}
-            accessibilityHint={p.phone.title}
-          />
-        </View>
-      </Card>
-
-      {/* The owner's assistant on the Home box itself (Home API 2.47), for a home with no Whombat of its own; picking
-          one of their own Whombats instead is the website's (the hand-off). */}
+            <Text
+              size={13.5}
+              lh={1.45}
+              color={theme.colors.ink2}
+              accessibilityLiveRegion="polite"
+              testID="home-assistant-state"
+            >
+              {native
+                ? p.phone.native
+                : failed
+                  ? fillWords(p.directoryFailed, { look: w.look })
+                  : signIn
+                    ? p.signIn.line
+                    : w.state[discovery.state]}
+            </Text>
+          </View>
+          {discovery.candidates.map((c) => (
+            <Candidate
+              key={c.id}
+              c={c}
+              view={view}
+              blocked={blocked}
+              picking={picking === c.id}
+              onPick={() => {
+                setTold(null);
+                setPicking(c.id);
+                void view.connect(c.id).finally(() => setPicking(null));
+              }}
+              inUse={chosen !== null && c.appliance !== null && c.appliance === chosen.pin.appliance}
+              p={p}
+            />
+          ))}
+          <View style={{ padding: 16, gap: 10 }}>
+            {failed ? <Button label={w.look} variant="secondary" onPress={view.look} /> : null}
+            {signIn ? <Button label={p.signIn.button} variant="secondary" onPress={signIn} /> : null}
+            {!native || view.problem || discovery.candidates.some((c) => !view.canConnect(c)) ? (
+              <>
+                <Text size={13} lh={1.45} color={theme.colors.mut} testID="home-assistant-note">
+                  {note}
+                </Text>
+                {direct && web.stage === 'failed' && web.handoff ? (
+                  <>
+                    <ErrorLine text={web.handoff.failed} />
+                    <Text selectable size={13}>
+                      {web.handoff.url}
+                    </Text>
+                  </>
+                ) : null}
+                <Button
+                  label={p.phone.connect}
+                  variant={!native && discovery.candidates.length ? 'primary' : 'secondary'}
+                  disabled={blocked || !web.handoff}
+                  busy={direct && web.stage === 'away'}
+                  onPress={connect}
+                  accessibilityHint={p.phone.title}
+                />
+              </>
+            ) : null}
+          </View>
+        </Card>
+      </View>
       {owner ? (
         <HomeAssistantHost
           connection={here.connection}
-          {...(web.handoff && web.stage !== 'away' && { onPickAssistant: connect })}
+          {...(native
+            ? { onPickAssistant: () => scroll.view.current?.scrollTo({ y: pickerY.current, animated: true }) }
+            : web.handoff && web.stage !== 'away' && { onPickAssistant: connect })}
         />
       ) : null}
 
@@ -436,13 +455,35 @@ function Candidate({
   c,
   view,
   inUse,
+  blocked,
+  picking,
+  onPick,
   p,
 }: {
   c: HomeAgentCandidate;
   view: HomeAgentLinkView;
   inUse: boolean;
+  blocked: boolean;
+  picking: boolean;
+  onPick: () => void;
   p: PageWords;
 }) {
+  if (view.canConnect(c))
+    return (
+      <View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
+        {inUse ? (
+          <Row title={c.name} body={p.inUse} />
+        ) : (
+          <Button
+            label={picking ? view.w.availability.connecting : fillWords(view.w.use, { assistant: c.name })}
+            wrap
+            disabled={blocked}
+            busy={picking}
+            onPress={onPick}
+          />
+        )}
+      </View>
+    );
   const state = view.w.availability[c.availability];
   const line = [c.assistantName, state, inUse ? p.inUse : null].filter(Boolean).join(' · ');
   return <Row dot={DOT[c.availability]} dotLabel={state} title={c.name} body={line} />;

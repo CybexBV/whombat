@@ -88,6 +88,7 @@ export const HOME_AGENT_SETUP_WORDS = treeCatalogs(
       changeLabel: 'Change the assistant for this home',
     },
     phone: {
+      native: 'Choose a Whombat and confirm with your passkey.',
       connect: 'Connect in the browser',
       note: 'Your Whombat connects in the browser, where your passkey opens it.',
       kept: {
@@ -180,6 +181,7 @@ export const HOME_AGENT_SETUP_WORDS = treeCatalogs(
       changeLabel: 'De assistent voor dit huis wijzigen',
     },
     phone: {
+      native: 'Kies een Whombat en bevestig met je passkey.',
       connect: 'Verbinden in de browser',
       note: 'Je Whombat verbindt in de browser, waar je passkey hem opent.',
       kept: {

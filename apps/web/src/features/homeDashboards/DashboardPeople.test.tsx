@@ -72,6 +72,9 @@ function update(next: Partial<Read>) {
 }
 
 beforeEach(() => {
+  // The card shows the weekday for older arrivals. Its clock and the sample readings share the same day.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(at));
   vi.clearAllMocks();
   localStorage.clear();
   // Your own portrait when you aren't on the card.
@@ -98,6 +101,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   if (geo) Object.defineProperty(navigator, 'geolocation', geo);
   else Reflect.deleteProperty(navigator, 'geolocation');
   vi.restoreAllMocks();

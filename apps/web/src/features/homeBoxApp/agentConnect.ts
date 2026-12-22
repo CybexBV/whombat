@@ -23,10 +23,11 @@ import {
 import { HOSTED_APP_RP_ID } from '@whombat/protocol/session';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { ManagedEnvironment } from '../../managed/connect';
-import type { EndpointKey } from '../../managed/keys';
+import { type EndpointKey, loadOrCreateEndpointKey } from '../../managed/keys';
 import { webAuthnExists } from '../../managed/passkeyEnv';
 import { PERSONAL_LIST } from '../../managed/personalPasskey';
 import type { HomeFrameWhombats } from './frameAccount';
+import { HOME_KEY_SLOT } from './ownHomesPeek';
 
 /** The signed passkey list this browser keeps, for finding the person's Whombats it holds no session with. */
 export function webHomeAgentPasskeyList() {
@@ -104,6 +105,27 @@ export function webHomeAgentWhombats(input: {
   const { env, keyPair, registry } = input;
   return {
     endpoint: keyPair.peerId,
+    async prepareHomeUnlock(box) {
+      const [homeKey, { openAllWithPersonalPasskey }] = await Promise.all([
+        loadOrCreateEndpointKey({ slot: HOME_KEY_SLOT }),
+        import('../../managed/WebPersonalSignIn'),
+      ]);
+      const prepared = await preparePersonalSignIn(env.control, homeKey.peerId, HOSTED_APP_RP_ID);
+      const at = Date.now();
+      return async () => {
+        const { result } = await openAllWithPersonalPasskey({
+          env,
+          keyPair,
+          registry,
+          homeKey,
+          scope: { app: 'home', only: [box] },
+          prepared: Date.now() - at < PASSKEY_PREPARED_MS ? prepared : null,
+        });
+        const outcome = result.outcomes.find((o) => o.homeBox && o.appliance === box);
+        if (!outcome) return 'missing';
+        return outcome.kind === 'refused' ? 'failed' : outcome.kind;
+      };
+    },
     connect: (scope, candidate, prepared) =>
       webHomeAgentConnect({ env, keyPair, registry, prepared: () => prepared })(scope, candidate),
     prepare: () => preparePersonalSignIn(env.control, keyPair.peerId, HOSTED_APP_RP_ID),

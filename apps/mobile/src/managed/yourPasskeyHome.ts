@@ -87,13 +87,22 @@ export async function signInHomesWithPasskey(input: HomePasskeySignInInput): Pro
   result: PersonalSignIn;
   rpId: HomePasskeyRpId;
 }> {
+  return withHomePasskeyRp((rpId) => signInHomesWithPasskeyAt(input, rpId), { probeOnDismiss: true });
+}
+
+export async function withHomePasskeyRp(
+  run: (rpId: HomePasskeyRpId) => Promise<PersonalSignIn>,
+  options?: { probeOnDismiss: boolean },
+): Promise<{ result: PersonalSignIn; rpId: HomePasskeyRpId }> {
   try {
-    return { result: await signInHomesWithPasskeyAt(input, HOSTED_APP_RP_ID), rpId: HOSTED_APP_RP_ID };
+    return { result: await run(HOSTED_APP_RP_ID), rpId: HOSTED_APP_RP_ID };
   } catch (error) {
+    // Home sign-in also checks for an older passkey on ambiguous Android dismissals. A picker tap stops here.
+    if (error instanceof PasskeyCancelled && !options?.probeOnDismiss) throw error;
     if (!personalPasskeyNoneHere(error)) throw error;
     try {
       return {
-        result: await signInHomesWithPasskeyAt(input, PERSONAL_PASSKEY_RP_ID),
+        result: await run(PERSONAL_PASSKEY_RP_ID),
         rpId: PERSONAL_PASSKEY_RP_ID,
       };
     } catch (fallbackError) {
