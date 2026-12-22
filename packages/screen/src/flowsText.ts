@@ -4,7 +4,7 @@
 
 import { screenFormatLocale } from './i18n/catalog';
 import type { DeskFlowJob, DeskFlowNews, DeskFlowsView } from './types';
-import { agoText, fillWords, screenNumberText, type screenWords } from './words';
+import { agoText, clockText, fillWords, screenNumberText, type screenWords } from './words';
 
 export type Words = ReturnType<typeof screenWords>;
 export type FlowWords = Words['flows'];
@@ -82,13 +82,6 @@ export function jobEtaS(
 /** A branch as people say it: without the `t3/` its threads' branches start with. */
 export const branch = (what: string) => what.replace(/^t3\//, '');
 
-/** Parts of a sentence as one: “a, b, c and d”, the first letter a capital. */
-export function sentence(parts: readonly string[], and: string): string {
-  const head = parts.slice(0, -1).join(', ');
-  const text = parts.length > 1 ? fillWords(and, { a: head, b: parts.at(-1) ?? '' }) : (parts[0] ?? '');
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
 const dates = new Map<string, Intl.DateTimeFormat>();
 
 /**
@@ -110,32 +103,115 @@ export function releaseName(version: string | undefined, fw: FlowWords, locale: 
   return fillWords(fw.release.name, { date: format.format(ms).replace(/\.$/, ''), n: Number(m[4]) });
 }
 
-/** What goes on now, in one sentence. */
-export function nowSentence(v: DeskFlowsView, fw: FlowWords): string {
+/** “six”, and past nine the number itself. */
+export function countWord(n: number, fw: FlowWords): string {
+  return fw.count[n - 1] ?? String(n);
+}
+
+/**
+ * The headline: how much is at work and the one thing about it that matters most now, what waits for the person first.
+ */
+export function headline(v: DeskFlowsView, fw: FlowWords, assistant: string): string {
   const parts: string[] = [];
+  const say = (form: string, n: number) => fillWords(form, { n: countWord(n, fw) });
   const atWork = v.threads.filter((t) => t.state !== 'waiting').length + (v.more ?? 0);
-  if (atWork) parts.push(atWork === 1 ? fw.threadsOne : fillWords(fw.threadsMany, { n: atWork }));
+  if (atWork) parts.push(say(fw.head.atWork, atWork));
+
+  const changes = v.ship?.changes ?? [];
+  const count = (stop: 'check' | 'join', state: 'running' | 'fixing') =>
+    changes.filter((c) => c.stop === stop && c.state === state).length;
   const waits = v.threads.filter((t) => t.state === 'waiting').length;
-  if (waits) parts.push(waits === 1 ? fw.say.waitsOne : fillWords(fw.say.waitsMany, { n: waits }));
-  if (v.council)
-    parts.push(v.council.round ? fillWords(fw.say.round, { i: v.council.round }) : fw.say.council);
-  const changes = v.ship?.changes;
-  const land = v.ship?.land.now;
+  const fixing = count('check', 'fixing') + count('join', 'fixing');
+  const joining = count('join', 'running');
+  const checking = count('check', 'running');
+  if (waits) parts.push(say(waits === 1 ? fw.head.waitsOne : fw.head.waitsMany, waits));
+  else if (fixing) parts.push(say(fw.head.fixing, fixing));
+  else if (joining) parts.push(say(fw.head.joining, joining));
+  else if (checking) parts.push(say(checking === 1 ? fw.head.checkingOne : fw.head.checkingMany, checking));
+  else if (v.ship?.release.candidate?.state === 'running') parts.push(fw.head.releasing);
+
+  if (!parts.length && v.whombat?.active) parts.push(fillWords(fw.head.whombat, { assistant }));
+  const [a, b] = parts;
+  const text = a && b ? fillWords(fw.head.pair, { a, b }) : (a ?? fw.say.quiet);
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** Something that needs the person: a thread's question, or what reached people or stopped a release. */
+export interface Need {
+  key: string;
+  tone: 'warn' | 'bad';
+  title: string;
+  /** What it is about, under the title. */
+  about: string;
+  /** More of it, once opened. */
+  text: string;
+  /** The thread that waits. */
+  thread?: string | undefined;
+}
+
+/** What needs the person, the most pressing first: the threads that wait, then a stopped release, an app, the night. */
+export function needsOf(
+  v: DeskFlowsView,
+  fw: FlowWords,
+  opts: { timeZone?: string | undefined; locale?: string | undefined },
+): Need[] {
+  const clock = (iso: string | undefined) => {
+    const at = parse(iso);
+    return Number.isFinite(at) ? clockText(at, opts.timeZone, opts.locale) : undefined;
+  };
+  const about = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(' · ');
+  const out: Need[] = v.threads
+    .filter((t) => t.state === 'waiting')
+    .map((t) => ({
+      key: `row:${t.id}`,
+      tone: 'warn',
+      title: t.step ?? fw.thread.waiting,
+      about: t.title,
+      text: fw.need.answer,
+      thread: t.id,
+    }));
   const cand = v.ship?.release.candidate;
-  // With the changes on their way, the one joining is called by its thread's name.
-  const joinChange = changes?.find((c) => c.stop === 'join' && c.state === 'running');
-  const joining = changes ? !!joinChange : land?.state === 'running';
-  const joiningName = changes ? joinChange?.title : land?.what && branch(land.what);
-  if (joining)
-    parts.push(joiningName ? fillWords(fw.say.landing, { what: joiningName }) : fw.say.landingHidden);
-  else if (cand?.state === 'running')
-    parts.push(changes ? fw.say.releasing : fillWords(fw.say.toBeta, { what: cand.label }));
-  const tests = changes
-    ? changes.filter((c) => c.stop === 'check' && c.state === 'running').length
-    : (v.ship?.tests ?? []).filter((t) => t.state === 'running').length;
-  if (tests && parts.length < 4)
-    parts.push(tests === 1 ? fw.say.testsOne : fillWords(fw.say.testsMany, { n: tests }));
-  return `${parts.length ? sentence(parts, fw.say.and) : fw.say.quiet}.`;
+  if (cand?.state === 'failed')
+    out.push({
+      key: 'release',
+      tone: 'bad',
+      title: fw.need.stopped,
+      about: about(cand.label && releaseName(cand.label, fw, opts.locale), clock(cand.at)),
+      text: about(fw.release.stopped, cand.step),
+    });
+  for (const a of v.ship?.apps ?? [])
+    if (a.job.state === 'failed')
+      out.push({
+        key: `app:${a.platform}`,
+        tone: 'bad',
+        title: fillWords(fw.need.app, { platform: fw.apps[a.platform] }),
+        about: about(a.version, clock(a.job.at)),
+        text: about(
+          a.version ? fillWords(fw.need.appText, { version: a.version }) : fw.need.appPlain,
+          a.job.step,
+        ),
+      });
+  const night = v.ship?.night;
+  if (night?.state === 'failed') {
+    const run = v.ship?.ci.find((c) => c.state === 'failed' && c.step);
+    const others = night.others ?? 0;
+    out.push({
+      key: 'night',
+      tone: 'bad',
+      title: fw.night.failed,
+      about: about('Whombat', clock(night.at)),
+      text: about(
+        fw.need.nightText,
+        run?.step,
+        others === 1
+          ? fw.night.othersOne
+          : others
+            ? fillWords(fw.night.othersMany, { n: others })
+            : undefined,
+      ),
+    });
+  }
+  return out;
 }
 
 /** The newest thing that happened, in a few words; without what it was about where the screen is locked. */

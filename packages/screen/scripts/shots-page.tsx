@@ -400,6 +400,9 @@ const COUNCIL_ART = process.env.COUNCIL_ART ?? '';
 const art = {
   elderPicture: (elder: DeskFlowElder, pose: DeskElderPose) => `${COUNCIL_ART}/${elder}-${pose}@2x.webp`,
   councilRoom: `${COUNCIL_ART}/room.webp`,
+  renderFigure: (size: number, mood: string) => (
+    <img src={`${process.env.DUSTY_ART ?? ''}/dusty-${mood}-160.webp`} width={size} height={size} alt="" />
+  ),
 };
 
 /** The Software page filling a 1440 × 900 screen: the box's screen in dark, the page alone in light. */
@@ -512,21 +515,22 @@ export const SHOTS: Record<string, () => ReactNode> = {
   // The box's own screen (Home's: 1280 × 800, its 8 × 5 grid), the page filling its height.
   'f-software-box': () => box(FIXTURE_SOFTWARE_GRID, { ...art }, { width: 1280, height: 800 }),
   'f-software-quiet': () => software(FIXTURE_FLOWS_VIEW_QUIET),
-  /** An older builds feed: the tests, the land and CI cards instead of the changes on their way. */
+  /** An older builds feed: its tests and its land as the changes on their way. */
   'f-software-pipeline': () => software(FIXTURE_FLOWS_VIEW_PIPELINE),
   /** “How it works” open over the page. */
   'f-software-how': () => software(FIXTURE_FLOWS_VIEW),
   'f-software-how-light': () => software(FIXTURE_FLOWS_VIEW, 'light'),
-  /** Nothing on its way: what went out lately, the release card at rest. */
-  'f-software-way-quiet': () => {
-    const ship = FIXTURE_FLOWS_VIEW_QUIET.ship as NonNullable<DeskFlowsView['ship']>;
-    return software({
-      ...FIXTURE_FLOWS_VIEW_QUIET,
-      ship: { ...ship, tests: [], changes: ship.changes?.filter((c) => c.stop === 'out') },
-    });
-  },
+  /** What a tap tells, in the burrow's place: a thread's half hour, a council at its table, a model's hour, a need. */
+  'f-software-thread': () => software(FIXTURE_FLOWS_VIEW),
+  'f-software-thread-light': () => software(FIXTURE_FLOWS_VIEW, 'light'),
+  'f-software-seats': () => software(FIXTURE_FLOWS_VIEW),
+  'f-software-seats-light': () => software(FIXTURE_FLOWS_VIEW, 'light'),
+  'f-software-maker': () => software(FIXTURE_FLOWS_VIEW),
+  'f-software-needs': () => software(FIXTURE_FLOWS_VIEW),
+  'f-software-dutch': () =>
+    box(FIXTURE_SOFTWARE_GRID, { ...art, locale: 'nl-NL' }, { width: 1440, height: 900 }),
   /** What needs people: the release stopped and last night's check failed; changes wait for their turn. */
-  'f-software-way-stopped': () => {
+  'f-software-stopped': () => {
     const ship = FIXTURE_FLOWS_VIEW.ship as NonNullable<DeskFlowsView['ship']>;
     return software({
       ...FIXTURE_FLOWS_VIEW,
@@ -565,25 +569,25 @@ export const SHOTS: Record<string, () => ReactNode> = {
   'f-software-locked': () => software(FIXTURE_FLOWS_VIEW_LOCKED),
   /** An older runtime: no inflows, the screen shares each maker's tokens over its work itself. */
   'f-software-older': () => software(FIXTURE_FLOWS_VIEW_OLDER),
-  /** Four Claude threads at work, one of them quiet: it keeps its card and gets no ribbon. */
+  /** Four Claude threads at work, one of them quiet: it keeps its lane and gets no stream. */
   'f-software-several': () => software(FIXTURE_FLOWS_VIEW_QUIET),
   'f-software-several-light': () => software(FIXTURE_FLOWS_VIEW_QUIET, 'light'),
-  /** A council of three, every seat at work: a ribbon from each maker into the council's card. */
+  /** A council of three, every seat at work: a stream from each maker into its lead's lane. */
   'f-software-council': () => software(FIXTURE_FLOWS_VIEW_COUNCIL),
   'f-software-council-light': () => software(FIXTURE_FLOWS_VIEW_COUNCIL, 'light'),
-  /** A Gemini helper under a Claude thread: Gemini's ribbon joins Claude's into that thread's card. */
+  /** A Gemini helper under a Claude thread: Gemini's stream joins Claude's into that thread's lane. */
   'f-software-helper': () => software(FIXTURE_FLOWS_VIEW_HELPER),
   'f-software-helper-light': () => software(FIXTURE_FLOWS_VIEW_HELPER, 'light'),
-  /** Only Whombat's own assistant at work: one ribbon, into Whombat. */
+  /** Only Whombat's own assistant at work: one stream, into its own lane. */
   'f-software-whombat': () => software(FIXTURE_FLOWS_VIEW_WHOMBAT),
   'f-software-whombat-light': () => software(FIXTURE_FLOWS_VIEW_WHOMBAT, 'light'),
-  /** Everything quiet: no ribbon at all. */
+  /** Everything quiet: no stream at all, what was finished today. */
   'f-software-still': () => software(FIXTURE_FLOWS_VIEW_STILL),
   'f-software-still-light': () => software(FIXTURE_FLOWS_VIEW_STILL, 'light'),
-  /** Reduced motion (the box's kiosk): the ribbons stand still, without their pulses. */
+  /** Reduced motion (the box's kiosk): the lines stand still. */
   'f-software-reduced': () => software(FIXTURE_FLOWS_VIEW),
   'f-software-reduced-light': () => software(FIXTURE_FLOWS_VIEW, 'light'),
-  /** The pulses running, a frame every 300 ms. */
+  /** The lines moving, a frame every 300 ms. */
   'f-software-motion': () => software(FIXTURE_FLOWS_VIEW),
   'f-software-motion-light': () => software(FIXTURE_FLOWS_VIEW, 'light'),
   'f-software-down': () => software(FIXTURE_FLOWS_VIEW_DOWN),

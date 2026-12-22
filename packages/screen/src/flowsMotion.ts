@@ -8,7 +8,7 @@
  * would jump along its whole path whenever the speed changed, and the page would stutter at each view.
  */
 
-import { type FlowStream, type Point, RIVER_BOX, WAY_RIVER_BOX, type WayStream } from './flowsLayout';
+import { type Point, RIVER_BOX, type Stream } from './flowsLayout';
 
 /** A stream's four Bézier points in the river canvas' own coordinates. */
 export type Quad = readonly [Point, Point, Point, Point];
@@ -23,15 +23,14 @@ const PATH_TAU = 0.1;
 export const SPARKS = 10;
 /** Where a page that just opened starts its comets: a lively spot, so its first frame and screenshots show the flows. */
 const FIRST_TRAVEL_SECONDS = 1.24;
-/** Above this many tokens a second a stream runs a second comet. */
-const SECOND_COMET_RATE = 220;
 /** The river draws at most this many frames a second, in step with the display. */
 export const MAX_FPS = 60;
 
-/** A stream's comets run this share of the path a second: faster with more tokens. */
-export const streamSpeed = (level: number) => 0.36 + level * 0.32;
-/** How many of a stream's sparks are out at its intensity. */
-export const sparkCount = (level: number) => Math.round(3 + level * 7);
+/** How long the speed shown takes to follow a stream's (it follows its tokens a second). */
+const SPEED_TAU = 0.3;
+/** How many of a stream's sparks are out: as many as it asks for, else by its intensity. */
+export const sparkCount = (s: Pick<Stream, 'intensity' | 'sparks'>) =>
+  Math.min(SPARKS, s.sparks ?? Math.round(3 + s.intensity * 7));
 /** Each spark's own pace, a share of its stream's speed. */
 export const sparkPace = (k: number) => 0.78 + ((k * 37) % 100) / 220;
 /**
@@ -43,7 +42,7 @@ export const sparkStart = (k: number, phase: number) => (k * 0.618034 + phase * 
 /** One stream as the river shows it now. */
 export interface Shown {
   /** The newest view's stream: where this one is going. */
-  stream: FlowStream;
+  stream: Stream;
   /** The path the newest view asks for. */
   goal: Quad;
   /** The path shown now, gliding to `goal`. */
@@ -53,6 +52,8 @@ export interface Shown {
   target: 0 | 1;
   /** The intensity shown now, easing to the stream's. */
   level: number;
+  /** The speed shown now, easing to the stream's. */
+  speed: number;
   /** How far the comets have run in path lengths; never reset, so a new speed never moves a comet. */
   travel: number;
   /** How much the second comet is out, in [0, 1]. */
@@ -64,19 +65,14 @@ export interface Shown {
 const toLocal = (p: Point): Point => ({ x: p.x - RIVER_BOX.x, y: p.y - RIVER_BOX.y });
 
 /** A stream's path in the river canvas' coordinates. */
-export const localQuad = (s: FlowStream): Quad => [
-  toLocal(s.p0),
-  toLocal(s.p1),
-  toLocal(s.p2),
-  toLocal(s.p3),
-];
+export const localQuad = (s: Stream): Quad => [toLocal(s.p0), toLocal(s.p1), toLocal(s.p2), toLocal(s.p3)];
 
-const secondWanted = (s: FlowStream) => ((s.rate ?? 40) > SECOND_COMET_RATE ? 1 : 0);
+const secondWanted = (s: Stream) => (s.comets === 2 ? 1 : 0);
 const sameQuad = (a: Quad, b: Quad) => a.every((p, i) => p.x === b[i]?.x && p.y === b[i]?.y);
 
-function freshShown(s: FlowStream, opening: boolean): Shown {
+function freshShown(s: Stream, opening: boolean): Shown {
   const pts = localQuad(s);
-  const count = sparkCount(s.intensity);
+  const count = sparkCount(s);
   return {
     stream: s,
     goal: pts,
@@ -84,7 +80,8 @@ function freshShown(s: FlowStream, opening: boolean): Shown {
     alpha: opening ? 1 : 0,
     target: 1,
     level: s.intensity,
-    travel: opening ? FIRST_TRAVEL_SECONDS * streamSpeed(s.intensity) : 0,
+    speed: s.speed,
+    travel: opening ? FIRST_TRAVEL_SECONDS * s.speed : 0,
     second: secondWanted(s),
     sparks: Array.from({ length: SPARKS }, (_, k) => (k < count ? 1 : 0)),
   };
@@ -94,11 +91,7 @@ function freshShown(s: FlowStream, opening: boolean): Shown {
  * Takes a new view's streams: new ones fade in (or are there at once while the page opens), gone ones fade out, and
  * the rest only change where they are going. Says whether anything their faint lines show changed.
  */
-export function syncMotion(
-  shown: Map<string, Shown>,
-  streams: readonly FlowStream[],
-  opening: boolean,
-): boolean {
+export function syncMotion(shown: Map<string, Shown>, streams: readonly Stream[], opening: boolean): boolean {
   let changed = false;
   const now = new Set<string>();
   for (const s of streams) {
@@ -110,7 +103,8 @@ export function syncMotion(
       continue;
     }
     const goal = localQuad(s);
-    if (was.target !== 1 || was.stream.intensity !== s.intensity) changed = true;
+    if (was.target !== 1 || was.stream.intensity !== s.intensity || was.stream.colour !== s.colour)
+      changed = true;
     if (!sameQuad(was.goal, goal)) {
       was.goal = goal;
       changed = true;
@@ -149,6 +143,7 @@ export function advanceMotion(shown: Map<string, Shown>, dt: number): { settled:
   const fade = dt / FADE_SECONDS;
   const ease = 1 - Math.exp(-dt / LEVEL_TAU);
   const follow = 1 - Math.exp(-dt / PATH_TAU);
+  const pick = 1 - Math.exp(-dt / SPEED_TAU);
   for (const [key, e] of shown) {
     e.alpha = toward(e.alpha, e.target, fade);
     if (e.target === 0 && e.alpha <= 0.005) {
@@ -169,9 +164,10 @@ export function advanceMotion(shown: Map<string, Shown>, dt: number): { settled:
       settled = false;
     }
 
-    e.travel += streamSpeed(e.level) * dt;
+    e.speed += (e.stream.speed - e.speed) * pick;
+    e.travel += e.speed * dt;
     e.second = toward(e.second, secondWanted(e.stream), fade);
-    const count = sparkCount(want);
+    const count = sparkCount(e.stream);
     for (let k = 0; k < SPARKS; k++) e.sparks[k] = toward(e.sparks[k] ?? 0, k < count ? 1 : 0, fade);
   }
   return { settled };
@@ -182,125 +178,6 @@ export const cometAt = (e: Shown, c: 0 | 1) => (e.travel + e.stream.phase + c * 
 
 /** Where spark `k` is along its path, in [0, 1). */
 export const sparkAt = (e: Shown, k: number) => (e.travel * sparkPace(k) + sparkStart(k, e.stream.phase)) % 1;
-
-/* Right-hand delivery, fix-loop and release streams in motion ----------------------------------------------------- */
-
-/** One delivery stream as the right canvas shows it now. */
-export interface WayShown {
-  stream: WayStream;
-  goal: Quad;
-  pts: Quad;
-  alpha: number;
-  target: 0 | 1;
-  level: number;
-  travel: number;
-  second: number;
-  sparks: number[];
-}
-
-const toWayLocal = (p: Point): Point => ({ x: p.x - WAY_RIVER_BOX.x, y: p.y - WAY_RIVER_BOX.y });
-
-/** A right-hand stream's path in the right canvas' coordinates. */
-export const wayLocalQuad = (s: WayStream): Quad => [
-  toWayLocal(s.p0),
-  toWayLocal(s.p1),
-  toWayLocal(s.p2),
-  toWayLocal(s.p3),
-];
-
-const waySparkCount = (s: WayStream) => Math.min(SPARKS, s.sparks ?? Math.round(3 + s.intensity * 6));
-const waySecondWanted = (s: WayStream) => (s.comets === 2 ? 1 : 0);
-
-function freshWayShown(s: WayStream, opening: boolean): WayShown {
-  const pts = wayLocalQuad(s);
-  const count = waySparkCount(s);
-  return {
-    stream: s,
-    goal: pts,
-    pts,
-    alpha: opening ? 1 : 0,
-    target: 1,
-    level: s.intensity,
-    travel: opening ? FIRST_TRAVEL_SECONDS * s.speed : 0,
-    second: waySecondWanted(s),
-    sparks: Array.from({ length: SPARKS }, (_, k) => (k < count ? 1 : 0)),
-  };
-}
-
-/**
- * Takes a new view's right-hand streams: new ones fade in (or appear at once on open), gone ones fade out, and the
- * rest glide cleanly to their updated row/port without resetting comet travel.
- */
-export function syncWayMotion(
-  shown: Map<string, WayShown>,
-  streams: readonly WayStream[],
-  opening: boolean,
-): boolean {
-  let changed = false;
-  const now = new Set<string>();
-  for (const s of streams) {
-    now.add(s.key);
-    const was = shown.get(s.key);
-    if (!was) {
-      shown.set(s.key, freshWayShown(s, opening));
-      changed = true;
-      continue;
-    }
-    const goal = wayLocalQuad(s);
-    if (was.target !== 1 || was.stream.intensity !== s.intensity || was.stream.tone !== s.tone)
-      changed = true;
-    if (!sameQuad(was.goal, goal)) {
-      was.goal = goal;
-      changed = true;
-    }
-    was.target = 1;
-    was.stream = s;
-  }
-  for (const e of shown.values()) {
-    if (now.has(e.stream.key) || e.target === 0) continue;
-    e.target = 0;
-    changed = true;
-  }
-  return changed;
-}
-
-/** Moves every right-hand delivery stream on by `dt` seconds. */
-export function advanceWayMotion(shown: Map<string, WayShown>, dt: number): { settled: boolean } {
-  let settled = true;
-  const fade = dt / FADE_SECONDS;
-  const ease = 1 - Math.exp(-dt / LEVEL_TAU);
-  const follow = 1 - Math.exp(-dt / PATH_TAU);
-  for (const [key, e] of shown) {
-    e.alpha = toward(e.alpha, e.target, fade);
-    if (e.target === 0 && e.alpha <= 0.005) {
-      shown.delete(key);
-      settled = false;
-      continue;
-    }
-    if (e.alpha < 1 || e.target === 0) settled = false;
-
-    const want = e.stream.intensity;
-    if (e.level !== want) {
-      const next = e.level + (want - e.level) * ease;
-      e.level = Math.abs(want - next) < 0.002 ? want : next;
-      settled = false;
-    }
-    if (e.pts !== e.goal) {
-      e.pts = glide(e.pts, e.goal, follow);
-      settled = false;
-    }
-
-    e.travel += e.stream.speed * dt;
-    e.second = toward(e.second, waySecondWanted(e.stream), fade);
-    const count = waySparkCount(e.stream);
-    for (let k = 0; k < SPARKS; k++) e.sparks[k] = toward(e.sparks[k] ?? 0, k < count ? 1 : 0, fade);
-  }
-  return { settled };
-}
-
-export const wayCometAt = (e: WayShown, c: 0 | 1) => (e.travel + e.stream.phase + c * 0.5) % 1;
-export const waySparkAt = (e: WayShown, k: number) =>
-  (e.travel * sparkPace(k) + sparkStart(k, e.stream.phase)) % 1;
 
 /** How many of the display's frames each drawn frame lasts: as near `fps` a second as whole frames allow. */
 export function frameStride(intervalMs: number, fps = MAX_FPS): number {

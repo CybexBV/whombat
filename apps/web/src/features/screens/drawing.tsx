@@ -5,6 +5,7 @@
  * needing the person while there's no answer yet.
  */
 import { COUNCIL_ROOM_URL, ELDER_URLS } from '@whombat/avatars/elder-urls';
+import { WhombatAvatar } from '@whombat/avatars/react';
 import type { DeskAttention, DeskImage, ScreenApi } from '@whombat/client/desk';
 import { thingImageResource } from '@whombat/client/session';
 import type { ScreenProps } from '@whombat/screen/react';
@@ -13,11 +14,12 @@ import { useOptionalAppServices } from '../../app/providers';
 
 export const NO_ATTENTION: DeskAttention = { items: [], more: 0 };
 
-/** The council's painted elders and the burrow's wall, as the council card draws them, for the Software page. */
+/** The Software page's paintings: the council's elders and their room, and the assistant in the page's mood. */
 export const COUNCIL_ART = {
   elderPicture: (elder, pose) => ELDER_URLS[elder][pose].x2,
   councilRoom: COUNCIL_ROOM_URL,
-} satisfies Pick<ScreenProps, 'elderPicture' | 'councilRoom'>;
+  renderFigure: (size, mood) => <WhombatAvatar size={size} state={mood} crop="bust" />,
+} satisfies Pick<ScreenProps, 'elderPicture' | 'councilRoom' | 'renderFigure'>;
 
 /** The most a picture may be (the contract's pictures are 480 px on their longest side). */
 const PICTURE_MAX_BYTES = 4_000_000;
