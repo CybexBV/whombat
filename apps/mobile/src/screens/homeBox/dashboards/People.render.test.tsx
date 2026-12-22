@@ -139,6 +139,7 @@ function page({
   locale = 'en',
   app = {},
   minor = 47,
+  title = null as string | null,
 } = {}) {
   const here = {
     box: 'home',
@@ -162,7 +163,7 @@ function page({
       value={{ demo: demo ? {} : null, own: { list: () => [] } } as unknown as HomeDevice}
     >
       <HomeBoxHereProvider value={here}>
-        <People title={null} ctx={ctx} />
+        <People title={title} ctx={ctx} />
       </HomeBoxHereProvider>
     </HomeDeviceContext.Provider>
   );
@@ -244,19 +245,45 @@ describe('The People card on the phone', () => {
     await screen.unmount();
   });
 
-  it('puts people at home in pairs and gives an odd last one the whole line', async () => {
+  it('shows who’s home side by side and keeps since when for the label and the details', async () => {
     data.rows = [
       { ...me, since: '2026-12-19T13:00:00Z' },
       { ...other, state: 'home', since: '2026-12-19T13:10:00Z' },
       { ...elise, state: 'home', since: '2026-12-19T13:20:00Z' },
     ];
     const screen = await renderOnPhone(page());
-    // Two tiles say it short, the wide one in full; you come last.
-    expect(screen.texts()).toEqual(
-      expect.arrayContaining(['Since 13:10', 'Since 13:20', 'Home since 13:00']),
-    );
+    // You come last.
+    expect(screen.buttons().map((b) => b.label)).toEqual([
+      c.settings.title,
+      'Ines Rahman, Home since 13:10',
+      'Elise Vos, Home since 13:20',
+      'Mara Okafor, Home since 13:00',
+    ]);
+    expect(screen.texts().join(' ')).not.toMatch(/13:[012]0/);
     // Without photos everybody has an initial of their own.
-    expect(screen.texts()).toEqual(expect.arrayContaining(['M', 'I', 'E']));
+    expect(screen.texts()).toEqual(expect.arrayContaining(['M', 'I', 'E', 'Ines', 'Elise']));
+    await openPerson(screen, other.name);
+    expect(screen.texts()).toContain('Home since 13:10');
+    await screen.unmount();
+  });
+
+  it('puts a title of the home’s own above the answer, never one that only says what the card is', async () => {
+    const screen = await renderOnPhone(page({ title: 'The Okafors' }));
+    expect(screen.texts()).toEqual(expect.arrayContaining(['The Okafors', c.isHome.you]));
+    await screen.rerender(page({ title: 'Who’s home' }));
+    expect(screen.texts()).toContain(c.isHome.you);
+    expect(screen.texts()).not.toContain('Who’s home');
+    await screen.unmount();
+  });
+
+  it('gives every person a target of at least 44', async () => {
+    data.rows = [me, { ...other, state: 'home' }, elise];
+    const screen = await renderOnPhone(page());
+    for (const name of [me.name, other.name]) {
+      const label = screen.buttons().find((b) => b.label.startsWith(name))?.label ?? name;
+      const style = Object.assign({}, ...[pressable(screen, label).props.style].flat());
+      expect(Math.min(style.minHeight, style.minWidth)).toBeGreaterThanOrEqual(44);
+    }
     await screen.unmount();
   });
 

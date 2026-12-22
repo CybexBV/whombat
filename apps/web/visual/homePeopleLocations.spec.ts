@@ -22,13 +22,18 @@ for (const theme of THEMES) {
       await expect(rows).toHaveCount(2);
       const mine = rows.filter({ hasText: 'Mara' });
       const teo = rows.filter({ hasText: 'Teo' });
-      await expect(mine).toContainText('Home since');
+      // Since when is for the label and the details; the card itself stays short.
+      await expect(mine).toHaveAttribute('aria-label', /Home since/);
+      await expect(mine).not.toContainText('since');
       // The made-up Teo left School and is past halfway.
       await expect(teo).toContainText('Almost home');
       await expect(teo.locator('[data-dash-way]')).toBeVisible();
       await mine.scrollIntoViewIfNeeded();
       await settle(page);
       await page.screenshot({ path: info.outputPath(`people-${theme}-${width}.png`) });
+      // Two people leave the first screen to the rooms, on a phone and on a wide page.
+      const card = page.locator('section', { has: mine }).last();
+      expect((await card.boundingBox())?.height).toBeLessThanOrEqual(190);
       expect(await rows.evaluateAll((els) => els.every((e) => e.scrollWidth <= e.clientWidth + 1))).toBe(
         true,
       );

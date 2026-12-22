@@ -1,6 +1,6 @@
 /**
- * Who's home, on a dashboard: the answer first, the people at home as portraits, and everybody else with where they
- * are and, from halfway, about when they'll be home. The details read the current row on every render.
+ * Who's home, on a dashboard: the answer first, the people at home as small portraits, and everybody else with where
+ * they are and, from halfway, about when they'll be home. The details read the current row on every render.
  */
 import {
   type DashPeopleRow,
@@ -9,6 +9,7 @@ import {
   homeAlarmClock,
   type PeopleCardWords,
   peopleCard,
+  peopleCardName,
   peopleCardWords,
   peopleElsewhere,
   peopleLeft,
@@ -52,7 +53,7 @@ export function People({ ctx, title }: { ctx: DashCtx; title: string | null }) {
         <CardHead icon={Users} title={name} sub={ctx.w.kinds.people.line} />
       </section>
     );
-  return <LivePeople ctx={ctx} title={name} own={title !== null} />;
+  return <LivePeople ctx={ctx} title={name} own={peopleCardName(title) !== null} />;
 }
 
 export function LivePeople({
@@ -210,33 +211,24 @@ function Household({
       .join(', '),
   });
   return (
-    <div className={s.people} data-home={Math.min(3, home.length)} data-out={Math.min(2, out.length)}>
+    <div className={s.people}>
       {home.length ? (
         <div className={s.homes}>
-          {home.map((row) => {
-            const { when, line } = peopleStatus(row, ctx.o);
-            return (
-              <button
-                key={row.person}
-                className={s.tile}
-                data-plain={!row.photo || undefined}
-                {...button(row)}
-              >
+          {home.map((row) => (
+            // Since when they're home is in the label and in their details.
+            <button key={row.person} className={s.tile} {...button(row)}>
+              <span className={s.frame}>
                 <Portrait row={row} />
-                <b>
-                  <bdi>{firstName(row.name)}</bdi>
-                  {row.you ? <small> · {words.you}</small> : null}
-                </b>
-                <span className={s.status}>
-                  <Icon icon={House} size={15} />
-                  <span className={s.long}>{line}</span>
-                  <span className={s.short}>
-                    {when ? fillWords(words.sinceOnly, { time: when.time }) : line}
-                  </span>
+                <span className={s.here}>
+                  <Icon icon={House} size={12} />
                 </span>
-              </button>
-            );
-          })}
+              </span>
+              <b>
+                <bdi>{firstName(row.name)}</bdi>
+                {row.you ? <small> · {words.you}</small> : null}
+              </b>
+            </button>
+          ))}
         </div>
       ) : null}
       {out.length ? (

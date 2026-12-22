@@ -1,5 +1,4 @@
-/** The People card: who's home as tiles, everybody else as rows. Words and order come from the shared card. */
-import { HUMAN_INITIALS_COLOR } from '@whombat/avatars';
+/** The People card: who's home as small portraits, everybody else as rows. Words and order come from the shared card. */
 import { formatHomePercent, type HomeViewOptions } from '@whombat/client/home-box';
 import {
   type DashPeopleRow,
@@ -8,24 +7,23 @@ import {
   PEOPLE_BATTERY_LOW,
   type PeopleCardStatus,
   type PeopleCardWords,
+  peopleCardName,
   peopleStatus,
   peopleTripProgress,
 } from '@whombat/client/home-box-app';
-import { brandColors, homeDusk, nativeThemes } from '@whombat/tokens';
 import type { ReactNode } from 'react';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
-import Svg, { Circle, Defs, Line, LinearGradient, Rect, Stop } from 'react-native-svg';
+import { useWindowDimensions, View } from 'react-native';
+import Svg, { Circle, Line } from 'react-native-svg';
 import { Text } from '../../../theme/Text';
 import { useTheme } from '../../../theme/theme';
 import { tint } from '../../../ui/glanceColors';
 import { BatteryLow, House, Settings2 } from '../../../ui/icons';
 import { Touchable } from '../../../ui/Touchable';
-import { Face, SquareFace, statusIcons, usePhoto } from './PeoplePortrait';
+import { SquareFace, statusIcons } from './PeoplePortrait';
 
 /** From this text size on, everything gets a line of its own. */
 const LARGE_TEXT = 1.3;
-const TILE = { min: 130, max: 236 } as const;
-const WIDE_FACE = 108;
+const HOME_FACE = 44;
 
 export function PeopleHead({
   small,
@@ -40,29 +38,30 @@ export function PeopleHead({
   settings: { label: string; open: () => void } | null;
 }) {
   const { colors } = useTheme();
+  const name = peopleCardName(small);
   return (
     <View
       style={{
         flexDirection: 'row',
         alignItems: 'flex-start',
-        gap: 12,
-        paddingTop: 13,
-        paddingLeft: 15,
-        paddingRight: 11,
-        paddingBottom: 11,
+        gap: 10,
+        paddingTop: 8,
+        paddingLeft: 14,
+        paddingRight: 10,
+        paddingBottom: 4,
       }}
     >
       <View style={{ flex: 1, minWidth: 0, minHeight: 44, justifyContent: 'center' }}>
-        {small ? (
-          <Text size={13} weight={500} color={colors.mut} style={{ marginBottom: 3 }}>
-            {small}
+        {name ? (
+          <Text size={13} lh={1.3} weight={500} color={colors.mut} style={{ marginBottom: 1 }}>
+            {name}
           </Text>
         ) : null}
-        <Text accessibilityRole="header" size={21} weight={700} lh={1.15} tracking={-0.03}>
+        <Text accessibilityRole="header" size={20} weight={700} lh={1.15} tracking={-0.03}>
           {title}
         </Text>
         {sub ? (
-          <Text size={15} color={colors.mut} style={{ marginTop: 4 }}>
+          <Text size={14} lh={1.3} color={colors.mut} style={{ marginTop: 1 }}>
             {sub}
           </Text>
         ) : null}
@@ -103,25 +102,17 @@ export function PeopleList({
   out,
   ...rest
 }: ListProps & { home: DashPeopleRow[]; out: DashPeopleRow[] }) {
-  const { width, fontScale } = useWindowDimensions();
-  const pairs: DashPeopleRow[][] = [];
-  const columns = fontScale > LARGE_TEXT ? 1 : 2;
-  for (let i = 0; i < home.length; i += columns) pairs.push(home.slice(i, i + columns));
-  // The page's sides, the card's edge and the space between two tiles.
-  const height = Math.min(TILE.max, Math.max(TILE.min, (width - 62) / 2));
   return (
-    <View style={{ gap: 8, paddingHorizontal: 10, paddingBottom: 10 }}>
-      {pairs.map((pair) =>
-        pair.length === 1 ? (
-          pair.map((row) => <WideTile key={row.person} row={row} {...rest} />)
-        ) : (
-          <View key={pair.map((row) => row.person).join()} style={{ flexDirection: 'row', gap: 8 }}>
-            {pair.map((row) => (
-              <Tile key={row.person} row={row} height={height} {...rest} />
-            ))}
-          </View>
-        ),
-      )}
+    <View style={{ gap: 6, paddingHorizontal: 10, paddingBottom: 10 }}>
+      {home.length ? (
+        <View
+          style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 8, paddingHorizontal: 4 }}
+        >
+          {home.map((row) => (
+            <AtHome key={row.person} row={row} {...rest} />
+          ))}
+        </View>
+      ) : null}
       {out.map((row) => {
         const status = peopleStatus(row, rest.o);
         const low = lowBattery(row);
@@ -149,93 +140,63 @@ function lowBattery(row: DashPeopleRow) {
   return row.battery !== null && row.battery < PEOPLE_BATTERY_LOW && !row.charging ? row.battery : null;
 }
 
-type TileProps = ListProps & { row: DashPeopleRow };
-
-function Tile({ row, o, words, open, height }: TileProps & { height: number }) {
-  const status = peopleStatus(row, o);
-  const photo = usePhoto(row.photo);
-  const ink = photo.photo ? homeDusk.ink : HUMAN_INITIALS_COLOR;
-  // The words stand on the darkened photo or on the person's own light tone, whatever the theme is.
-  const mark = photo.photo ? nativeThemes.dark.colors.okText : nativeThemes.light.colors.okText;
-  return (
-    <Touchable
-      accessibilityLabel={spoken(row, status)}
-      onPress={() => open(row.person)}
-      ringRadius={14}
-      style={{
-        flex: 1,
-        minWidth: 0,
-        minHeight: height,
-        borderRadius: 14,
-        overflow: 'hidden',
-        justifyContent: 'flex-end',
-        paddingVertical: 12,
-        paddingHorizontal: 13,
-      }}
-    >
-      <Face person={row} photo={photo} initial={84} raise="22%" />
-      {photo.photo ? (
-        <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" pointerEvents="none">
-          <Defs>
-            <LinearGradient id="tile" x1="0" x2="0" y1="0" y2="1">
-              <Stop offset="0.45" stopColor={brandColors.night} stopOpacity={0} />
-              <Stop offset="0.75" stopColor={brandColors.night} stopOpacity={0.72} />
-              <Stop offset="1" stopColor={brandColors.night} stopOpacity={0.93} />
-            </LinearGradient>
-          </Defs>
-          <Rect width="100%" height="100%" fill="url(#tile)" />
-        </Svg>
-      ) : null}
-      <Text size={21} weight={600} lh={1.15} tracking={-0.025} color={ink} numberOfLines={1}>
-        {firstName(row.name)}
-      </Text>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
-        <House size={15} color={mark} />
-        <Text size={14} weight={500} color={ink} numberOfLines={2} style={{ flexShrink: 1 }}>
-          {status.when ? fillWords(words.sinceOnly, { time: status.when.time }) : status.text}
-        </Text>
-      </View>
-    </Touchable>
-  );
-}
-
-function WideTile({ row, o, open }: TileProps) {
+/** Someone at home. Since when is in the label and in their details. */
+function AtHome({ row, o, words, open }: ListProps & { row: DashPeopleRow }) {
   const { colors } = useTheme();
-  const status = peopleStatus(row, o);
-  const photo = usePhoto(row.photo);
+  const { fontScale } = useWindowDimensions();
   return (
     <Touchable
-      accessibilityLabel={spoken(row, status)}
+      accessibilityLabel={spoken(row, peopleStatus(row, o))}
       onPress={() => open(row.person)}
-      ringRadius={14}
+      ringRadius={10}
       style={{
-        minHeight: WIDE_FACE,
-        borderRadius: 14,
-        overflow: 'hidden',
-        justifyContent: 'center',
-        backgroundColor: colors.sf2,
-        paddingVertical: 12,
-        paddingLeft: WIDE_FACE + 14,
-        paddingRight: 14,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        minHeight: HOME_FACE,
+        minWidth: HOME_FACE,
+        maxWidth: '100%',
       }}
     >
-      <View style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: WIDE_FACE }}>
-        <Face person={row} photo={photo} initial={46} />
+      <View>
+        <SquareFace person={row} size={HOME_FACE} radius={10} />
+        {/* The house says they're home without leaning on the title or a colour. */}
+        <View
+          style={{
+            position: 'absolute',
+            right: -4,
+            bottom: -4,
+            width: 19,
+            height: 19,
+            borderRadius: 10,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: colors.sf,
+          }}
+        >
+          <House size={12} color={colors.okText} />
+        </View>
       </View>
-      <Text size={21} weight={600} lh={1.15} tracking={-0.025} numberOfLines={1}>
+      <Text
+        size={15}
+        weight={600}
+        lh={1.2}
+        tracking={-0.015}
+        numberOfLines={fontScale > LARGE_TEXT ? 2 : 1}
+        style={{ flexShrink: 1 }}
+      >
         {firstName(row.name)}
+        {row.you ? (
+          <Text size={13} weight={500} color={colors.mut}>
+            {` · ${words.you}`}
+          </Text>
+        ) : null}
       </Text>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
-        <House size={15} color={colors.okText} />
-        <Text size={14} weight={500} color={colors.ink2} style={{ flexShrink: 1 }}>
-          {status.line}
-        </Text>
-      </View>
     </Touchable>
   );
 }
 
-/** Someone who is out. The settings show your own the same way, as your household sees it. */
+/** Someone who is out. The settings show your own the same way, with more room. */
 export function PersonRow({
   row,
   status,
@@ -261,10 +222,16 @@ export function PersonRow({
   const when = status.when ? (
     arriving && !large ? (
       <View style={{ alignItems: 'flex-end' }}>
-        <Text size={13} color={colors.mut}>
+        <Text size={13} lh={1.2} color={colors.mut}>
           {status.when.before}
         </Text>
-        <Text size={19} weight={700} tracking={-0.03} style={{ fontVariant: ['tabular-nums'] }}>
+        <Text
+          size={asOthers ? 19 : 18}
+          lh={1.15}
+          weight={700}
+          tracking={-0.03}
+          style={{ fontVariant: ['tabular-nums'] }}
+        >
           {status.when.time}
         </Text>
       </View>
@@ -275,11 +242,17 @@ export function PersonRow({
     )
   ) : null;
   return (
-    <RowBox outlined={arriving}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <SquareFace person={row} size={52} radius={10} dim={status.kind === 'unknown'} />
-        <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-          <Text size={17} weight={600} lh={1.2} tracking={-0.02} numberOfLines={large ? 2 : 1}>
+    <RowBox outlined={arriving} compact={!asOthers}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: asOthers ? 12 : 10 }}>
+        <SquareFace person={row} size={asOthers ? 52 : 40} radius={10} dim={status.kind === 'unknown'} />
+        <View style={{ flex: 1, minWidth: 0, gap: asOthers ? 3 : 1 }}>
+          <Text
+            size={asOthers ? 17 : 16}
+            weight={600}
+            lh={1.2}
+            tracking={-0.02}
+            numberOfLines={large ? 2 : 1}
+          >
             {firstName(row.name)}
             {row.you && !asOthers ? (
               <Text size={13} weight={500} color={colors.mut}>
@@ -294,6 +267,7 @@ export function PersonRow({
               {arriving ? null : <Glyph size={15} color={colors.mut} />}
               <Text
                 size={14}
+                lh={1.3}
                 weight={arriving ? 500 : 400}
                 color={arriving ? colors.ink2 : colors.mut}
                 numberOfLines={2}
@@ -316,7 +290,7 @@ export function PersonRow({
         {large ? null : when}
       </View>
       {progress === null ? null : (
-        <View style={{ marginTop: 9, marginHorizontal: 4 }}>
+        <View style={{ marginTop: asOthers ? 9 : 0, marginHorizontal: asOthers ? 4 : 2 }}>
           <Way row={row} progress={progress} on="sf2" />
         </View>
       )}
@@ -324,19 +298,28 @@ export function PersonRow({
   );
 }
 
-export function RowBox({ outlined = false, children }: { outlined?: boolean; children: ReactNode }) {
+export function RowBox({
+  outlined = false,
+  compact = false,
+  children,
+}: {
+  outlined?: boolean;
+  /** The card's own rows; the sheets have more room. */
+  compact?: boolean;
+  children: ReactNode;
+}) {
   const { colors } = useTheme();
   return (
     <View
       style={{
-        minHeight: 72,
+        minHeight: compact ? 56 : 72,
         justifyContent: 'center',
         borderRadius: 14,
         borderWidth: 1,
         borderColor: outlined ? tint(colors.brand, 0.55) : 'transparent',
         backgroundColor: colors.sf2,
-        paddingVertical: 8,
-        paddingLeft: 8,
+        paddingVertical: compact ? 7 : 8,
+        paddingLeft: compact ? 7 : 8,
         paddingRight: 12,
       }}
     >

@@ -13,7 +13,6 @@ export const PEOPLE_CARD_WORDS = treeCatalogs(
     left: 'Left {place}',
     atLine: '{what} at {time}',
     sinceLine: '{what} since {time}',
-    sinceOnly: 'Since {time}',
     /** Small, above or before a time on its own. */
     about: 'about',
     since: 'since',
@@ -59,7 +58,6 @@ export const PEOPLE_CARD_WORDS = treeCatalogs(
     left: 'Vertrokken van {place}',
     atLine: '{what} om {time}',
     sinceLine: '{what} sinds {time}',
-    sinceOnly: 'Sinds {time}',
     about: 'rond',
     since: 'sinds',
     at: 'om',
