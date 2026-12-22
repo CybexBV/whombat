@@ -429,10 +429,11 @@
   font-size: inherit;
 }
 
-/* Bands of tiles, one figure each (Rooms' Lights on · Open · Using now …). */
+/* Bands of tiles, one figure each (Rooms' Lights on · Open · Using now …): one row while each tile has 150px, else as
+   many columns as fit. The 2px keeps rounding from pushing a tile that fits onto the next row. */
 .tiles {
   display: grid;
-  grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(150px, (100% - 2px) / var(--n, 4))), 1fr));
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
@@ -459,6 +460,18 @@ a.tile:hover {
   display: flex;
   align-items: center;
   gap: 6px;
+  hyphens: auto;
+  overflow-wrap: anywhere;
+}
+
+/* A tile's line is on its right and under it, and the band clips the outer ones: right for any number of rows. */
+@container dash (min-width: 600.01px) {
+  .tile {
+    margin: 0 -1px -1px 0;
+    border-right: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+    border-left: 0;
+  }
 }
 
 .v {
@@ -474,6 +487,12 @@ a.tile:hover {
   color: var(--mut);
   font-size: 0.875rem;
   letter-spacing: 0;
+}
+
+/* A state in words (“Niet bereikbaar”) wraps inside its tile. */
+.tile .v {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .ts {
