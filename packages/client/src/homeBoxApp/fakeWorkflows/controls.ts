@@ -346,7 +346,7 @@ export function createControls(find: (id: string) => Person | undefined) {
     return state.items.flatMap((s) => {
       if (s.section !== GRANTED_SECTION[state.kind] || !('id' in s.item)) return [];
       const id = s.item.id;
-      const name = state.kind === 'water' && 'name' in s.item ? s.item.name : null;
+      const name = state.kind === 'water' && 'name' in s.item ? (s.item.name ?? null) : null;
       const want = {
         kind: state.kind,
         item: id,

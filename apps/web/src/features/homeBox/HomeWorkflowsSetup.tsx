@@ -198,7 +198,7 @@ export function HomeWorkflowsSetup({
     [setup.preview, setup.items, names, now, o],
   );
   const busy = setup.busy || !place.connected;
-  const sections = homeWorkflowSections(kind);
+  const sections = homeWorkflowSections(kind, { minor });
   const savedDigest = setup.saved?.digest ?? summary?.digest ?? null;
   const canStart =
     setup.reviewed !== null &&

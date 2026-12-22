@@ -30,6 +30,7 @@ import {
   homeWorkflowControlInput,
   homeWorkflowControlView,
   homeWorkflowFamilyControls,
+  homeWorkflowFormMinor,
   homeWorkflowGapView,
   homeWorkflowHeld,
   homeWorkflowHeldLine,
@@ -258,6 +259,7 @@ export function HomeWorkflows({
     box: place.box,
     kind,
     enabled: access.view === 'shown' && access.setup,
+    minor: homeWorkflowFormMinor(place.version),
   });
   // The family's configured items and what the person holds of each now; a member's item controls come only from it.
   const held = useMemo(

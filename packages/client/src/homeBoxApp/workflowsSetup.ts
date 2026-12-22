@@ -20,6 +20,8 @@ import {
   type ClimateSetupItem,
   ClimateSetupItem as ClimateSetupItemSchema,
   type ClimateSetupRemove,
+  HOME_CLIMATE_READY_MINOR,
+  HOME_WATER_READY_MINOR,
   UNITS,
   WATER_SETUP_LIMITS,
   WATER_ZONE_MEASURES,
@@ -40,19 +42,32 @@ export type HomeWorkflowSetupRemove = ClimateSetupRemove | WaterSetupRemove | Ch
 
 /** Sections that hold a list of items with ids; the rest hold one item each. */
 const LIST_SECTIONS: Readonly<Record<WorkflowKind, readonly string[]>> = {
-  climate: ['equipment', 'circuit', 'zone', 'interlock'],
+  climate: ['equipment', 'circuit', 'zone', 'interlock', 'group', 'schedule'],
   water: ['supply', 'zone', 'program', 'interlock'],
   charging: ['charger', 'supply', 'interlock'],
 };
-/** The single sections a draft may take out again: climate's ventilation, exercise and alerts; water's none. */
+/** The single sections a draft may take out again: climate's ventilation, exercise and alerts; water's season. */
 const REMOVABLE_SINGLES: Readonly<Record<WorkflowKind, readonly string[]>> = {
   climate: ['ventilation', 'exercise', 'alerts'],
-  water: [],
+  water: ['season'],
   charging: [],
 };
 
-export function homeWorkflowSections(kind: WorkflowKind): readonly HomeWorkflowSection[] {
-  return WORKFLOW_SECTIONS[kind];
+/** Sections younger than the setup itself: a Home box below their minor is never asked about one. */
+const SECTION_SINCE: Readonly<Partial<Record<WorkflowKind, Readonly<Record<string, number>>>>> = {
+  climate: { group: HOME_CLIMATE_READY_MINOR, schedule: HOME_CLIMATE_READY_MINOR },
+  water: { season: HOME_WATER_READY_MINOR },
+};
+
+/** A family's sections, at the minor agreed with the Home box (left out: the newest this app speaks). */
+export function homeWorkflowSections(
+  kind: WorkflowKind,
+  o: { readonly minor?: number } = {},
+): readonly HomeWorkflowSection[] {
+  const minor = o.minor ?? Number.POSITIVE_INFINITY;
+  return (WORKFLOW_SECTIONS[kind] as readonly HomeWorkflowSection[]).filter(
+    (s) => minor >= (SECTION_SINCE[kind]?.[s] ?? 0),
+  );
 }
 
 export function homeWorkflowSectionIsList(kind: WorkflowKind, section: string): boolean {
@@ -1231,6 +1246,8 @@ export function homeWorkflowPathPlace(
     supplies: 'supply',
     programs: 'program',
     chargers: 'charger',
+    groups: 'group',
+    schedules: 'schedule',
   };
   const section = plural[head] ?? (sections.includes(head) ? head : null);
   if (!section || !sections.includes(section)) return null;

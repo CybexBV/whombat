@@ -17,7 +17,6 @@ import {
   type HomeRoute,
   type PaymentRequestRow,
   WORKFLOW_KINDS,
-  WORKFLOW_SECTIONS,
   type WorkflowControlRefusal,
   type WorkflowGrantRow,
   type WorkflowIssue,
@@ -44,7 +43,12 @@ import type { HomeAppApi } from './api';
 import { homeAppQueryKey } from './reactBase';
 import { type HomeWorkflowsAccess, homeWorkflowsAccess, type WorkflowGrantRefusal } from './workflows';
 import { homeWorkflowRequest } from './workflowsControls';
-import type { HomeWorkflowSection, HomeWorkflowSetupItem, HomeWorkflowSetupRemove } from './workflowsSetup';
+import {
+  type HomeWorkflowSection,
+  type HomeWorkflowSetupItem,
+  type HomeWorkflowSetupRemove,
+  homeWorkflowSections,
+} from './workflowsSetup';
 
 /** How often a family's status is read again while it shows and the session is open: steps run every minute or so. */
 export const HOME_WORKFLOWS_READ_EVERY_MS = 30_000;
@@ -390,8 +394,6 @@ export interface HomeWorkflowSaved {
 type Items = Readonly<Record<string, readonly HomeWorkflowSetupItem[]>>;
 type SetupAsk = (input: WorkflowsSetupInput) => Promise<WorkflowsSetupOutput>;
 
-const sectionsOf = (kind: WorkflowKind) => WORKFLOW_SECTIONS[kind] as readonly HomeWorkflowSection[];
-
 /**
  * Every page of one section, at most `SECTION_PAGES_MAX`, with the draft version the pages named; read from the start
  * once more when the draft changed between pages. Anything but items comes back as Home said it.
@@ -433,10 +435,22 @@ async function readSectionPages(
  */
 export function useHomeWorkflowSetup(
   api: HomeAppApi | null,
-  o: { box: string; kind: WorkflowKind; enabled: boolean; now?: () => number },
+  o: {
+    box: string;
+    kind: WorkflowKind;
+    enabled: boolean;
+    /** The minor agreed with the Home box: a section it doesn't know is never asked for. */
+    minor?: number;
+    now?: () => number;
+  },
 ) {
   const qc = useQueryClient();
   const clock = o.now ?? Date.now;
+  const minor = o.minor;
+  const sectionsOf = useCallback(
+    (kind: WorkflowKind) => homeWorkflowSections(kind, minor === undefined ? {} : { minor }),
+    [minor],
+  );
   const [draft, setDraft] = useState<HomeWorkflowDraft | null>(null);
   const [items, setItems] = useState<Items>({});
   const [preview, setPreview] = useState<(WorkflowPreview & { box: string }) | null>(null);
@@ -574,7 +588,7 @@ export function useHomeWorkflowSetup(
         setPreview(null);
         return { status: 'idle' };
       }),
-    [run, readSections, o.kind],
+    [run, readSections, sectionsOf, o.kind],
   );
 
   const open = useCallback(
@@ -597,7 +611,7 @@ export function useHomeWorkflowSetup(
         if (got.draft > out.draft) setDraft((d) => (d ? { ...d, draft: got.draft } : d));
         return { status: 'done', step: 'opening' };
       }),
-    [run, ask, readSections, refused, o.kind],
+    [run, ask, readSections, sectionsOf, refused, o.kind],
   );
 
   /** After a put or remove: the draft's new version and counts, and the section read again as Home holds it. */
@@ -838,7 +852,7 @@ export function useHomeWorkflowSetup(
         setDraft((d) => (d ? { ...d, draft: got.draft } : d));
         return { status: 'idle' };
       }),
-    [run, readSections, o.kind],
+    [run, readSections, sectionsOf, o.kind],
   );
 
   return {

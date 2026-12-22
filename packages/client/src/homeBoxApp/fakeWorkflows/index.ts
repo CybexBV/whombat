@@ -167,6 +167,12 @@ function status(
     history,
     chargers,
     supplies,
+    circuits: [],
+    comfort: [],
+    owners: [],
+    compare: [],
+    garden: [],
+    plan: [],
   }[key];
   const result = page(rows, after, WORKFLOW_STATUS_PAGE_MAX);
   return { part, kind, revision, checked, [key]: result.rows, next: result.next };
