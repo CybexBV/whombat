@@ -1117,6 +1117,24 @@ stays in the form as it was: a missing button or room must be chosen again befor
 unchanged. The made-up homes have buttons with their `buttons` option (`homeBox/fakeButtons.ts`; in fixture mode
 `whombat:fixture-home-buttons` = `on`).
 
+From Home API 2.55 gates, garage doors and locks are devices of their own ([HOM-326](../decisions/home.md)): a room's
+first card, a dashboard section (`access`), a page with its drawing and what happened, and on Home a card only while one
+was left open or is in trouble. All of them read `access` once (`homeBoxApp/accessReact.ts`, `useHomeDoors`), every 20
+seconds and every 2 while something moves, and again on `changed` with `access` or a live value of a door.
+`accessCache.ts` keeps how old each answer is: after 30 seconds it offers no opening, after 90 the door is Unknown.
+A press goes through `access.act` once. `confirm` opens a sheet that belongs to that press, door, state and session and
+closes unsent when any of them changes or its time is up; a lost answer is said and never sent again. What a card says
+and which buttons it has is `accessView.ts`, the drawing `accessScene.ts`. Web `features/homeAccess/`, phone
+`screens/homeBox/access/`, words `i18n/messages/homeAccess.ts`. The owner's part is Settings → Security → **Doors and
+gates** and the same sheets on the door's page: the form (`accessSetup.ts`), the guided test (`access.setup.test`, one step
+at a time, cancelled when its sheet closes) and who may open it (`accessRights.ts`), with hooks in `accessSetupReact.ts`.
+While `drives` says that this version of Home doesn't move a kind, the page, the form and the test say so and the test
+offers no press. An automation's `access` step and the window an opening needs are `homeBox/accessRules.ts`; the owner
+allows it on the automation's page (`AccessAllowCards`), for the digest of the review they can read there. A device that
+is only a part of one (`partOf`) leaves the room's cards and its page leads to the door. The made-up ones are
+`homeBox/fakeAccess.ts` (the `access` option; in fixture mode `whombat:fixture-home-access` = `closed`, `openLong hold`,
+`noRight away`, `rehearsal`). A Whombat's own screens don't show them: its `homebox:` widgets are stand-ins since HOM-155.
+
 From 2.35 Home has **Players and screens** under Around the house, an automation's page a **Players and screens**
 review for owners and admins, and the editors a **Use a player or screen** step (`media`, `media.act`, `media.review`,
 `media.grant`, `media.revoke`; web `PlannerMedia.tsx`, `HomeMediaGrant.tsx` and `HomeRuleEditorMedia.tsx`, phone

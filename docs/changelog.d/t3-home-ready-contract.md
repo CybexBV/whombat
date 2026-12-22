@@ -5,3 +5,5 @@
   Pick addresses by name from your ETS project, or use the device and Home shows its address.
 - [Home] Connect cameras, speakers, receivers, projectors, an MQTT broker and ESPHome devices yourself, set up the weather
   and your solar panels, and let a calendar or another device start a routine.
+- [Home] Add your gate, garage door or lock. See whether it's closed, choose who may open it, and get a message when it
+  stays open. Home says so where it doesn't move one yet.

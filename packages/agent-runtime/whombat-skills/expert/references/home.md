@@ -189,6 +189,14 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   within five minutes. Confirmation sends no command. A stored or revoked approval needs support to change it.
 - A Victron car charger must be in Manual mode for Home to change the current. Home blocks commands when
   it cannot check the status, or when the charger reports welded contacts or an earth fault.
+- From Home API 2.55 a gate, garage door or lock is set up by the owner in Settings → Security → **Doors and gates**: what
+  it is, what moves it, the contacts that tell where it is, then a guided test standing at it and **Who may open it**, per
+  person at home or from anywhere, for good or for some days. Its card in the room, on a dashboard or on its own page has
+  Open, Close, Stop, Lock or Unlock. Opening asks first, or is held where the owner chose that for at home. Home says
+  Closed or Locked only when a contact, the motor or the lock tells it; without one it says Unknown. When Home lost contact
+  during a press, look at the door before pressing again. An automation may close or lock one, and open only a gate, at a
+  fixed time the owner allowed on that automation's page. The assistant never opens, closes or locks one. While the page
+  says that this version of Home doesn't move them yet, everything is a rehearsal and nothing is sent.
 - From Home API 2.52 a dashboard's car charger is one card: a drawing of the car, what it is doing, three facts and
   the choices Off, Sun, Cheapest and Now. Only the choices this home can carry out show; Sun needs solar readings and
   Cheapest needs prices. Tap the card for **This charge**, **Plan** (the kWh to add, the time it must be ready, the
