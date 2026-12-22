@@ -1198,13 +1198,16 @@ function Climate({
         }
       />
       {c.dial?.draft ? (
-        <TemperatureChoice
-          key={c.dial.draft.target.value}
-          draft={c.dial.draft}
-          w={homeBoxWords(ctx.o.locale).room}
-          disabled={ctx.still}
-          onSet={(target, value) => ctx.act(`${sectionKey}:set`, { kind: 'control', target, value })}
-        />
+        // The card's own padding: the button lines up with the rows above it.
+        <View testID="dash-set-temperature" style={{ paddingHorizontal: 16, paddingBottom: 16 }}>
+          <TemperatureChoice
+            key={c.dial.draft.target.value}
+            draft={c.dial.draft}
+            w={homeBoxWords(ctx.o.locale).room}
+            disabled={ctx.still}
+            onSet={(target, value) => ctx.act(`${sectionKey}:set`, { kind: 'control', target, value })}
+          />
+        </View>
       ) : null}
       {c.modes && c.mode ? (
         <DevRow

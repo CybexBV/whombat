@@ -926,13 +926,15 @@ function Climate({
         }
       />
       {c.dial?.draft ? (
-        <TemperatureChoice
-          key={c.dial.draft.target.value}
-          draft={c.dial.draft}
-          w={homeBoxWords(ctx.o.locale).room}
-          disabled={ctx.canSwitch === false}
-          onSet={(target, value) => ctx.act(`${sectionKey}:set`, { kind: 'control', target, value })}
-        />
+        <div className={s.pad} data-dash-set-temperature="">
+          <TemperatureChoice
+            key={c.dial.draft.target.value}
+            draft={c.dial.draft}
+            w={homeBoxWords(ctx.o.locale).room}
+            disabled={ctx.canSwitch === false}
+            onSet={(target, value) => ctx.act(`${sectionKey}:set`, { kind: 'control', target, value })}
+          />
+        </div>
       ) : null}
       {c.modes && c.mode ? (
         <DevRow
