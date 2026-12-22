@@ -82,6 +82,7 @@ export {
 export type { HomeBoxEntry, OwnHomeBox } from '../homeBox/v2/boxes';
 export { DASH_MEDIA_WORDS, type DashMediaWords, dashMediaWords } from '../i18n/messages/dashMedia';
 export { peopleMobileWords } from '../i18n/messages/peopleMobile';
+export * from './accessKinds';
 export * from './agentChoice';
 export * from './agentDiscovery';
 export * from './agentLink';

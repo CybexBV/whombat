@@ -564,6 +564,8 @@ function Section({ section, ctx }: { section: DashSectionView; ctx: DashCtx }) {
       return <EnergySection title={section.title} ctx={ctx} />;
     case 'charger':
       return <ChargerSection title={section.title} ctx={ctx} />;
+    case 'access':
+      return null;
     case 'note':
       return (
         <HomeCard>

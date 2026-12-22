@@ -371,6 +371,9 @@ export const HOME_BOX_WORDS = treeCatalogs(
       charger: { one: 'car charger', other: 'car chargers' },
       interface: { one: 'interface', other: 'interfaces' },
       valve: { one: 'heating valve', other: 'heating valves' },
+      gate: { one: 'gate', other: 'gates' },
+      garage: { one: 'garage door', other: 'garage doors' },
+      lock: { one: 'lock', other: 'locks' },
     },
     box: {
       reads: 'What it reads',
@@ -529,6 +532,9 @@ export const HOME_BOX_WORDS = treeCatalogs(
       charger: 'Car charger',
       interface: 'Interface',
       valve: 'Heating valve',
+      gate: 'Gate',
+      garage: 'Garage door',
+      lock: 'Lock',
     },
     roomGroups: {
       lights: 'Lights',
@@ -962,6 +968,9 @@ export const HOME_BOX_WORDS = treeCatalogs(
       charger: { one: 'laadpaal', other: 'laadpalen' },
       interface: { one: 'interface', other: 'interfaces' },
       valve: { one: 'verwarmingsklep', other: 'verwarmingskleppen' },
+      gate: { one: 'poort', other: 'poorten' },
+      garage: { one: 'garagedeur', other: 'garagedeuren' },
+      lock: { one: 'slot', other: 'sloten' },
     },
     box: {
       reads: 'Wat het leest',
@@ -1122,6 +1131,9 @@ export const HOME_BOX_WORDS = treeCatalogs(
       charger: 'Laadpaal',
       interface: 'Interface',
       valve: 'Verwarmingsklep',
+      gate: 'Poort',
+      garage: 'Garagedeur',
+      lock: 'Slot',
     },
     roomGroups: {
       lights: 'Lampen',

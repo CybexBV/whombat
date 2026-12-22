@@ -16,11 +16,14 @@ import {
   CircleDot,
   DoorClosed,
   Fan,
+  Fence,
   Gauge,
   Lightbulb,
+  Lock,
   type LucideIcon,
   Plug,
   Thermometer,
+  Warehouse,
   Zap,
 } from '../../ui/icons';
 
@@ -39,6 +42,12 @@ function fallbackIcon(kind?: DeviceKind | null, maker?: Maker | null): LucideIco
       return Gauge;
     case 'contact':
       return DoorClosed;
+    case 'gate':
+      return Fence;
+    case 'garage':
+      return Warehouse;
+    case 'lock':
+      return Lock;
     case 'button':
       return CircleDot;
     case 'energy':

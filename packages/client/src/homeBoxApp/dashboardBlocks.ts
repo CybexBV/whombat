@@ -11,6 +11,7 @@ const CARD_KINDS: ReadonlySet<DashSectionView['kind'] | DashRoomPreviewSection['
   'blinds',
   'climate',
   'switches',
+  'access',
   'note',
   'widget',
 ]);

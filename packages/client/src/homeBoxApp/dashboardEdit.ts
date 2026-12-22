@@ -36,6 +36,7 @@ import {
   deviceOfValue,
   type HomeApiVersion,
 } from '@whombat/home-api/v2';
+import { homeAccessSpoken, isAccessKind } from './accessKinds';
 import {
   DASH_LAYOUT_KINDS,
   DASH_WIDGET_KINDS,
@@ -73,6 +74,8 @@ export interface DashDraft {
   widgets: boolean;
   /** The Home box keeps the 2.39 kinds (`DASH_LAYOUT_KINDS`), widths and the 2.39 Show when choices. */
   layout: boolean;
+  /** The Home box keeps the section for gates, garage doors and locks (from Home API 2.55). */
+  access: boolean;
 }
 
 /** The Home API version a draft is for, as far as it changes what a dashboard may hold. */
@@ -161,6 +164,7 @@ export const DASH_KINDS: readonly DashboardSectionKind[] = [
   'scenes',
   'blinds',
   'climate',
+  'access',
   'switches',
   'energy',
   'charger',
@@ -169,9 +173,14 @@ export const DASH_KINDS: readonly DashboardSectionKind[] = [
 ];
 
 /** The kinds a draft's Home box keeps, in the library's order. */
-export function dashKindsFor(draft: Pick<DashDraft, 'widgets' | 'layout'>): readonly DashboardSectionKind[] {
+export function dashKindsFor(
+  draft: Pick<DashDraft, 'widgets' | 'layout' | 'access'>,
+): readonly DashboardSectionKind[] {
   return DASH_KINDS.filter(
-    (k) => (draft.widgets || !dashIsWidgetKind(k)) && (draft.layout || !dashIsLayoutKind(k)),
+    (k) =>
+      (draft.widgets || !dashIsWidgetKind(k)) &&
+      (draft.layout || !dashIsLayoutKind(k)) &&
+      (draft.access || k !== 'access'),
   );
 }
 
@@ -184,6 +193,7 @@ export const DASH_KIND_MAX: Partial<Record<DashboardSectionKind, number>> = {
   lights: DASHBOARD_PAGE_LIGHTS_MAX,
   scenes: 12,
   blinds: 24,
+  access: 12,
   switches: 32,
   open_now: 24,
   compare: 4,
@@ -220,6 +230,7 @@ export function dashPickKind(kind: DashboardSectionKind): DashPickKind {
     case 'lights':
     case 'blinds':
     case 'climate':
+    case 'access':
     case 'switches':
     case 'open_now':
     case 'compare':
@@ -284,6 +295,7 @@ export function dashDraftOf(view: DashboardView, page = 0, api: DraftApi = null)
     allOff: homeDashboardLightsSpoken(api),
     widgets: homeDashboardWidgetsSpoken(api),
     layout: homeDashboardLayoutSpoken(api),
+    access: homeAccessSpoken(api),
   };
 }
 
@@ -317,6 +329,7 @@ export function dashDraftNew(
     allOff: homeDashboardLightsSpoken(api),
     widgets: homeDashboardWidgetsSpoken(api),
     layout: homeDashboardLayoutSpoken(api),
+    access: homeAccessSpoken(api),
   };
 }
 
@@ -348,6 +361,7 @@ export function dashDraftValid(draft: DashDraft, units: Record<string, string> =
           (s.kind !== 'lights' || s.lights.length <= draft.lightsMax) &&
           (draft.widgets || !needsWidgets(s)) &&
           (draft.layout || !needsLayout(s)) &&
+          (draft.access || s.kind !== 'access') &&
           (s.kind !== 'gauge' || (Number.isFinite(s.min) && Number.isFinite(s.max) && s.min < s.max)) &&
           (s.kind !== 'compare' || new Set(s.values.flatMap((v) => units[v] ?? [])).size <= 1),
       ),
@@ -431,6 +445,8 @@ export function dashItems(
         .map((v) => ({ key: v, name: n(v) }));
     case 'switches':
       return s.items.map((it) => ({ key: it.value, name: it.label ?? n(it.value) }));
+    case 'access':
+      return (s.devices ?? []).map((d) => ({ key: d, name: n(d) }));
     case 'open_now':
       return s.contacts.map((v) => ({ key: v, name: n(v) }));
     case 'compare':
@@ -496,6 +512,9 @@ function withoutItem(s: DashboardSection, index: number): DashboardSection | nul
       return s.blinds.length > 1 ? { ...s, blinds: drop(s.blinds) } : null;
     case 'switches':
       return s.items.length > 1 ? { ...s, items: drop(s.items) } : null;
+    // The last one picked taken out leaves the section: naming none would show them all.
+    case 'access':
+      return (s.devices?.length ?? 0) > 1 ? { ...s, devices: drop(s.devices ?? []) } : null;
     case 'climate': {
       const keys = (['temperature', 'setpoint', 'humidity', 'floor', 'mode'] as const).filter((k) => s[k]);
       const key = keys[index];
@@ -565,6 +584,8 @@ function itemsMoved(s: DashboardSection, index: number, by: -1 | 1): DashboardSe
       return { ...s, blinds: moved(s.blinds, index, by) };
     case 'switches':
       return { ...s, items: moved(s.items, index, by) };
+    case 'access':
+      return s.devices ? { ...s, devices: moved(s.devices, index, by) } : s;
     case 'open_now':
       return { ...s, contacts: moved(s.contacts, index, by) };
     case 'compare':
@@ -871,9 +892,10 @@ export function dashEdit(draft: DashDraft, e: DashEdit): DashDraft {
  * `lights` section's lights up to its most, and below 2.38 none of its widgets and no Show when.
  */
 function forBox(
-  draft: Pick<DashDraft, 'allOff' | 'lightsMax' | 'widgets' | 'layout'>,
+  draft: Pick<DashDraft, 'allOff' | 'lightsMax' | 'widgets' | 'layout' | 'access'>,
   s: DashboardSection,
 ): DashboardSection | null {
+  if (!draft.access && s.kind === 'access') return null;
   if (!draft.widgets && dashIsWidgetKind(s.kind)) return null;
   if (!draft.layout) {
     if (dashIsLayoutKind(s.kind)) return null;
@@ -948,6 +970,9 @@ function itemsAdded(
       return { ...s, blinds: join(s.blinds, (from as typeof s).blinds, (v) => v, max) };
     case 'switches':
       return { ...s, items: join(s.items, (from as typeof s).items, (r) => r.value, max) };
+    // Which ones it shows, or all of them again.
+    case 'access':
+      return kept(s, from);
     case 'climate':
       return { ...(from as typeof s), ...(s.title ? { title: s.title } : {}) };
     case 'open_now':
@@ -1009,6 +1034,7 @@ function kept(s: DashboardSection, from: DashboardSection): DashboardSection {
  */
 export function dashPickReplaces(kind: DashboardSectionKind): boolean {
   return (
+    kind === 'access' ||
     kind === 'compare' ||
     kind === 'air' ||
     kind === 'colour_light' ||
@@ -1119,6 +1145,9 @@ export function dashPickFits(kind: DashboardSectionKind, v: DashPickValue): bool
       return number && r.unit === '°C';
     case 'switches':
       return r?.kind === 'on' || r?.kind === 'open' || r?.kind === 'state' || r?.kind === 'presence';
+    // One row for each gate, garage door or lock: the value that tells its state.
+    case 'access':
+      return isAccessKind(v.deviceKind) && wordOf(v) === 'state';
     // Contacts that say open or closed themselves; a gate's command can't say whether it closed.
     case 'open_now':
       return !v.writable && (r?.kind === 'open' || (r === null && v.deviceKind === 'contact'));
@@ -1239,6 +1268,14 @@ export function dashSectionOf(
     }
     case 'switches':
       return ids.length > 0 ? { section: { kind, items: ids.map((value) => ({ value })) }, names } : null;
+    case 'access': {
+      // None picked: all of them, also the ones added later.
+      for (const v of values) names[v.device] = v.deviceName;
+      return {
+        section: values.length > 0 ? { kind, devices: values.map((v) => v.device) } : { kind },
+        names,
+      };
+    }
     case 'climate': {
       const t = values[0];
       if (!t) return null;

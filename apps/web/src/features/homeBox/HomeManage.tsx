@@ -4,9 +4,20 @@
  * page so fresh homes work cleanly without Home Assistant.
  */
 import { Link, useNavigate } from '@tanstack/react-router';
-import { type DeviceKind, formatHomeKind, homeBoxErrorText } from '@whombat/client/home-box';
+import {
+  type DeviceKind,
+  formatHomeKind,
+  homeBoxErrorText,
+  type PlainDeviceKind,
+} from '@whombat/client/home-box';
 import { useHomeOverview } from '@whombat/client/home-box/react';
-import { homeDiscoverySpoken, homeDiscoveryWords, homePowers } from '@whombat/client/home-box-app';
+import {
+  homeDiscoverySpoken,
+  homeDiscoveryWords,
+  homePowers,
+  isAccessKind,
+  plainDeviceKind,
+} from '@whombat/client/home-box-app';
 import {
   useHomeDeviceChanges,
   useHomeFloorChanges,
@@ -26,7 +37,7 @@ import { type HomeBoxHere, useHomeApi, useHomeBase, useHomeBoxHere } from '../ho
 import hb from './HomeBox.module.css';
 import ds from './HomeDiscovery.module.css';
 
-const EDITABLE_KINDS: readonly DeviceKind[] = [
+const EDITABLE_KINDS: readonly PlainDeviceKind[] = [
   'light',
   'power',
   'blind',
@@ -419,7 +430,10 @@ export function DeviceManageCard({
     `${deviceId}:${initialName}:${initialKind}:${initialRoom ?? ''}`,
   );
   const [name, setName] = useState(initialName);
-  const [kind, setKind] = useState<DeviceKind>(initialKind);
+  // A gate, garage door or lock is made and named by its own setup (Settings → Security), never from here.
+  const own = isAccessKind(initialKind);
+  const plain = plainDeviceKind(initialKind, 'contact');
+  const [kind, setKind] = useState<PlainDeviceKind>(plain);
   const [room, setRoom] = useState(initialRoom ?? '');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
@@ -428,13 +442,13 @@ export function DeviceManageCard({
   if (syncedKey !== nextSyncKey) {
     setSyncedKey(nextSyncKey);
     setName(initialName);
-    setKind(initialKind);
+    setKind(plain);
     setRoom(initialRoom ?? '');
     setConfirmDelete(false);
     setErrorText(null);
   }
 
-  if (!canSetUp || !spoken) return null;
+  if (!canSetUp || !spoken || own) return null;
 
   const rooms = (overview.data?.floors ?? []).flatMap((f) =>
     f.rooms.map((r) => ({ id: r.id, name: r.name })),
@@ -487,7 +501,7 @@ export function DeviceManageCard({
             <select
               className={ds.select}
               value={kind}
-              onChange={(e) => setKind(e.target.value as DeviceKind)}
+              onChange={(e) => setKind(e.target.value as PlainDeviceKind)}
             >
               {EDITABLE_KINDS.map((k) => (
                 <option key={k} value={k}>

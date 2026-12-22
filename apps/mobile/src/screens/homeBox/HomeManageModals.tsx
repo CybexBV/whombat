@@ -2,8 +2,18 @@
  * Direct home management controls on mobile (Home API 2.6, HOM-146): home place (name, time zone, solar location)
  * card in Settings, empty-home onboarding & floor/room creation on Rooms, and device edit/delete on a Device screen.
  */
-import { type DeviceKind, formatHomeKind, homeBoxErrorText } from '@whombat/client/home-box';
-import { homeDiscoverySpoken, homeDiscoveryWords } from '@whombat/client/home-box-app';
+import {
+  type DeviceKind,
+  formatHomeKind,
+  homeBoxErrorText,
+  type PlainDeviceKind,
+} from '@whombat/client/home-box';
+import {
+  homeDiscoverySpoken,
+  homeDiscoveryWords,
+  isAccessKind,
+  plainDeviceKind,
+} from '@whombat/client/home-box-app';
 import {
   useHomeDeviceChanges,
   useHomeFloorChanges,
@@ -26,7 +36,7 @@ import { switchColors } from '../../ui/switchColors';
 import { Touchable } from '../../ui/Touchable';
 import { HomeCard, HomeSmallButton } from './parts';
 
-const EDITABLE_KINDS: readonly DeviceKind[] = [
+const EDITABLE_KINDS: readonly PlainDeviceKind[] = [
   'light',
   'power',
   'blind',
@@ -390,7 +400,10 @@ export function DeviceManageCard({
     `${deviceId}:${initialName}:${initialKind}:${initialRoom ?? ''}`,
   );
   const [name, setName] = useState(initialName);
-  const [kind, setKind] = useState<DeviceKind>(initialKind);
+  // A gate, garage door or lock is made and named by its own setup (Settings → Security), never from here.
+  const own = isAccessKind(initialKind);
+  const plain = plainDeviceKind(initialKind, 'contact');
+  const [kind, setKind] = useState<PlainDeviceKind>(plain);
   const [room, setRoom] = useState(initialRoom ?? '');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
@@ -399,13 +412,13 @@ export function DeviceManageCard({
   if (syncedKey !== nextSyncKey) {
     setSyncedKey(nextSyncKey);
     setName(initialName);
-    setKind(initialKind);
+    setKind(plain);
     setRoom(initialRoom ?? '');
     setConfirmDelete(false);
     setErrorText(null);
   }
 
-  if (!here.powers.setUp || !spoken) return null;
+  if (!here.powers.setUp || !spoken || own) return null;
 
   return (
     <HomeCard>
