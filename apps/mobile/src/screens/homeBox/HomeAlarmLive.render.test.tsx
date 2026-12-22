@@ -24,6 +24,7 @@ import { memoryStore, STORAGE_KEYS } from '../../lib/kv';
 import { renderOnPhone } from '../../test/render';
 import { ThemeProvider } from '../../theme/theme';
 import { HomeAlarm } from './HomeAlarm';
+import { AlarmRuleWaits } from './HomeRuleEditorAlarm';
 
 vi.mock('../../ui/haptics', () => ({ haptic: vi.fn() }));
 vi.mock('../../ui/BrandMark', () => ({ BrandMark: () => null }));
@@ -56,9 +57,16 @@ type Demo = ReturnType<typeof createDemoAlarm>;
 
 async function draw(
   part: (place: HomeAlarmPlace) => ReactNode,
-  setup: { shared?: boolean; minor?: number; start?: (demo: Demo) => void; theme?: 'light' | 'dark' } = {},
+  setup: {
+    shared?: boolean;
+    role?: 'owner';
+    minor?: number;
+    start?: (demo: Demo) => void;
+    theme?: 'light' | 'dark';
+  } = {},
 ) {
-  const [person, role]: [string, HomeRole] = setup.shared ? [MEMBER, 'member'] : [OWNER, 'owner'];
+  const [person, role]: [string, HomeRole] =
+    setup.shared && setup.role !== 'owner' ? [MEMBER, 'member'] : [OWNER, 'owner'];
   const demo = createDemoAlarm(
     () => Date.now(),
     () => true,
@@ -167,6 +175,15 @@ describe('a live alarm on the phone', () => {
   });
 });
 
+describe('a live alarm that changed since it was checked', () => {
+  it('says so to its owner', async () => {
+    const page = await draw(card, {
+      start: (d) => d.forScreens({ partition: 'house', phase: 'armed', reopened: ['alert_test'] }),
+    });
+    expect(page.text()).toContain(W.steps.drifted);
+  });
+});
+
 describe('panic on the phone', () => {
   it('is on a live alarm, and a tap alone raises none', async () => {
     const page = await draw(card, { start: (d) => d.forScreens({ partition: 'house', phase: 'armed' }) });
@@ -184,6 +201,50 @@ describe('a rehearsal on the phone', () => {
     expect(page.button(fillWords(W.panic.title, { name: 'House' }))).toBeUndefined();
     expect(page.text()).toContain(W.shut);
     expect(page.text()).not.toContain(W.steps.title);
+  });
+
+  it('is called one in every phase, also where it counts down, and is ended rather than turned off', async () => {
+    const R = W.rehearse;
+    for (const phase of ['exit', 'armed', 'entry', 'triggered'] as const) {
+      const page = await draw(card, {
+        start: (d) => d.forScreens({ partition: 'house', phase, seconds: 26, rehearsal: true }),
+      });
+      expect(page.text()).toContain(R.phases[phase]);
+      expect(page.text()).not.toContain(W.proof.go);
+      expect(page.button(`${R.act.disarm} · House`)).toBeDefined();
+      expect(page.button(`${R.act.arm} · Shed`)).toBeDefined();
+      await page.screen.unmount();
+    }
+  });
+
+  it('takes the code first for an incident on a shared tablet', async () => {
+    const page = await draw(card, { shared: true, role: 'owner' });
+    await page.press(`${OLD.act.acknowledge} · House`);
+    expect(page.calls).not.toContain('alarm.acknowledge');
+    await page.press('Femke');
+    await act(async () => page.screen.all('TextInput')[0]?.props.onChangeText('482913'));
+    await page.press(OLD.act.acknowledge);
+    expect(page.calls).toContain('alarm.acknowledge');
+    expect(page.text()).toContain(fillWords(OLD.done.acknowledge, { name: 'House' }));
+  });
+
+  it('holds back a routine that starts from the alarm, and says so on its page', async () => {
+    const body = {
+      kind: 'steps',
+      when: [{ on: 'alarm', partition: 'house', to: 'armed' }],
+      onlyIf: [],
+      do: [],
+      until: null,
+    } as never;
+    const waits = (place: HomeAlarmPlace) => (
+      <AlarmRuleWaits app={place.app} minor={place.version?.minor ?? 0} body={body} locale="en" />
+    );
+    const rehearsing = await draw(waits);
+    expect(rehearsing.text()).toContain(W.rule.waits);
+    const live = await draw(waits, { start: (d) => d.forScreens({ partition: 'house', phase: 'armed' }) });
+    expect(live.text()).not.toContain(W.rule.waits);
+    const older = await draw(waits, { minor: 58 });
+    expect(older.calls).toEqual([]);
   });
 
   it('walks the steps, saying on each that it doesn’t protect, and stops at the release', async () => {

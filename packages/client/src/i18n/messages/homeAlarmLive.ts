@@ -39,6 +39,7 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
         fault: 'In fault',
       },
       act: { arm: 'Start the rehearsal', disarm: 'End the rehearsal' },
+      countdown: { exit: 'It starts in {seconds} s', entry: 'End it within {seconds} s' },
       done: { arm: '{name}: the rehearsal started.', disarm: '{name}: the rehearsal ended.' },
       logs: {
         armed: 'Rehearsal started: {name}',
@@ -477,6 +478,7 @@ export const HOME_ALARM_LIVE_WORDS = treeCatalogs(
         fault: 'In storing',
       },
       act: { arm: 'Start de oefening', disarm: 'Stop de oefening' },
+      countdown: { exit: 'Hij begint over {seconds} s', entry: 'Stop hem binnen {seconds} s' },
       done: { arm: '{name}: de oefening is begonnen.', disarm: '{name}: de oefening is gestopt.' },
       logs: {
         armed: 'Oefening begonnen: {name}',

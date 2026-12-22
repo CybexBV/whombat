@@ -115,6 +115,7 @@ export function AlarmNow({
 }) {
   const w = homeAlarmLiveWords(o.locale);
   const live = status.operation === 'live';
+  const off = homeAlarmPadText('disarm', live, o);
   const row = status.partitions.find((x) => x.id === p.id);
   const seconds = row ? homeAlarmSecondsLeft(row, status.checked, readAt, now) : null;
   useTone(seconds, live);
@@ -144,10 +145,10 @@ export function AlarmNow({
         {going && !live ? <p className={c.line}>{p.detail}</p> : null}
         {seconds !== null && (p.phase === 'exit' || p.phase === 'entry') ? (
           <p className={c.line} aria-hidden="true">
-            {homeAlarmCountdownText(p.phase, seconds, o)}
+            {homeAlarmCountdownText(p.phase, seconds, live, o)}
           </p>
         ) : null}
-        {live ? null : <p className={c.line}>{homeAlarmWords(o.locale).arm.rehearsal}</p>}
+        {live ? null : <p className={c.line}>{w.rehearse.note}</p>}
       </div>
       {seconds !== null ? (
         <span className={c.seconds} aria-hidden="true">
@@ -156,7 +157,7 @@ export function AlarmNow({
       ) : null}
       {can ? (
         <button type="button" className={c.big} disabled={busy} onClick={onDisarm}>
-          {w.proof.go}
+          {off}
         </button>
       ) : null}
     </section>

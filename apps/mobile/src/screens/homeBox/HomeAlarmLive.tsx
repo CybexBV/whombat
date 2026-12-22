@@ -87,6 +87,7 @@ export function AlarmNow({
   const theme = useTheme();
   const w = homeAlarmLiveWords(o.locale);
   const live = status.operation === 'live';
+  const off = homeAlarmPadText('disarm', live, o);
   const row = status.partitions.find((x) => x.id === p.id);
   const seconds = row ? homeAlarmSecondsLeft(row, status.checked, readAt, now) : null;
   // Each second is felt while a live alarm counts down on this page.
@@ -130,10 +131,10 @@ export function AlarmNow({
             </Text>
           ) : null}
           {p.alarm ? line(p.alarm.text) : going ? line(p.detail) : null}
-          {live ? null : line(homeAlarmWords(o.locale).arm.rehearsal)}
+          {live ? null : line(w.rehearse.note)}
         </View>
         {seconds !== null && (p.phase === 'exit' || p.phase === 'entry') ? (
-          <View accessible accessibilityLabel={homeAlarmCountdownText(p.phase, seconds, o)}>
+          <View accessible accessibilityLabel={homeAlarmCountdownText(p.phase, seconds, live, o)}>
             <Text size={46} weight={700} lh={1} color={ink}>
               {String(seconds)}
             </Text>
@@ -143,7 +144,7 @@ export function AlarmNow({
       {can ? (
         <Touchable
           accessibilityRole="button"
-          accessibilityLabel={`${w.proof.go} · ${p.name}`}
+          accessibilityLabel={`${off} · ${p.name}`}
           accessibilityState={{ disabled: busy, busy }}
           disabled={busy}
           onPress={onDisarm}
@@ -161,7 +162,7 @@ export function AlarmNow({
           }}
         >
           <Text size={17} weight={700} color={bad ? theme.colors.ink : theme.colors.btnfg}>
-            {w.proof.go}
+            {off}
           </Text>
         </Touchable>
       ) : null}

@@ -529,7 +529,7 @@ function SetupParts({
             }
           />
           <ul className={`${a.list} ${a.under}`}>
-            {p.delays.map((t) => (
+            {[...p.delays, ...p.settings.filter((t) => t === ws.partitionMore.guardsOn)].map((t) => (
               <li key={t} className={a.note}>
                 {t}
               </li>

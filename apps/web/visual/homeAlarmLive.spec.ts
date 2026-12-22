@@ -9,11 +9,12 @@ import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Page } from '@playwright/test';
 import { fillWords, homeAlarmLiveWords, homeAlarmWords } from '@whombat/client/home-box-app';
-import { expect, OUT, settle, THEMES, type Theme, test } from './support/harness';
+import { expect, OUT, openApp, settle, THEMES, type Theme, test } from './support/harness';
 import { expectClean, inspect } from './support/inspect';
 
 const SHOTS = resolve(OUT, 'home-alarm-live');
 mkdirSync(SHOTS, { recursive: true });
+const HOME = '12D3KooWQ9bS5mVd4yTtKX3hZJvnU6b1mRk8pEwzFq2cN7oAxGhL';
 const LANGS = ['en', 'nl'] as const;
 const WIDTHS = [390, 1440] as const;
 const ROOT = '[data-home-alarm-live]';
@@ -77,6 +78,124 @@ for (const theme of THEMES)
         await expect(page.locator('[data-household-notice="alarm-enable-shut"]')).toBeVisible();
       });
     }
+
+test('a rehearsal is called one in every phase, and never on', async ({ page }) => {
+  for (const [lang, theme, width] of [
+    ['nl', 'light', 390],
+    ['nl', 'dark', 390],
+    ['en', 'light', 1440],
+    ['en', 'dark', 390],
+  ] as const)
+    for (const phase of ['exit', 'armed', 'entry', 'triggered'] as const) {
+      const w = homeAlarmLiveWords(lang);
+      const name = `rehearsal-${phase}-${width}-${theme}-${lang}`;
+      await open(page, `rehearsal-${phase}`, theme, lang, width);
+      await expect(page.locator(CARD)).toContainText(w.rehearse.phases[phase]);
+      await expect(page.locator(CARD)).not.toContainText(`${w.phases.armed} ·`);
+      // The block that counts down speaks of the rehearsal too.
+      await expect(page.locator(CARD)).not.toContainText(w.proof.go);
+      await expect(
+        page
+          .locator(CARD)
+          .getByRole('button', { name: new RegExp(`^${w.rehearse.act.disarm}`) })
+          .first(),
+      ).toBeVisible();
+      expectClean(await inspect(page, CARD, width < 720), name);
+      await shot(page, name);
+    }
+});
+
+test('a rehearsal is started in its own words', async ({ page }) => {
+  const w = homeAlarmLiveWords('nl').rehearse;
+  await open(page, 'rehearsal', 'light', 'nl', 390);
+  await page
+    .locator(CARD)
+    .getByRole('button', { name: `${w.act.arm} · Shed`, exact: true })
+    .click();
+  const arm = page.locator(sheet('alarm-arm'));
+  await expect(arm).toContainText(w.note);
+  await settle(page, 150);
+  expectClean(await inspect(page, sheet('alarm-arm'), true), 'starting a rehearsal');
+  await shot(page, 'rehearsal-start-390-light-nl');
+  await arm.getByRole('radio').first().check();
+  await arm.getByRole('button', { name: w.act.arm, exact: true }).click();
+  await expect(page.locator(CARD)).toContainText(fillWords(w.done.arm, { name: 'Shed' }));
+});
+
+test('a live alarm that changed since it was checked shows the way to the steps', async ({ page }) => {
+  for (const [lang, theme] of [
+    ['en', 'light'],
+    ['nl', 'dark'],
+  ] as const) {
+    const w = homeAlarmLiveWords(lang).steps;
+    await open(page, 'drifted', theme, lang, 390);
+    await expect(page.locator('[data-household-notice="alarm-steps"]')).toContainText(w.drifted);
+    await expect(page.locator('[data-household-notice="alarm-steps"]')).toContainText(w.see);
+    expectClean(await inspect(page, CARD, true), `drifted, ${theme}, ${lang}`);
+    await shot(page, `drifted-390-${theme}-${lang}`);
+  }
+});
+
+test('an incident on a shared tablet takes the code first', async ({ page }) => {
+  const old = homeAlarmWords('en').act;
+  await open(page, 'tablet-incident', 'light', 'en', 390);
+  await page.locator(CARD).getByRole('button', { name: old.acknowledge }).first().click();
+  const pad = page.locator(sheet('alarm-code'));
+  await pad.getByRole('button', { name: 'Femke' }).click();
+  await pad.locator('input').fill('482913');
+  await settle(page, 150);
+  expectClean(await inspect(page, sheet('alarm-code'), true), 'the code for an incident');
+  await shot(page, 'pad-incident-390-light-en');
+  await pad.getByRole('button', { name: old.acknowledge, exact: true }).click();
+  await expect(pad).toHaveCount(0);
+  await expect(page.locator(CARD)).toContainText('acknowledged');
+});
+
+test('a routine on the alarm says that it waits, on its page and in the editor', async ({ page }) => {
+  for (const [lang, theme, width] of [
+    // Dutch first: the page after these keeps the language of the last.
+    ['nl', 'dark', 390],
+    ['en', 'light', 1440],
+  ] as const) {
+    const w = homeAlarmLiveWords(lang).rule;
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(`/visual/homeAlarmLive.html?area=routine&theme=${theme}&lang=${lang}`);
+    await expect(page.locator('[data-home-rule-alarm-waits]')).toHaveText(w.waits);
+    expectClean(await inspect(page, ROOT, width < 720), `a routine’s page, ${lang}`);
+    await shot(page, `routine-${width}-${theme}-${lang}`);
+  }
+  await page.addInitScript(() => localStorage.setItem('whombat:fixture-homeboxes', 'owner'));
+  for (const theme of THEMES) {
+    await openApp(page, { path: `/homebox/${HOME}/automations/new`, theme, width: 390 });
+    await page.locator('select:has(option[value="alarm"])').first().selectOption('alarm');
+    const note = page.locator('[data-home-rule-alarm-waits]').first();
+    await expect(note).toHaveText(homeAlarmLiveWords('en').rule.waits);
+    await note.scrollIntoViewIfNeeded();
+    await settle(page, 150);
+    await page.screenshot({ path: resolve(SHOTS, `routine-editor-390-${theme}-en.png`) });
+  }
+});
+
+test('the setup offers nothing after the siren but to guard on', async ({ page }) => {
+  for (const [lang, theme] of [
+    ['en', 'dark'],
+    ['nl', 'light'],
+  ] as const) {
+    const w = homeAlarmWords(lang).setup;
+    await open(page, 'settings', theme, lang, 390);
+    await expect(page.locator(ROOT)).toContainText(w.partitionMore.guardsOn);
+    await page
+      .getByRole('button', { name: fillWords(w.of, { action: w.change, name: 'Shed' }), exact: true })
+      .click();
+    const part = page.locator(sheet('alarm-setup-partition'));
+    await expect(part.locator('[data-alarm-guards-on]')).toHaveText(w.partitionMore.guardsOn);
+    await expect(part).not.toContainText(w.partitionMore.rearm);
+    await settle(page, 150);
+    expectClean(await inspect(page, sheet('alarm-setup-partition'), true), `a part’s settings, ${lang}`);
+    await part.locator('[data-alarm-guards-on]').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: resolve(SHOTS, `partition-390-${theme}-${lang}.png`) });
+  }
+});
 
 test('a rehearsal never looks like protection, and a live alarm never like a rehearsal', async ({ page }) => {
   const w = homeAlarmWords('en');

@@ -535,16 +535,20 @@ export function createDemoAlarm(
       zone?: string;
       reach?: Partial<NonNullable<AlarmStatusBase['reach']>>;
       paused?: boolean;
+      /** The same phase while the alarm only rehearses. */
+      rehearsal?: boolean;
+      /** Live, and these steps opened again since it was checked. */
+      reopened?: NonNullable<AlarmStatusBase['gaps']>['missing'];
     }) {
       if (!state) return;
       const at = now();
       const p = state.partitions.find((x) => x.id === picture.partition);
       if (!p) return;
       const { phase } = picture;
-      state.operation = 'live';
-      state.outputs = 'connected';
-      if (state.gaps) {
-        state.gaps.missing = [];
+      state.operation = picture.rehearsal ? 'shadow' : 'live';
+      state.outputs = picture.rehearsal ? 'disconnected' : 'connected';
+      if (state.gaps && !picture.rehearsal) {
+        state.gaps.missing = picture.reopened ?? [];
         state.gaps.walkTestPending = [];
       }
       reachNow = picture.reach ?? {};

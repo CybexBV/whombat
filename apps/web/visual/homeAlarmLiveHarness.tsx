@@ -6,9 +6,10 @@
  *
  *   /visual/homeAlarmLive.html?area=entry&theme=dark&lang=nl
  *
- * `rehearsal` and `rehearsal-exit` a rehearsal; `armed`, `exit`, `entry`, `triggered`, `silent`, `paused`, `unreached`
+ * `rehearsal` and `rehearsal-exit`, `-armed`, `-entry` and `-triggered` a rehearsal; `drifted` live, but no longer as it
+ * was checked; `tablet-incident` a rehearsal's incident on a shared tablet; `armed`, `exit`, `entry`, `triggered`, `silent`, `paused`, `unreached`
  * and `sensors` a live alarm; `tablet` a live entry delay on a shared tablet; `offline` live, and then the session went;
- * `steps` and `settings` the owner's; `old` a Home box at 2.58.
+ * `steps` and `settings` the owner's; `routine` what a routine on the alarm says while it only rehearses; `old` a Home box at 2.58.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
@@ -23,6 +24,7 @@ import { createAppServices } from '../src/app/services';
 import { applyTheme, writeStoredTheme } from '../src/app/theme';
 import { HomeAlarm, type HomeAlarmPlace } from '../src/features/homeBox/HomeAlarm';
 import { HomeAlarmSetup } from '../src/features/homeBox/HomeAlarmSetup';
+import { AlarmRuleWaits } from '../src/features/homeBox/HomeRuleEditorAlarm';
 import page from '../src/features/homeBox/HomeSection.module.css';
 import s from '../src/features/homeBox/Household.module.css';
 import settings from '../src/features/homeBoxApp/HomePeoplePage.module.css';
@@ -42,8 +44,8 @@ const PEOPLE: { person: string; name: string; role: HomeRole; ways: unknown[] | 
   { person: LOTTE, name: 'Lotte', role: 'admin', ways: null },
   { person: JOOST, name: 'Joost van der Linden-Bakker', role: 'member', ways: null },
 ];
-const tablet = area === 'tablet';
-const me = PEOPLE[tablet ? 2 : 0] as (typeof PEOPLE)[number];
+const tablet = area === 'tablet' || area === 'tablet-incident';
+const me = PEOPLE[area === 'tablet' ? 2 : 0] as (typeof PEOPLE)[number];
 const minor = area === 'old' ? 58 : 59;
 
 const device = (id: string, name: string, kind: string, values: unknown[]) => ({
@@ -83,6 +85,15 @@ const DEVICES = [
   ]),
 ];
 
+/** A routine that starts from the alarm, on its own page. */
+const ROUTINE = {
+  kind: 'steps',
+  when: [{ on: 'alarm', partition: 'house', to: 'armed' }],
+  onlyIf: [],
+  do: [],
+  until: null,
+} as unknown as Parameters<typeof AlarmRuleWaits>[0]['body'];
+
 function standIn(): HomeAppApi {
   const alarm = createDemoAlarm(
     () => Date.now(),
@@ -94,7 +105,10 @@ function standIn(): HomeAppApi {
   const live = { partition: 'house' } as const;
   if (area === 'armed' || area === 'offline') alarm.forScreens({ ...live, phase: 'armed' });
   if (area === 'exit') alarm.forScreens({ ...live, phase: 'exit', seconds: 28 });
-  if (area === 'entry' || tablet) alarm.forScreens({ ...live, phase: 'entry', seconds: 26 });
+  for (const phase of ['exit', 'armed', 'entry', 'triggered'] as const)
+    if (area === `rehearsal-${phase}`) alarm.forScreens({ ...live, phase, seconds: 26, rehearsal: true });
+  if (area === 'drifted') alarm.forScreens({ ...live, phase: 'armed', reopened: ['alert_test'] });
+  if (area === 'entry' || area === 'tablet') alarm.forScreens({ ...live, phase: 'entry', seconds: 26 });
   if (area === 'triggered') alarm.forScreens({ ...live, phase: 'triggered' });
   if (area === 'silent')
     alarm.forScreens({ ...live, phase: 'triggered', audible: false, zone: 'panic_button' });
@@ -160,7 +174,13 @@ function Area() {
         <p style={{ margin: '8px 16px', color: 'var(--mut)', fontSize: '0.8rem' }}>
           Made up · no alarm is live
         </p>
-        {area === 'settings' || area === 'steps' ? (
+        {area === 'routine' ? (
+          <div className={page.page}>
+            <div className={page.body}>
+              <AlarmRuleWaits app={app} minor={minor} body={ROUTINE} locale={tag ?? null} />
+            </div>
+          </div>
+        ) : area === 'settings' || area === 'steps' ? (
           <div className={`${settings.page} ${settings.pageWide}`}>
             <HomeAlarmSetup place={place} o={o} />
           </div>

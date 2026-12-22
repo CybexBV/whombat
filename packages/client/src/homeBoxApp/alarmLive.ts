@@ -113,8 +113,14 @@ export function homeAlarmSecondsLeft(
   return Number.isFinite(left) ? Math.max(0, Math.ceil(left / 1000)) : null;
 }
 
-export function homeAlarmCountdownText(phase: 'exit' | 'entry', seconds: number, o: HomeViewOptions): string {
-  return fillWords(homeAlarmLiveWords(o.locale).countdown[phase], { seconds: String(seconds) });
+export function homeAlarmCountdownText(
+  phase: 'exit' | 'entry',
+  seconds: number,
+  live: boolean,
+  o: HomeViewOptions,
+): string {
+  const w = homeAlarmLiveWords(o.locale);
+  return fillWords((live ? w : w.rehearse).countdown[phase], { seconds: String(seconds) });
 }
 
 /** What a live alarm says while it goes off: since when, and until when the siren sounds. */
