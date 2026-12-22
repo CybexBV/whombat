@@ -1,0 +1,155 @@
+import { AlarmSetup, type DeviceRow } from '@whombat/home-api/v2';
+import { ALARM_PEOPLE, HERON_LIVE_SETUP, HERON_SETUP } from '@whombat/home-api/v2/examples';
+import { describe, expect, it } from 'vitest';
+import {
+  homeAlarmAddSounder,
+  homeAlarmAddZone,
+  homeAlarmDoorRows,
+  homeAlarmDoorSet,
+  homeAlarmDoorsMove,
+  homeAlarmDraftProblems,
+  homeAlarmDuressSet,
+  homeAlarmGrantRemove,
+  homeAlarmLikelyWords,
+  homeAlarmPartitionMore,
+  homeAlarmRemove,
+  homeAlarmSetupView,
+  homeAlarmSharedSet,
+  homeAlarmSounderSet,
+  homeAlarmTamperChoices,
+  homeAlarmValueChoices,
+  homeAlarmWayRows,
+  homeAlarmZoneEdit,
+} from './alarm';
+
+const OLD = AlarmSetup.parse(HERON_SETUP);
+const NEW = AlarmSetup.parse(HERON_LIVE_SETUP);
+const o = { locale: 'en' };
+const row = (id: string, kind: string, values: { word: string; reading: unknown; range?: unknown }[]) =>
+  ({
+    id,
+    name: id,
+    kind,
+    room: null,
+    roomName: null,
+    main: null,
+    more: values.map((v) => ({
+      id: `${id}.${v.word}`,
+      name: v.word,
+      reading: v.reading,
+      range: v.range ?? null,
+      writable: v.word === 'on',
+    })),
+  }) as unknown as DeviceRow;
+const vibration = row('attic', 'sensor', [
+  {
+    word: 'shake',
+    reading: { kind: 'state', state: 'still' },
+    range: { kind: 'state', states: ['still', 'vibration'] },
+  },
+  {
+    word: 'case',
+    reading: { kind: 'state', state: 'clear' },
+    range: { kind: 'state', states: ['clear', 'tampered'] },
+  },
+]);
+
+describe('the setup’s 2.59 parts', () => {
+  it('leave a setup without them exactly as it was, also after a change is taken back', () => {
+    const way = 'hw_halltabletaaaaaa';
+    const there = homeAlarmSharedSet(homeAlarmDuressSet(OLD, ALARM_PEOPLE.joris, true), way, true);
+    expect(AlarmSetup.parse(there)).toMatchObject({ shared: [way], duressTo: [ALARM_PEOPLE.joris] });
+    const back = homeAlarmSharedSet(homeAlarmDuressSet(there, ALARM_PEOPLE.joris, false), way, false);
+    expect(JSON.stringify(back)).toBe(JSON.stringify(OLD));
+    const panic = homeAlarmPartitionMore(OLD, 'house', { panic: 'audible' });
+    expect(panic.partitions[0]?.panic).toBe('audible');
+    const calm = homeAlarmPartitionMore(panic, 'house', { panic: 'off' });
+    expect(JSON.stringify(calm)).toBe(JSON.stringify(OLD));
+  });
+
+  it('let the alarm look at the home’s own doors, and take its old ones out with their rights', () => {
+    const doors = [row('front-lock', 'lock', []), row('hall-lamp', 'light', [])];
+    expect(homeAlarmDoorRows(doors, NEW, o).map((d) => [d.device, d.partition, d.gone])).toEqual([
+      ['front-lock', 'house', false],
+      ['drive-gate', 'house', true],
+    ]);
+    const none = homeAlarmDoorSet(homeAlarmDoorSet(NEW, 'front-lock', { partition: null }), 'drive-gate', {
+      partition: null,
+    });
+    expect(none).not.toHaveProperty('doors');
+    const moved = homeAlarmDoorsMove(OLD);
+    expect(moved.access).toEqual([]);
+    expect(moved.grants.every((g) => g.access.length === 0)).toBe(true);
+    expect(AlarmSetup.safeParse(moved).success).toBe(true);
+  });
+
+  it('watch a sensor that reports words, and know its likely ones', () => {
+    expect(homeAlarmValueChoices([vibration], OLD, 'zone', o)).toEqual([]);
+    const [value] = homeAlarmValueChoices([vibration], OLD, 'zone', o, true);
+    expect(value).toMatchObject({ sense: 'state', states: ['still', 'vibration'] });
+    const words = homeAlarmLikelyWords(value?.states ?? [], false);
+    expect(words).toEqual(['vibration']);
+    const zone = { partition: 'house', name: 'Attic', type: 'instant', value: value as never } as const;
+    const blank = homeAlarmAddZone(OLD, zone);
+    expect(homeAlarmDraftProblems(blank, new Map(), o).some((p) => p.blocks)).toBe(true);
+    const d = homeAlarmAddZone(OLD, { ...zone, activeWhen: words });
+    expect(AlarmSetup.safeParse(d).success).toBe(true);
+    const id = d.zones.at(-1)?.id as string;
+    const [, tamper] = [0, ...homeAlarmTamperChoices([vibration], d, id, o, true)];
+    expect(tamper).toMatchObject({ states: ['clear', 'tampered'] });
+    const set = homeAlarmZoneEdit(d, id, {
+      tamper: { deviceId: 'attic', valueId: 'attic.case', activeWhen: ['tampered'] },
+    });
+    expect(AlarmSetup.safeParse(set).success).toBe(true);
+    // An older Home box is offered on-and-off inputs alone.
+    expect(homeAlarmTamperChoices([vibration], d, id, o)).toEqual([]);
+  });
+
+  it('let nothing keep naming a partition or a person that went', () => {
+    const d = homeAlarmRemove(NEW, 'partition', 'house');
+    expect(d).not.toHaveProperty('doors');
+    expect(d).not.toHaveProperty('sounders');
+    expect(AlarmSetup.safeParse(d).success).toBe(true);
+    expect(homeAlarmGrantRemove(NEW, ALARM_PEOPLE.joris)).not.toHaveProperty('duressTo');
+  });
+
+  it('say what a buzzer still lacks, and name each part of it', () => {
+    const value = { deviceId: 'shed-buzzer', valueId: 'shed-buzzer.on' };
+    let d = homeAlarmAddSounder(OLD, { name: 'Shed buzzer', value });
+    expect(AlarmSetup.safeParse(d).success).toBe(true);
+    const id = d.sounders?.[0]?.id as string;
+    for (const sound of ['exit', 'entry'] as const) d = homeAlarmSounderSet(d, id, { sound, on: false });
+    const problems = homeAlarmDraftProblems(d, new Map(), o);
+    expect(problems.some((p) => p.kind === 'gap' && p.text.startsWith('Shed buzzer'))).toBe(true);
+  });
+
+  it('list other people’s devices by person and kind alone', () => {
+    const people = {
+      people: [
+        {
+          person: 'hp_joostbrookendaaa',
+          name: 'Joost',
+          ways: [
+            { way: 'hw_joostphoneaaaaaa', kind: 'phone' },
+            { way: 'hw_joostkeyaaaaaaaa', kind: 'passkey' },
+          ],
+        },
+      ],
+    } as never;
+    const rows = homeAlarmWayRows(
+      people,
+      [{ way: 'hw_halltabletaaaaaa', name: 'Hall tablet', kind: 'browser' }],
+      NEW,
+      o,
+    );
+    expect(rows.map((r) => [r.label, r.chosen])).toEqual([
+      ['Hall tablet', true],
+      ['Joost · Phone', false],
+    ]);
+  });
+
+  it('show on the setup’s card', () => {
+    const view = homeAlarmSetupView(NEW, [], o);
+    expect(view.partitions[0]?.settings.join(' ')).toContain('Panic button in the app: Without a sound');
+  });
+});

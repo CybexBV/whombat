@@ -14,13 +14,14 @@ import type {
   AlarmPanicOutput,
   AlarmProof,
   AlarmProofInput,
+  AlarmStatus,
   PasskeyAssertion,
 } from '@whombat/home-api/v2';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import type { HomeViewOptions } from '../homeBox/when';
 import { canonicalAssertion, PasskeyCancelled, type PasskeyPlatform } from '../managed/passkeys';
-import type { HomeAlarmAccess } from './alarm';
+import type { HomeAlarmAccess, HomeAlarmRequest } from './alarm';
 import {
   ALARM_LIVE_TERMS,
   type HomeAlarmStepNames,
@@ -29,7 +30,7 @@ import {
   homeAlarmPanicText,
   homeAlarmStepRefusal,
 } from './alarmLive';
-import { HOME_ALARM_KEY, HOME_ALARM_SETUP_KEY } from './alarmReact';
+import { HOME_ALARM_KEY, HOME_ALARM_SETUP_KEY, type useHomeAlarmRequest } from './alarmReact';
 import type { HomeAppApi } from './api';
 import { homeAppErrorText } from './api';
 import { homeAppQueryKey } from './reactBase';
@@ -75,6 +76,102 @@ export async function homeAlarmTouch(
     if (error instanceof PasskeyCancelled) return { status: 'cancelled' };
     throw error;
   }
+}
+
+/* Turning it on and off with a proof ---------------------------------------------------------------------------------- */
+
+type Sent = Awaited<ReturnType<ReturnType<typeof useHomeAlarmRequest>['send']>>;
+
+/**
+ * A person's request with what it takes here: nothing, a passkey's touch, or on a shared device a person and their code
+ * (`pad`). Home may still ask for one it didn't mention, and then the person gets it at once. A wrong code only says that
+ * it didn't work, never whether the person or the digits were wrong, and no code is held here.
+ */
+export function useHomeAlarmActing(input: {
+  api: HomeAppApi | null;
+  status: AlarmStatus | null;
+  send: (request: HomeAlarmRequest, proof?: AlarmProof) => Promise<Sent>;
+  platform: Pick<PasskeyPlatform, 'get'> | null;
+  rpId: string;
+  locale?: string | null;
+}) {
+  const latest = useRef(input);
+  latest.current = input;
+  const [pad, setPad] = useState<HomeAlarmRequest | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [touching, setTouching] = useState(false);
+  const busy = useRef(false);
+
+  const touch = useCallback(async (request: HomeAlarmRequest) => {
+    const { api, platform, rpId, locale, send } = latest.current;
+    const w = homeAlarmLiveWords(locale).proof;
+    if (request.kind !== 'disarm' || !api) return;
+    if (!platform) return setProblem(w.noPasskey);
+    setTouching(true);
+    try {
+      const got = await homeAlarmTouch(api, platform, { what: 'disarm', partition: request.partition }, rpId);
+      if (got.status === 'proof') await send(request, got.proof);
+      else setProblem(got.status === 'none' ? w.noPasskey : w.cancelled);
+    } catch (error) {
+      setProblem(homeAppErrorText(error, { locale }));
+    } finally {
+      setTouching(false);
+    }
+  }, []);
+
+  const ask = useCallback(
+    async (request: HomeAlarmRequest) => {
+      if (busy.current) return;
+      busy.current = true;
+      setProblem(null);
+      try {
+        const { status, send } = latest.current;
+        const row =
+          'partition' in request ? status?.partitions.find((p) => p.id === request.partition) : null;
+        const leavesOut =
+          request.kind === 'arm' && request.bypass.length > 0 && status?.mine?.shared === true;
+        if ((request.kind === 'disarm' && row?.proof === 'code') || leavesOut) return setPad(request);
+        if (request.kind === 'disarm' && row?.proof === 'passkey') return await touch(request);
+        const next = await send(request);
+        if (next.status !== 'refused') return;
+        if (next.why === 'code_needed') setPad(request);
+        else if (next.why === 'passkey_needed') await touch(request);
+      } finally {
+        busy.current = false;
+      }
+    },
+    [touch],
+  );
+
+  const submit = useCallback(
+    async (person: string, code: string) => {
+      if (!pad || busy.current) return;
+      busy.current = true;
+      setProblem(null);
+      const w = homeAlarmLiveWords(latest.current.locale).proof;
+      try {
+        const next = await latest.current.send(pad, { by: 'code', person, code } as AlarmProof);
+        if (next.status === 'refused' && next.why === 'code_wrong') setProblem(w.wrong);
+        else if (next.status === 'refused' && next.why === 'locked_out') setProblem(w.lockedSoon);
+        else setPad(null);
+      } finally {
+        busy.current = false;
+      }
+    },
+    [pad],
+  );
+
+  return {
+    pad,
+    problem,
+    touching,
+    ask,
+    submit,
+    close: useCallback(() => {
+      setPad(null);
+      setProblem(null);
+    }, []),
+  };
 }
 
 /* Codes ---------------------------------------------------------------------------------------------------------- */

@@ -73,6 +73,7 @@ import {
   homeAlarmTriggeredText,
   homeAlarmUnconfirmed,
 } from './alarmLive';
+import { homeAlarmMoreWithout, homeAlarmPartitionMoreText } from './alarmSetupMore';
 import {
   HOME_ALARM_COMMAND_CHOICES,
   HOME_ALARM_ROLES,
@@ -84,6 +85,7 @@ import {
   homeAlarmIds,
   homeAlarmNewId,
   homeAlarmRolesBelow,
+  homeAlarmStates,
 } from './alarmSetupParts';
 import { fillWords } from './words';
 
@@ -114,6 +116,7 @@ export {
   HOME_ALARM_MINOR,
 } from '@whombat/home-api/v2';
 // A zone's, partition's, siren's, lock's and gate's own changes, and a lock or gate from scratch.
+export * from './alarmSetupMore';
 export * from './alarmSetupParts';
 
 export function homeAlarmWords(locale?: string | null) {
@@ -846,6 +849,8 @@ export interface HomeAlarmValueChoice {
   room: string | null;
   /** For a zone: what its reading reports, taken from the value's own reading, never guessed. */
   sense: AlarmZoneSense;
+  /** From 2.59, for a state: the words it may read as, of which the owner marks the active ones. */
+  states?: readonly string[];
 }
 
 const SENSES: readonly AlarmZoneSense[] = ['open', 'presence', 'on'];
@@ -859,6 +864,8 @@ export function homeAlarmValueChoices(
   draft: HomeAlarmDraft | null,
   kind: 'zone' | 'siren',
   o: HomeViewOptions,
+  /** From 2.59: a zone may also watch a state by its words. */
+  words = false,
 ): HomeAlarmValueChoice[] {
   const w = homeAlarmWords(o.locale).setup.pick;
   const taken = new Set<string>();
@@ -866,7 +873,7 @@ export function homeAlarmValueChoices(
     taken.add(z.input.valueId);
     if (z.tamper) taken.add(z.tamper.valueId);
   }
-  for (const r of draft?.sirens ?? []) taken.add(r.output.valueId);
+  for (const r of [...(draft?.sirens ?? []), ...(draft?.sounders ?? [])]) taken.add(r.output.valueId);
   for (const a of draft?.access ?? []) {
     taken.add(a.output.valueId);
     taken.add(a.feedback.valueId);
@@ -878,7 +885,8 @@ export function homeAlarmValueChoices(
     for (const v of [row.main, ...row.more]) {
       if (!v || seen.has(v.id) || taken.has(v.id)) continue;
       const sense = v.reading?.kind;
-      if (!sense || !(SENSES as readonly string[]).includes(sense)) continue;
+      const states = kind === 'zone' && words && sense === 'state' ? homeAlarmStates(v) : [];
+      if (!sense || (!(SENSES as readonly string[]).includes(sense) && !states.length)) continue;
       if (kind === 'siren' && (sense !== 'on' || v.writable !== true)) continue;
       seen.add(v.id);
       out.push({
@@ -887,6 +895,7 @@ export function homeAlarmValueChoices(
         label: fillWords(w.value, { device: row.name, value: v.name }),
         room: row.roomName,
         sense: sense as AlarmZoneSense,
+        ...(states.length && { states }),
       });
     }
   return out;
@@ -895,7 +904,14 @@ export function homeAlarmValueChoices(
 /** A draft with a zone watching `value` in `partition`, active in every mode the partition has (none for a day24). */
 export function homeAlarmAddZone(
   draft: HomeAlarmDraft,
-  z: { partition: string; name: string; type: AlarmZoneType; value: HomeAlarmValueChoice },
+  z: {
+    partition: string;
+    name: string;
+    type: AlarmZoneType;
+    value: HomeAlarmValueChoice;
+    /** For a state: the words that mean open or active. */
+    activeWhen?: readonly string[];
+  },
 ): HomeAlarmDraft {
   const d = homeAlarmDraftOf(draft);
   const p = d.partitions.find((x) => x.id === z.partition);
@@ -905,7 +921,12 @@ export function homeAlarmAddZone(
     partition: z.partition,
     type: z.type,
     modes: z.type === 'day24' ? [] : [...(p?.modes ?? [])],
-    input: { deviceId: z.value.deviceId, valueId: z.value.valueId, sense: z.value.sense },
+    input: {
+      deviceId: z.value.deviceId,
+      valueId: z.value.valueId,
+      sense: z.value.sense,
+      ...(z.value.sense === 'state' && { activeWhen: [...(z.activeWhen ?? [])] }),
+    },
     tamper: null,
     bypassable: false,
     supervisionS: null,
@@ -935,7 +956,7 @@ export type HomeAlarmPart = 'partition' | 'zone' | 'siren' | 'access';
  * a siren stops sounding for it and a lock or gate is no longer tied to it; a lock or gate takes its rights with it.
  */
 export function homeAlarmRemove(draft: HomeAlarmDraft, part: HomeAlarmPart, id: string): HomeAlarmDraft {
-  const d = homeAlarmDraftOf(draft);
+  const d = homeAlarmDraftOf(part === 'partition' ? homeAlarmMoreWithout(draft, { partition: id }) : draft);
   if (part === 'partition') {
     d.partitions = d.partitions.filter((p) => p.id !== id);
     d.zones = d.zones.filter((z) => z.partition !== id);
@@ -1036,20 +1057,25 @@ export function homeAlarmGrantSet(
 
 /** A draft without any right of one person (one who left the Home box). */
 export function homeAlarmGrantRemove(draft: HomeAlarmDraft, person: string): HomeAlarmDraft {
-  const d = homeAlarmDraftOf(draft);
+  const d = homeAlarmMoreWithout(draft, { person });
   d.grants = d.grants.filter((g) => g.person !== person);
   return d;
 }
 
 function partName(
-  d: Pick<HomeAlarmDraft, 'partitions' | 'zones' | 'sirens' | 'access' | 'grants'>,
+  d: Pick<HomeAlarmDraft, 'partitions' | 'zones' | 'sirens' | 'access' | 'grants' | 'sounders' | 'duressTo'>,
   path: string,
 ) {
-  const m = /^(partitions|zones|sirens|access|grants)(?:[.[](\d+))?/.exec(path);
+  const m = /^(partitions|zones|sirens|access|grants|sounders|duressTo)(?:[.[](\d+))?/.exec(path);
   if (!m?.[1] || m[2] === undefined) return null;
   const at = Number(m[2]);
   if (m[1] === 'grants') return { kind: 'grants' as const, person: d.grants[at]?.person ?? null };
-  const part = (d[m[1] as 'partitions' | 'zones' | 'sirens' | 'access'] as readonly { name: string }[])[at];
+  if (m[1] === 'duressTo') return { kind: 'grants' as const, person: d.duressTo?.[at] ?? null };
+  const part = (
+    d[m[1] as 'partitions' | 'zones' | 'sirens' | 'access' | 'sounders'] as
+      | readonly { name: string }[]
+      | undefined
+  )?.[at];
   return { kind: m[1], name: part?.name ?? null };
 }
 
@@ -1092,7 +1118,10 @@ function problemOf(d: HomeAlarmDraft, path: readonly string[]): { key: ProblemKe
     const zone = d.zones[at];
     if (zone && zone.type !== 'day24' && zone.modes.length === 0) return gap('zoneModes');
   }
-  if (part === 'sirens' && path.length === 3 && last === 'partitions') return gap('sirenPartitions');
+  if ((part === 'sirens' || part === 'sounders') && path.length === 3 && last === 'partitions')
+    return gap('sirenPartitions');
+  if (part === 'sounders' && last === 'sounds') return gap('sounds');
+  if (path.includes('activeWhen')) return gap('words');
   if (part === 'access' && path.length === 2) {
     const a = d.access[at];
     if (a?.kind === 'gate' && a.obstruction === null) return gap('obstruction');
@@ -1219,7 +1248,7 @@ export function homeAlarmSetupView(
           siren: !d || d.sirenS === 0 ? ws.silent : secondsText(d.sirenS, w),
         });
       }),
-      settings,
+      settings: [...settings, ...homeAlarmPartitionMoreText(p, o)],
     };
   });
   const zones = setup.zones.map((z) => ({
@@ -1368,10 +1397,12 @@ export function homeAlarmPreviewView(
   const both = [draft, saved].filter((x): x is HomeAlarmDraft => x !== null);
   const parts = new Map(both.flatMap((s) => s.partitions.map((x) => [x.id, x.name] as const)));
   const doors = new Map(both.flatMap((s) => s.access.map((x) => [x.id, x.name] as const)));
-  const sirens = new Map(both.flatMap((s) => s.sirens.map((x) => [x.id, x.name] as const)));
+  const sirens = new Map(
+    both.flatMap((s) => [...s.sirens, ...(s.sounders ?? [])].map((x) => [x.id, x.name] as const)),
+  );
   const byValue = new Map(
     both.flatMap((s) => [
-      ...s.sirens.map((x) => [x.output.valueId, x.name] as const),
+      ...[...s.sirens, ...(s.sounders ?? [])].map((x) => [x.output.valueId, x.name] as const),
       ...s.access.map((x) => [x.output.valueId, x.name] as const),
     ]),
   );
@@ -1401,7 +1432,7 @@ export function homeAlarmPreviewView(
     ready: p.ready,
     issues: p.issues.map((i) => fillWords(w.setup.issues[i.code], { name: where(i.path) })),
     notes: p.notes.map((n) => fillWords(wp.no_reading, { name: where(n.path) })),
-    owns: p.owns.map((x) => (x.kind === 'siren' ? sirens.get(x.id) : doors.get(x.id)) ?? x.id),
+    owns: p.owns.map((x) => (x.kind === 'access' ? doors.get(x.id) : sirens.get(x.id)) ?? x.id),
     frees: p.frees.map((v) => byValue.get(v) ?? fillWords(wp.freed, { value: v })),
     grants,
     clears,

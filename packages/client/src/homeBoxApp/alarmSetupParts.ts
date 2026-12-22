@@ -40,9 +40,11 @@ export function homeAlarmDraftOf(setup: AlarmSetup): HomeAlarmDraft {
 
 /** Every id the draft uses: the alarm names one thing by one id, whatever its kind. */
 export function homeAlarmIds(
-  d: Pick<HomeAlarmDraft, 'partitions' | 'zones' | 'sirens' | 'access'>,
+  d: Pick<HomeAlarmDraft, 'partitions' | 'zones' | 'sirens' | 'access' | 'sounders'>,
 ): Set<string> {
-  return new Set([...d.partitions, ...d.zones, ...d.sirens, ...d.access].map((x) => x.id));
+  return new Set(
+    [...d.partitions, ...d.zones, ...d.sirens, ...d.access, ...(d.sounders ?? [])].map((x) => x.id),
+  );
 }
 
 /**
@@ -89,7 +91,7 @@ function takenValues(d: HomeAlarmDraft | null, except: Except = {}): Set<string>
     taken.add(z.input.valueId);
     if (z.tamper) taken.add(z.tamper.valueId);
   }
-  for (const r of d?.sirens ?? []) taken.add(r.output.valueId);
+  for (const r of [...(d?.sirens ?? []), ...(d?.sounders ?? [])]) taken.add(r.output.valueId);
   for (const a of d?.access ?? []) {
     if (a.id === except.access) continue;
     taken.add(a.output.valueId);
@@ -119,6 +121,12 @@ function kindOf(v: DeviceValue): string | null {
   return v.reading?.kind ?? v.range?.kind ?? null;
 }
 
+/** The words a state may read as, from what it can hold; empty when Home doesn't list them. */
+export function homeAlarmStates(v: Pick<DeviceValue, 'reading' | 'range'>): readonly string[] {
+  if (v.range?.kind === 'state') return v.range.states;
+  return v.reading?.kind === 'state' ? [v.reading.state] : [];
+}
+
 const SENSES: readonly string[] = ['open', 'presence', 'on'];
 
 /** The name a value goes by in a choice: its device's and its own. */
@@ -134,11 +142,16 @@ export function homeAlarmValueName(rows: readonly DeviceRow[] | null, valueId: s
 
 /* A zone --------------------------------------------------------------------------------------------------------- */
 
+/** A sensor's tamper input: on means tampered, or from 2.59 one of the words of a state. */
+export type HomeAlarmTamper = AlarmBinding & { readonly activeWhen?: readonly string[] };
+
 export type HomeAlarmZoneChange =
   /** The modes it is watched in; only modes its partition has, and none for an always-watched zone. */
   | { modes: readonly AlarmMode[] }
   /** Its sensor's own tamper input (a value of the same device), or none. */
-  | { tamper: AlarmBinding | null }
+  | { tamper: HomeAlarmTamper | null }
+  /** From 2.59: the words of a state that mean open or active. */
+  | { activeWhen: readonly string[] }
   /** The longest silence before it counts as not reporting; null leaves it to the device's own health. */
   | { supervisionS: number | null };
 
@@ -157,7 +170,16 @@ export function homeAlarmZoneEdit(
     z.modes = ALARM_MODES.filter((m) => change.modes.includes(m) && own.includes(m));
   } else if ('tamper' in change) {
     if (change.tamper && change.tamper.deviceId !== z.input.deviceId) return d;
-    z.tamper = change.tamper ? { deviceId: change.tamper.deviceId, valueId: change.tamper.valueId } : null;
+    const t = change.tamper;
+    z.tamper = t
+      ? {
+          deviceId: t.deviceId,
+          valueId: t.valueId,
+          ...(t.activeWhen && { activeWhen: [...t.activeWhen] }),
+        }
+      : null;
+  } else if ('activeWhen' in change) {
+    if (z.input.sense === 'state') z.input.activeWhen = [...change.activeWhen];
   } else z.supervisionS = change.supervisionS;
   return d;
 }
@@ -166,6 +188,8 @@ export interface HomeAlarmTamperChoice {
   deviceId: string;
   valueId: string;
   label: string;
+  /** From 2.59: a state's words, for a sensor that reports tampering as one. */
+  states?: readonly string[];
 }
 
 /**
@@ -177,6 +201,8 @@ export function homeAlarmTamperChoices(
   draft: HomeAlarmDraft,
   zoneId: string,
   o: O,
+  /** From 2.59: also states whose words may say so. */
+  words = false,
 ): HomeAlarmTamperChoice[] {
   const z = draft.zones.find((x) => x.id === zoneId);
   if (!z) return [];
@@ -184,9 +210,17 @@ export function homeAlarmTamperChoices(
   return eachValue(rows)
     .filter(
       ({ row, v }) =>
-        row.id === z.input.deviceId && v.id !== z.input.valueId && !taken.has(v.id) && kindOf(v) === 'on',
+        row.id === z.input.deviceId &&
+        v.id !== z.input.valueId &&
+        !taken.has(v.id) &&
+        (kindOf(v) === 'on' || (words && homeAlarmStates(v).length > 0)),
     )
-    .map(({ row, v }) => ({ deviceId: row.id, valueId: v.id, label: valueLabel(row, v, o) }));
+    .map(({ row, v }) => ({
+      deviceId: row.id,
+      valueId: v.id,
+      label: valueLabel(row, v, o),
+      ...(kindOf(v) === 'on' ? {} : { states: homeAlarmStates(v) }),
+    }));
 }
 
 /* A partition ---------------------------------------------------------------------------------------------------- */
