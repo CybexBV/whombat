@@ -29,7 +29,7 @@ import {
 } from '@whombat/client/home-box-app/fake';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import type { ComponentProps, ReactNode } from 'react';
-import { Alert, Linking } from 'react-native';
+import { Alert, Linking, StyleSheet } from 'react-native';
 import { act, type ReactTestInstance } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../../data/BurrowProvider';
@@ -40,6 +40,7 @@ import { memoryStore, STORAGE_KEYS } from '../../lib/kv';
 import { deferred } from '../../test/deferred';
 import { renderOnPhone } from '../../test/render';
 import { ThemeProvider } from '../../theme/theme';
+import { meetsMinTouchTarget } from '../../ui/touchTarget';
 import { EnergySettings } from './EnergyPeriod';
 import { EnergyPricesPart } from './EnergyPrices';
 import { HomeScreen } from './HomeScreen';
@@ -398,6 +399,24 @@ describe('Home’s default dashboard for someone without a start, at 2.13', () =
     await home.until(() => calls.some((c) => c.call === 'lights.off'));
     expect(calls.find((c) => c.call === 'lights.off')?.input).toMatchObject({ where: { home: true } });
     alert.mockRestore();
+    await home.screen.unmount();
+  });
+
+  it('gives a finger 44 on Grid view and List view and on Turn all off, whose words stay on one line', async () => {
+    const { here } = hereFor('ready', 'owner');
+    const home = await drawHome(here);
+    await home.until(() => byId(home, 'dash-lights-hero-off') !== undefined);
+    const drawn = (id: string) => {
+      const { style, hitSlop } = byId(home, id)?.props ?? {};
+      const s = StyleSheet.flatten(typeof style === 'function' ? style({ pressed: false }) : style);
+      return { width: Number(s.width ?? 200), height: Number(s.height ?? s.minHeight), hitSlop };
+    };
+    for (const id of ['dash-rooms-grid', 'dash-rooms-list', 'dash-lights-hero-off'])
+      expect(meetsMinTouchTarget(drawn(id), drawn(id).hitSlop)).toBe(true);
+    // Side by side, so neither takes from the other's width.
+    expect(drawn('dash-rooms-grid').hitSlop).not.toHaveProperty('left');
+    const words = home.screen.all('Text').find((n) => n.props.children === D.overview.turnOff);
+    expect(words?.props.numberOfLines).toBe(1);
     await home.screen.unmount();
   });
 
