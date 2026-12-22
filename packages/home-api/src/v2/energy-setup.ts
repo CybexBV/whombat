@@ -400,7 +400,10 @@ export const EnergySetup = z
   .object({
     /** Goes up with every save. 0: nobody saved one yet, and everything is a suggestion. */
     revision: Count,
-    /** `moved`: Home made it from the setup this box had before 2.56. The owner's first save makes it theirs. */
+    /**
+     * `moved`: Home made it from the setup this box had before 2.56. It decides as it did until the owner saves equipment or
+     * limits, which makes it theirs. Switching a function doesn't.
+     */
     origin: z.enum(['none', 'moved', 'owner']),
     savedAt: Timestamp.nullable(),
     savedBy: Name.nullable(),
