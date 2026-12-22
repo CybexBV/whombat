@@ -68,10 +68,9 @@ import {
   TickList,
   useHidden,
 } from './HomeConnectionParts';
-import { chooseCalendarFile } from './HomeEventsSetupFile';
 import type { HomeBoxHere } from './here';
 import { FieldLabel, PlainButton } from './parts';
-import { Note } from './setupParts';
+import { Note } from './setupNote';
 
 type Change = SetupChangeHook<'events.setup'>;
 interface Part {
@@ -540,6 +539,8 @@ function Calendar({ here, form, edit, login, w, o }: Fields & { login: ReturnTyp
             variant="secondary"
             label={w.pickFile}
             onPress={async () => {
+              // The picker loads with the press: most people never open this form.
+              const { chooseCalendarFile } = await import('./HomeEventsSetupFile');
               const read = await chooseCalendarFile(timeZone ?? 'UTC');
               if (read === null) return;
               setBad(read === 'bad');

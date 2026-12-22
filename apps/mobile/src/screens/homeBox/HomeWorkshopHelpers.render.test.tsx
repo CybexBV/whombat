@@ -15,8 +15,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderOnPhone } from '../../test/render';
 import { HomeWorkshopHelpersPanel } from './HomeWorkshopHelpers';
 
-// What the owner sets up to start a routine has its own test (homeSources.render.test.tsx).
-vi.mock('../../homeBoxApp/HomeEventsSetup', () => ({ HomeEventsSetup: () => null }));
 vi.mock('../../ui/haptics', () => ({ haptic: vi.fn() }));
 // The tab's helpers read every Whombat on the phone, which a test doesn't load.
 vi.mock('../../all/host', () => ({ useAllSnapshots: () => [], useAllWhombats: () => null }));

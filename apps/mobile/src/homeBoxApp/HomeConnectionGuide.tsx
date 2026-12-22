@@ -63,7 +63,7 @@ import {
 } from './HomeConnectionParts';
 import type { HomeBoxHere } from './here';
 import { FieldLabel, foldIcon, PlainButton } from './parts';
-import { Note } from './setupParts';
+import { Note } from './setupNote';
 
 /** Where a person goes on after connecting something. */
 export interface ConnectionNext {

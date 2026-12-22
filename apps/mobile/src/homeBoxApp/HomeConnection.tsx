@@ -40,7 +40,7 @@ import {
 import { AccessNote, ChangeOutcome, Plain, Quiet, SetupCard } from './HomeConnectionParts';
 import type { HomeBoxHere } from './here';
 import { PlainButton } from './parts';
-import { Note } from './setupParts';
+import { Note } from './setupNote';
 
 interface Props {
   here: HomeBoxHere;

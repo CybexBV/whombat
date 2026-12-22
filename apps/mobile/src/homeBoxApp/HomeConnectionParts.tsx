@@ -12,7 +12,7 @@ import { Check } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Touchable } from '../ui/Touchable';
 import { Choices, FieldLabel, SelectField } from './parts';
-import { Note } from './setupParts';
+import { Note } from './setupNote';
 
 export const localInput = {
   autoComplete: 'off',

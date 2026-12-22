@@ -52,7 +52,7 @@ import {
 } from './HomeConnectionParts';
 import type { HomeBoxHere } from './here';
 import { FieldLabel, PlainButton } from './parts';
-import { Note } from './setupParts';
+import { Note } from './setupNote';
 
 /** The owner's, on a box that has it. By another route, and while the session is away, the page says why. */
 export function homeWeatherPartShown(
