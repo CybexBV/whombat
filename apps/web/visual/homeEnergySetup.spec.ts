@@ -145,6 +145,7 @@ for (const theme of THEMES)
       await settle(page);
       for (const story of FAKE_ENERGY_SETUP_STORIES) {
         await change(page, story);
+        await expect(page.locator(CARD)).toBeVisible();
         expect.soft(await inspect(page, CARD, phone), story).toEqual([]);
         await page.locator(CARD).screenshot({
           path: resolve(SHOTS, `card-${story}-${screen}.png`),
