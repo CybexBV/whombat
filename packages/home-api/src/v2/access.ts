@@ -10,12 +10,15 @@
  *   read since the last loss of that device. Without one the state is `unknown`, whatever was last asked.
  * - **Opening is a personal right.** `open`, `press` and `unlock` need a right the owner gave this person for this one
  *   (`access.rights.set`), at home or from anywhere, for good or until a day. No role implies it. Closing, stopping and
- *   locking are looser. Persons only: no assistant, voice, alert answer or presence asks this call, and the box's root
+ *   locking are looser. Who doesn't stand there (an automation, Home itself, a person who is away) closes only while the
+ *   safety sensor said "clear" itself a moment ago. One button without a contact at its open end has no close: each press
+ *   there is an opening. Persons only: no assistant, voice, alert answer or presence asks this call, and the box's root
  *   socket answers only `access` (`ACCESS_SUPPORT_CALLS`). A linked Whombat's screen uses `control` (`widgets.ts`).
  * - **Asked once, sent once.** The same request id answers the first result and sends nothing. After `uncertain` Home
  *   never sends again by itself, and refuses the next opening (`waiting`) until it has heard from the contacts.
  * - **Confirmation.** `confirm` sent nothing. The app shows what will happen with `warnings`, and only the person's yes
- *   sends the same action again with `request: next` and `review`, within 30 seconds, in the same session.
+ *   sends the same action again with `request: next` and `review`, within 30 seconds, in the same session and on the same
+ *   route. When the warnings changed meanwhile it is `changed`: ask again and show the new ones.
  *
  * Refusals are answers with fixed words, so 2.55 adds no error code. Below 2.55 the calls are `unknown_call`.
  */
@@ -54,7 +57,8 @@ export const ACCESS_REVIEW_SECONDS = 30;
  * - `clock`: Home doesn't know the time, and this right or schedule ends. `too_many`: asked too often in a minute.
  * - `already`: it is so already. `moving`: it moves, wait or stop it. `waiting`: an earlier send may still act.
  * - `changed`: it is no longer in the state the person saw. `unknown_state`: Home can't tell its state, and this caller
- *   can't confirm. `obstructed`: something is in the way. `beam_silent`: the safety sensor doesn't report.
+ *   can't confirm. `obstructed`: something is in the way. `beam_silent`: no safety sensor said a moment ago that the way is
+ *   clear, and this asker doesn't stand there.
  * - `door_open`: locking a door that stands open. `unlock_first`, `not_here`: a screen, as for `control`.
  * - `review_ended`: the confirmation was too late, used, or for something that changed.
  */

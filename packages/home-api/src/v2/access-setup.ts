@@ -114,7 +114,7 @@ const AccessSetupShape = z.strictObject({
   opened: AccessSense.nullable(),
   /** A lock's door contact: when it says the door is closed. */
   door: AccessSense.nullable(),
-  /** The safety sensor: when it says something is in the way. */
+  /** The safety sensor: when it says something is in the way. Never a value something writes. */
   beam: AccessSense.nullable(),
   /** The longest it takes from end to end. The test measures it. */
   travelSeconds: z.int().min(ACCESS_TRAVEL_MIN_SECONDS).max(ACCESS_TRAVEL_MAX_SECONDS),
@@ -122,7 +122,10 @@ const AccessSetupShape = z.strictObject({
   confirm: z.enum(['always', 'away']),
   /** Who may close or lock it at home: everyone in the household, or only who may open it. */
   closing: z.enum(['everyone', 'who_may_open']),
-  /** Automations may close or lock it. Never open: that is `access.automation.set`. */
+  /**
+   * Automations may close or lock it. Never open: that is `access.automation.set`. A gate or garage door they close only
+   * while its safety sensor said "clear" itself a moment ago.
+   */
   automationsMayClose: z.boolean(),
   /** Close it by itself after this long open. Needs a closed contact and a safety sensor. */
   autoCloseSeconds: z.int().min(ACCESS_AUTO_CLOSE_MIN_SECONDS).max(ACCESS_AUTO_CLOSE_MAX_SECONDS).nullable(),
@@ -220,9 +223,12 @@ export type AccessSetup = z.infer<typeof AccessSetup>;
 
 /**
  * Good to know, and no obstacle. `state_unknown`: nothing will tell Home its state. `no_beam`: Home can't see whether
- * something is in the way. `lets_go_by_home`: the device can't end a press itself, so Home does.
+ * something is in the way, so only someone at home closes it: no automation, not by itself, nobody who is away.
+ * `lets_go_by_home`: the device can't end a press itself, so Home does. `no_direction`: one button and no contact at the
+ * open end, so it has no close. From closed a press opens it; from anywhere else a press counts as an opening too, and
+ * only a person sends one.
  */
-export const AccessSetupNote = z.enum(['state_unknown', 'no_beam', 'lets_go_by_home']);
+export const AccessSetupNote = z.enum(['state_unknown', 'no_beam', 'lets_go_by_home', 'no_direction']);
 
 /** What writes an output now, for `other_writer`. */
 export const AccessUser = z.discriminatedUnion('kind', [
@@ -319,7 +325,7 @@ export type AccessSetupSaveInput = z.infer<typeof AccessSetupSaveInput>;
 
 const found = {
   issues: z.array(AccessSetupIssue).max(16),
-  notes: z.array(AccessSetupNote).max(3).refine(unique, 'each once'),
+  notes: z.array(AccessSetupNote).max(4).refine(unique, 'each once'),
   usedBy: z.array(AccessUser).max(32),
 };
 export const AccessSetupSaveOutput = z.discriminatedUnion('status', [

@@ -1,7 +1,8 @@
 /**
  * Home API 2.55: a rule's step that closes or locks a gate, garage door or lock, or opens a gate the owner allowed it to
  * (`access.automation.set`). A `set` step never reaches one: its values aren't writable. Triggers and conditions need
- * nothing new: they test the device's own `state` value (`{is: 'state', states: ['open']}`, with `for` for “still open”).
+ * nothing new, but who is home and an answer to an alert start no such step, and none stands in `until`: `invalid_input`.
+ * They test the device's own `state` value (`{is: 'state', states: ['open']}`, with `for` for “still open”).
  */
 import { z } from 'zod';
 import { DeviceId } from '../common.js';
