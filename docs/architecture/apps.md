@@ -374,6 +374,16 @@ in memory for the next guide, and the login is asked again. The directory reads 
 where the box offers it (`limits`). A connection's own page tests, changes, switches off and removes it. After a restore
 `held` connections wait at the top for one press.
 
+From Home API 2.61 the owner or an admin adds a device of a ready-made connector by its address (`connectors.address`,
+when `connectors` says `setup.address`), for equipment that never announces itself. A family's page offers it by
+`byAddress.state`. `homeBoxApp/connectorAddress.ts` is one state machine for both apps: what to do first, the address,
+is this yours, and the save. A look only reads and can take a minute and a half, so it goes one at a time and the page
+says nothing is saved yet. A device that can't say its own name (`fits`) never looks recognised: its readings are there
+to compare, or the page says there are none. When the connector asks more, such as a key, `useConnectorManage().resume`
+goes on in the steps every ready-made connector uses. A save without an answer isn't sent again. **Change address** in a
+connected device's technical details walks the same steps for a saved device whose connection carries `port`, and a
+device Home already knows at another address leads there. A box below 2.61 shows what it did.
+
 **Settings → Weather** (`weather.setup`, `homeBoxApp/weatherSetup*.ts`) previews each edit after a moment and confirms
 exactly that preview. Its map is a drawing of the square the box names: the app asks no map service. **What can start a
 routine** (`events.setup`, `homeBoxApp/eventsSetup*.ts`) sits in the automation workshop above who may hear a source. An

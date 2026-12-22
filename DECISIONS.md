@@ -535,6 +535,7 @@ decision gets a row in the section it belongs to.
 | HOM-327 | Home's energy setup goes by role, not brand. The owner fills in every limit, and advice about equipment Home doesn't steer never looks like control. (`home.md`) |
 | HOM-330 | Detectors warn by message in any home. The alarm rehearses until a release opens it, and no screen makes that look like protection. No app keeps a code or shows duress. (`home.md`) |
 | HOM-331 | The owner connects cameras, players, brokers, weather and triggers in the app. Home shows who answers before a login goes there, and a login never comes back. (`home.md`) |
+| HOM-332 | A device that never announces itself is added by its address. Home looks at that one address, the person says it is theirs, and a move keeps everything. (`home.md`) |
 
 ## Conversations and behaviour
 

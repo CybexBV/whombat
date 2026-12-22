@@ -16,3 +16,5 @@
   rooms and valves from what Home found, and check them by hand. It still only rehearses.
 - [Home] Water shows each place in the garden and the next watering, with a season, rain and a main valve. It still only
   rehearses, and stopping all watering is always one press.
+- [Home] Add a heat pump, inverter, ventilation unit or blinds by its address, and change that address later without losing
+  its name, room or history.

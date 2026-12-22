@@ -407,6 +407,13 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   does ask for a login, lights, plugs and blinds can be allowed later. A broker without a login never gets past Ask me.
   Neither is ever used for the alarm, locks or gates. After a backup is restored these wait at the top of Connectors
   until the owner presses Use again. Removing or changing one can be undone for 30 minutes.
+- Add by address (from Home 2.61, the owner or an admin): Settings → Connectors → Add connector, for equipment that
+  doesn’t announce itself, such as a NIBE heat pump, a SolarEdge inverter, Orcon ventilation or Motion Blinds. The page
+  says what to turn on first. Home then looks at that one address, which can take up to a minute and a half, and saves
+  nothing until the person says yes. When a device can’t say its own name, compare the readings with what it shows.
+  Several devices can sit behind one gateway: start again with the same address and the other device number. Home may
+  need its own Link to fetch the connector. Got a new address? Open the device in Connectors → Technical details →
+  Change address; its name, room, history and automations stay. Never ask for a key in Chat.
 - Weather (from Home 2.60, the owner): Settings → Weather. Choose your own outdoor sensors, switch on Area forecast,
   enter your solar panels and say what may use it. Home fetches the forecast of a whole square of five by five degrees;
   the home’s position stays on the box. The forecast needs the home’s place in Settings first. Climate uses your own
