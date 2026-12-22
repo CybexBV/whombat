@@ -114,6 +114,7 @@ export function HomeWeatherPart({ here, locale }: { here: HomeBoxHere; locale: s
       {status.older.length ? <Older page={page} status={status} w={w} o={o} /> : null}
       {/* Its licence asks for it, wherever the forecast shows. */}
       <PlainButton label={credit.text} onPress={() => void Linking.openURL(credit.url)} />
+      <Quiet>{w.notice}</Quiet>
     </View>
   );
 }

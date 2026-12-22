@@ -83,7 +83,7 @@ export function HomeWeatherPage({ here }: { here: HomeBoxHere }) {
       <Uses page={page} w={w} />
       <Save page={page} w={w} o={o} />
       {status.older.length ? <Older page={page} status={status} w={w} /> : null}
-      <Credit status={status} />
+      <Credit status={status} w={w} />
     </div>
   );
 }
@@ -483,13 +483,14 @@ function Older({ page, status, w }: Shown) {
 }
 
 /** Its licence asks for it, wherever the forecast shows. */
-function Credit({ status }: { status: WeatherStatus }) {
+function Credit({ status, w }: { status: WeatherStatus; w: Shown['w'] }) {
   const { credit } = status.area;
   return (
     <p className={s.hint}>
       <a className={s.link} href={credit.url} target="_blank" rel="noreferrer">
         {credit.text}
-      </a>
+      </a>{' '}
+      {w.notice}
     </p>
   );
 }

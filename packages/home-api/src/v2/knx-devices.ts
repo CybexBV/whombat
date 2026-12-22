@@ -541,8 +541,8 @@ export interface KnxAddressUse {
 }
 
 /**
- * Whether two uses of one group address fit. HOM-323 owns this rule on the box; the apps and both made-up homes use
- * this copy, and `knx-uses.test.ts` holds the two to the same table.
+ * Whether two uses of one group address fit. The box has a rule of its own; the apps and both made-up homes use this
+ * copy, and `knx-uses.test.ts` holds the two to the same table.
  * - Feedback is never an address something is set by: Home would take its own telegram for the actuator's word.
  * - Two uses hold the same kind of value: the same main type.
  * - Two commands on one address set everything behind it at once, the same way round. Allowed, and always said.

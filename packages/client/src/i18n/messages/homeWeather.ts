@@ -102,6 +102,9 @@ export const HOME_WEATHER_WORDS = treeCatalogs(
     settingsHint: 'Sensors, forecast and solar panels',
     settingsFind: 'rain wind sun temperature forecast solar panels inverter outdoor sensor',
     energyLink: 'Your panels',
+    // What ECMWF's licence asks a service to say.
+    notice:
+      'The area forecast is based on data and products of the European Centre for Medium-Range Weather Forecasts (ECMWF), www.ecmwf.int. Its data is published under the CC BY 4.0 licence, and Whombat changed it. ECMWF does not accept any liability whatsoever for any error or omission in the data, their availability, or for any loss or damage arising from their use.',
   },
   {
     title: 'Weer',
@@ -199,5 +202,7 @@ export const HOME_WEATHER_WORDS = treeCatalogs(
     settingsHint: 'Sensoren, verwachting en zonnepanelen',
     settingsFind: 'regen wind zon temperatuur verwachting zonnepanelen omvormer buitensensor',
     energyLink: 'Je panelen',
+    notice:
+      'De verwachting voor je omgeving is gebaseerd op gegevens en producten van het Europees Centrum voor Weersverwachtingen op Middellange Termijn (ECMWF), www.ecmwf.int. Die gegevens staan onder de licentie CC BY 4.0 en Whombat heeft ze bewerkt. ECMWF is op geen enkele manier aansprakelijk voor fouten of hiaten in de gegevens, voor hun beschikbaarheid, of voor schade door het gebruik ervan.',
   },
 );
