@@ -90,3 +90,17 @@
   white-space: nowrap;
   opacity: 0;
 }
+
+/* As the buttons do where a page asks for it (`data-finger` on the root): 44px high for a finger, the same look. */
+@media (max-width: 720px), (pointer: coarse) {
+  :root[data-finger] .item {
+    min-width: 44px;
+    text-align: center;
+  }
+
+  :root[data-finger] .item::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2)) 0;
+  }
+}

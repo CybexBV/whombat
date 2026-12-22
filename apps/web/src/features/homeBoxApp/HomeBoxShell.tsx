@@ -135,6 +135,13 @@ export function HomeBoxShell() {
     document.head.append(icon);
     return () => icon.remove();
   }, [handOver]);
+  // While Home is open the shared buttons give a finger 44px, on its pages and in its dialogs (Button.module.css).
+  useEffect(() => {
+    if (handOver || typeof document === 'undefined') return;
+    const root = document.documentElement;
+    root.setAttribute('data-finger', '');
+    return () => root.removeAttribute('data-finger');
+  }, [handOver]);
   const name = entry ? homeBoxName(entry) : w.nav.home;
   // The Home box's own answers, shared by the page and the frame's foot (kept warm across quick navigation per hub).
   const client = useWarmWebHomeQueryClient(box, readyHub);
@@ -519,7 +526,7 @@ function JoinCountIn({ here, w }: FootProps) {
   const count = you?.role === 'owner' ? (joins.data?.joins.length ?? 0) : 0;
   if (count === 0) return null;
   return (
-    <span className={cx(side.count, side.badge)} data-home-join-count={count}>
+    <span className={cx(side.count, side.badge, styles.joinCount)} data-home-join-count={count}>
       <span aria-hidden="true">{count}</span>
       <span className={styles.srOnly}>{w.nav.waiting(count)}</span>
     </span>

@@ -756,3 +756,14 @@ button.navRow {
     min-height: 44px;
   }
 }
+
+/* Where a page asks for a finger's room (`data-finger` on the root: Home does), the name's menu has it too. */
+:root[data-finger] .whombatsKicker {
+  font-size: 12px;
+}
+
+@media (max-width: 720px), (pointer: coarse) {
+  :root[data-finger] :is(.brandButton, .whombatAction) {
+    min-height: 44px;
+  }
+}
