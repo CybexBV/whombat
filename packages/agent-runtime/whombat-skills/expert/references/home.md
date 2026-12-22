@@ -279,7 +279,9 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   tap “I'm home” or “I'm away”, and in the Whombat Home app turn on “Use this phone's location”: the phone watches a circle around
   the home (150 m unless they pick 100 m to 1 km) and tells the home only Home or Away when they arrive or leave. It needs
   location “Always” and the home's location in Settings (an admin sets it).
-- In People, tap a portrait for details. Places lets an admin add a shared place by address, map or current position.
+- In People, tap a portrait for details. If a live location is available, choose Show map once on this device for this
+  home. The map follows the latest pin and shows its age and accuracy. Hide map stops loading map images without
+  changing who can see the location. Places lets an admin add a shared place by address, map or current position.
   The settings button on the card (What your household sees) lets each resident choose The place I'm at, Only home or
   away, or Nothing. Only one phone reports named places. Photo, phone and visits holds the photo and the phone's name.
   Only you can see your optional visits for up to seven days or a box restart.

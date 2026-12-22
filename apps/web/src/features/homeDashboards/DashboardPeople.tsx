@@ -25,7 +25,7 @@ import { useWebI18n } from '../../i18n/provider';
 import { useHomeAlarmPlace } from '../homeBox/HomeAlarm';
 import { useDocumentVisible } from '../mobile/usePhoneSignIn';
 import s from './DashboardPeople.module.css';
-import { PlaceMap } from './DashboardPeopleMap';
+import { LivePin, PlaceMap } from './DashboardPeopleMap';
 import type { DashCtx } from './dashboardSections';
 import { CardHead } from './dashParts';
 import d from './HomeDashboards.module.css';
@@ -33,7 +33,6 @@ import { PeopleSettings } from './PeopleSettings';
 import {
   Battery,
   batteryLow,
-  LivePin,
   OutRow,
   type PeopleCtx,
   type PeopleProps,
@@ -90,8 +89,8 @@ export function LivePeople({
   const card = ready && !settings ? peopleCard(rows, ctx.o) : null;
   const person = open?.startsWith(`${scope}/`) ? open.slice(scope.length + 1) : null;
   const show = (id: string | null) => setOpen(id && scope ? `${scope}/${id}` : null);
-  const you = rows.find((r) => r.you)?.person;
-  const chosen = person && person !== you ? rows.find((r) => r.person === person) : undefined;
+  const ownDetails = person !== null && person === read.person;
+  const chosen = person && !ownDetails ? rows.find((r) => r.person === person) : undefined;
   const retry = status === 'error' || (mine && ready && (read.sensorError || read.liveError));
   return (
     <section className={cx(d.card, s.card)} aria-label={title} aria-busy={status === 'loading'}>
@@ -130,7 +129,7 @@ export function LivePeople({
           read={read}
           ctx={ctx}
           words={words}
-          show={mine ? (row) => show(row.you ? 'settings' : row.person) : null}
+          show={mine ? (row) => show(row.person) : null}
           open={person}
         />
       ) : null}
@@ -148,12 +147,18 @@ export function LivePeople({
           {w.retry}
         </Button>
       ) : null}
-      {mine && person === 'settings' ? (
+      {mine && (person === 'settings' || ownDetails) ? (
         <Modal open onOpenChange={() => show(null)} className={s.dialog}>
           <SheetHead w={w} close={() => show(null)}>
             <ModalTitle className={s.title}>{words.settings.title}</ModalTitle>
           </SheetHead>
-          <PeopleSettings ctx={ctx} box={place.box} read={read} close={() => show(null)} />
+          <PeopleSettings
+            ctx={ctx}
+            box={place.box}
+            read={read}
+            ownDetails={ownDetails}
+            close={() => show(null)}
+          />
         </Modal>
       ) : null}
       {mine && chosen ? (
@@ -193,7 +198,7 @@ function Household({
     type: 'button' as const,
     'data-dash-person': row.person,
     'aria-haspopup': 'dialog' as const,
-    'aria-expanded': open === (row.you ? 'settings' : row.person),
+    'aria-expanded': open === row.person,
     disabled: !show,
     onClick: () => show?.(row),
     'aria-label': [
@@ -304,7 +309,7 @@ function Details({
         </p>
       ) : null}
       {fix ? (
-        <LivePin fix={fix} read={read} ctx={ctx} box={box} photo={row.photo} />
+        <LivePin person={fix.person} read={read} ctx={ctx} box={box} photo={row.photo} />
       ) : row.place && read.person ? (
         <PlaceMap box={box} person={read.person} center={row.place} radius={row.place.radiusM} w={w} />
       ) : null}

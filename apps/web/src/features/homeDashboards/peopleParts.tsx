@@ -5,7 +5,6 @@ import {
   type DashPeopleRow,
   fillWords,
   firstName,
-  homeAlarmClock,
   PEOPLE_BATTERY_LOW,
   type PeopleCardWords,
   peopleStatus,
@@ -20,23 +19,19 @@ import {
   BriefcaseBusiness,
   CircleHelp,
   Dumbbell,
-  ExternalLink,
   GraduationCap,
   Heart,
   House,
-  LocateFixed,
   type LucideIcon,
   MapPin,
   Navigation,
   ShoppingBag,
   X,
 } from 'lucide-react';
-import { type CSSProperties, type ReactNode, useId, useState } from 'react';
-import { Button } from '../../components/Button';
+import type { CSSProperties, ReactNode } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import s from './DashboardPeople.module.css';
-import { PeopleMap } from './DashboardPeopleMap';
 import type { DashCtx } from './dashboardSections';
 
 export type PeopleCtx = Pick<DashCtx, 'o' | 'w' | 'app'>;
@@ -46,8 +41,6 @@ export interface PeopleProps {
   read: DashPeople;
   box: string;
 }
-type Point = NonNullable<DashPeople['live']>['locations'][number]['point'];
-export type LiveFix = NonNullable<DashPeople['live']>['locations'][number];
 
 export const PlaceIcons = {
   home: House,
@@ -200,55 +193,5 @@ export function SheetHead({
         <Icon icon={X} />
       </button>
     </div>
-  );
-}
-
-function MapAction({ point, w }: { point: Point; w: PeopleWords }) {
-  const note = useId();
-  const [error, setError] = useState(false);
-  function open() {
-    if (document.visibilityState !== 'visible') return;
-    const { latitude, longitude } = point;
-    // Keep coordinates out of the DOM and speculative link previews. The browser only gets this URL on click.
-    try {
-      window.open(
-        `https://www.openstreetmap.org/?mlat=${latitude}&mlon=${longitude}#map=16/${latitude}/${longitude}`,
-        '_blank',
-        'noopener,noreferrer',
-      );
-    } catch {
-      setError(true);
-    }
-  }
-  return (
-    <div className={s.map}>
-      <p id={note}>{w.mapNote}</p>
-      <Button aria-describedby={note} onClick={open} iconEnd={<Icon icon={ExternalLink} />}>
-        {w.map}
-      </Button>
-      {error ? <p role="alert">{w.mapError}</p> : null}
-    </div>
-  );
-}
-
-export function LivePin({
-  fix,
-  ctx,
-  box,
-  read,
-  photo,
-}: PeopleProps & { fix: LiveFix; photo?: string | undefined }) {
-  const w = ctx.w.people;
-  return (
-    <>
-      <PeopleMap data={read} box={box} w={w} person={fix.person} photo={photo} />
-      <div className={s.line}>
-        <Icon icon={LocateFixed} size={15} />
-        {fix.ageMinutes ? fillWords(w.liveAge, { n: String(fix.ageMinutes) }) : w.liveNow} ·{' '}
-        {homeAlarmClock(fix.at, ctx.o)} ·{' '}
-        {fillWords(w.accuracy, { n: String(Math.ceil(fix.point.accuracyM)) })}
-      </div>
-      <MapAction point={fix.point} w={w} />
-    </>
   );
 }
