@@ -4,7 +4,7 @@
  * button a new automation starts with. Only owners and admins ask for any of it, and only of a Home box that speaks it.
  */
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { HomeCallInput } from '@whombat/home-api/v2';
+import { BUTTON_FIND_SECONDS, type HomeCallInput } from '@whombat/home-api/v2';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   HOME_BUTTON_FIND_START,
@@ -61,7 +61,7 @@ export function useHomeButtons(app: HomeAppApi | null, minor: number | null | un
 /**
  * Listens while someone pushes a button: starts when `open`, hears each push live, reads again after the connection came
  * back, and stops when it closes. `again` starts a new search. The Home box stops by itself after a minute; so does this,
- * by the same moment, also when no word of it comes.
+ * also when no word of it comes.
  */
 export function useHomeButtonFind(
   app: HomeAppApi | null,
@@ -118,14 +118,16 @@ export function useHomeButtonFind(
       if (find) stop(find);
     };
   }, [app, connection, open, round]);
-  const { phase, until } = state;
+  const listening = state.phase === 'listening' ? state.find : null;
   useEffect(() => {
-    if (phase !== 'listening' || !until) return;
-    // The Home box's clock may run ahead of this one: never wait longer than a minute and a little.
-    const left = Math.min(65_000, Math.max(0, Date.parse(until) - Date.now()));
-    const timer = setTimeout(() => setState((s) => ({ ...s, phase: 'ended', until: null })), left);
+    if (!listening) return;
+    // Counted here from the start, not against `until`: the Home box's clock may be minutes off this one's.
+    const timer = setTimeout(
+      () => setState((s) => ({ ...s, phase: 'ended', until: null })),
+      BUTTON_FIND_SECONDS * 1000,
+    );
     return () => clearTimeout(timer);
-  }, [phase, until]);
+  }, [listening]);
   return { ...state, again: useCallback(() => setRound((n) => n + 1), []) };
 }
 

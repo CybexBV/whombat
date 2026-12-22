@@ -322,7 +322,12 @@ export function homeButtonFindHeard(
   find: string,
   heard: ButtonHeard,
 ): HomeButtonFind {
-  return before.find === find ? { ...before, heard: heardTogether([heard], before.heard) } : before;
+  if (before.find !== find) return before;
+  const all = heardTogether([heard], before.heard);
+  // The Home box stops once it heard as many as it keeps.
+  return all.length < BUTTON_HEARD_MAX
+    ? { ...before, heard: all }
+    : { ...before, heard: all, phase: 'ended', until: null };
 }
 
 export interface HomeHeardRow {

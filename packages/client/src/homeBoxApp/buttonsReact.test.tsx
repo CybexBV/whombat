@@ -86,6 +86,17 @@ describe('looking for a button', () => {
     await waitFor(() => expect(hook.result.current.heard).toHaveLength(1));
   });
 
+  it('listens a whole minute, also when the Home box’s clock is far behind', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const w = world({ now: () => new Date('2020-01-01T00:00:00Z') });
+    const hook = renderHook(() => useHomeButtonFind(w.app, w.fake.connection, true), { wrapper: w.wrapper });
+    await waitFor(() => expect(hook.result.current.phase).toBe('listening'));
+    act(() => void vi.advanceTimersByTime(50_000));
+    expect(hook.result.current.phase).toBe('listening');
+    act(() => void vi.advanceTimersByTime(11_000));
+    expect(hook.result.current.phase).toBe('ended');
+  });
+
   it('says it can’t listen when the Home box refuses', async () => {
     const w = world({ as: 'member' });
     const hook = renderHook(() => useHomeButtonFind(w.app, w.fake.connection, true), { wrapper: w.wrapper });

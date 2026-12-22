@@ -20,7 +20,7 @@ import {
   useHomeDeviceButtons,
 } from '@whombat/client/home-box-app/react';
 import { CircleDot, Pencil, Plus } from 'lucide-react';
-import { type FormEvent, useId, useState } from 'react';
+import { type FormEvent, useContext, useId, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalTitle } from '../../components/Modal';
@@ -30,19 +30,24 @@ import e from './HomeRuleEditor.module.css';
 import b from './HomeRuleEditorButtons.module.css';
 import styles from './HomeSection.module.css';
 import { homeRuleEditPath, homeRulePath } from './homeParts';
-import { useHomeRulesHere } from './homeRulesContext';
+import { type HomeRulesHere, RulesContext, useHomeRulesHere } from './homeRulesContext';
 
 type Naming = { row: HomeButtonRow; scene: number | null; name: string };
 
 export function HomeButtonCard({ device }: { device: string }) {
-  const r = useHomeRulesHere();
+  // Read without asking for the automations: only a device with buttons names them.
+  const r = useContext(RulesContext);
+  const rows = useHomeDeviceButtons(r?.app ?? null, r?.minor, !!r?.may, device);
+  return r?.may && rows?.length ? <ButtonCard device={device} rows={rows} /> : null;
+}
+
+function ButtonCard({ device, rows }: { device: string; rows: readonly HomeButtonRow[] }) {
+  const r = useHomeRulesHere() as HomeRulesHere;
   const here = useHomeBoxHere();
   const w = useLocaleWords(homeRuleEditorWords);
   const navigate = useNavigate();
   const give = useHomeButtonStartGive(here?.box);
-  const rows = useHomeDeviceButtons(r?.app ?? null, r?.minor, !!r?.may, device);
   const [naming, setNaming] = useState<Naming | null>(null);
-  if (!r?.may || !rows?.length) return null;
   const ruleName = (rule: string) => r.rules.data?.rules.find((x) => x.rule === rule)?.name ?? null;
   return (
     <section className={styles.card} data-home-button-card={device}>
