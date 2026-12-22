@@ -1,0 +1,158 @@
+/* Rooms' floors: a heading that folds its rooms, its All off beside it, and the line for rooms without devices. */
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 6px 0 -6px;
+}
+
+.title {
+  flex: 1 1 200px;
+  min-width: 0;
+  margin: 0;
+  font-size: 1.1875rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.fold {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 2px;
+  border: 0;
+  border-radius: var(--radius-button-small);
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+}
+
+button.fold,
+.emptyLine {
+  cursor: pointer;
+}
+
+.name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Only with a mouse: on a phone the line would stay after a tap. */
+@media (hover: hover) {
+  button.fold:hover .name,
+  .emptyLine:hover,
+  .emptyRoom:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+
+.fold:focus-visible,
+.emptyLine:focus-visible,
+.emptyRoom:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.said {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 4px;
+  color: var(--mut);
+  font-size: 0.84375rem;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.said > span + span::before {
+  content: "· ";
+  color: var(--mut);
+}
+
+.lights {
+  color: var(--ink2);
+  font-weight: 600;
+}
+
+.chevron {
+  flex: none;
+  color: var(--mut);
+}
+
+.up {
+  transform: rotate(180deg);
+}
+
+.end {
+  flex: none;
+}
+
+.empty {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+
+.emptyLine {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: var(--radius-button-small);
+  background: none;
+  color: var(--mut);
+  font: 400 0.875rem var(--font-sans);
+  text-align: left;
+}
+
+.emptyRooms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.emptyRoom {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  color: var(--ink);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+@media (max-width: 720px) {
+  /* The name on its own line, so what it says stays readable beside All off. */
+  .fold {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 10px;
+  }
+
+  .said {
+    grid-row: 2;
+  }
+
+  .chevron {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+  }
+
+  .emptyLine .chevron {
+    grid-area: auto;
+  }
+}

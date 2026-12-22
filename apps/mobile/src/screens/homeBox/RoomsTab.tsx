@@ -14,15 +14,16 @@ import {
   type HomeRoomTileView,
   type HomeTarget,
   type HomeViewOptions,
-  homeFloorsView,
   homeHealthRoomLabel,
   homeNoRoomView,
   homeSectionNote,
   type Overview,
   overviewTiles,
 } from '@whombat/client/home-box';
+import { homeDiscoverySpoken, homeFoldFloorsView, householdSpoken } from '@whombat/client/home-box-app';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
+import { useHomeBoxScope } from '../../homeBoxApp/here';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { Eye, Info, Layers, LayoutGrid } from '../../ui/icons';
@@ -37,6 +38,7 @@ import {
   HomeReading,
   HomeTiles,
 } from './parts';
+import { FloorSection, useFloorFolds } from './RoomsFloors';
 
 export function RoomsTab({
   overview,
@@ -68,7 +70,7 @@ export function RoomsTab({
   scenes?: ReactNode;
   /** The person's favourites, first (2.8). */
   favourites?: ReactNode;
-  /** What stands under a floor's heading where it has lights: its “All off” (2.8). */
+  /** What stands beside a floor's heading where it has lights: its “All off” (2.8). */
   floorEnd?: (floor: { id: string; name: string }) => ReactNode;
   o: HomeViewOptions;
 }) {
@@ -76,25 +78,33 @@ export function RoomsTab({
   // From 2.8 the overview counts the devices needing a look.
   const counts = (data as { health?: HealthCounts } | undefined)?.health;
   const health = useHomeHealthHere(counts);
+  const here = useHomeBoxScope();
+  const { folds, set: setFold } = useFloorFolds(here?.box ?? 'own', data?.floors ?? []);
   if (!data) return <HomeReading failed={overview.isError} onRetry={() => void overview.refetch()} />;
-  const floors = homeFloorsView(data, o);
+  const version = here?.version ?? (here?.state.phase === 'open' ? here.state.api : null);
+  const canManage = !!here?.powers.setUp && homeDiscoverySpoken(version);
+  const floors = homeFoldFloorsView(data, { manage: canManage, folds }, o);
+  // Where Home has its own start, Rooms is for the rooms: they come before the rest. A home without devices keeps its
+  // first steps on top.
+  const roomsFirst = householdSpoken(version?.major === 2 ? version.minor : null) && data.devices > 0;
   const noRoom = homeNoRoomView(data, o);
   const note = homeSectionNote(switching, { ...o, rules, reads });
-  const lit = new Set(
-    data.floors.filter((f) => f.rooms.some((r) => r.facts.some((x) => x.fact === 'lights'))).map((f) => f.id),
-  );
   const lookRooms = healthRooms(health);
   return (
     <>
-      {favourites}
+      {roomsFirst ? null : favourites}
       <HomeTiles tiles={overviewTiles(data, o)} onOpen={(tile) => (tile.to ? open(tile.to) : undefined)} />
       <HomeHealthCard counts={counts} health={health} open={open} o={o} />
-      {manage}
-      {scenes}
+      {roomsFirst ? null : manage}
+      {roomsFirst ? null : scenes}
       {floors.map((floor) => (
-        <View key={floor.id} style={{ gap: 10, marginTop: 10 }}>
-          <HomeHeading title={floor.name} count={floor.count} />
-          {floorEnd && lit.has(floor.id) ? floorEnd({ id: floor.id, name: floor.name }) : null}
+        <FloorSection
+          key={floor.id}
+          floor={floor}
+          onOpen={(on) => setFold(floor.id, on)}
+          openRoom={(room) => open({ kind: 'room', room })}
+          end={floorEnd && floor.hasLights ? floorEnd({ id: floor.id, name: floor.name }) : null}
+        >
           {floor.rooms.map((room) => (
             <RoomCard
               key={room.id}
@@ -104,7 +114,7 @@ export function RoomsTab({
               onPress={() => open({ kind: 'room', room: room.id })}
             />
           ))}
-        </View>
+        </FloorSection>
       ))}
       {noRoom ? (
         <View style={{ gap: 10, marginTop: 10 }}>
@@ -117,6 +127,9 @@ export function RoomsTab({
           />
         </View>
       ) : null}
+      {roomsFirst ? scenes : null}
+      {roomsFirst ? favourites : null}
+      {roomsFirst ? manage : null}
       {dashboards ? (
         <View style={{ gap: 10, marginTop: 10 }}>
           <HomeLinkRow icon={LayoutGrid} title={dashboards.title} onPress={dashboards.open} />
