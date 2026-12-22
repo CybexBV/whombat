@@ -315,18 +315,20 @@ describe('Energy', () => {
     const b = homeBigHomeWords('en').comfort;
 
     it('gives a row to a set temperature Home knows, and counts the rest in one line', async () => {
-      const energy = householdEnergyView(
-        await withThermostats([
-          { room: 'study', setTo: 19.5 },
-          { room: 'hall', setTo: null },
-          { room: 'attic', setTo: null },
-        ]),
-      );
+      const input = await withThermostats([
+        { room: 'study', setTo: 19.5 },
+        { room: 'hall', setTo: null },
+        { room: 'attic', setTo: null },
+      ]);
+      const energy = householdEnergyView(input);
       expect(energy.comfort).toHaveLength(1);
       // What it is set to is no measurement of the room.
       expect(energy.comfort[0]?.title).toBe('Study · set to 19.5 °C');
       expect(energy.comfortRest).toBe(b.unsaid(2));
       expect(energy.comfort.map((r) => r.detail)).not.toContain(w.comfort.unknown);
+      // Home has the same row, and none for the two that say nothing.
+      const around = householdHomeView(input).around.filter((r) => r.glyph === 'thermometer');
+      expect(around.map((r) => r.title)).toEqual(['Study · set to 19.5 °C']);
     });
 
     it('is that line alone when no room has anything to say', async () => {

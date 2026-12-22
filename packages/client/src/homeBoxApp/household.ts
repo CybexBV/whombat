@@ -31,7 +31,7 @@ import {
 } from '@whombat/home-api/v2';
 import { formatHomeNumber, formatHomeWatts } from '../homeBox/format';
 import type { HomeViewOptions } from '../homeBox/when';
-import { homeClock, homeDayKey } from '../homeBox/when';
+import { homeClock, homeClockNear, homeDayClock, homeDayKey } from '../homeBox/when';
 import { HOME_BIG_HOME_WORDS } from '../i18n/messages/homeBigHome';
 import { HOME_HOUSEHOLD_WORDS } from '../i18n/messages/homeHousehold';
 import { clientTree, type ReadTree } from '../i18n/tree';
@@ -293,19 +293,7 @@ function clock(c: Pick<Ctx, 'o'>, at: string | number): string {
 
 /** A time in Home's clock: today's time, or the day and time further away. */
 function whenText(c: Pick<Ctx, 'o' | 'now'>, at: string): string {
-  if (homeDayKey(new Date(at), c.o) === homeDayKey(new Date(c.now), c.o)) return homeClock(at, c.o);
-  return dayAndTime(c, at);
-}
-
-/** The day and the time (“Tue 22 Dec 15:45”), also today. */
-function dayAndTime(c: Pick<Ctx, 'o'>, at: string): string {
-  const day = new Intl.DateTimeFormat(c.o.locale ?? undefined, {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    ...(c.o.timeZone ? { timeZone: c.o.timeZone } : {}),
-  }).format(new Date(at));
-  return `${day} ${homeClock(at, c.o)}`;
+  return homeClockNear(at, c.now, c.o);
 }
 
 /** “As of 12 Dec, 22:01” for a saved read. */
@@ -796,7 +784,7 @@ function confirmation(
     came: 'late',
     text: fill(changed ? w.at : w.since, {
       value: f.reading.kind === 'number' ? value : value.toLocaleLowerCase(),
-      when: dayAndTime(c, f.at),
+      when: homeDayClock(f.at, c.o),
     }),
   };
 }
@@ -851,7 +839,6 @@ export function householdHomeView(input: HouseholdInput): HouseholdHomeView {
   const current = houseCurrent(input.minor, input.house, input.localNow);
   const snapAt = houseSnapshotAt(input.house);
   const attention = [...blockedGoals(c, input.plans), ...targetNotices(c)];
-  const climate = c.targets.filter((t) => t.kind === 'climate').map((t) => climateRow(c, t));
   return {
     stamp:
       c.clock === 'untrusted'
@@ -862,7 +849,8 @@ export function householdHomeView(input: HouseholdInput): HouseholdHomeView {
     current,
     pause: householdPause(input.house),
     attention,
-    around: [...roomRows(c), ...climate],
+    // The thermostats that say nothing are Energy's one line: here they would only be a row each about nothing.
+    around: [...roomRows(c), ...comfortAtHome(c).rows],
     upNext: [...holdRows(c), ...planRows(c, input.plans, 3)].slice(0, 4),
     lastReply: lastReplyRow(c),
   };

@@ -313,6 +313,66 @@ describe('Home API 2.46', () => {
     expect(roomRefusalText('untrusted_clock', 'en')).toBe(w.notice.clockNothing);
   });
 
+  it('says the day of what didn’t happen today: a quiet lamp’s last word can be days old and still hold', async () => {
+    const w = homeRoomWords('en');
+    const page = await livingRoomPage();
+    const lamp = page.targets.find((t) => t.kind === 'light');
+    if (!lamp?.channels.power) throw new Error('no light');
+    const channel = lamp.channels.power;
+    const asked = NOW - 2 * 86_400_000; // Thursday 10 December, 22:01 in Amsterdam
+    const view = (decision: LogicalTarget['decision'], heard: number) =>
+      roomPilotView({
+        room: 'living-room',
+        roomName: 'Living room',
+        minor: 46,
+        targets: read({
+          ...page,
+          clock: 'trusted',
+          targets: [
+            {
+              ...lamp,
+              state: {
+                basis: 'measured',
+                reading: { kind: 'on', on: true },
+                source: channel,
+                freshness: { state: 'fresh', at: iso(heard), validUntil: iso(NOW + 30_000) },
+              },
+              hold: null,
+              decision,
+            },
+          ],
+        }),
+        memory: EMPTY_ROOM_MEMORY,
+        localNow: NOW,
+        o: { locale: 'en', timeZone: 'Europe/Amsterdam' },
+      });
+    expect(view(null, asked).lights[0]?.why).toMatch(/Thu.*10.*22:01/);
+    expect(view(null, NOW - 10 * 60_000).lights[0]?.why).toBe(w.why.reportedAt.replace('{time}', '21:51'));
+
+    // Asked on Thursday and confirmed today: the row stands under today, so what was asked needs its day.
+    const late = view(
+      {
+        request: 'asked-thursday',
+        at: iso(asked),
+        requested: { action: 'power', value: true },
+        reason: 'rule',
+        result: {
+          kind: 'chosen',
+          chosen: { action: 'power', value: true },
+          channel,
+          feedback: { status: 'confirmed', at: iso(NOW - 60_000), reading: { kind: 'on', on: true } },
+        },
+      },
+      NOW - 60_000,
+    );
+    expect(late.lights[0]?.why).toMatch(/Thu.*10.*22:01/);
+    expect(late.days.map((d) => d.title)).toEqual([w.today]);
+    expect(late.activity[0]).toMatchObject({
+      time: '22:00',
+      detail: expect.stringMatching(/Thu.*10.*22:01/),
+    });
+  });
+
   it('reads a light that never reports back as sent, not as a failure', async () => {
     const page = await livingRoomPage();
     const lamp = page.targets.find((t) => t.kind === 'light');

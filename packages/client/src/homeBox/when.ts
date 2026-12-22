@@ -37,6 +37,19 @@ export function homeDayKey(at: Date, o: HomeViewOptions): string {
   }).format(at);
 }
 
+/** The day and the time: `Tue 22 Dec 15:45`. */
+export function homeDayClock(iso: string | Date, o: HomeViewOptions): string {
+  const at = new Date(iso);
+  const day = new Intl.DateTimeFormat(loc(o), { weekday: 'short', day: 'numeric', month: 'short', ...tz(o) });
+  return `${day.format(at)} ${homeClock(at, o)}`;
+}
+
+/** A clock time on the day of `near` (now, or the day a list stands under); from any other day with its day. */
+export function homeClockNear(iso: string | Date, near: string | number, o: HomeViewOptions): string {
+  const same = homeDayKey(new Date(iso), o) === homeDayKey(new Date(near), o);
+  return same ? homeClock(iso, o) : homeDayClock(iso, o);
+}
+
 /**
  * When something happened, as short as it can be said: `14:21` today, the weekday within the last six days
  * (`Thursday`), else the date (`9 December`).
