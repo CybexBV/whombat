@@ -371,7 +371,7 @@ function Rates({ point }: { point: HomeEnergyPriceQuarter }) {
 }
 
 const HEIGHT = 186;
-const MONO = textMetrics({ size: 11, family: 'mono' }).fontFamily;
+const MONO = textMetrics({ size: 12, family: 'mono' }).fontFamily;
 
 function PriceChart({
   view,
@@ -383,7 +383,7 @@ function PriceChart({
   const theme = useTheme();
   const [width, setWidth] = useState(0);
   const { chart, quarters, selectedIndex, currentIndex } = view;
-  const left = Math.max(...chart.ticks.map((v) => chart.formatValue(v).length)) * 6.6 + 8;
+  const left = Math.max(...chart.ticks.map((v) => chart.formatValue(v).length)) * 7.2 + 8;
   const band = (width - left - 4) / quarters.length;
   const x = (i: number) => left + i * band;
   const y = (v: number) => 10 + ((chart.max - v) / (chart.max - chart.min || 1)) * (HEIGHT - 34);
@@ -423,7 +423,7 @@ function PriceChart({
                   x={left - 8}
                   y={y(v) + 4}
                   fontFamily={MONO}
-                  fontSize={11}
+                  fontSize={12}
                   textAnchor="end"
                   fill={theme.colors.mut}
                 >
@@ -438,7 +438,7 @@ function PriceChart({
                 y={HEIGHT - 6}
                 textAnchor={tick.index === 0 ? 'start' : 'middle'}
                 fontFamily={MONO}
-                fontSize={11}
+                fontSize={12}
                 fill={theme.colors.mut}
               >
                 {tick.label}

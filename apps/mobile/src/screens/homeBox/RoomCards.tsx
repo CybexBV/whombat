@@ -69,7 +69,7 @@ import { Sheet, SheetScrollView } from '../../ui/sheet';
 import { Touchable } from '../../ui/Touchable';
 import { type HomeControls, HomeDeviceRow, HomeRowNote, HomeSlider, ValueBlock, WaitMark } from './controls';
 import { DashSparkLine } from './dashboards/parts';
-import { HomeDot } from './parts';
+import { buttonLines, HomeDot } from './parts';
 import { useHomeQuickHere } from './QuickAccess';
 
 type RoomWords = ReturnType<typeof homeBoxWords>['room'];
@@ -176,10 +176,10 @@ export function RoomDial({
             <Circle r={3.5} cy={-RADIUS} fill={c.amber} />
           </G>
         ) : null}
-        <SvgText x={-61} y={54} fontSize={11} fill={c.dim} textAnchor="middle">
+        <SvgText x={-61} y={54} fontSize={12} fill={c.dim} textAnchor="middle">
           {dial.min}
         </SvgText>
-        <SvgText x={64} y={54} fontSize={11} fill={c.dim} textAnchor="middle">
+        <SvgText x={64} y={54} fontSize={12} fill={c.dim} textAnchor="middle">
           {dial.max}
         </SvgText>
       </Svg>
@@ -712,7 +712,7 @@ function QuietButton({
       hitSlop={small ? { top: 4, bottom: 4 } : undefined}
     >
       {busy ? <WaitMark size={12} /> : Icon ? <Icon size={15} color={fg} strokeWidth={1.9} /> : null}
-      <Text size={14} weight={600} color={fg}>
+      <Text size={14} weight={600} color={fg} numberOfLines={buttonLines(label)}>
         {label}
       </Text>
     </Touchable>

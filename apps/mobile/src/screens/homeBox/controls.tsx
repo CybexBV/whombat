@@ -544,8 +544,10 @@ export function HomeChoices({ view, controls }: { view: HomeChoicesView; control
             hitSlop={{ top: 3, bottom: 3 }}
             style={{
               minHeight: 38,
+              minWidth: 44,
               paddingHorizontal: 11,
               borderRadius: 8,
+              alignItems: 'center',
               justifyContent: 'center',
               backgroundColor: on ? theme.colors.btn : 'transparent',
               borderWidth: asked ? 1.5 : 0,

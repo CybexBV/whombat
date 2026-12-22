@@ -474,7 +474,7 @@ function Pill({ text, tone }: { text: string; tone: HomeGroupTone }) {
 function Heading({ children }: { children: string }) {
   const theme = useTheme();
   return (
-    <Text size={11} weight={500} mono tracking={0.05} color={theme.colors.mut} accessibilityRole="header">
+    <Text size={12} weight={500} mono tracking={0.05} color={theme.colors.mut} accessibilityRole="header">
       {children.toUpperCase()}
     </Text>
   );

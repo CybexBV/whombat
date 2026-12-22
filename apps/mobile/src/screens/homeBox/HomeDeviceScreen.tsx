@@ -327,7 +327,7 @@ function SourceCard({ view }: { view: HomeDevicePageView }) {
             style={{ flexDirection: 'row', gap: 10, paddingHorizontal: 20, paddingVertical: 8 }}
           >
             <Text
-              size={10.5}
+              size={12}
               weight={500}
               mono
               uppercase
@@ -338,7 +338,7 @@ function SourceCard({ view }: { view: HomeDevicePageView }) {
               {w.colValue}
             </Text>
             <Text
-              size={10.5}
+              size={12}
               weight={500}
               mono
               uppercase
@@ -349,7 +349,7 @@ function SourceCard({ view }: { view: HomeDevicePageView }) {
               {w.colGroupAddress}
             </Text>
             <Text
-              size={10.5}
+              size={12}
               weight={500}
               mono
               uppercase
@@ -389,7 +389,7 @@ function SourceCard({ view }: { view: HomeDevicePageView }) {
               <Text size={13} mono color={theme.colors.mut} style={{ flex: 1.2 }}>
                 {g.address}
                 {g.sends ? (
-                  <Text size={11} weight={500} mono color={theme.colors.ink2}>
+                  <Text size={12} weight={500} mono color={theme.colors.ink2}>
                     {` ${source.sendsWord}`}
                   </Text>
                 ) : null}

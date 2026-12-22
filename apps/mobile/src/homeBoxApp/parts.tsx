@@ -74,7 +74,7 @@ export function WayTile({ kind, icon: Icon }: { kind?: WayInKind; icon?: LucideI
 export function Label({ children }: { children: string }) {
   const theme = useTheme();
   return (
-    <Text size={11} weight={500} mono tracking={0.05} color={theme.colors.mut} accessibilityRole="header">
+    <Text size={12} weight={500} mono tracking={0.05} color={theme.colors.mut} accessibilityRole="header">
       {children.toUpperCase()}
     </Text>
   );
@@ -167,7 +167,7 @@ export function ThisOneChip({ children }: { children: string }) {
         backgroundColor: mixColor(theme.colors.ok, theme.colors.sf, 0.16),
       }}
     >
-      <Text size={10.5} weight={500} mono tracking={0.05} color={theme.colors.okText}>
+      <Text size={12} weight={500} mono tracking={0.05} color={theme.colors.okText}>
         {children.toUpperCase()}
       </Text>
     </View>

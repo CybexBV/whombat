@@ -155,7 +155,7 @@ function RoomGlyph({ name, size }: { name: string; size: number }) {
 function Temperature({ text, size, quiet = false }: { text: string; size: number; quiet?: boolean }) {
   const theme = useTheme();
   const m = /^(.*?)\s?(°[CF])$/.exec(text);
-  const unitSize = Math.round(size * 0.76);
+  const unitSize = Math.max(12, Math.round(size * 0.76));
   return (
     <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 1 }}>
       <Text size={size} mono tracking={-0.05} color={quiet ? theme.colors.mut : theme.colors.ink}>
@@ -273,65 +273,68 @@ export function LightsHero({
             />
           )}
         </View>
-        <View style={{ paddingVertical: 20, paddingHorizontal: 17, maxWidth: wide ? '55%' : '68%' }}>
-          {onHeadline ? (
-            <Touchable
-              accessibilityRole="link"
-              accessibilityLabel={summary.title}
-              feedback="fade"
-              ringRadius={8}
-              hitSlop={{ top: 8, bottom: 8 }}
-              onPress={onHeadline}
-              style={headStyle}
+        <View style={{ paddingVertical: 20, paddingHorizontal: 17 }}>
+          <View style={{ maxWidth: wide ? '52%' : '65%' }}>
+            {onHeadline ? (
+              <Touchable
+                accessibilityRole="link"
+                accessibilityLabel={summary.title}
+                feedback="fade"
+                ringRadius={8}
+                hitSlop={{ top: 8, bottom: 8 }}
+                onPress={onHeadline}
+                style={headStyle}
+              >
+                {headline}
+              </Touchable>
+            ) : (
+              <View style={headStyle}>{headline}</View>
+            )}
+            <View
+              style={{
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                columnGap: 4,
+                marginTop: 6,
+                marginBottom: off ? 16 : 0,
+              }}
             >
-              {headline}
-            </Touchable>
-          ) : (
-            <View style={headStyle}>{headline}</View>
-          )}
-          <View
-            style={{
-              flexDirection: 'row',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              columnGap: 4,
-              marginTop: 6,
-              marginBottom: off ? 16 : 0,
-            }}
-          >
-            {summary.rooms.map((r, i) => (
-              <Fragment key={r.room}>
-                {i > 0 ? (
-                  <Text size={13} color={DUSK.sub}>
-                    ·
-                  </Text>
-                ) : null}
-                {onRoom ? (
-                  <Touchable
-                    accessibilityRole="link"
-                    accessibilityLabel={r.name}
-                    feedback="fade"
-                    ringRadius={6}
-                    hitSlop={{ top: 12, bottom: 12 }}
-                    onPress={() => onRoom(r.room)}
-                  >
+              {summary.rooms.map((r, i) => (
+                <Fragment key={r.room}>
+                  {i > 0 ? (
+                    <Text size={13} color={DUSK.sub}>
+                      ·
+                    </Text>
+                  ) : null}
+                  {onRoom ? (
+                    <Touchable
+                      accessibilityRole="link"
+                      accessibilityLabel={r.name}
+                      feedback="fade"
+                      ringRadius={6}
+                      hitSlop={{ top: 12, bottom: 12 }}
+                      onPress={() => onRoom(r.room)}
+                    >
+                      <Text size={13} lh={1.35} color={DUSK.sub}>
+                        {r.name}
+                      </Text>
+                    </Touchable>
+                  ) : (
                     <Text size={13} lh={1.35} color={DUSK.sub}>
                       {r.name}
                     </Text>
-                  </Touchable>
-                ) : (
-                  <Text size={13} lh={1.35} color={DUSK.sub}>
-                    {r.name}
-                  </Text>
-                )}
-              </Fragment>
-            ))}
-            {summary.suffix ? (
-              <Text size={13} lh={1.35} weight={summary.rooms.length ? 600 : 400} color={DUSK.sub}>
-                {summary.suffix}
-              </Text>
-            ) : null}
+                  )}
+                </Fragment>
+              ))}
+              {summary.suffix ? (
+                <Text size={13} lh={1.35} weight={summary.rooms.length ? 600 : 400} color={DUSK.sub}>
+                  {summary.suffix}
+                </Text>
+              ) : null}
+            </View>
           </View>
+          {/* Beside the words' own width: with the largest text “Alles uitzetten” needs more of the card than they do. */}
           {off ? (
             <Touchable
               accessibilityRole="button"
@@ -340,11 +343,11 @@ export function LightsHero({
               disabled={off.disabled}
               feedback="fade"
               ringRadius={10}
-              hitSlop={hitSlopFor(34)}
+              hitSlop={hitSlopFor(36)}
               onPress={off.onPress}
               style={{
                 alignSelf: 'flex-start',
-                height: 34,
+                minHeight: 36,
                 paddingHorizontal: 11,
                 borderRadius: 10,
                 borderWidth: 1,
@@ -358,7 +361,7 @@ export function LightsHero({
               testID="dash-lights-hero-off"
             >
               <Power size={16} color={DUSK.offInk} strokeWidth={1.9} />
-              <Text size={13} weight={600} color={DUSK.offInk}>
+              <Text size={13} weight={600} color={DUSK.offInk} numberOfLines={1} style={{ flexShrink: 1 }}>
                 {w.overview.turnOff}
               </Text>
             </Touchable>
@@ -650,11 +653,12 @@ function RoomTools({
               accessibilityState={{ selected: on, checked: on }}
               feedback="none"
               ringRadius={7}
-              hitSlop={hitSlopFor(26)}
+              // 44 tall with the pair's own edge; side by side they only grow up and down.
+              hitSlop={{ top: 4, bottom: 4 }}
               onPress={() => onLayout(kind)}
               style={{
-                width: 32,
-                height: 26,
+                width: 44,
+                height: 36,
                 borderRadius: 7,
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -743,7 +747,7 @@ function RoomTile({
           <RoomGlyph name={r.name} size={22} />
           {blinds ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, flexShrink: 1 }}>
-              <Text size={11} color={theme.colors.mut} numberOfLines={1} style={{ flexShrink: 1 }}>
+              <Text size={12} color={theme.colors.mut} numberOfLines={1} style={{ flexShrink: 1 }}>
                 {blinds.text}
               </Text>
             </View>

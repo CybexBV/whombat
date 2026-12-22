@@ -426,7 +426,7 @@ export function HomeTiles({
               <>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
                   {TileIcon ? <TileIcon size={12} color={theme.colors.mut} strokeWidth={1.75} /> : null}
-                  <Text size={10.5} weight={500} mono uppercase tracking={0.06} color={theme.colors.mut}>
+                  <Text size={12} weight={500} mono uppercase tracking={0.06} color={theme.colors.mut}>
                     {tile.label}
                   </Text>
                 </View>
@@ -553,6 +553,12 @@ export function HomeLinkRow({
 }
 
 /** A small button of the section (Home is right, Open, Show more): 44 tall, bordered or quiet in the brand colour. */
+/**
+ * How many lines a button's words may take: short ones keep to one, as Android measures some two words a hair too narrow
+ * and would put the second on a line nobody sees. Longer ones may wrap with large text.
+ */
+export const buttonLines = (label: string): 1 | undefined => (label.length <= 16 ? 1 : undefined);
+
 export function HomeSmallButton({
   label,
   onPress,
@@ -590,6 +596,7 @@ export function HomeSmallButton({
         size={13.5}
         weight={600}
         color={ghost ? theme.colors.brand : theme.colors.ink}
+        numberOfLines={buttonLines(label)}
         style={{ textAlign: 'center' }}
       >
         {label}

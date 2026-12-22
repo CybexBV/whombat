@@ -198,7 +198,7 @@ function Old({ text, again, label }: { text: string; again: () => void; label: s
         ringRadius={6}
         style={{ minHeight: 44, justifyContent: 'center' }}
       >
-        <Text size={13} weight={600} color={theme.colors.brand}>
+        <Text size={13} weight={600} color={theme.colors.brand} numberOfLines={1}>
           {label}
         </Text>
       </Touchable>
@@ -517,7 +517,7 @@ function TimeTick({ at, width, label }: { at: number; width: number; label: stri
   const [own, setOwn] = useState(0);
   return (
     <Text
-      size={11}
+      size={12}
       mono
       color={theme.colors.mut}
       numberOfLines={1}

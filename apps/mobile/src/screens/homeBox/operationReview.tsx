@@ -169,7 +169,7 @@ export function OperationRows({ view }: { view: HomeOperationReviewView }) {
                   {row.detail}
                 </Text>
               ) : null}
-              <Text size={11.5} mono color={theme.colors.mut}>
+              <Text size={12} mono color={theme.colors.mut}>
                 {row.place}
               </Text>
               {row.issue ? (
@@ -288,7 +288,7 @@ export function OperationSummary({ view, w }: { view: HomeOperationReviewView; w
             backgroundColor: theme.colors.sf2,
           }}
         >
-          <Text size={11} weight={500} mono tracking={0.05} color={theme.colors.mut}>
+          <Text size={12} weight={500} mono tracking={0.05} color={theme.colors.mut}>
             {w.grant.title.toUpperCase()}
           </Text>
           {view.grant.held ? (
@@ -963,7 +963,7 @@ function GapsBody({
           { title: w.gaps.byFamily, items: view.families },
         ].map((group) => (
           <View key={group.title} style={{ gap: 2 }}>
-            <Text size={11} weight={500} mono tracking={0.05} color={theme.colors.mut}>
+            <Text size={12} weight={500} mono tracking={0.05} color={theme.colors.mut}>
               {group.title.toUpperCase()}
             </Text>
             {group.items.map((x) => (

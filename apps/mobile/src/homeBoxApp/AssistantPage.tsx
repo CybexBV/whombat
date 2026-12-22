@@ -640,7 +640,7 @@ function Way({
             accessibilityLabel={`${title} · ${p.inUse}`}
           >
             <Text
-              size={11}
+              size={12}
               mono
               weight={500}
               tracking={0.05}

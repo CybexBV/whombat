@@ -526,7 +526,7 @@ export function HomeAssistantHost({
                     backgroundColor: toneColor(theme, view.tone),
                   }}
                 />
-                <Text size={11} weight={500} mono color={theme.colors.mut} tracking={0.5}>
+                <Text size={12} weight={500} mono color={theme.colors.mut} tracking={0.5}>
                   {view.badge.toUpperCase()}
                 </Text>
               </View>

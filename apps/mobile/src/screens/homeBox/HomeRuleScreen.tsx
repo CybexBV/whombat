@@ -526,7 +526,7 @@ function RulePage({
           ringRadius={6}
           onPress={onMove}
           testID="home-rule-check"
-          style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}
+          style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10 }}
         >
           <Clock size={16} color={theme.colors.mut} strokeWidth={1.75} />
           <Text size={13.5} lh={1.5} color={theme.colors.mut} style={{ flex: 1 }}>

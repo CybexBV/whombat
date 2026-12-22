@@ -404,7 +404,7 @@ function Tag({ text }: { text: string }) {
         backgroundColor: theme.colors.sf2,
       }}
     >
-      <Text size={10} weight={500} mono uppercase tracking={0.08} color={theme.colors.mut} numberOfLines={1}>
+      <Text size={12} weight={500} mono uppercase tracking={0.08} color={theme.colors.mut} numberOfLines={1}>
         {text}
       </Text>
     </View>
@@ -545,7 +545,8 @@ function Grip({
       label={`${label}: ${name}`}
       title={name}
       items={items}
-      style={{ width: 28, height: 44, alignItems: 'center', justifyContent: 'center' }}
+      // 44 to touch in the room of 28: the rest lies over the card's edge and the gap.
+      style={{ width: 44, height: 44, marginHorizontal: -8, alignItems: 'center', justifyContent: 'center' }}
     >
       <GripVertical size={14} color={theme.colors.mut} />
     </DashMenu>
@@ -1067,7 +1068,7 @@ function Picker({ editor, kind }: { editor: DashboardEditor; kind: DashboardSect
   const head = (title: string) => (
     <Text
       key={`h:${title}`}
-      size={10.5}
+      size={12}
       weight={500}
       mono
       uppercase

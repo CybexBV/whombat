@@ -26,6 +26,7 @@ import { useHomeBoxScope } from '../../../homeBoxApp/here';
 import { useAppNavigation } from '../../../navigation/appNavigation';
 import { Text } from '../../../theme/Text';
 import { useTheme } from '../../../theme/theme';
+import { mixColor } from '../../../ui/HomeMark';
 import {
   ChevronRight,
   Cloud,
@@ -179,7 +180,7 @@ function HeadLink({ label, spoken, onPress }: { label: string; spoken: string; o
       hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
       style={{ minHeight: 28, justifyContent: 'center' }}
     >
-      <Text size={14} weight={500} color={theme.colors.brand}>
+      <Text size={14} weight={500} color={theme.colors.brand} numberOfLines={1}>
         {label}
       </Text>
     </Touchable>
@@ -308,14 +309,14 @@ function WeatherCard({ widget, ctx }: { widget: DashboardSection; ctx: DashCtx }
               style={{ alignItems: 'center', gap: 7 }}
               testID="dash-weather-hour"
             >
-              <Text size={11} mono color={theme.colors.mut}>
+              <Text size={12} mono color={theme.colors.mut}>
                 {h.label}
               </Text>
               <Sky size={21} color={theme.colors.brand} strokeWidth={STROKE} />
               <Text size={14} mono tracking={-0.045}>
                 {h.temperature}
               </Text>
-              <Text size={11} mono color={theme.chart.chart1}>
+              <Text size={12} mono color={mixColor(theme.chart.chart1, theme.colors.ink, 0.76)}>
                 {h.rain}
               </Text>
             </View>

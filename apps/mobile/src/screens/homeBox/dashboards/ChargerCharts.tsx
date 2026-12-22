@@ -17,7 +17,7 @@ function Mono({ text, right = false }: { text: string; right?: boolean }) {
   return (
     <Text
       mono
-      size={10.5}
+      size={12}
       weight={500}
       color={theme.colors.mut}
       numberOfLines={1}
@@ -239,7 +239,7 @@ export function ChargerPriceBars({ chart }: { chart: ChargerPriceChart }) {
                 backgroundColor: colors.sf,
               }}
             >
-              <Text mono size={11} weight={500} color={colors.ink2} numberOfLines={1}>
+              <Text mono size={12} weight={500} color={colors.ink2} numberOfLines={1}>
                 {chart.ready.label}
               </Text>
             </View>

@@ -308,7 +308,7 @@ function RunSheet({
   const detail = useDashRunDetail(ctx.app, row ? { rule: row.rule, run: row.run } : null, o);
   const v = detail.view;
   const label = (text: string) => (
-    <Text size={11} weight={500} mono uppercase tracking={0.065} color={theme.colors.mut}>
+    <Text size={12} weight={500} mono uppercase tracking={0.065} color={theme.colors.mut}>
       {text}
     </Text>
   );

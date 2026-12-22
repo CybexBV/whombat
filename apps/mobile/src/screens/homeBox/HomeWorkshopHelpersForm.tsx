@@ -28,7 +28,6 @@ import { PickerRow } from '../../ui/pickerRow';
 import { Button } from '../../ui/primitives';
 import { RadioCards } from '../../ui/radioCards';
 import { Touchable } from '../../ui/Touchable';
-import { hitSlopFor } from '../../ui/touchTarget';
 import { HomeSmallButton } from './parts';
 import { HomeRuleSwitch } from './rules';
 
@@ -467,7 +466,8 @@ function DayButton({
       disabled={disabled}
       feedback={on ? 'fade' : 'wash'}
       ringRadius={9}
-      hitSlop={hitSlopFor(36)}
+      // The days stand 6 apart: half of that each at the sides.
+      hitSlop={{ top: 4, bottom: 4, left: 3, right: 3 }}
       onPress={onPress}
       style={{
         minWidth: 40,

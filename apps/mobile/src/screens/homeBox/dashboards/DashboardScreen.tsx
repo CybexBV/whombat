@@ -609,7 +609,7 @@ export function Tabs({
           </Text>
           {b.count ? (
             <Text
-              size={11}
+              size={12}
               mono
               color={c.lit}
               style={{

@@ -442,7 +442,7 @@ function ShowSwitch({
           >
             <Text size={13.5} weight={on ? 600 : 500} color={on ? theme.colors.btnfg : theme.colors.ink2}>
               {item.label}
-              <Text size={11.5} weight={400} mono color={on ? theme.colors.btnfg : theme.colors.mut}>
+              <Text size={12} weight={400} mono color={on ? theme.colors.btnfg : theme.colors.mut}>
                 {` ${item.count}`}
               </Text>
             </Text>

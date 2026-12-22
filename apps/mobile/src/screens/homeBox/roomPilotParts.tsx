@@ -204,7 +204,7 @@ export function PilotEyebrow({
         </View>
       ) : null}
       <Text
-        size={11.5}
+        size={12}
         weight={500}
         mono
         uppercase

@@ -212,7 +212,7 @@ function DayCell({
         {date}
       </Text>
       {today && toExplain > 0 ? (
-        <Text size={11} color={theme.colors.warnText} numberOfLines={1} style={{ marginTop: 2 }}>
+        <Text size={12} color={theme.colors.warnText} numberOfLines={1} style={{ marginTop: 2 }}>
           {t('home.dayLeft', { count: toExplain })}
         </Text>
       ) : day.state === 'clean' || today ? (

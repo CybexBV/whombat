@@ -73,7 +73,7 @@ export function HomeBoxSwitchRows({
     <>
       {kicker ? (
         <Text
-          size={11}
+          size={12}
           weight={500}
           mono
           tracking={0.05}

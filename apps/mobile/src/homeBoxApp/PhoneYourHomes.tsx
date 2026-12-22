@@ -66,7 +66,7 @@ export function PhoneYourHomes(props: PhoneYourHomesProps) {
     <View style={{ gap: 10 }} testID="your-homes">
       {props.labelled ? (
         <Text
-          size={11}
+          size={12}
           weight={500}
           mono
           tracking={0.05}

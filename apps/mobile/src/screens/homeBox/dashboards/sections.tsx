@@ -66,7 +66,6 @@ import {
   Thermometer,
 } from '../../../ui/icons';
 import { Touchable } from '../../../ui/Touchable';
-import { hitSlopFor } from '../../../ui/touchTarget';
 import { HomeCard, HomeCardHead, HomeHeading, HomeRow } from '../parts';
 import { RoomDial, RoomWindow, TemperatureChoice } from '../RoomCards';
 import { ChartWidgets } from './ChartWidgets';
@@ -322,9 +321,10 @@ export function DashRowView({ row, ctx }: { row: DashRow; ctx: DashCtx }) {
               accessibilityRole="button"
               feedback="fade"
               onPress={ctx.configureWidget}
-              hitSlop={{ top: 12, bottom: 12, left: 5, right: 5 }}
+              hitSlop={{ left: 5, right: 5 }}
+              style={{ minHeight: 44, justifyContent: 'center' }}
             >
-              <Text size={14} weight={600}>
+              <Text size={14} weight={600} numberOfLines={1}>
                 {dashLayoutWords(ctx.o.locale).customise}
               </Text>
             </Touchable>
@@ -1251,9 +1251,10 @@ function Climate({
                   }
                   feedback="wash"
                   ringRadius={7}
-                  hitSlop={hitSlopFor(38)}
+                  hitSlop={{ top: 3, bottom: 3 }}
                   style={{
                     height: 38,
+                    minWidth: 44,
                     paddingHorizontal: 11,
                     alignItems: 'center',
                     justifyContent: 'center',

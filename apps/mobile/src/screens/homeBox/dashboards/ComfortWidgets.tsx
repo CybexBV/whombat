@@ -182,7 +182,7 @@ function Gauge({ g, tone }: { g: DashAirGaugeView; tone: string }) {
       <Text size={13} lh={1.38} color={theme.colors.mut} style={{ marginTop: -7, textAlign: 'center' }}>
         {g.label}
       </Text>
-      <Text size={11} mono lh={1.38} color={theme.colors.mut} style={{ marginTop: 3, textAlign: 'center' }}>
+      <Text size={12} mono lh={1.38} color={theme.colors.mut} style={{ marginTop: 3, textAlign: 'center' }}>
         {g.note ?? g.scale}
       </Text>
     </View>
@@ -257,7 +257,7 @@ function FanControl({
                 disabled={still}
                 feedback="fade"
                 ringRadius={8}
-                hitSlop={hitSlopFor(38)}
+                hitSlop={{ top: 3, bottom: 3 }}
                 onPress={() => !pressed && set(choice.value, now)}
                 style={{
                   flex: 1,
