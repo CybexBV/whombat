@@ -575,7 +575,7 @@ function RoomGroupView({
             feedback="fade"
             ringRadius={8}
             onPress={onFold}
-            style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 7, flexShrink: 1 }}
+            style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}
           >
             <Text size={19} weight={700} tracking={-0.025} numberOfLines={1} style={{ flexShrink: 1 }}>
               {group.title ?? w.overview.rooms}
@@ -627,7 +627,7 @@ function RoomTools({
   const theme = useTheme();
   const c = luminousColors(theme);
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
       <Touchable
         accessibilityRole="button"
         accessibilityLabel={labels.find}
@@ -662,11 +662,11 @@ function RoomTools({
               accessibilityState={{ selected: on, checked: on }}
               feedback="none"
               ringRadius={7}
-              // 44 tall with the pair's own edge; side by side they only grow up and down.
-              hitSlop={{ top: 4, bottom: 4 }}
+              // 44 to touch with the pair's own edge: up and down, and each on its own side.
+              hitSlop={{ top: 4, bottom: 4, [kind === 'grid' ? 'left' : 'right']: 4 }}
               onPress={() => onLayout(kind)}
               style={{
-                width: 44,
+                width: 40,
                 height: 36,
                 borderRadius: 7,
                 alignItems: 'center',

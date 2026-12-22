@@ -494,8 +494,9 @@ describe('Home’s default dashboard for someone without a start, at 2.13', () =
     };
     for (const id of ['dash-rooms-grid', 'dash-rooms-list', 'dash-lights-hero-off'])
       expect(meetsMinTouchTarget(drawn(id), drawn(id).hitSlop)).toBe(true);
-    // Side by side, so neither takes from the other's width.
-    expect(drawn('dash-rooms-grid').hitSlop).not.toHaveProperty('left');
+    // Side by side: each grows to its own side, never over the other.
+    expect(drawn('dash-rooms-grid').hitSlop).not.toHaveProperty('right');
+    expect(drawn('dash-rooms-list').hitSlop).not.toHaveProperty('left');
     const words = home.screen.all('Text').find((n) => n.props.children === D.overview.turnOff);
     expect(words?.props.numberOfLines).toBe(1);
     await home.screen.unmount();
