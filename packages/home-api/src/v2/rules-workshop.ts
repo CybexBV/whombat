@@ -781,6 +781,13 @@ function fillSlot(element: Element, field: TemplateField, value: TemplateArgValu
     case 'message':
       element[field] = value.text;
       return;
+    case 'button':
+      element.button = value.button;
+      element.press = value.press;
+      return;
+    default:
+      // A new kind of answer must fill its slot: a forgotten one would keep the template's own, unseen.
+      value satisfies never;
   }
 }
 
