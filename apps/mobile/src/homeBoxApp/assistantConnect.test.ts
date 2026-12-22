@@ -73,6 +73,14 @@ it.each(['owner', 'member'] as const)(
   },
 );
 
+it('takes a passkey-only Whombat’s name from its owner membership', async () => {
+  const box = whombat({ device: 'dev_office', peer: OFFICE });
+  open.mockResolvedValueOnce({}).mockResolvedValueOnce({ ...box.session, close: vi.fn() });
+  expect(
+    await connect(scope, { ...candidate, device: null, name: 'fingerprint' }, new AbortController().signal),
+  ).toMatchObject({ kind: 'ready', pin: { name: 'Home', appliance: OFFICE, device: OFFICE } });
+});
+
 it('refuses broad scope, a different peer and a Home box before touching a key', async () => {
   for (const peer of [STUDIO, LINDEN]) {
     const target = { ...candidate, appliance: peer };

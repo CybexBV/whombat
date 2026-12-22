@@ -20,7 +20,7 @@ import {
 } from '@whombat/client/home-box-app';
 import { createFakeHomeApp, type FakeHomePerson } from '@whombat/client/home-box-app/fake';
 import { homeAgentLinkWords } from '@whombat/client/home-box-app/react';
-import type { ControlApi, LinkAccount } from '@whombat/client/managed';
+import { type ControlApi, fingerprintOf, type LinkAccount } from '@whombat/client/managed';
 import type { PersonalPasskeyList } from '@whombat/protocol/session';
 import { createElement, type ReactNode } from 'react';
 import { Platform } from 'react-native';
@@ -269,6 +269,46 @@ describe('a home’s assistant on the phone', () => {
     expect(browser).not.toHaveBeenCalled();
   });
 
+  it('checks a passkey-only Whombat by address and asks before saving its own name', async () => {
+    const home = homeFor('owner');
+    const dev = device(home.here.box);
+    const list = dev.passkeys?.list.get();
+    if (!list) throw new Error('need the passkey fixture');
+    const second = `12D3KooW${'Barn'.repeat(11)}`;
+    list.record.appliances.push(second);
+    list.places.push({ appliance: OFFICE, host: 'office.whombat.app' });
+    const signIn = vi.fn();
+    const connect = vi.fn().mockResolvedValue({ kind: 'ready', pin: { ...PIN, device: OFFICE } });
+    const screen = await renderOnPhone(
+      <PhoneFrameContext.Provider value={{ account: null, onSignIn: signIn }}>
+        <PhoneAssistantConnect.Provider value={connect}>
+          <Around home={home} dev={dev}>
+            <HomeBoxAssistantPage />
+          </Around>
+        </PhoneAssistantConnect.Provider>
+      </PhoneFrameContext.Provider>,
+    );
+    await until(screen, () => shows(screen, p.now.manual));
+    for (const peer of [OFFICE, second]) expect(shows(screen, fingerprintOf(peer))).toBe(false);
+    expect(screen.buttons().some((b) => b.label.startsWith('Use '))).toBe(false);
+    expect(connect).not.toHaveBeenCalled();
+    await button(screen, /office.whombat.app/).press();
+    await until(screen, () => shows(screen, 'Dusty on Office'));
+    expect((await home.held()).kind).toBe('unset');
+    await button(screen, w.another).press();
+    await until(screen, () => !shows(screen, 'Dusty on Office'));
+    expect((await home.held()).kind).toBe('unset');
+    expect(shows(screen, 'Office')).toBe(true);
+    await button(screen, /Office/).press();
+    await until(screen, () => shows(screen, 'Dusty on Office'));
+    await button(screen, fillWords(w.use, { assistant: 'Office' })).press();
+    await until(screen, async () => (await home.held()).kind === 'chosen');
+    expect(await home.held()).toMatchObject({ pin: { name: 'Office', appliance: OFFICE } });
+    expect(browser).not.toHaveBeenCalled();
+    await button(screen, p.phone.namesSignIn).press();
+    expect(signIn).toHaveBeenCalledOnce();
+  });
+
   it('does not replace a newer choice while the phone waits for the passkey', async () => {
     const home = homeFor('owner');
     const connect = vi.fn(async () => {
@@ -283,7 +323,9 @@ describe('a home’s assistant on the phone', () => {
       </PhoneAssistantConnect.Provider>,
     );
     await until(screen, () => shows(screen, p.now.manual));
-    await button(screen, /^Use /).press();
+    await button(screen, /^Check /).press();
+    await until(screen, () => shows(screen, 'Dusty on Office'));
+    await button(screen, fillWords(w.use, { assistant: 'Office' })).press();
     await until(screen, () => shows(screen, w.problem.changed));
     expect((await home.held()).kind).toBe('off');
     expect(browser).not.toHaveBeenCalled();

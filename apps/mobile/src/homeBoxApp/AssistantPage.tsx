@@ -26,7 +26,7 @@ import {
   homeAgentLinkWords,
   useHomeAgentLink,
 } from '@whombat/client/home-box-app/react';
-import { useContext, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { usePhoneFrame } from '../managed/phoneFrame';
@@ -39,7 +39,9 @@ import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { MessageCircleQuestion } from '../ui/icons';
 import { Button } from '../ui/primitives';
-import { PhoneAssistantConnect, phoneHomeAgentInputs, phoneHomeAgentLinks } from './agentLinks';
+import { Sheet, SheetScrollView } from '../ui/sheet';
+import { phoneHomeAgentInputs, phoneHomeAgentLinks } from './agentLinks';
+import { listedName, useAssistantNames, whombatName } from './assistantNames';
 import { useHomeDevice } from './device';
 import { HomeAssistantHost } from './HomeAssistantHost';
 import { HomeWebHandoffSheet } from './HomeQuestionHandoff';
@@ -68,6 +70,7 @@ export function HomeBoxAssistantPage({ back, setup = false }: { back?: string; s
   const here = useHomeBoxScope();
   const { rawLocale } = useI18n();
   const frame = usePhoneFrame();
+  const who = useWho(here);
   if (!here) return null;
   // The role the session says, or the last one it said while it opens again.
   const role = here.role ?? here.away?.role ?? null;
@@ -83,10 +86,11 @@ export function HomeBoxAssistantPage({ back, setup = false }: { back?: string; s
     );
   if (!homeMayAsk(role))
     return <NotAllowed key={here.box} here={here} {...(back !== undefined && { back })} />;
-  // A directory read belongs to one signed-in account. Drop it immediately if that account changes.
+  // Drop both the directory and checked names when the account or the person at home changes.
   return (
     <Assistant
-      key={JSON.stringify([here.box, frame?.account?.email])}
+      key={JSON.stringify([here.box, who?.person, frame?.account?.email])}
+      who={who}
       here={here}
       setup={setup}
       {...(back !== undefined && { back })}
@@ -175,12 +179,15 @@ function ChoiceCard({ here, who, back }: { here: HomeBoxHere; who: HomeAgentLink
 function choiceLine(link: HomeAgentLink, w: HomeAgentLinkView['w'], p: PageWords): string {
   if (link.kind === 'off') return p.now.off;
   if (link.kind !== 'chosen') return p.now.manual;
-  return fillWords(w.chosen, { assistant: link.pin.assistantName ?? link.pin.name, name: link.pin.name });
+  const name = whombatName(link.pin.appliance, link.pin.name);
+  if (!name) return link.pin.assistantName ?? p.inUse;
+  return fillWords(w.chosen, { assistant: link.pin.assistantName ?? name, name });
 }
 
 /** Whose choice this is: the home and the person its session names, kept while the session drops for a moment. */
-function useWho(here: HomeBoxHere): HomeAgentLinkKey | null {
+function useWho(here: HomeBoxHere | null): HomeAgentLinkKey | null {
   const last = useRef<HomeAgentLinkKey | null>(null);
+  if (!here) return null;
   if (here.state.phase === 'open') {
     const person = here.state.you.person;
     if (last.current?.home !== here.box || last.current.person !== person)
@@ -189,18 +196,27 @@ function useWho(here: HomeBoxHere): HomeAgentLinkKey | null {
   return last.current?.home === here.box ? last.current : null;
 }
 
-function Assistant({ here, back, setup }: { here: HomeBoxHere; back?: string; setup: boolean }) {
+function Assistant({
+  here,
+  who,
+  back,
+  setup,
+}: {
+  here: HomeBoxHere;
+  who: HomeAgentLinkKey | null;
+  back?: string;
+  setup: boolean;
+}) {
   const theme = useTheme();
   const { rawLocale } = useI18n();
   const navigation = useAppNavigation();
   const p = useMemo(() => homeAssistantPageWords(rawLocale), [rawLocale]);
   const device = useHomeDevice();
-  const who = useWho(here);
   const frame = usePhoneFrame();
   const control = device?.demo ? null : frame?.account?.control;
   const scroll = useSettingsScroll();
   const pickerY = useRef(0);
-  const connectForPick = useContext(PhoneAssistantConnect);
+  const { connectForPick, names, review } = useAssistantNames();
   const inputs = useMemo(() => phoneHomeAgentInputs(device ?? NO_DEVICE, control), [device, control]);
   // Spread, so the page reads the same with a client that doesn't take the Home box's connection yet.
   const kept = { connection: here.connection };
@@ -219,7 +235,8 @@ function Assistant({ here, back, setup }: { here: HomeBoxHere; back?: string; se
   // On Android the button itself opens the tab. Explain the destination inline before the tap.
   const direct = Platform.OS === 'android';
   const connect = direct ? () => void web.open() : web.start;
-  const signIn = !frame?.account && discovery.state === 'none' ? frame?.onSignIn : null;
+  const unnamed = discovery.candidates.some((c) => !listedName(c));
+  const signIn = !frame?.account && (unnamed || discovery.state === 'none') ? frame?.onSignIn : null;
   const failed = discovery.directory === 'failed';
   const goHome = () =>
     navigation.navigate({ name: 'HomeBox', params: { box: here.box }, merge: true } as never);
@@ -236,6 +253,19 @@ function Assistant({ here, back, setup }: { here: HomeBoxHere; back?: string; se
         ? { title: p.now.off, body: w.resolved.off }
         : { title: p.now.manual, body: w.resolved.manual };
   const native = discovery.candidates.some(view.canConnect);
+  const places = unnamed ? inputs.passkey?.()?.places : null;
+  const reading = discovery.directory === 'reading';
+  const stateLine = reading
+    ? w.state.looking
+    : failed
+      ? fillWords(p.directoryFailed, { look: w.look })
+      : native
+        ? unnamed
+          ? p.phone.identify
+          : p.phone.native
+        : signIn
+          ? p.signIn.line
+          : w.state[discovery.state];
   const [picking, setPicking] = useState<string | null>(null);
   const lead = direct && web.handoff ? web.handoff.lines.join(' ') : p.phone.note;
   const note = view.sync === 'waiting' ? lead : `${lead} ${p.phone.kept[view.sync]}`;
@@ -266,7 +296,12 @@ function Assistant({ here, back, setup }: { here: HomeBoxHere; back?: string; se
       </Card>
 
       {chosen ? (
-        <Card label={fillWords(w.rights.title, { assistant: chosen.pin.assistantName ?? chosen.pin.name })}>
+        <Card
+          label={fillWords(w.rights.title, {
+            assistant:
+              chosen.pin.assistantName ?? whombatName(chosen.pin.appliance, chosen.pin.name) ?? w.title,
+          })}
+        >
           {HOME_AGENT_RIGHTS.map((right, i) => (
             <SettingSwitch
               key={right}
@@ -301,35 +336,61 @@ function Assistant({ here, back, setup }: { here: HomeBoxHere; back?: string; se
               accessibilityLiveRegion="polite"
               testID="home-assistant-state"
             >
-              {native
-                ? p.phone.native
-                : failed
-                  ? fillWords(p.directoryFailed, { look: w.look })
-                  : signIn
-                    ? p.signIn.line
-                    : w.state[discovery.state]}
+              {stateLine}
             </Text>
           </View>
-          {discovery.candidates.map((c) => (
-            <Candidate
-              key={c.id}
-              c={c}
-              view={view}
-              blocked={blocked}
-              picking={picking === c.id}
-              onPick={() => {
-                setTold(null);
-                setPicking(c.id);
-                void view.connect(c.id).finally(() => setPicking(null));
-              }}
-              inUse={chosen !== null && c.appliance !== null && c.appliance === chosen.pin.appliance}
-              p={p}
-            />
-          ))}
+          {signIn && unnamed ? (
+            <View style={{ paddingHorizontal: 16, paddingTop: 12, gap: 8 }}>
+              <Text size={13.5} lh={1.45} color={theme.colors.ink2}>
+                {p.phone.namesHint}
+              </Text>
+              <Button
+                label={p.phone.namesSignIn}
+                variant="secondary"
+                wrap
+                disabled={view.busy}
+                onPress={signIn}
+              />
+            </View>
+          ) : null}
+          {!reading &&
+            discovery.candidates.map((c, i) => {
+              const peer = c.appliance;
+              const selected = chosen !== null && peer !== null && peer === chosen.pin.appliance;
+              const known = listedName(c);
+              const saved = selected ? whombatName(peer, chosen.pin.name) : null;
+              const display =
+                known ??
+                (peer && names.get(peer)) ??
+                saved ??
+                places?.find((place) => place.appliance === peer)?.host ??
+                fillWords(p.phone.numbered, { number: String(i + 1) });
+              return (
+                <Candidate
+                  key={c.id}
+                  c={c}
+                  view={view}
+                  display={display}
+                  check={!known}
+                  blocked={blocked}
+                  picking={picking === c.id}
+                  onPick={() => {
+                    setTold(null);
+                    setPicking(c.id);
+                    void view.connect(c.id).finally(() => setPicking(null));
+                  }}
+                  inUse={selected && !!(known || saved)}
+                  p={p}
+                />
+              );
+            })}
           <View style={{ padding: 16, gap: 10 }}>
             {failed ? <Button label={w.look} variant="secondary" onPress={view.look} /> : null}
-            {signIn ? <Button label={p.signIn.button} variant="secondary" onPress={signIn} /> : null}
-            {!native || view.problem || discovery.candidates.some((c) => !view.canConnect(c)) ? (
+            {signIn && !unnamed ? (
+              <Button label={p.signIn.button} variant="secondary" onPress={signIn} />
+            ) : null}
+            {!reading &&
+            (!native || view.problem || discovery.candidates.some((c) => !view.canConnect(c))) ? (
               <>
                 <Text size={13} lh={1.45} color={theme.colors.mut} testID="home-assistant-note">
                   {note}
@@ -419,6 +480,36 @@ function Assistant({ here, back, setup }: { here: HomeBoxHere; back?: string; se
         </View>
       ) : null}
 
+      {review ? (
+        <Sheet visible onClose={() => review.finish(false)} label={review.pin.name} title={review.pin.name}>
+          <SheetScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 24 }}>
+            <Text size={15} lh={1.5}>
+              {fillWords(p.phone.confirmName, {
+                choice: review.pin.assistantName
+                  ? fillWords(w.chosen, {
+                      assistant: review.pin.assistantName,
+                      name: review.pin.name,
+                    })
+                  : review.pin.name,
+                home: here.name,
+              })}
+            </Text>
+            <Button
+              label={fillWords(w.use, { assistant: review.pin.name })}
+              wrap
+              size="lg"
+              onPress={() => review.finish(true)}
+            />
+            <Button
+              label={w.another}
+              variant="secondary"
+              wrap
+              size="lg"
+              onPress={() => review.finish(false)}
+            />
+          </SheetScrollView>
+        </Sheet>
+      ) : null}
       {direct ? null : <HomeWebHandoffSheet web={web} />}
     </SettingsPage>
   );
@@ -453,6 +544,8 @@ function usePhoneAgentHandoff(
 /** One of the person's Whombats as the phone knows it: its name and how it is here (not connected here). */
 function Candidate({
   c,
+  display,
+  check,
   view,
   inUse,
   blocked,
@@ -461,6 +554,8 @@ function Candidate({
   p,
 }: {
   c: HomeAgentCandidate;
+  display: string;
+  check: boolean;
   view: HomeAgentLinkView;
   inUse: boolean;
   blocked: boolean;
@@ -472,10 +567,16 @@ function Candidate({
     return (
       <View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
         {inUse ? (
-          <Row title={c.name} body={p.inUse} />
+          <Row title={display} body={p.inUse} />
         ) : (
           <Button
-            label={picking ? view.w.availability.connecting : fillWords(view.w.use, { assistant: c.name })}
+            label={
+              picking
+                ? view.w.availability.connecting
+                : check
+                  ? fillWords(p.phone.checkName, { name: display })
+                  : fillWords(view.w.use, { assistant: display })
+            }
             wrap
             disabled={blocked}
             busy={picking}
@@ -486,7 +587,7 @@ function Candidate({
     );
   const state = view.w.availability[c.availability];
   const line = [c.assistantName, state, inUse ? p.inUse : null].filter(Boolean).join(' · ');
-  return <Row dot={DOT[c.availability]} dotLabel={state} title={c.name} body={line} />;
+  return <Row dot={DOT[c.availability]} dotLabel={state} title={display} body={line} />;
 }
 
 function Way({
