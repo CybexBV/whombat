@@ -155,6 +155,7 @@ import {
 } from './energy.js';
 import { ENERGY_PRICE_CALL_SPECS } from './energy-prices.js';
 import { ENERGY_PROVIDER_CALL_SPECS } from './energy-providers.js';
+import { ENERGY_SETUP_CALL_SPECS } from './energy-setup.js';
 import {
   HOME_ENTITY_COVERAGE_MINOR,
   MigrationEntitiesInput,
@@ -1413,6 +1414,8 @@ const callsFrom231 = {
   ...ENERGY_PROVIDER_CALL_SPECS,
   /** 2.52. A car charger, what past charges took and how Home charges the car. */
   ...CHARGER_CALL_SPECS,
+  /** 2.56. Which equipment does what for the energy manager, the home's limits and what Home does now. */
+  ...ENERGY_SETUP_CALL_SPECS,
 } as const satisfies Record<string, HomeCallSpec>;
 
 export const HOME_CALLS: typeof earlierCalls & typeof callsFrom231 = { ...earlierCalls, ...callsFrom231 };

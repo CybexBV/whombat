@@ -77,6 +77,7 @@ describe('people and roles', () => {
         'connectors.share.preview',
         'connectors.share.send',
         'devices.channels',
+        'energy.setup.test',
         'equipment.review',
         'events.setup',
         'groups',

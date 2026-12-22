@@ -295,6 +295,11 @@ export {
  * 2.54 starts an automation with any button Home knows and switches a room off in one step (`buttons`, `buttons.find`,
  * `buttons.name`, `rooms.off`). Earlier apps can't edit an automation that has either.
  *
+ * 2.56 lets the energy manager work for any home. `energy.setup` says which equipment does what, the home's limits and
+ * what Home may do, `energy.setup.save` keeps the owner's answers, `energy.setup.check` and `energy.setup.test` show
+ * that a reading and a device are right, and `energy.now` says what Home does now and why. Below 2.56 the five calls are
+ * unknown; the car charger's card and the energy manager's rule keep working as before.
+ *
  * 2.60 lets the owner set up in the app what an operator used to place on the box: cameras, players and screens, an MQTT
  * broker and ESPHome nodes (`connections.setup`), weather from the home's own sensors or an area forecast, with a solar
  * forecast worked out on the box (`weather.setup`), and calendars, webhooks, MQTT messages and presence inputs for

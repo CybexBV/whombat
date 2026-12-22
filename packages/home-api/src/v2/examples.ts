@@ -198,6 +198,7 @@ export {
 } from './energy-examples.js';
 export * from './energy-prices-examples.js';
 export * from './energy-providers-examples.js';
+export * from './energy-setup-examples.js';
 export {
   ENTITY_BUCKETS,
   ENTITY_COVERAGE_CALL_EXAMPLES,
