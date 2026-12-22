@@ -115,7 +115,9 @@ for (const [lang, theme, width] of VIEWS) {
     }
     await pick(w.point.move, w.form.command, '2/0/1', '03-from-ets');
     await button(setup, w.form.review).click();
-    await expect(form.getByLabel(`${w.point.stop} · ${w.form.command}`, { exact: true })).toHaveAttribute('aria-invalid');
+    await expect(form.getByLabel(`${w.point.stop} · ${w.form.command}`, { exact: true })).toHaveAttribute(
+      'aria-invalid',
+    );
     await expect(setup).toContainText(w.issue.missing_command);
     await shot(info, '04-problem', setup, 'start');
     await pick(w.point.stop, w.form.command, '2/5/1');

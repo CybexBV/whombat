@@ -129,7 +129,10 @@ it('fills a wall button’s address and scene number from what it hears', async 
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
   await p.press(`${w.find.open} · Key 1 · ${w.form.address}`);
   expect(p.has(w.find.key)).toBe(true);
-  for (let i = 0; i < 3; i++) await act(() => vi.advanceTimersByTimeAsync(1000));
+  for (let i = 0; i < 3; i++)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
   const options = p.screen.all('Pressable').map((node) => String(node.props.accessibilityLabel));
   const scene = options.find((label) => label.startsWith('6/1/9'));
   const other = options.find((label) => label.startsWith('2/0/9'));
