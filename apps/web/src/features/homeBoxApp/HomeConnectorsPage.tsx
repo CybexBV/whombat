@@ -12,6 +12,7 @@ import {
   homeChannelsWords,
   homeDeviceSetupSpoken,
   homeDiscoveryWords,
+  type KnxButtonStart,
 } from '@whombat/client/home-box-app';
 import {
   type ConnectorDirectory,
@@ -54,6 +55,8 @@ declare module '@tanstack/react-router' {
     addHomeDevice?: boolean;
     /** Home’s empty Cameras and Players go straight to what brings them. */
     addHomeMedia?: boolean;
+    /** A wall button Home heard but doesn’t know: KNX setup opens on its form. */
+    addKnxButton?: KnxButtonStart;
   }
 }
 
@@ -160,6 +163,9 @@ function Ready({
   const navigate = useNavigate();
   const adding = useLocation({ select: (location) => location.state.addHomeDevice === true });
   const media = useLocation({ select: (location) => location.state.addHomeMedia === true });
+  const heard = useLocation({ select: (location) => location.state.addKnxButton });
+  // Once the person leaves that form it stays closed for this visit.
+  const [button, setButton] = useState(heard ?? null);
   const { setCategory } = d;
   const wanted = useRef(media);
   useEffect(() => {
@@ -178,7 +184,16 @@ function Ready({
   const [selected, select] = useState<string | null | undefined>();
   const hint = selected === undefined && draft && d.suggestion?.kind === 'family' ? d.suggestion : null;
   const family = d.families.find((f) => f.id === (hint?.family ?? selected)) ?? null;
-  const [choice, setChoice] = useState<Choice | null>(null);
+  const [choice, setChoice] = useState<Choice | null>(
+    heard
+      ? {
+          action: { kind: 'knx', discovery: null, label: w.action.knx },
+          family: d.families.find((f) => f.maker === 'knx') ?? null,
+          placement: false,
+          key: 0,
+        }
+      : null,
+  );
   const next = useRef(0);
   const root = useRef<HTMLDivElement>(null);
   const focusFound = useRef(false);
@@ -191,6 +206,7 @@ function Ready({
   const openDevice = (device: string) =>
     void navigate(homePath({ kind: 'device', device }, here.base) as never);
   const close = () => {
+    setButton(null);
     setChoice(null);
     d.refresh();
   };
@@ -325,7 +341,7 @@ function Ready({
               <p role="alert">{w.note.update}</p>
             )
           ) : action.kind === 'knx' ? (
-            <HomeKnxSetup here={here} discovery={action.discovery} openDevice={openDevice} />
+            <HomeKnxSetup here={here} discovery={action.discovery} button={button} openDevice={openDevice} />
           ) : action.kind === 'push' ? (
             <PushSetup family={action.family} ctx={{ here, o, cw: homeChannelsWords(tag) }} />
           ) : action.kind === 'connection' ? (

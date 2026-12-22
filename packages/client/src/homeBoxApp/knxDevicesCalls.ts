@@ -59,7 +59,14 @@ export async function readKnxDevices(api: HomeAppApi): Promise<KnxDevicesStatus>
 export type KnxDevicesRequest =
   | Extract<KnxDeviceChange, { kind: 'add' }>
   | { kind: 'change'; device: KnxMappedDevice; change: Extract<KnxDeviceChange, { kind: 'change' }> }
-  | { kind: 'enable' | 'disable'; device: KnxMappedDevice; points: readonly KnxPoint[] }
+  | { kind: 'disable'; device: KnxMappedDevice; points: readonly KnxPoint[] }
+  /** `offered`: every point the person may tick. */
+  | {
+      kind: 'enable';
+      device: KnxMappedDevice;
+      offered: readonly KnxPoint[];
+      points: readonly KnxPoint[];
+    }
   | { kind: 'remove'; device: KnxMappedDevice };
 
 function changeOf(request: KnxDevicesRequest): KnxDeviceChange {
@@ -93,9 +100,10 @@ function reviewOf(
     case 'disable':
       return { kind: 'disable', device: now, points: request.points };
     default: {
-      const offered = knxPointsIn(now, 'verified').map((p) => p.point);
-      return request.points.every((point) => offered.includes(point))
-        ? { kind: 'enable', device: now, offered, points: request.points }
+      const verified = knxPointsIn(now, 'verified').map((p) => p.point);
+      const { offered, points } = request;
+      return points.every((point) => verified.includes(point))
+        ? { kind: 'enable', device: now, offered, points }
         : null;
     }
   }
@@ -112,9 +120,8 @@ function done(request: KnxDevicesRequest, devices: readonly KnxMappedDevice[]): 
       device.points.some(
         (p) =>
           p.point === point &&
-          (control === 'enabled'
-            ? p.control === 'enabled'
-            : p.control !== 'enabled' && p.control !== 'blocked'),
+          // A blocked device can be switched off too, and stays blocked until its address is free.
+          (control === 'enabled') === (p.control === 'enabled'),
       ),
     );
   switch (request.kind) {
@@ -149,6 +156,8 @@ export async function reviewKnxDevices(
   if (answer.status !== 'preview' || answer.revision !== revision || !same(change, answer.change))
     return stale;
   if (answer.issues.length) {
+    // The addresses are fine, but Home already sets one through another device. The list says which.
+    if (request.kind === 'enable') return { notice: 'taken', reload: true };
     const drafts = change.kind === 'add' ? change.devices : change.kind === 'change' ? [change.to] : [];
     const issues: KnxFormIssue[] = drafts.length ? placeKnxIssues(answer.issues, drafts) : [];
     return { notice: 'conflict', issues };

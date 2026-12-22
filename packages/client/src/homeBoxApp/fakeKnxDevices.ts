@@ -32,6 +32,7 @@ import {
 import type { FakeDeviceSpec, FakeHomeState } from '../homeBox/fakeHome';
 import { randomBytes } from './fakeBoxIds';
 import type { ConnectorActor, FakeConnectorOptions } from './fakeConnectorBox';
+import { knxCheckAgain } from './knxDevicesForm';
 
 const windowMs = KNX_DEVICES_SECONDS * 1000;
 const hex = (length: number) =>
@@ -158,6 +159,36 @@ function proofOf(draft: KnxDeviceDraft, p: KnxPointDraft): KnxProof | null {
 const provenBy = (draft: KnxDeviceDraft, p: KnxPointDraft): KnxPoint =>
   proofOf(draft, p) === 'position' ? 'position' : p.point === 'stop' ? 'move' : p.point;
 
+/** The box is stricter than the contract: one byte or more must mean the same, and two commands do the same thing. */
+const DOES: Partial<Record<KnxPoint, string>> = {
+  on: 'on',
+  level: 'level',
+  move: 'move',
+  stop: 'stop',
+  position: 'position',
+  opening: 'position',
+  slats: 'slats',
+  set_to: 'set_to',
+  mode: 'mode',
+};
+type Use = ReturnType<typeof knxDraftUses>[number] & { readonly does: string | null };
+const usesOf = (draft: KnxDeviceDraft): Use[] =>
+  knxDraftUses(draft).map((use) => ({
+    ...use,
+    does: use.use === 'command' && typeof use.at === 'string' ? (DOES[use.at] ?? null) : null,
+  }));
+function clash(a: Use, b: Use): boolean {
+  const bits = a.dpt.startsWith('1.') && b.dpt.startsWith('1.');
+  return (!bits && a.dpt !== b.dpt) || (a.use === 'command' && b.use === 'command' && a.does !== b.does);
+}
+
+/** Up/down and stop are one thing to a person: neither goes without the other. */
+function together(asked: readonly KnxPoint[], points: readonly { point: KnxPoint }[]): KnxPoint[] {
+  const moves = asked.some((p) => p === 'move' || p === 'stop');
+  const pair = points.flatMap((p) => (moves && (p.point === 'move' || p.point === 'stop') ? [p.point] : []));
+  return [...new Set([...asked, ...pair])];
+}
+
 export function createFakeKnxDevices(home: FakeHomeState, options: Options) {
   const { source, tunnel, emit, config } = options;
   const records = new Map<string, Record_>();
@@ -227,10 +258,32 @@ export function createFakeKnxDevices(home: FakeHomeState, options: Options) {
   function uses(except?: string) {
     const all = onKnx().flatMap((d) => {
       const known = d.id === except ? null : recordOf(d);
-      return known ? knxDraftUses(known.draft).map((use) => ({ ...use, device: d.id })) : [];
+      return known ? usesOf(known.draft).map((use) => ({ ...use, device: d.id })) : [];
     });
     return (address: string) => all.filter((use) => use.address === address);
   }
+
+  /** The contract's check, with the box's own stricter rule for two uses of one address. */
+  function check(drafts: readonly KnxDeviceDraft[], except?: string) {
+    const mine = new Map(drafts.flatMap(usesOf).map((use) => [use.address, use]));
+    const others = uses(except);
+    return knxDeviceIssues(drafts, rooms(), (address) => {
+      const use = mine.get(address);
+      return others(address).map((other) =>
+        use && clash(use, other) ? { ...other, dpt: '999.999' } : other,
+      );
+    });
+  }
+
+  /** Other devices Home already sets by this address. One output has one writer. */
+  const writers = (address: string, except: string) =>
+    onKnx().flatMap((d) => {
+      const known = d.id === except ? null : recordOf(d);
+      const sets = pointsOf(known?.draft ?? { kind: 'button', name: '', room: null, keys: [] }).some(
+        (p) => p.command === address && known?.record.enabled.has(p.point),
+      );
+      return sets ? [d.id] : [];
+    });
 
   const rooms = () => new Set(home.rooms.map((r) => r.id));
 
@@ -241,13 +294,13 @@ export function createFakeKnxDevices(home: FakeHomeState, options: Options) {
     const base = { device: d.id, source: record.source, editable };
     if (draft.kind === 'button') return { ...draft, ...base };
     const elsewhere = d.source.interface !== source().interface;
-    const { issues } = knxDeviceIssues([draft], rooms(), uses(d.id));
+    const { issues } = check([draft], d.id);
     const points = draft.points.map((p): KnxMappedPoint => {
       const spec = KNX_POINT_SPECS[p.point];
       const value = d.values.find((v) => v.id === `${d.id}.${spec.word}`);
       const at = record.seen.get(provenBy(draft, p)) ?? null;
       const fresh = at !== null && at <= now() && now() - at < windowMs && tunnel() === 'connected';
-      const blocked = record.source !== 'imported' && (elsewhere || issues.some((i) => i.at === p.point));
+      const blocked = !!p.command && record.source !== 'imported' && (elsewhere || issues.length > 0);
       const control = blocked
         ? 'blocked'
         : record.enabled.has(p.point)
@@ -261,8 +314,9 @@ export function createFakeKnxDevices(home: FakeHomeState, options: Options) {
         ...p,
         control,
         proof: proofOf(draft, p),
-        reading: value?.reading ?? null,
-        since: value?.since ?? null,
+        // Up and down is what the wall button said last, never where the blind is.
+        reading: p.feedback ? (value?.reading ?? null) : null,
+        since: p.feedback ? (value?.since ?? null) : null,
       };
     });
     return { ...draft, ...base, points };
@@ -451,8 +505,7 @@ export function createFakeKnxDevices(home: FakeHomeState, options: Options) {
       change = review.change;
     } else change = input.change;
     if (input.revision !== revision) return refused('stale');
-    if (tunnel() !== 'connected' && (change.kind === 'add' || change.kind === 'enable'))
-      return refused('not_connected');
+    if (tunnel() !== 'connected' && change.kind !== 'remove') return refused('not_connected');
 
     const target = change.kind === 'add' ? undefined : onKnx().find((d) => d.id === change.device);
     if (change.kind !== 'add' && !target) return refused('not_found');
@@ -462,9 +515,10 @@ export function createFakeKnxDevices(home: FakeHomeState, options: Options) {
       return refused('not_editable');
     if (change.kind === 'enable' || change.kind === 'disable') {
       const points = current && current.kind !== 'button' ? current.points : [];
-      const asked = change.points.map((point) => points.find((p) => p.point === point)?.control);
-      const pair = change.points.includes('move') === change.points.includes('stop');
-      if (change.kind === 'disable' ? asked.some((c) => c !== 'enabled') : !pair)
+      const asked = together(change.points, points).map(
+        (point) => points.find((p) => p.point === point)?.control,
+      );
+      if (change.kind === 'disable' && asked.some((c) => c !== 'enabled' && c !== 'blocked'))
         return refused('not_pending');
       if (change.kind === 'enable') {
         if (asked.includes('blocked')) return refused('conflict');
@@ -473,7 +527,12 @@ export function createFakeKnxDevices(home: FakeHomeState, options: Options) {
       }
     }
     const drafts = change.kind === 'add' ? change.devices : change.kind === 'change' ? [change.to] : [];
-    const { issues, shared } = knxDeviceIssues(drafts, rooms(), uses(target?.id));
+    const { issues, shared } = check(drafts, target?.id);
+    if (change.kind === 'enable' && target && current && current.kind !== 'button')
+      for (const p of current.points)
+        if (p.command && together(change.points, current.points).includes(p.point))
+          for (const device of writers(p.command, target.id))
+            issues.push({ index: 0, at: p.point, why: 'unfit_use', address: p.command, device });
 
     if (input.action === 'preview') {
       const mentions = change.kind === 'change' || change.kind === 'remove';
@@ -501,10 +560,10 @@ export function createFakeKnxDevices(home: FakeHomeState, options: Options) {
         records.delete(target.id);
         options.forgetLight(target.id);
       } else if (change.kind === 'change') {
-        const print = (p: KnxPointDraft) =>
-          JSON.stringify([p.point, knxStoredType(p.point, p.dpt), p.feedback, p.command, !!p.invert]);
-        const kept = new Set(pointsOf(known.draft).map(print));
-        const enabled = pointsOf(change.to).filter((p) => record.enabled.has(p.point) && kept.has(print(p)));
+        const again = knxCheckAgain({ ...known.draft, kind: known.draft.kind } as KnxMappedDevice, change.to);
+        const enabled = pointsOf(change.to).filter(
+          (p) => record.enabled.has(p.point) && !again.includes(p.point),
+        );
         options.forgetLight(target.id);
         saved.push(
           save(target.id, {
@@ -516,11 +575,12 @@ export function createFakeKnxDevices(home: FakeHomeState, options: Options) {
         );
       } else {
         const enabled = new Set(record.enabled);
-        for (const point of change.points)
+        for (const point of together(change.points, pointsOf(known.draft)))
           if (change.kind === 'enable') enabled.add(point);
           else enabled.delete(point);
         options.forgetLight(target.id);
-        saved.push(save(target.id, { ...record, draft: known.draft, enabled, nextUse: nextUse() }));
+        const source = record.source === 'imported' ? 'manual' : record.source;
+        saved.push(save(target.id, { ...record, source, draft: known.draft, enabled, nextUse: nextUse() }));
       }
     }
     refreshRevision();

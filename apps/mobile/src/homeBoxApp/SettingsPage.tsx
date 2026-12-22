@@ -12,6 +12,7 @@ import {
   homeRoleView,
   homeSafetySpoken,
   householdSpoken,
+  type KnxButtonStart,
 } from '@whombat/client/home-box-app';
 import { HOSTED_APP_RP_ID } from '@whombat/protocol/session';
 import { useMemo, useState } from 'react';
@@ -64,6 +65,7 @@ const HomeAppAboutPart =
 export function HomeBoxSettingsPage({
   addHomeDevice,
   addHomeMedia,
+  addKnxButton,
   back,
   section,
 }: {
@@ -71,6 +73,7 @@ export function HomeBoxSettingsPage({
   section?: HomeSettingsSection | undefined;
   addHomeDevice?: boolean | undefined;
   addHomeMedia?: boolean | undefined;
+  addKnxButton?: KnxButtonStart | undefined;
 }) {
   const here = useHomeBoxScope();
   useKeepHomeName(here);
@@ -181,6 +184,7 @@ export function HomeBoxSettingsPage({
       <HomeConnectorDirectory
         addHomeDevice={addHomeDevice}
         addHomeMedia={addHomeMedia}
+        addKnxButton={addKnxButton}
         here={here}
         back={back ?? w.title}
       />

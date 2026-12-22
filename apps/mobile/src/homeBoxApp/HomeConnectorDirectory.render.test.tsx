@@ -150,7 +150,11 @@ async function back(screen: Screen) {
   await screen.settle();
 }
 
-const element = (here: HomeBoxHere, browser = vi.fn(async (_url: string) => ({ type: 'cancel' }))) => (
+const element = (
+  here: HomeBoxHere,
+  browser = vi.fn(async (_url: string) => ({ type: 'cancel' })),
+  props: Partial<ComponentProps<typeof HomeConnectorDirectory>> = {},
+) => (
   <HomeBoxHereProvider value={here}>
     <HomeWebHostProvider
       value={{
@@ -158,7 +162,7 @@ const element = (here: HomeBoxHere, browser = vi.fn(async (_url: string) => ({ t
         opener: { platform: 'ios', browser, system: vi.fn(), watch: vi.fn() },
       }}
     >
-      <HomeConnectorDirectory here={here} back="Settings" />
+      <HomeConnectorDirectory here={here} back="Settings" {...props} />
     </HomeWebHostProvider>
   </HomeBoxHereProvider>
 );
@@ -1111,4 +1115,17 @@ it('opens a grouped Shelly device and keeps network information behind an explic
   expect(screen.texts()).toContain('Shelly');
   expect(requested()).not.toContain('control');
   expect(requested()).not.toContain('discovery.scan');
+});
+
+it('opens KNX setup on a wall button heard elsewhere, and leaves it closed after Back', async () => {
+  const { here } = fixture({ empty: false });
+  const screen = await renderOnPhone(
+    element(here, undefined, { addKnxButton: { address: '6/1/9', scene: 4 } }),
+  );
+  open.add(screen);
+  const typed = () => screen.all('TextInput').map((field) => field.props.value);
+  await until(screen, () => typed().includes('6/1/9'));
+  expect(typed()).toContain('Scene 4');
+  await back(screen);
+  expect(typed()).not.toContain('6/1/9');
 });

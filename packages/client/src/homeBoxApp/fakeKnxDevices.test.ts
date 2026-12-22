@@ -61,7 +61,7 @@ it('proves a blind by its position, gives and takes control, and changes it unde
   };
   const [changed] = await save(api, { kind: 'change', device, to: moved });
   expect(changed?.device).toBe(device);
-  expect(controls(changed as never)).toEqual({ move: 'enabled', stop: 'waiting', position: 'enabled' });
+  expect(controls(changed as never)).toEqual({ move: 'waiting', stop: 'waiting', position: 'enabled' });
   const [off] = await save(api, { kind: 'disable', device, points: ['position'] });
   expect(controls(off as never)).toMatchObject({ position: 'waiting' });
   const gone = await preview(api, { kind: 'remove', device });
@@ -78,7 +78,7 @@ it('hears a silent shutter at its wall button and says how it was proven', async
   const heard = (await readKnxDevices(api)).devices.find((d) => d.device === added?.device);
   expect(heard).toMatchObject({
     points: [
-      { point: 'move', control: 'verified', proof: 'wall', reading: { kind: 'state', state: 'down' } },
+      { point: 'move', control: 'verified', proof: 'wall', reading: null },
       { point: 'stop', control: 'verified', proof: 'wall' },
     ],
   });

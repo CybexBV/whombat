@@ -1,5 +1,5 @@
 /** The phone's screens for any KNX device, against the made-up home. */
-import { knxDevicesWords, knxSetupWords } from '@whombat/client/home-box-app';
+import { type KnxButtonStart, knxDevicesWords, knxSetupWords } from '@whombat/client/home-box-app';
 import { createFakeHomeApp } from '@whombat/client/home-box-app/fake';
 import { act } from 'react-test-renderer';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -23,7 +23,11 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-async function phone(locale: 'en' | 'nl' = 'en', options: Parameters<typeof createFakeHomeApp>[0] = {}) {
+async function phone(
+  locale: 'en' | 'nl' = 'en',
+  options: Parameters<typeof createFakeHomeApp>[0] = {},
+  button: KnxButtonStart | null = null,
+) {
   let ahead = 0;
   const fake = createFakeHomeApp({ now: () => new Date(Date.now() + ahead), ...options });
   const start = fake.session.state();
@@ -42,7 +46,7 @@ async function phone(locale: 'en' | 'nl' = 'en', options: Parameters<typeof crea
   const toTop = vi.fn();
   const screen = await renderOnPhone(
     <ThemeProvider store={memoryStore({})}>
-      <HomeKnxSetup here={here} openDevice={vi.fn()} toTop={toTop} />
+      <HomeKnxSetup here={here} openDevice={vi.fn()} toTop={toTop} button={button} />
     </ThemeProvider>,
     { locale },
   );
@@ -84,7 +88,7 @@ it.each(['en', 'nl'] as const)('gets a blind working on the phone (%s)', async (
   const p = await phone(locale);
   const kind = w.kind.blind;
   await p.press(w.add);
-  expect(p.has(w.gate)).toBe(true);
+  expect(p.has(w.gateDoors)).toBe(true);
   await p.press(kind);
   expect(p.toTop).toHaveBeenCalledTimes(2);
   await p.type(`${kind} · ${w.form.name}`, 'Study blind');
@@ -140,6 +144,15 @@ it('fills a wall button’s address and scene number from what it hears', async 
   await p.press(scene ?? '');
   expect(p.screen.all('TextInput').map((node) => node.props.value)).toEqual(
     expect.arrayContaining(['6/1/9', '2', 'Scene 2']),
+  );
+});
+
+it('opens on a wall button heard in the automation editor', async () => {
+  const w = knxDevicesWords('en');
+  const p = await phone('en', {}, { address: '6/1/9', scene: 4 });
+  expect(p.has(w.form.add)).toBe(true);
+  expect(p.screen.all('TextInput').map((node) => node.props.value)).toEqual(
+    expect.arrayContaining(['6/1/9', '4', 'Scene 4']),
   );
 });
 

@@ -3,6 +3,7 @@ import { homeSince } from '@whombat/client/home-box';
 import {
   fillWords,
   homeDiscoveryWords,
+  type KnxButtonStart,
   type KnxLightDraft,
   type KnxMappedLight,
   type KnxSetupReview,
@@ -32,6 +33,8 @@ import { Note } from './setupParts';
 interface Props {
   here: HomeBoxHere;
   discovery?: string | null | undefined;
+  /** A wall button heard elsewhere in the app: its form opens filled in. */
+  button?: KnxButtonStart | null | undefined;
   openDevice: (device: string) => void;
   /** Another page of this screen starts at its top. */
   toTop?: (() => void) | undefined;

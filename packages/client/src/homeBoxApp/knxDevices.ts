@@ -1,6 +1,7 @@
 /** What the KNX device screens show, on web and phone. A draft is a proposal: only the box's own copy can be saved. */
 import {
   type DiscoveredDevice,
+  HOME_ACCESS_MINOR,
   HOME_KNX_DEVICES_MINOR,
   type HomeApiVersion,
   type HomeRole,
@@ -173,10 +174,72 @@ export type KnxDeviceState = keyof KnxDevicesWords['state'];
 
 const WORST = ['blocked', 'waiting', 'verified', 'enabled', 'read_only'] as const;
 
-/** One state for the whole device: what needs a person first. A thermostat's own reading never hides its control. */
-export function knxDeviceState(device: KnxMappedDevice): KnxDeviceState {
+/**
+ * One state for the whole device: what needs a person first. A thermostat's own reading never hides its control, and a
+ * point another device already sets (`taken`) asks nothing: it can only listen.
+ */
+export function knxDeviceState(
+  device: KnxMappedDevice,
+  taken: readonly KnxTakenPoint[] = [],
+): KnxDeviceState {
   if (device.kind === 'button') return 'button';
-  return WORST.find((state) => device.points.some((point) => point.control === state)) ?? 'read_only';
+  const controls = device.points.map((p) =>
+    p.control !== 'blocked' && taken.some((t) => t.point === p.point) ? 'read_only' : p.control,
+  );
+  return WORST.find((state) => controls.includes(state)) ?? 'read_only';
+}
+
+/** A point Home may not set, because it already sets the same address through another device. */
+export interface KnxTakenPoint {
+  point: KnxPoint;
+  address: string;
+  /** The device that sets it; null for the other half of up/down and stop, which go together. */
+  by: string | null;
+}
+
+/** Home sets an address through one device only. The box refuses a second one; this says so before anyone tries. */
+export function knxTakenPoints(status: KnxDevicesStatus | null, device: KnxMappedDevice): KnxTakenPoint[] {
+  const mine = knxPointsIn(device, 'waiting', 'verified');
+  const taken = mine.flatMap((p): KnxTakenPoint[] => {
+    if (!p.command) return [];
+    const by = knxWriterOf(status, p.command, device.device);
+    return by ? [{ point: p.point, address: p.command, by }] : [];
+  });
+  const isMove = (point: KnxPoint) => point === 'move' || point === 'stop';
+  if (!taken.some((t) => isMove(t.point))) return taken;
+  const other = mine.filter((p) => isMove(p.point) && !taken.some((t) => t.point === p.point));
+  return [...taken, ...other.map((p) => ({ point: p.point, address: p.command ?? '', by: null }))];
+}
+
+/** The other device Home already sets by this address. */
+function knxWriterOf(status: KnxDevicesStatus | null, address: string, except?: string): string | null {
+  const writer = status?.devices.find(
+    (d) => d.device !== except && knxPointsIn(d, 'enabled').some((p) => p.command === address),
+  );
+  return writer?.device ?? null;
+}
+
+/** One sentence for each address another device sets. */
+export function knxTakenLines(
+  taken: readonly KnxTakenPoint[],
+  status: KnxDevicesStatus | null,
+  w: KnxDevicesWords,
+): string[] {
+  const lines = taken.flatMap(({ address, by }) =>
+    by ? [fillWords(w.taken, { address, name: knxDeviceName(status, by) ?? by })] : [],
+  );
+  return [...new Set(lines)];
+}
+
+/** Where a gate goes: from 2.55 it is set up on a page of its own, from the relay and contact added here. */
+export function knxGateWord(minor: number | null, w: KnxDevicesWords): string {
+  return minor !== null && minor >= HOME_ACCESS_MINOR ? w.gateDoors : w.gate;
+}
+
+/** A wall button Home heard but doesn't know, to start its form with. The scene is numbered as ETS shows it. */
+export interface KnxButtonStart {
+  address: string;
+  scene: number | null;
 }
 
 export function knxPointsIn(
@@ -184,6 +247,12 @@ export function knxPointsIn(
   ...controls: KnxMappedPoint['control'][]
 ): KnxMappedPoint[] {
   return device.kind === 'button' ? [] : device.points.filter((point) => controls.includes(point.control));
+}
+
+/** What “Turn off control” covers. A blocked point can be switched off too: that is one way out of it. */
+export function knxPointsToStop(device: KnxMappedDevice): KnxPoint[] {
+  if (device.source === 'imported' && !device.editable) return [];
+  return knxPointsIn(device, 'enabled', 'blocked').flatMap((p) => (p.command ? [p.point] : []));
 }
 
 /** A blind Home can move but never see: up/down without a position that reports. */
@@ -216,9 +285,7 @@ export function knxInvertWord(point: KnxPoint | null, w: KnxDevicesWords): strin
 }
 
 export function knxReadingText(point: Pick<KnxMappedPoint, 'reading'>, locale?: string | null): string {
-  const { reading } = point;
-  const moved: Record<string, string> = knxDevicesWords(locale).moved;
-  return (reading?.kind === 'state' && moved[reading.state]) || formatHomeReading(reading, locale);
+  return formatHomeReading(point.reading, locale);
 }
 
 export function knxDeviceAddresses(device: KnxMappedDevice): string[] {
@@ -263,13 +330,22 @@ export function knxSharedLines(
   shared: readonly KnxSharedUse[],
   status: KnxDevicesStatus | null,
   w: KnxDevicesWords,
+  /** The device being changed. */
+  except?: string,
 ): { key: string; index: number; text: string }[] {
   return shared.map((use) => {
     const named = use.devices.map((id) => knxDeviceName(status, id) ?? id);
     const joined =
       named.length < 2 ? named.join('') : `${named.slice(0, -1).join(', ')} ${w.and} ${named.at(-1)}`;
     const names = use.more ? w.review.sharedMore(use.more, { names: named.join(', ') }) : joined;
-    const text = use.effect === 'drives' ? w.review.sharedDrives : w.review.sharedReads;
+    // A point beside one that Home already sets: they act together, and only the first may be set.
+    const listens =
+      use.effect === 'drives' && typeof use.at === 'string' && !!knxWriterOf(status, use.address, except);
+    const text = listens
+      ? w.review.sharedListens
+      : use.effect === 'drives'
+        ? w.review.sharedDrives
+        : w.review.sharedReads;
     return {
       key: `${use.index}-${use.at}-${use.address}-${use.effect}`,
       index: use.index,

@@ -9,6 +9,7 @@ import {
   connectorDirectoryWords,
   homeChannelsWords,
   homeDeviceSetupWords,
+  type KnxButtonStart,
   knxSetupWords,
 } from '@whombat/client/home-box-app';
 import {
@@ -58,9 +59,13 @@ type Props = {
   back: string;
   addHomeDevice?: boolean | undefined;
   addHomeMedia?: boolean | undefined;
+  /** A wall button Home heard but doesn't know: KNX setup opens on its form. */
+  addKnxButton?: KnxButtonStart | undefined;
 };
 
-export function HomeConnectorDirectory({ here, back, addHomeDevice, addHomeMedia }: Props) {
+export function HomeConnectorDirectory({ here, back, addHomeDevice, addHomeMedia, addKnxButton }: Props) {
+  // Once the person leaves that form it stays closed, also when this screen comes back into view.
+  const [button, setButton] = useState(addKnxButton);
   const focused = useIsFocused();
   const { rawLocale } = useI18n();
   const w = connectorDirectoryWords(rawLocale);
@@ -95,6 +100,8 @@ export function HomeConnectorDirectory({ here, back, addHomeDevice, addHomeMedia
         key={visit.key}
         addHomeDevice={addHomeDevice}
         addHomeMedia={addHomeMedia}
+        addKnxButton={button}
+        buttonDone={() => setButton(undefined)}
         here={here}
         back={back}
         d={d}
@@ -119,12 +126,19 @@ export function HomeConnectorDirectory({ here, back, addHomeDevice, addHomeMedia
 function DirectoryVisit({
   addHomeDevice,
   addHomeMedia,
+  addKnxButton,
+  buttonDone,
   here,
   back,
   d,
   detail,
   setDetail,
-}: Props & { d: ConnectorDirectory; detail: string | null; setDetail: (detail: string | null) => void }) {
+}: Props & {
+  buttonDone: () => void;
+  d: ConnectorDirectory;
+  detail: string | null;
+  setDetail: (detail: string | null) => void;
+}) {
   const { rawLocale: locale } = useI18n();
   const { t } = useMobileT();
   const w = connectorDirectoryWords(locale);
@@ -138,7 +152,9 @@ function DirectoryVisit({
     media.current = false;
   }, [setCategory]);
   const family = d.families.find((f) => f.id === detail);
-  const [form, setForm] = useState<Form | null>(null);
+  const [form, setForm] = useState<Form | null>(
+    addKnxButton ? { action: { kind: 'knx', discovery: null, label: w.action.knx } } : null,
+  );
   const [choice, setChoice] = useState(0);
   // Only the two neutral lists can open another review. Returning to them must never restore form fields.
   const [origin, setOrigin] = useState<Extract<Action, { kind: 'discovery' | 'sources' }> | null>(null);
@@ -188,6 +204,7 @@ function DirectoryVisit({
       }),
     );
   const close = () => {
+    buttonDone();
     setForm(origin ? { action: origin } : null);
     setOrigin(null);
     if (!origin && filter.current) {
@@ -360,6 +377,7 @@ function DirectoryVisit({
           here={here}
           discovery={action.discovery}
           openDevice={openDevice}
+          button={addKnxButton}
           toTop={() => scroll.view.current?.scrollTo({ y: 0, animated: false })}
         />
       ) : action?.kind === 'device' ? (

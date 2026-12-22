@@ -110,7 +110,7 @@ describe('the start on a button', () => {
     await answered();
     await act(async () => fake.buttons.pressUnknown());
     await press(screen, E.find.add);
-    expect(connectors).toHaveBeenCalledOnce();
+    expect(connectors).toHaveBeenCalledExactlyOnceWith({ address: '6/1/9', scene: null });
     await press(screen, E.find.open);
     await answered();
     await act(async () => fake.buttons.press(REMOTE, { is: 'long' }));

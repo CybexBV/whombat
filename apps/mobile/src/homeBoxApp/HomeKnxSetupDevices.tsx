@@ -2,6 +2,7 @@
  * The list, the kinds and the form take turns on the page, each from its top; a review is a sheet. */
 import {
   fillWords,
+  type KnxButtonStart,
   type KnxDeviceDraft,
   type KnxDevicesWords,
   type KnxKind,
@@ -13,10 +14,13 @@ import {
   knxPointFields,
   knxPointNames,
   knxPointsIn,
+  knxPointsToStop,
   knxReadingText,
   knxSetupWords,
+  knxTakenLines,
+  knxTakenPoints,
 } from '@whombat/client/home-box-app';
-import { type KnxDevices, useKnxDevices } from '@whombat/client/home-box-app/react';
+import { type KnxDevices, useKnxButtonStart, useKnxDevices } from '@whombat/client/home-box-app/react';
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { useI18n } from '../i18n';
@@ -50,7 +54,7 @@ import { KnxDeviceForm } from './HomeKnxSetupDeviceForm';
 import { chooseKnxProject } from './HomeKnxSetupFile';
 import { KnxDevicesReview } from './HomeKnxSetupReview';
 import type { HomeBoxHere } from './here';
-import { Hint } from './parts';
+import { Hint, NoteBox } from './parts';
 import { Note } from './setupParts';
 
 export interface KnxForm {
@@ -83,11 +87,13 @@ const SEARCH_FROM = 7;
 export function HomeKnxDevices({
   here,
   discovery,
+  button,
   openDevice,
   toTop,
 }: {
   here: HomeBoxHere;
   discovery?: string | null | undefined;
+  button?: KnxButtonStart | null | undefined;
   openDevice: (device: string) => void;
   toTop?: (() => void) | undefined;
 }) {
@@ -95,6 +101,7 @@ export function HomeKnxDevices({
   const k = useKnxDevices(here);
   const w = knxDevicesWords(rawLocale);
   const sw = knxSetupWords(rawLocale);
+  useKnxButtonStart(k, button, w);
   const { status, notice, draft } = k;
   const page = !draft ? 'list' : draft.rows.length ? 'form' : 'kinds';
   const shown = useRef(page);
@@ -262,7 +269,8 @@ function DeviceRow({
   openDevice: (device: string) => void;
 }) {
   const theme = useTheme();
-  const state = knxDeviceState(device);
+  const taken = knxTakenPoints(k.status, device);
+  const state = knxDeviceState(device, taken);
   const Icon = KNX_KIND_ICONS[device.kind];
   const Fold = open ? ChevronUp : ChevronDown;
   const tone =
@@ -307,6 +315,9 @@ function DeviceRow({
       {open ? (
         <View style={{ paddingHorizontal: 16, paddingBottom: 16, gap: 12 }}>
           {state === 'blocked' ? <Note warn>{w.blockedHint}</Note> : null}
+          {knxTakenLines(taken, k.status, w).map((line) => (
+            <NoteBox key={line}>{line}</NoteBox>
+          ))}
           <Prove k={k} w={w} device={device} />
           <KnxFacts w={w} device={device} />
           <Hint>
@@ -319,17 +330,17 @@ function DeviceRow({
               icon={Pencil}
               label={w.change}
               accessibilityLabel={said(w.change)}
-              disabled={busy}
+              disabled={busy || !k.canMap}
               onPress={() => k.startChange(device.device)}
             />
           ) : null}
-          {knxPointsIn(device, 'enabled').length ? (
+          {knxPointsToStop(device).length ? (
             <Button
               wrap
               variant="secondary"
               label={w.disable}
               accessibilityLabel={said(w.disable)}
-              disabled={busy}
+              disabled={busy || !k.canMap}
               onPress={() => void k.previewDisable(device.device)}
             />
           ) : null}
@@ -359,14 +370,17 @@ function DeviceRow({
 function Prove({ k, w, device }: KnxForm & { device: KnxMappedDevice }) {
   const { rawLocale } = useI18n();
   const theme = useTheme();
-  const waiting = knxPointsIn(device, 'waiting');
-  const verified = knxPointsIn(device, 'verified');
+  const taken = new Set(knxTakenPoints(k.status, device).map((t) => t.point));
+  const free = (control: 'waiting' | 'verified') =>
+    knxPointsIn(device, control).filter((p) => !taken.has(p.point));
+  const waiting = free('waiting');
+  const verified = free('verified');
   if (!waiting.length && !verified.length) return null;
   const ways = [...new Set(waiting.map((p) => p.proof ?? 'feedback'))].filter(
     (way, _, every) => !(way === 'feedback' && every.includes('position')),
   );
-  // Up/down and stop are one reading, and a blind that reports its position needs only that one.
-  const readings = [...waiting, ...verified].filter((p) => p.proof !== 'position' && p.point !== 'stop');
+  // A blind that reports its position needs only that one. A wall button's last push says nothing about where it is.
+  const readings = [...waiting, ...verified].filter((p) => p.proof !== 'position' && p.feedback);
   const names = knxPointNames(
     waiting.map((p) => p.point),
     w,

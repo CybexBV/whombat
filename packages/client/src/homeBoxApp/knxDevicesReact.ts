@@ -6,9 +6,10 @@ import {
   KNX_DEVICES_BATCH,
   KNX_LISTEN_SECONDS,
   type KnxHeard,
+  type KnxMappedDevice,
   type KnxPoint,
 } from '@whombat/home-api/v2';
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { QUERY_ROOT } from '../query/keys';
 import { type HomeAppApi, homeAppError } from './api';
 import type { HomeConnection, HomeConnectionState } from './connection';
@@ -16,6 +17,7 @@ import { type EtsGroup, readEtsGroups } from './etsProject';
 import type { HomeMoveFileSource } from './homeMoveFile';
 import {
   type KnxAddressField,
+  type KnxButtonStart,
   type KnxDeviceRow,
   type KnxDevicesDraft,
   type KnxDevicesReview,
@@ -27,6 +29,8 @@ import {
   type KnxPointRow,
   knxDevicesSupported,
   knxPointsIn,
+  knxPointsToStop,
+  knxTakenPoints,
 } from './knxDevices';
 import {
   type KnxDevicesApproval,
@@ -46,6 +50,7 @@ import {
   editKnxKey,
   editKnxPoint,
   KNX_PROJECT_TYPES,
+  knxButtonDraft,
   knxRowOf,
   pickKnxAddress,
   removeKnxKey,
@@ -404,6 +409,14 @@ function devicesForm(
 
   /* Reviews ------------------------------------------------------------------------------------------------------- */
 
+  /** Points Home could set: the box refuses all of them when another device already sets one. */
+  const free = (device: KnxMappedDevice) => {
+    const taken = knxTakenPoints(state.status, device);
+    return knxPointsIn(device, 'verified').flatMap((p) =>
+      taken.some((t) => t.point === p.point) ? [] : [p.point],
+    );
+  };
+
   const deviceOf = (id: string) => state.status?.devices.find((row) => row.device === id);
 
   function review(request: KnxDevicesRequest | null, keepReview = false) {
@@ -483,6 +496,15 @@ function devicesForm(
       if (connected(state.status) && !state.draft)
         edit({ draft: { source: state.project ? 'ets' : 'manual', base: null, rows: [] }, latest: null });
     },
+    /** From a wall button heard elsewhere in the app. One Home has by now is shown instead of added twice. */
+    startButton(button: KnxButtonStart, w: KnxDevicesWords) {
+      if (!connected(state.status) || state.draft) return;
+      const known = state.status.devices.find(
+        (d) => d.kind === 'button' && d.keys.some((key) => key.address === button.address),
+      );
+      if (known) edit({ latest: known.device });
+      else edit({ draft: knxButtonDraft(button, state.project ? 'ets' : 'manual', w), latest: null });
+    },
     startChange(id: string) {
       const device = deviceOf(id);
       if (device?.editable && !state.draft)
@@ -528,22 +550,22 @@ function devicesForm(
     },
     async previewEnable(id: string) {
       const device = deviceOf(id);
-      const points = device && knxPointsIn(device, 'verified').map((p) => p.point);
+      const points = device && free(device);
       if (state.draft || !device || !points?.length) return;
-      return review({ kind: 'enable', device, points });
+      return review({ kind: 'enable', device, offered: points, points });
     },
     /** Ticks in the enable review. Home reviews the new choice before it can be saved. */
     async choosePoint(point: KnxPoint, on: boolean) {
       const shown = state.review;
       if (shown?.kind !== 'enable' || state.busy) return;
       const points = togetherKnxPoints(shown.points, point, on).filter((p) => shown.offered.includes(p));
-      if (points.length) return review({ kind: 'enable', device: shown.device, points }, true);
+      if (points.length) return review({ ...shown, points }, true);
       clearApproval();
       publish({ review: { ...shown, points } });
     },
     async previewDisable(id: string) {
       const device = deviceOf(id);
-      const points = device && knxPointsIn(device, 'enabled').map((p) => p.point);
+      const points = device && knxPointsToStop(device);
       if (state.draft || !device || !points?.length) return;
       return review({ kind: 'disable', device, points });
     },
@@ -631,6 +653,7 @@ export function useKnxDevices(here: KnxSetupHome | null) {
   return {
     ...state,
     ...form.actions,
+    minor: open.phase === 'open' ? open.api.minor : null,
     canMap: connected(state.status),
     canAddRow: !!state.draft && !state.draft.base && state.draft.rows.length < KNX_DEVICES_BATCH,
     confirm: () => form.confirm(state.review),
@@ -639,6 +662,22 @@ export function useKnxDevices(here: KnxSetupHome | null) {
 }
 
 export type KnxDevices = ReturnType<typeof useKnxDevices>;
+
+/** Opens the form on a wall button heard elsewhere, once, as soon as the setup is read. */
+export function useKnxButtonStart(
+  k: KnxDevices,
+  start: KnxButtonStart | null | undefined,
+  w: KnxDevicesWords,
+): void {
+  const taken = useRef<KnxButtonStart | null>(null);
+  const ready = k.access === 'ready' && k.canMap && !k.busy;
+  const { startButton } = k;
+  useEffect(() => {
+    if (!start || !ready || taken.current === start) return;
+    taken.current = start;
+    startButton(start, w);
+  }, [start, ready, startButton, w]);
+}
 
 /** Seconds left on this device's clock; ticks only while something counts down. */
 export function useKnxSecondsLeft(until: number | null): number {

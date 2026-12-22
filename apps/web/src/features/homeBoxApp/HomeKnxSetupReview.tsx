@@ -34,7 +34,9 @@ function DeviceHead({ k, w, device }: KnxForm & { device: Pick<KnxMappedDevice, 
 
 function Shared({ k, w, review, index }: KnxForm & { review: KnxDevicesReview; index: number }) {
   if (!('shared' in review)) return null;
-  const lines = knxSharedLines(review.shared, k.status, w).filter((line) => line.index === index);
+  const lines = knxSharedLines(review.shared, k.status, w, k.draft?.base?.device).filter(
+    (line) => line.index === index,
+  );
   if (!lines.length) return null;
   return (
     <Notice icon={Info}>

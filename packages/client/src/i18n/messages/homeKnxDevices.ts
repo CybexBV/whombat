@@ -43,6 +43,8 @@ export const HOME_KNX_DEVICES_WORDS = treeCatalogs(
       button: 'One or more keys that Home listens to',
     },
     gate: 'Don’t add a gate, garage door or lock here.',
+    gateDoors:
+      'For a gate, garage door or lock: add its relay and contact here, then set it up under Doors and gates.',
     point: {
       on: 'On or off',
       level: 'Brightness',
@@ -188,9 +190,10 @@ export const HOME_KNX_DEVICES_WORDS = treeCatalogs(
     },
     blockedHint:
       'It belongs to another interface, or one of its addresses is used for something else. Check the interface first, then the addresses.',
+    taken:
+      '{address} is already set by {name}. Home sets an address through one device only, so this one listens. To set it here instead, turn off control of {name} first.',
     source: { manual: 'Entered by hand', ets: 'From an ETS project', imported: 'Brought in' },
     reading: 'Now',
-    moved: { up: 'Up', down: 'Down', stop: 'Stopped' },
     details: 'Addresses',
     prove: {
       title: 'Next: let Home see it move',
@@ -231,6 +234,8 @@ export const HOME_KNX_DEVICES_WORDS = treeCatalogs(
       expiry: 'This check holds for five minutes.',
       sharedReads: '{names} also listens to {address}.',
       sharedDrives: '{address} also sets {names}. They act together.',
+      sharedListens:
+        '{address} already sets {names}. They act together, so Home keeps setting it there. This device only listens to it.',
       sharedMore: { one: '{names} and 1 more', other: '{names} and {count} more' },
       listenOnly: 'Home only listens to this.',
     },
@@ -279,6 +284,7 @@ export const HOME_KNX_DEVICES_WORDS = treeCatalogs(
       not_pending: 'This device no longer waits for control. Check its current settings.',
       unverified: 'Home hasn’t seen it change in the last five minutes. Use it again, then check again.',
       conflict: 'Something doesn’t fit yet. Check the marked fields.',
+      taken: 'Another device already sets this address, so this one can only listen.',
       failed: 'Couldn’t check this. Refresh and try again.',
       lost: 'Couldn’t confirm the result. Check the devices below before you try again.',
     },
@@ -323,6 +329,8 @@ export const HOME_KNX_DEVICES_WORDS = treeCatalogs(
       button: 'Een of meer toetsen waar Home naar luistert',
     },
     gate: 'Voeg hier geen hek, garagedeur of slot toe.',
+    gateDoors:
+      'Voor een hek, garagedeur of slot: voeg hier het relais en het contact toe en stel het daarna in bij Deuren en poorten.',
     point: {
       on: 'Aan of uit',
       level: 'Helderheid',
@@ -473,9 +481,10 @@ export const HOME_KNX_DEVICES_WORDS = treeCatalogs(
     },
     blockedHint:
       'Het hoort bij een andere interface, of een van de adressen wordt voor iets anders gebruikt. Controleer eerst de interface en dan de adressen.',
+    taken:
+      '{address} wordt al bediend via {name}. Home bedient een adres maar via één apparaat, dus dit apparaat luistert. Wil je het hier bedienen? Zet dan eerst de bediening van {name} uit.',
     source: { manual: 'Zelf ingevuld', ets: 'Uit een ETS-project', imported: 'Overgenomen' },
     reading: 'Nu',
-    moved: { up: 'Omhoog', down: 'Omlaag', stop: 'Gestopt' },
     details: 'Adressen',
     prove: {
       title: 'Nu: laat Home zien dat het beweegt',
@@ -519,6 +528,8 @@ export const HOME_KNX_DEVICES_WORDS = treeCatalogs(
       expiry: 'Deze controle geldt vijf minuten.',
       sharedReads: '{names} luistert ook naar {address}.',
       sharedDrives: '{address} bedient ook {names}. Ze doen het samen.',
+      sharedListens:
+        '{address} bedient al {names}. Ze doen het samen, dus Home blijft het daar bedienen. Dit apparaat luistert er alleen naar.',
       sharedMore: { one: '{names} en nog 1', other: '{names} en nog {count}' },
       listenOnly: 'Home luistert hier alleen naar.',
     },
@@ -568,6 +579,7 @@ export const HOME_KNX_DEVICES_WORDS = treeCatalogs(
       unverified:
         'Home heeft het de laatste vijf minuten niet zien veranderen. Gebruik het nog eens en kijk opnieuw.',
       conflict: 'Er past nog iets niet. Controleer de gemarkeerde velden.',
+      taken: 'Een ander apparaat bedient dit adres al, dus dit apparaat kan alleen luisteren.',
       failed: 'Kan dit niet controleren. Vernieuw en probeer het opnieuw.',
       lost: 'Kon het resultaat niet bevestigen. Bekijk de apparaten hieronder voordat je het opnieuw probeert.',
     },

@@ -1,6 +1,7 @@
 /** Every KNX device of a home (Home API 2.53): the list, what each still needs, and the way to its form and reviews. */
 import {
   fillWords,
+  type KnxButtonStart,
   type KnxMappedDevice,
   type KnxPoint,
   knxDeviceGroups,
@@ -8,10 +9,13 @@ import {
   knxDevicesWords,
   knxPointNames,
   knxPointsIn,
+  knxPointsToStop,
   knxReadingText,
   knxSetupWords,
+  knxTakenLines,
+  knxTakenPoints,
 } from '@whombat/client/home-box-app';
-import { useKnxDevices } from '@whombat/client/home-box-app/react';
+import { useKnxButtonStart, useKnxDevices } from '@whombat/client/home-box-app/react';
 import { ChevronDown, CircleAlert, CircleCheck, Info, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -35,16 +39,19 @@ const SEARCH_FROM = 7;
 export function HomeKnxDevices({
   here,
   discovery,
+  button,
   openDevice,
 }: {
   here: HomeBoxHere;
   discovery?: string | null | undefined;
+  button?: KnxButtonStart | null | undefined;
   openDevice: (device: string) => void;
 }) {
   const k = useKnxDevices(here);
   const { tag } = useWebI18n();
   const w = useMemo(() => knxDevicesWords(tag), [tag]);
   const sw = useMemo(() => knxSetupWords(tag), [tag]);
+  useKnxButtonStart(k, button, w);
   const id = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const message = useRef<HTMLDivElement>(null);
@@ -113,12 +120,24 @@ function DeviceList({ k, w, openDevice }: KnxForm & { openDevice: (device: strin
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const { latest, status } = k;
-  // After a save the person's next step is on that device, so show it opened.
+  // After a save the person's next step is on that device: show it opened, and above the rest.
   useEffect(() => {
     if (latest) setOpen(latest);
   }, [latest]);
   const devices = status?.devices ?? [];
+  const next = devices.find((device) => device.device === latest);
   const groups = knxDeviceGroups(k, query, w);
+  const row = (device: KnxMappedDevice) => (
+    <DeviceRow
+      key={device.device}
+      k={k}
+      w={w}
+      device={device}
+      open={open === device.device}
+      toggle={() => setOpen(open === device.device ? null : device.device)}
+      openDevice={openDevice}
+    />
+  );
   return (
     <Card
       title={w.devices}
@@ -126,6 +145,7 @@ function DeviceList({ k, w, openDevice }: KnxForm & { openDevice: (device: strin
       extra={devices.length > 0 && <Tag>{String(devices.length)}</Tag>}
       data="knx-devices"
     >
+      {next && <div className={d.next}>{row(next)}</div>}
       {k.canMap && (
         <div className={d.start}>
           <Button primary icon={Plus} disabled={!!k.busy} onClick={() => k.startAdd()}>
@@ -138,6 +158,7 @@ function DeviceList({ k, w, openDevice }: KnxForm & { openDevice: (device: strin
       {devices.length >= SEARCH_FROM && (
         <Input
           type="search"
+          className={d.search}
           autoComplete="off"
           aria-label={w.search}
           placeholder={w.search}
@@ -150,23 +171,15 @@ function DeviceList({ k, w, openDevice }: KnxForm & { openDevice: (device: strin
           {w.noneFound}
         </p>
       )}
-      {groups.map((group) => (
-        <section key={group.room ?? ''} aria-label={group.title} className={d.group}>
-          <h4 className={d.room}>{group.title}</h4>
-          {group.devices.map((device) => (
-            <DeviceRow
-              key={device.device}
-              k={k}
-              w={w}
-              device={device}
-              open={open === device.device}
-              fresh={latest === device.device}
-              toggle={() => setOpen(open === device.device ? null : device.device)}
-              openDevice={openDevice}
-            />
-          ))}
-        </section>
-      ))}
+      {groups.map((group) => {
+        const rest = group.devices.filter((device) => device !== next);
+        return rest.length ? (
+          <section key={group.room ?? ''} aria-label={group.title} className={d.group}>
+            <h4 className={d.room}>{group.title}</h4>
+            {rest.map(row)}
+          </section>
+        ) : null;
+      })}
     </Card>
   );
 }
@@ -176,24 +189,19 @@ function DeviceRow({
   w,
   device,
   open,
-  fresh,
   toggle,
   openDevice,
 }: KnxForm & {
   device: KnxMappedDevice;
   open: boolean;
-  fresh: boolean;
   toggle: () => void;
   openDevice: (device: string) => void;
 }) {
   const id = useId();
-  const row = useRef<HTMLElement>(null);
-  const state = knxDeviceState(device);
-  useEffect(() => {
-    if (fresh) row.current?.scrollIntoView({ block: 'nearest' });
-  }, [fresh]);
+  const taken = knxTakenPoints(k.status, device);
+  const state = knxDeviceState(device, taken);
   return (
-    <article ref={row} className={d.device} aria-label={device.name} data-knx-device={device.device}>
+    <article className={d.device} aria-label={device.name} data-knx-device={device.device}>
       <button type="button" className={d.head} aria-expanded={open} aria-controls={id} onClick={toggle}>
         <Mark icon={KIND_ICONS[device.kind]} />
         <span className={d.words}>
@@ -212,16 +220,25 @@ function DeviceRow({
               {w.blockedHint}
             </Notice>
           )}
+          {knxTakenLines(taken, k.status, w).map((line) => (
+            <Notice key={line} icon={Info}>
+              {line}
+            </Notice>
+          ))}
           <Prove k={k} w={w} device={device} />
           <Facts w={w} device={device} />
           <div className={d.actions}>
             {device.editable && (
-              <Button icon={Pencil} disabled={!!k.busy} onClick={() => k.startChange(device.device)}>
+              <Button
+                icon={Pencil}
+                disabled={!!k.busy || !k.canMap}
+                onClick={() => k.startChange(device.device)}
+              >
                 {w.change}
               </Button>
             )}
-            {knxPointsIn(device, 'enabled').length > 0 && (
-              <Button disabled={!!k.busy} onClick={() => void k.previewDisable(device.device)}>
+            {knxPointsToStop(device).length > 0 && (
+              <Button disabled={!!k.busy || !k.canMap} onClick={() => void k.previewDisable(device.device)}>
                 {w.disable}
               </Button>
             )}
@@ -243,8 +260,11 @@ function DeviceRow({
 /** The one thing to do next, in the order a person does it: use the device, see Home notice, turn on control. */
 function Prove({ k, w, device }: KnxForm & { device: KnxMappedDevice }) {
   const { tag } = useWebI18n();
-  const waiting = knxPointsIn(device, 'waiting');
-  const verified = knxPointsIn(device, 'verified');
+  const taken = new Set(knxTakenPoints(k.status, device).map((t) => t.point));
+  const free = (control: 'waiting' | 'verified') =>
+    knxPointsIn(device, control).filter((p) => !taken.has(p.point));
+  const waiting = free('waiting');
+  const verified = free('verified');
   if (!waiting.length && !verified.length) return null;
   const all = [...waiting, ...verified];
   // Each way to prove something once, for what still waits.
@@ -262,7 +282,8 @@ function Prove({ k, w, device }: KnxForm & { device: KnxMappedDevice }) {
       ))}
       <dl className={d.readings} aria-live="polite">
         {seen
-          .filter(([, p]) => p.proof !== 'position')
+          // A wall button's last push says nothing about where the blind is.
+          .filter(([, p]) => p.proof !== 'position' && p.feedback)
           .map(([point, p]) => (
             <div key={point}>
               <dt>{w.point[point as KnxPoint]}</dt>

@@ -47,6 +47,7 @@ import {
   homeGroupStepsForm,
   homeGroupStepsNote,
   homeOperationLookAgain,
+  type KnxButtonStart,
 } from '@whombat/client/home-box-app';
 import {
   useHomeButtonStartTaken,
@@ -130,7 +131,13 @@ export function HomeRuleEditScreen({ navigation, route }: RuleProps) {
   const d = rule ? (detail.data ?? null) : null;
   const box = scope?.box;
   const openConnectors = box
-    ? () => navigation.push('HomeBoxSettings', { box, section: 'connectors', back: w.rule.newTitle })
+    ? (addKnxButton: KnxButtonStart) =>
+        navigation.push('HomeBoxSettings', {
+          box,
+          section: 'connectors',
+          back: w.rule.newTitle,
+          addKnxButton,
+        })
     : null;
   const back = route.params?.back ?? (d ? d.name : w.rule.back);
   const title = d ? homeFill(w.rule.editTitle, { name: d.name }) : w.rule.newTitle;

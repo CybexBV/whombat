@@ -8,12 +8,18 @@ import {
   knxDeviceState,
   knxDevicesSupported,
   knxDevicesWords,
-  knxReadingText,
+  knxGateWord,
   knxSharedLines,
+  knxTakenLines,
+  knxTakenPoints,
 } from './knxDevices';
 import * as form from './knxDevicesForm';
 
 const w = knxDevicesWords('en');
+const blindMoves = [
+  { point: 'move', dpt: '1.008', feedback: null, command: '2/0/4' },
+  { point: 'stop', dpt: '1.007', feedback: null, command: '2/1/4' },
+] as const;
 const rooms = [
   { id: 'study', name: 'Study', floor: 'Upstairs' },
   { id: 'hall', name: 'Hall', floor: 'Downstairs' },
@@ -165,6 +171,34 @@ describe('the KNX device form', () => {
     const moved = check(form.editKnxPoint(draft, 0, 'on', { command: '1/0/9' }), lamp).change;
     if (moved?.kind !== 'change') throw new Error('Expected a change');
     expect(form.knxCheckAgain(lamp, moved.to)).toEqual(['on']);
+    // Up/down and stop are approved as one, together with the position that shows they work.
+    const works = (point: { control: 'enabled'; proof: 'position' | 'feedback' }) => ({
+      ...point,
+      reading: null,
+      since: null,
+    });
+    const moves = blindMoves.map((p) => ({ ...p, ...works({ control: 'enabled', proof: 'position' }) }));
+    const position = {
+      point: 'position' as const,
+      dpt: '5.001',
+      feedback: '2/4/4',
+      command: '2/3/4',
+      ...works({ control: 'enabled', proof: 'feedback' }),
+    };
+    const before: KnxMappedDevice = { ...lamp, kind: 'blind', points: [...moves, position] };
+    const to = (feedback: string, stop: string) => ({
+      kind: 'blind' as const,
+      name: 'B',
+      room: null,
+      points: [
+        { ...blindMoves[0], command: '2/0/4' },
+        { ...blindMoves[1], command: stop },
+        { point: 'position' as const, dpt: '5.001', feedback, command: '2/3/4' },
+      ],
+    });
+    expect(form.knxCheckAgain(before, to('2/4/4', '2/1/4'))).toEqual([]);
+    expect(form.knxCheckAgain(before, to('2/4/4', '2/1/9'))).toEqual(['move', 'stop']);
+    expect(form.knxCheckAgain(before, to('2/4/9', '2/1/4'))).toEqual(['move', 'stop', 'position']);
     expect(form.togetherKnxPoints(['move', 'stop', 'position'], 'stop', false)).toEqual(['position']);
   });
 });
@@ -228,7 +262,6 @@ describe('what the list says', () => {
     expect(knxDeviceState(device('read_only', 'enabled'))).toBe('enabled');
     expect(knxDeviceState(device('enabled', 'verified', 'waiting'))).toBe('waiting');
     expect(knxDeviceState(device('read_only'))).toBe('read_only');
-    expect(knxReadingText({ reading: { kind: 'state', state: 'up' } }, 'nl')).toBe('Omhoog');
   });
 
   it('finds a device by name, room or address, and names the others on an address', () => {
@@ -248,6 +281,48 @@ describe('what the list says', () => {
     } as const;
     const [line] = knxSharedLines([{ ...use, devices: [...use.devices] }], state.status, w);
     expect(line?.text).toBe('1/0/1 also sets Hall lamp and 2 more. They act together.');
+  });
+
+  it('says that a second device on an address Home already sets can only listen, and why', () => {
+    const [on] = lamp.points;
+    if (!on) throw new Error('Missing point');
+    const twin: KnxMappedDevice = {
+      ...lamp,
+      device: 'twin',
+      name: 'Twin',
+      points: [{ ...on, feedback: '1/1/2', control: 'verified' }],
+    };
+    const both = status(lamp, twin);
+    const taken = knxTakenPoints(both, twin);
+    expect(taken).toEqual([{ point: 'on', address: '1/0/1', by: 'hall-lamp' }]);
+    expect(knxDeviceState(twin, taken)).toBe('read_only');
+    expect(knxTakenLines(taken, both, w)[0]).toContain('Hall lamp');
+    expect(knxTakenPoints(both, lamp)).toEqual([]);
+    const use = {
+      index: 0,
+      at: 'on',
+      address: '1/0/1',
+      effect: 'drives',
+      devices: ['hall-lamp'],
+      more: 0,
+    } as const;
+    const line = (at: 'on' | 1) =>
+      knxSharedLines([{ ...use, at, devices: [...use.devices] }], both, w)[0]?.text;
+    expect(line('on')).toContain('only listens');
+    expect(line(1)).toContain('act together.');
+  });
+
+  it('starts a wall button from what was heard, and sends a gate to its own page from 2.55', () => {
+    const scene = form.knxButtonDraft({ address: '6/1/9', scene: 4 }, 'manual', w).rows[0]?.keys[0];
+    expect(scene).toMatchObject({
+      sends: 'scene',
+      address: '6/1/9',
+      scenes: [{ number: '4', name: 'Scene 4' }],
+    });
+    const push = form.knxButtonDraft({ address: '6/1/9', scene: null }, 'manual', w).rows[0]?.keys[0];
+    expect(push).toMatchObject({ sends: 'press', address: '6/1/9' });
+    expect(knxGateWord(54, w)).toBe(w.gate);
+    expect(knxGateWord(55, w)).toBe(w.gateDoors);
   });
 
   it('is for an owner or admin of a box at 2.53', () => {

@@ -14,6 +14,7 @@ import {
   knxCanInvert,
   knxCanRemovePoint,
   knxDeviceName,
+  knxGateWord,
   knxInvertWord,
   knxIssueText,
   knxKeyTypes,
@@ -73,6 +74,7 @@ export function KnxDeviceForm({ k, w, draft }: KnxForm & { draft: KnxDevicesDraf
       {choosing ? (
         <Kinds
           w={w}
+          gate={knxGateWord(k.minor, w)}
           choose={(kind) => {
             k.addDevice(kind, w);
             setAnother(false);
@@ -111,7 +113,11 @@ export function KnxDeviceForm({ k, w, draft }: KnxForm & { draft: KnxDevicesDraf
   );
 }
 
-function Kinds({ w, choose }: Pick<KnxForm, 'w'> & { choose: (kind: (typeof KNX_KINDS)[number]) => void }) {
+function Kinds({
+  w,
+  gate,
+  choose,
+}: Pick<KnxForm, 'w'> & { gate: string; choose: (kind: (typeof KNX_KINDS)[number]) => void }) {
   const theme = useTheme();
   return (
     <View style={{ gap: 10 }}>
@@ -151,7 +157,7 @@ function Kinds({ w, choose }: Pick<KnxForm, 'w'> & { choose: (kind: (typeof KNX_
           );
         })}
       </HomeCard>
-      <Hint>{w.gate}</Hint>
+      <Hint>{gate}</Hint>
     </View>
   );
 }

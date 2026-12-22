@@ -278,6 +278,7 @@ function ButtonFind({
               ) : (
                 <Link
                   to={`${r?.base ?? ''}/connectors` as never}
+                  state={row.add ? { addKnxButton: row.add } : {}}
                   className={cx(styles.btn, styles.small)}
                   onClick={onClose}
                 >

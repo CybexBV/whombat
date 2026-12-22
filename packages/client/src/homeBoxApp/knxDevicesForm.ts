@@ -22,6 +22,7 @@ import {
 import type { EtsGroup } from './etsProject';
 import {
   type KnxAddressField,
+  type KnxButtonStart,
   type KnxDeviceRow,
   type KnxDevicesDraft,
   type KnxDevicesState,
@@ -122,6 +123,19 @@ export function addKnxDevice(draft: KnxDevicesDraft, kind: KnxKind, w: KnxDevice
   if (draft.base || draft.rows.length >= KNX_DEVICES_BATCH) return draft;
   const id = Math.max(0, ...draft.rows.map((row) => row.id)) + 1;
   return { ...draft, rows: [...draft.rows, blankKnxDevice(kind, id, w)] };
+}
+
+/** A wall button with what Home heard of it filled in. What it sends stays the person's to change. */
+export function knxButtonDraft(
+  { address, scene }: KnxButtonStart,
+  source: KnxDevicesDraft['source'],
+  w: KnxDevicesWords,
+): KnxDevicesDraft {
+  const draft = addKnxDevice({ source, base: null, rows: [] }, 'button', w);
+  if (scene === null) return editKnxKey(draft, 0, 1, { address });
+  const number = String(scene);
+  const scenes = [{ number, name: fillWords(w.key.sceneDefault, { number }) }];
+  return editKnxKey(editKnxKey(draft, 0, 1, { sends: 'scene' }), 0, 1, { address, scenes });
 }
 
 export function editKnxDevice(
@@ -563,7 +577,20 @@ export function knxDevicePrint(device: KnxDeviceDraft | KnxMappedDevice): string
 export function knxCheckAgain(before: KnxMappedDevice, to: KnxDeviceDraft): KnxPoint[] {
   if (before.kind === 'button' || to.kind === 'button') return [];
   const kept = new Set(before.points.map(knxPointPrint));
-  return to.points.filter((p) => p.command && !kept.has(knxPointPrint(p))).map((p) => p.point);
+  const position = (d: { points: readonly KnxPointDraft[] }) =>
+    d.points.find((p) => p.point === 'position')?.feedback ?? null;
+  // Up/down and stop are approved as one, and with what shows that they work: the position that reports.
+  const pair = (points: readonly KnxPointDraft[]) =>
+    points
+      .filter((p) => p.point === 'move' || p.point === 'stop')
+      .map(knxPointPrint)
+      .sort()
+      .join();
+  const moves = pair(before.points) === pair(to.points) && position(before) === position(to);
+  return to.points
+    .filter((p) => p.command)
+    .filter((p) => !kept.has(knxPointPrint(p)) || ((p.point === 'move' || p.point === 'stop') && !moves))
+    .map((p) => p.point);
 }
 
 /** Up/down and stop are one: a blind Home can start but not stop helps nobody. */

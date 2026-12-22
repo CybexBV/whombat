@@ -15,6 +15,7 @@ import {
   knxCanInvert,
   knxCanRemovePoint,
   knxDeviceName,
+  knxGateWord,
   knxInvertWord,
   knxIssueText,
   knxKeyTypes,
@@ -92,7 +93,7 @@ export function DeviceForm({ k, w, draft }: KnxForm & { draft: KnxDevicesDraft }
                 />
               ))}
             </div>
-            <p className={s.hint}>{w.gate}</p>
+            <p className={s.hint}>{knxGateWord(k.minor, w)}</p>
           </section>
         )}
         <div className={s.footer}>

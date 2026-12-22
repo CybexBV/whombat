@@ -97,7 +97,7 @@ for (const [lang, theme, width] of VIEWS) {
     await (await chooser).setFiles(project());
     await expect(setup).toContainText(w.ets.open(13));
     await button(setup, w.add).click();
-    await expect(setup).toContainText(w.gate);
+    await expect(setup).toContainText(w.gateDoors);
     await shot(info, '02-kinds', setup, 'start');
     await setup.locator('[data-knx-kind="blind"]').click();
     const form = setup.locator('[data-knx-row="1"]');

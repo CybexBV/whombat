@@ -92,7 +92,7 @@ export function KnxDevicesReview({ k, w, review }: KnxForm & { review: Review })
 function Body({ k, w, review }: KnxForm & { review: Review }) {
   const { rawLocale } = useI18n();
   const form = { k, w };
-  const lines = 'shared' in review ? knxSharedLines(review.shared, k.status, w) : [];
+  const lines = 'shared' in review ? knxSharedLines(review.shared, k.status, w, k.draft?.base?.device) : [];
   const shared = (index: number) =>
     lines.filter((line) => line.index === index).map((line) => <NoteBox key={line.key}>{line.text}</NoteBox>);
   switch (review.kind) {

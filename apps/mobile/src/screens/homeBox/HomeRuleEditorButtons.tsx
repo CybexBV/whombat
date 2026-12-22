@@ -26,7 +26,7 @@ import {
   homeWhenFromHeard,
   homeWhenWithButton,
 } from '@whombat/client/home-box';
-import { fillWords } from '@whombat/client/home-box-app';
+import { fillWords, type KnxButtonStart } from '@whombat/client/home-box-app';
 import { useHomeButtonClash, useHomeButtonFind, useHomeRoomOff } from '@whombat/client/home-box-app/react';
 import { formatLocaleList } from '@whombat/core/i18n';
 import { createContext, useContext, useRef, useState } from 'react';
@@ -49,8 +49,8 @@ type ButtonWhen = Extract<HomeWhenForm, { on: 'button' }>;
 /** The automation being changed, or null for a new one: a button may start others besides it. */
 export const RuleSelf = createContext<string | null>(null);
 
-/** Opens the Home box's Connectors, where a KNX button Home doesn't know is added; null where the page can't. */
-export const OpenConnectors = createContext<(() => void) | null>(null);
+/** Opens KNX setup on a button Home doesn't know, with what was heard filled in; null where the page can't. */
+export const OpenConnectors = createContext<((button: KnxButtonStart) => void) | null>(null);
 
 /* The start ------------------------------------------------------------------------------------------------------ */
 
@@ -232,12 +232,12 @@ function ButtonFind({
                   accessibilityLabel={row.useLabel}
                   onPress={() => onUse(homeWhenFromHeard(start, before))}
                 />
-              ) : connectors ? (
+              ) : connectors && row.add ? (
                 <HomeSmallButton
                   label={w.find.add}
                   onPress={() => {
                     onClose();
-                    connectors();
+                    if (row.add) connectors(row.add);
                   }}
                 />
               ) : null}

@@ -322,6 +322,8 @@ export type RootStackParamList = DashParams & {
     addHomeDevice?: boolean;
     /** Home’s empty Cameras and Players go straight to what brings them. */
     addHomeMedia?: boolean;
+    /** A wall button Home heard but doesn't know: KNX setup opens on its form. */
+    addKnxButton?: import('@whombat/client/home-box-app').KnxButtonStart;
     section?: import('./homeBoxPlaces').HomeSettingsSection;
   };
   HomeAlert: { box: string; ref: string }; // an incident alert, opened by its push's ref

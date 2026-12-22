@@ -2,7 +2,12 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { type HomeConnection, knxDevicesWords, knxSetupWords } from '@whombat/client/home-box-app';
+import {
+  type HomeConnection,
+  type KnxButtonStart,
+  knxDevicesWords,
+  knxSetupWords,
+} from '@whombat/client/home-box-app';
 import { createFakeHomeApp } from '@whombat/client/home-box-app/fake';
 import { makeHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
 import { expect, it, vi } from 'vitest';
@@ -13,7 +18,11 @@ import { HomeKnxSetup } from './HomeKnxSetup';
 const w = knxDevicesWords('en');
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 
-async function setup(options: Parameters<typeof createFakeHomeApp>[0] = {}, locale = 'en') {
+async function setup(
+  options: Parameters<typeof createFakeHomeApp>[0] = {},
+  locale = 'en',
+  heard: KnxButtonStart | null = null,
+) {
   let ahead = 0;
   const fake = createFakeHomeApp({ now: () => new Date(Date.now() + ahead), ...options });
   const start = fake.session.state();
@@ -36,6 +45,7 @@ async function setup(options: Parameters<typeof createFakeHomeApp>[0] = {}, loca
         <HomeKnxSetup
           here={{ box: 'linden', connection, role: you.role, state: open } as unknown as HomeBoxHere}
           openDevice={openDevice}
+          button={heard}
         />
       </QueryClientProvider>
     </WebI18nProvider>,
@@ -123,6 +133,15 @@ it('finds an address by keyboard and gives the focus back to the field’s butto
   expect(document.activeElement).toBe(find);
   expect(screen.getByDisplayValue('2/0/9')).toBeTruthy();
   expect(h.sent('listen_stop')).toHaveLength(1);
+});
+
+it('opens on a wall button heard in the automation editor, ready for its name', async () => {
+  const h = await setup({}, 'en', { address: '6/1/9', scene: null });
+  expect(await screen.findByDisplayValue('6/1/9')).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByLabelText(w.form.name));
+  await h.user.click(button(w.cancel));
+  expect(screen.queryByDisplayValue('6/1/9')).toBeNull();
+  expect(button(w.add)).toBeTruthy();
 });
 
 it('lists brought-in devices by room in Dutch, finds one and opens its page', async () => {

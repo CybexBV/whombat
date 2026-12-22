@@ -10,7 +10,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { HomeAppSession, HomeLiveEvent } from '../homeBox/v2/session';
 import type { HomeConnection, HomeConnectionState } from './connection';
 import { createFakeHomeApp } from './fake';
-import { knxDevicesWords } from './knxDevices';
+import { knxDevicesWords, knxTakenPoints } from './knxDevices';
 import { useKnxDevices } from './knxDevicesReact';
 import { makeHomeBoxQueryClient } from './reactBase';
 
@@ -141,13 +141,82 @@ it('changes and removes a device, and shows a conflict at its field without a re
   act(() => h.k().editPoint(0, 'stop', { command: '2/5/5' }));
   expect(h.k().issues).toEqual([]);
   await act(() => h.k().reviewDraft());
-  expect(h.k().review).toMatchObject({ kind: 'change', again: ['stop'], used: 0 });
+  expect(h.k().review).toMatchObject({ kind: 'change', again: ['move', 'stop'], used: 0 });
   await act(() => h.k().confirm());
   expect(h.k().notice).toBe('changed');
   await act(() => h.k().previewRemove(device));
   await act(() => h.k().confirm());
   expect(h.k().notice).toBe('removed');
   expect(mine(h)).toBeUndefined();
+});
+
+it('explains a second device on the same address instead of offering control the box would refuse', async () => {
+  const h = await setup();
+  await fillBlind(h);
+  await act(() => h.k().reviewDraft());
+  await act(() => h.k().confirm());
+  h.later(1100);
+  await act(() => h.k().refresh());
+  const first = mine(h)?.device ?? '';
+  await act(() => h.k().previewEnable(first));
+  await act(() => h.k().confirm());
+  // The same shutters from a second place: allowed, and said.
+  act(() => h.k().startAdd());
+  act(() => h.k().addDevice('blind', w));
+  act(() => h.k().editDevice(0, { name: 'Second blind' }));
+  act(() => h.k().editPoint(0, 'move', { command: '2/0/4' }));
+  act(() => h.k().editPoint(0, 'stop', { command: '2/5/4' }));
+  await act(() => h.k().reviewDraft());
+  expect(h.k().review).toMatchObject({ shared: [{ effect: 'drives', devices: [first] }, {}] });
+  await act(() => h.k().confirm());
+  h.later(1100);
+  await act(() => h.k().refresh());
+  const second = h.k().status?.devices.find((d) => d.name === 'Second blind');
+  if (!second) throw new Error('Missing blind');
+  expect(second).toMatchObject({ points: [{ control: 'verified', reading: null }, { control: 'verified' }] });
+  expect(knxTakenPoints(h.k().status, second)).toMatchObject([{ by: first }, { by: first }]);
+  const asked = h.sent('preview').length;
+  await act(() => h.k().previewEnable(second.device));
+  expect(h.sent('preview')).toHaveLength(asked);
+  // The box says the same when this app couldn't see the other device.
+  h.hook.answer = (input) =>
+    input.action === 'status' && h.sent('status').length < 99
+      ? { ...h.k().status, devices: [second], mapped: 1, imported: 0 }
+      : undefined;
+  await act(() => h.k().refresh());
+  await act(() => h.k().previewEnable(second.device));
+  expect(h.k()).toMatchObject({ notice: 'taken', review: null });
+});
+
+it('puts a use only the box refuses at its field', async () => {
+  const h = await setup();
+  await fillBlind(h);
+  await act(() => h.k().reviewDraft());
+  await act(() => h.k().confirm());
+  act(() => h.k().startAdd());
+  act(() => h.k().addDevice('light', w));
+  act(() => h.k().editDevice(0, { name: 'Lamp' }));
+  act(() => h.k().addPoint(0, 'level'));
+  // The same kind of byte as the blind's position, but a dimmer.
+  act(() => h.k().editPoint(0, 'level', { command: '2/3/4', feedback: '1/4/9' }));
+  await act(() => h.k().reviewDraft());
+  expect(h.sent('preview').length).toBeGreaterThan(1);
+  expect(h.k()).toMatchObject({
+    notice: 'conflict',
+    issues: [{ at: 'level', field: 'command', why: 'unfit_use', device: mine(h)?.device }],
+  });
+});
+
+it('opens on a wall button heard elsewhere, and shows one Home has by now', async () => {
+  const h = await setup();
+  act(() => h.k().startButton({ address: '6/1/9', scene: 4 }, w));
+  expect(h.k().draft?.rows[0]?.keys[0]).toMatchObject({ address: '6/1/9', scenes: [{ number: '4' }] });
+  act(() => h.k().editDevice(0, { name: 'Hall button' }));
+  await act(() => h.k().reviewDraft());
+  await act(() => h.k().confirm());
+  const { latest } = h.k();
+  act(() => h.k().startButton({ address: '6/1/9', scene: 5 }, w));
+  expect(h.k()).toMatchObject({ draft: null, latest });
 });
 
 it('refuses a preview that is not what was asked, and never sends a lost change again', async () => {

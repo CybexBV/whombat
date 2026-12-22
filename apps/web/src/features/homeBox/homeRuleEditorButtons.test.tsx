@@ -28,8 +28,18 @@ const here = vi.hoisted(() => ({ now: null as unknown }));
 vi.mock('../homeBoxApp/context', () => ({ useHomeBoxHere: () => here.now }));
 vi.mock('@tanstack/react-router', async (original) => ({
   ...(await original<typeof import('@tanstack/react-router')>()),
-  Link: ({ to, children, className }: { to: string; children: ReactNode; className?: string }) => (
-    <a href={to} className={className}>
+  Link: ({
+    to,
+    state,
+    children,
+    className,
+  }: {
+    to: string;
+    state?: unknown;
+    children: ReactNode;
+    className?: string;
+  }) => (
+    <a href={to} className={className} data-state={JSON.stringify(state)}>
       {children}
     </a>
   ),
@@ -106,9 +116,10 @@ describe('the start on a button', () => {
       await fake.buttons.press(REMOTE, { is: 'long' });
     });
     expect(dialog.textContent).toContain('6/1/9');
-    expect(within(dialog).getByRole('link', { name: E.find.add }).getAttribute('href')).toBe(
-      '/homebox/x/connectors',
-    );
+    const add = within(dialog).getByRole('link', { name: E.find.add });
+    expect(add.getAttribute('href')).toBe('/homebox/x/connectors');
+    // What was heard goes along, so the form for it opens filled in.
+    expect(JSON.parse(add.dataset.state ?? '')).toEqual({ addKnxButton: { address: '6/1/9', scene: null } });
     await userEvent.click(dialog.querySelector('[data-home-button-use]') as HTMLElement);
     expect(changed).toHaveBeenLastCalledWith({ on: 'button', button: REMOTE, press: { is: 'long' } });
     expect(screen.queryByRole('dialog')).toBeNull();
