@@ -19,6 +19,7 @@ import {
   homeNotifyHereView,
   homeNotifyKinds,
   homeNotifyLinkLine,
+  homeNotifyOffAsk,
   homeNotifyStopAsk,
   homeNotifyTwiceLine,
   homeNotifyWords,
@@ -109,6 +110,8 @@ export function HomeNotifySection({
   // never comes back by itself.
   const [asking, setAsking] = useState<string | null>(null);
   const [askFailed, setAskFailed] = useState(false);
+  /** A switch asked about before it goes off. */
+  const [turnOff, setTurnOff] = useState<ReturnType<typeof homeNotifyKinds>[number]['key'] | null>(null);
   const asked = rows.find((d) => d.way === asking && !d.thisOne) ?? null;
   useEffect(() => {
     if (asking && devices.data && !asked) setAsking(null);
@@ -230,9 +233,11 @@ export function HomeNotifySection({
                 title={kind.title}
                 line={kind.line}
                 checked={(settings.data as NotifySettings)[kind.key] ?? false}
-                onChange={(next) =>
-                  setSettings.mutate({ [kind.key]: next }, { onError: () => toast.show(words.setFailed) })
-                }
+                onChange={(next) => {
+                  if (homeNotifyOffAsk(kind.key, next, words)) setTurnOff(kind.key);
+                  else
+                    setSettings.mutate({ [kind.key]: next }, { onError: () => toast.show(words.setFailed) });
+                }}
                 name={kind.key}
               />
             ))
@@ -251,6 +256,19 @@ export function HomeNotifySection({
           if (!asked) return;
           setAskFailed(false);
           remove.mutate({ way: asked.way }, { onSuccess: closeAsk, onError: () => setAskFailed(true) });
+        }}
+      />
+      <StopDialog
+        ask={turnOff ? homeNotifyOffAsk(turnOff, false, words) : null}
+        busy={setSettings.isPending}
+        error={null}
+        onClose={() => setTurnOff(null)}
+        onConfirm={() => {
+          if (!turnOff) return;
+          setSettings.mutate(
+            { [turnOff]: false },
+            { onSettled: () => setTurnOff(null), onError: () => toast.show(words.setFailed) },
+          );
         }}
       />
     </section>

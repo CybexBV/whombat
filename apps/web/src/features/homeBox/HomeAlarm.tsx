@@ -254,11 +254,16 @@ export function HomeAlarm({
     remember();
     setSheet(next);
   };
+  /** What a partition's own row offers: turning it off stands above, while it counts down or goes off. */
+  const below = (p: HomeAlarmPartitionView) =>
+    more && ['exit', 'entry', 'triggered'].includes(p.phase)
+      ? p.actions.filter((x) => x.kind !== 'disarm')
+      : p.actions;
   const wl = homeAlarmLiveWords(o.locale);
   const busy = req.sending || acting.touching;
   const sensors = more ? homeAlarmSensors(held, o) : [];
   const shared = held.mine?.shared === true;
-  const steps = held.needed.find((n) => n.need === 'steps');
+  const steps = more ? held.needed.find((n) => n.need === 'steps') : undefined;
   const partition = arming ? (view.partitions.find((p) => p.id === arming) ?? null) : null;
   return (
     <>
@@ -411,9 +416,9 @@ export function HomeAlarm({
                   </ul>
                 </>
               ) : null}
-              {p.actions.length ? (
+              {below(p).length ? (
                 <div className={a.actions}>
-                  {p.actions.map((act) => (
+                  {below(p).map((act) => (
                     <Button
                       key={act.kind}
                       primary={act.kind === 'arm' || act.kind === 'disarm'}
@@ -460,7 +465,7 @@ export function HomeAlarm({
             data="alarm-steps"
             action={access.setup && setupHref ? <More href={setupHref}>{wl.steps.open}</More> : undefined}
           >
-            {wl.steps.left(steps.left, { count: String(steps.left) })}
+            {wl.steps.title}
           </Notice>
         ) : null}
         {view.access.length ? (

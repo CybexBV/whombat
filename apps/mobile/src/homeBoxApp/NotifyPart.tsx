@@ -11,6 +11,7 @@ import {
   homeNotifyHereView,
   homeNotifyKinds,
   homeNotifyLinkLine,
+  homeNotifyOffAsk,
   homeNotifyStopAsk,
   homeNotifyTwiceLine,
   homeNotifyWords,
@@ -71,6 +72,8 @@ export function HomeNotifyPart({ here, part }: { here: HomeBoxHere; part: 'alert
   // never comes back by itself.
   const [asking, setAsking] = useState<string | null>(null);
   const [askProblem, setAskProblem] = useState<string | null>(null);
+  /** A switch asked about before it goes off. */
+  const [turnOff, setTurnOff] = useState<ReturnType<typeof homeNotifyKinds>[number]['key'] | null>(null);
   const asked = rows.find((d) => d.way === asking && !d.thisOne) ?? null;
   useEffect(() => {
     if (asking && devices.data && !asked) setAsking(null);
@@ -236,7 +239,8 @@ export function HomeNotifyPart({ here, part }: { here: HomeBoxHere; part: 'alert
               on={settings.data?.[kind.key] ?? false}
               onChange={(next) => {
                 setProblem(null);
-                setSettings.mutate({ [kind.key]: next }, { onError: () => setProblem(words.setFailed) });
+                if (homeNotifyOffAsk(kind.key, next, words)) setTurnOff(kind.key);
+                else setSettings.mutate({ [kind.key]: next }, { onError: () => setProblem(words.setFailed) });
               }}
               testID={`homebox-notify-${kind.key}`}
             />
@@ -253,6 +257,19 @@ export function HomeNotifyPart({ here, part }: { here: HomeBoxHere; part: 'alert
           <ErrorLine text={problem} />
         </View>
       ) : null}
+      <StopSheet
+        ask={turnOff ? homeNotifyOffAsk(turnOff, false, words) : null}
+        busy={setSettings.isPending}
+        error={null}
+        onClose={() => setTurnOff(null)}
+        onConfirm={() => {
+          if (!turnOff) return;
+          setSettings.mutate(
+            { [turnOff]: false },
+            { onSettled: () => setTurnOff(null), onError: () => setProblem(words.setFailed) },
+          );
+        }}
+      />
       <StopSheet
         ask={asked ? homeNotifyStopAsk(asked, here.name, words) : null}
         busy={remove.isPending || preview.isPending}

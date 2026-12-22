@@ -26,6 +26,7 @@ import { HOME_SOURCES_SETUP_MINOR } from '@whombat/home-api/v2';
 import { type HomeViewOptions, homeClock } from '../homeBox/when';
 import { type DashOutdoorWords, dashOutdoorWords } from '../i18n/messages/dashOutdoor';
 import { type HomeAlarmAccess, homeAlarmFresh, homeAlarmView, homeAlarmWords } from './alarm';
+import { homeAlarmLiveWords } from './alarmLive';
 import type { HomeAppApi } from './api';
 import { fillWords } from './words';
 import {
@@ -382,6 +383,6 @@ export function dashAlarmCardView(input: {
     fault: view.fault,
     fresh,
     checked: fillWords(fresh ? w.checked : w.stale, { time: homeClock(s.checked, o) }),
-    foot: w.footer,
+    foot: s.operation === 'live' ? homeAlarmLiveWords(o.locale).lead.live : w.footer,
   };
 }

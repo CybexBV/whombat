@@ -105,7 +105,7 @@ private fun hidesPreview(value: Any?): Boolean = value == false || value == "fal
  * ≤ 80 / ≤ 160 code points), the `tag` (notifications with the same tag replace each other; absent = the ref) and
  * `clear` ("1": remove the notification with that tag, show nothing), and `sentBy`: which Whombat sent it, as this
  * phone's code for it (control's `pushFrom`; absent from an older control). Not `from`, as on iOS: Firebase reserves that
- * key and refuses a message carrying it.
+ * key and refuses a message carrying it. `urgent` ("1") is what a home can't let wait: Whombat Home sounds it as an alarm.
  */
 data class ManagedPush(
   val kind: String,
@@ -115,6 +115,7 @@ data class ManagedPush(
   val tag: String,
   val clear: Boolean,
   val from: String? = null,
+  val urgent: Boolean = false,
 ) {
   companion object {
     /** Null when the data is not a managed push (no `kind` or `ref`). */
@@ -133,6 +134,7 @@ data class ManagedPush(
         tag = data["tag"]?.ifEmpty { null } ?: ref,
         clear = data["clear"] == "1" || data["clear"] == "true",
         from = sender,
+        urgent = data["urgent"] == "1" || data["urgent"] == "true",
       )
     }
   }

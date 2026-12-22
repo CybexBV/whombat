@@ -40,11 +40,24 @@ class LiveProductTest {
       LiveNotifications.channels(LiveProduct.WHOMBAT),
     )
     assertEquals(
-      listOf(LiveNotifications.CHANNEL_HOME_ALERTS, LiveNotifications.CHANNEL_HOME_UPDATES),
+      listOf(
+        LiveNotifications.CHANNEL_HOME_ALARM,
+        LiveNotifications.CHANNEL_HOME_ALERTS,
+        LiveNotifications.CHANNEL_HOME_UPDATES,
+      ),
       LiveNotifications.channels(LiveProduct.HOME),
     )
     assertEquals(LiveNotifications.CHANNEL_HOME_ALERTS, LiveNotifications.channelFor(LiveProduct.HOME, needsYou = true))
     assertEquals(LiveNotifications.CHANNEL_HOME_UPDATES, LiveNotifications.channelFor(LiveProduct.HOME, needsYou = false))
+    assertEquals(
+      LiveNotifications.CHANNEL_HOME_ALARM,
+      LiveNotifications.channelFor(LiveProduct.HOME, needsYou = false, urgent = true),
+    )
+    // Whombat has no alarm: an urgent message there stays an ordinary one.
+    assertEquals(
+      LiveNotifications.CHANNEL_UPDATES,
+      LiveNotifications.channelFor(LiveProduct.WHOMBAT, needsYou = false, urgent = true),
+    )
     assertEquals(LiveNotifications.CHANNEL_NEEDS_YOU, LiveNotifications.channelFor(LiveProduct.WHOMBAT, needsYou = true))
     assertEquals(LiveNotifications.CHANNEL_UPDATES, LiveNotifications.channelFor(LiveProduct.WHOMBAT, needsYou = false))
   }

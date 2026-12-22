@@ -717,6 +717,11 @@ export function homeAlarmView(
     }
   });
 
+  /** An incident to acknowledge later says nothing useful while its alarm still goes off. */
+  const waits = (n: HomeAlarmNeedView) =>
+    n.key.startsWith('acknowledge:') &&
+    partitions.some((p) => p.id === n.partition && ['entry', 'exit', 'triggered'].includes(p.phase));
+
   const rights: string[] = [];
   const named = (ids: readonly string[]) => list(ids.map(name), o);
   if (s.you.arm.length) rights.push(fillWords(w.you.arm, { list: named(s.you.arm) }));
@@ -725,12 +730,15 @@ export function homeAlarmView(
   if (!rights.length) rights.push(w.you.none);
   if (s.access.length) rights.push(w.you.secure);
 
-  const gaps = s.gaps
-    ? {
-        title: w.setup.gaps.title,
-        items: ALARM_TRANSFER_GAPS.filter((g) => s.gaps?.missing.includes(g)).map((g) => w.setup.gaps[g]),
-      }
-    : null;
+  const more = access.view === 'shown' && access.more;
+  // From 2.59 the steps say what is left, each with what to do about it.
+  const gaps =
+    s.gaps && !more
+      ? {
+          title: w.setup.gaps.title,
+          items: ALARM_TRANSFER_GAPS.filter((g) => s.gaps?.missing.includes(g)).map((g) => w.setup.gaps[g]),
+        }
+      : null;
 
   return {
     operation: s.operation,
@@ -740,7 +748,7 @@ export function homeAlarmView(
     fenced: s.fenced,
     fresh: homeAlarmFresh(s, now),
     checked: fillWords(w.checked, { time: clock(s.checked, o) }),
-    needs: needs.filter((n) => n.text),
+    needs: needs.filter((n) => n.text && !(more && (n.key.startsWith('walk_test:') || waits(n)))),
     partitions,
     access: accessViews,
     rights,

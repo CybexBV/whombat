@@ -205,11 +205,16 @@ export function HomeAlarm({
   }
 
   const send = (request: HomeAlarmRequest) => void acting.ask(request);
+  /** What a partition's own row offers: turning it off stands above, while it counts down or goes off. */
+  const below = (p: HomeAlarmPartitionView) =>
+    more && ['exit', 'entry', 'triggered'].includes(p.phase)
+      ? p.actions.filter((x) => x.kind !== 'disarm')
+      : p.actions;
   const wl = homeAlarmLiveWords(o.locale);
   const busy = req.sending || acting.touching;
   const sensors = more ? homeAlarmSensors(held, o) : [];
   const shared = held.mine?.shared === true;
-  const steps = held.needed.find((n) => n.need === 'steps');
+  const steps = more ? held.needed.find((n) => n.need === 'steps') : undefined;
   const partition = arming ? (view.partitions.find((p) => p.id === arming) ?? null) : null;
   const small = { size: 14, lh: 1.45, color: theme.colors.ink2 } as const;
   return (
@@ -362,9 +367,9 @@ export function HomeAlarm({
                   ))}
                 </>
               ) : null}
-              {p.actions.length ? (
+              {below(p).length ? (
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
-                  {p.actions.map((act) => (
+                  {below(p).map((act) => (
                     <HouseholdButton
                       key={act.kind}
                       label={act.label}
@@ -418,7 +423,7 @@ export function HomeAlarm({
           <View testID="alarm-steps" style={{ paddingTop: 8 }}>
             <HouseholdNoticeView
               icon={ShieldAlert}
-              text={wl.steps.left(steps.left, { count: String(steps.left) })}
+              text={wl.steps.title}
               action={
                 access.setup && onSetup ? { label: wl.steps.open, icon: Settings, onPress: onSetup } : null
               }

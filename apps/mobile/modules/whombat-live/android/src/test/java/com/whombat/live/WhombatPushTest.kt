@@ -35,6 +35,8 @@ class WhombatPushTest {
     val data = mapOf("kind" to "message", "ref" to "opaque")
     assertEquals("gzrQKpY9BK36_PB_nhZoqV", ManagedPush.from(data + ("sentBy" to "gzrQKpY9BK36_PB_nhZoqV"))?.from)
     assertNull(ManagedPush.from(data)?.from)
+    assertEquals(true, ManagedPush.from(data + ("urgent" to "1"))?.urgent)
+    assertEquals(false, ManagedPush.from(data)?.urgent)
     assertNull(ManagedPush.from(data + ("sentBy" to "")))
     assertNull(ManagedPush.from(data + ("sentBy" to "broken")))
     // Firebase's own `from` (its sender id) is not a Whombat.

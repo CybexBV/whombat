@@ -49,7 +49,15 @@ export const FAKE_HOME_NOTIFY_DEVICE = 'dev_fakehomebox';
 type Kept = Omit<NotifyDeviceRow, 'thisOne' | 'registered'> & { person: string };
 type Own = Omit<NotifySettings, 'link'>;
 
-const DEFAULTS: Own = { rules: true, deviceProblems: true, boxProblems: true, urgent: true, quiet: null };
+const DEFAULTS: Own = {
+  rules: true,
+  deviceProblems: true,
+  boxProblems: true,
+  urgent: true,
+  quiet: null,
+  alarm: true,
+  safety: true,
+};
 
 export function createFakeHomeNotify(options: {
   /** Whether the Home box's own Link is on now. */

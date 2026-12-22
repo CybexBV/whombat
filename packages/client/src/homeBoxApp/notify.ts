@@ -254,19 +254,34 @@ export function homeNotifyLinkLine(
 export function homeNotifyKinds(
   home: string,
   words: HomeNotifyWords,
-  /** What the Home box answered: from 2.55 it has a switch for gates, garage doors and locks. */
-  settings: Pick<NotifySettings, 'doors'> = {},
+  /** What the Home box answered: from 2.55 a switch for gates, garage doors and locks, from 2.59 alarm and detectors. */
+  settings: Pick<NotifySettings, 'doors' | 'alarm' | 'safety'> = {},
 ): {
-  key: 'rules' | 'deviceProblems' | 'boxProblems' | 'doors' | 'urgent';
+  key: 'rules' | 'deviceProblems' | 'boxProblems' | 'doors' | 'urgent' | 'alarm' | 'safety';
   title: string;
   line: string;
 }[] {
   const k = words.kinds;
   return [
+    ...(settings.safety === undefined
+      ? []
+      : [{ key: 'safety' as const, title: k.safety, line: k.safetyLine }]),
+    ...(settings.alarm === undefined ? [] : [{ key: 'alarm' as const, title: k.alarm, line: k.alarmLine }]),
     { key: 'rules', title: k.rules, line: k.rulesLine },
     { key: 'deviceProblems', title: k.deviceProblems, line: k.deviceProblemsLine },
     { key: 'boxProblems', title: fillWords(k.boxProblems, { home }), line: k.boxProblemsLine },
     ...(settings.doors === undefined ? [] : [{ key: 'doors' as const, title: k.doors, line: k.doorsLine }]),
     { key: 'urgent', title: k.urgent, line: k.urgentLine },
   ];
+}
+
+/** What turning a switch off asks first: smoke and water at night are worth a second look. Null: it just changes. */
+export function homeNotifyOffAsk(
+  key: ReturnType<typeof homeNotifyKinds>[number]['key'],
+  on: boolean,
+  words: HomeNotifyWords,
+): { title: string; line: string; go: string; cancel: string } | null {
+  if (key !== 'safety' || on) return null;
+  const { title, line, go, cancel } = words.safetyOff;
+  return { title, line, go, cancel };
 }
