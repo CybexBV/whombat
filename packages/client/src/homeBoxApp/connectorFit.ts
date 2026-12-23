@@ -70,6 +70,21 @@ function byCard({ via, brand, name, model, hardwareId }: DiscoveredDevice): stri
   return brand === 'network' && /^nibe/i.test(name) ? 'c-nibe-s-series' : null;
 }
 
+/**
+ * What a `maybe` says it is, by the model UniFi gives its things. `camera`: it has a recorder somewhere, and that is what
+ * Home connects to, never the camera. `other`: an access point or a switch, which has nothing to do with it. `may`: a
+ * console or a gateway, or one that doesn't say, and any of those may run what the connector reads.
+ */
+export function likelyKind(
+  family: string,
+  { model }: Pick<DiscoveredDevice, 'model'>,
+): 'may' | 'camera' | 'other' {
+  if (family !== 'c-unifi-protect' || !model) return 'may';
+  if (/^UVC\b|^(?:G[3-9]|AI)[\s-]|\bdoorbell\b/i.test(model)) return 'camera';
+  // An access point says `UFP-UAP-B` when it also listens to Protect's sensors.
+  return /^(?:U[67]|UAP|UFP|USW|USP|US[\s-]|UBB|UDB|UACC|E7)/i.test(model) ? 'other' : 'may';
+}
+
 export function connectorFit(item: DiscoveredDevice, api: HomeApiVersion): ConnectorFit | null {
   if (item.category === 'home_assistant') return null;
   if (api.major > 2 || (api.major === 2 && api.minor >= HOME_BRING_MINOR))

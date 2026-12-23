@@ -227,19 +227,28 @@ export function connectorPage({
     action: c.action,
     button: c.action?.label ?? w.button.look,
   }));
+  // A camera is here, so there is a recorder too. Only one that says it could be that is worth trying: the page asks for
+  // its address, and not about a router.
+  const says = (f: (typeof family.maybe)[number]) =>
+    !!f.item.model && !/^(?:unifi|ubiquiti)\b/i.test(f.item.model);
+  const camera =
+    family.cameras.length && !family.connections.length && !family.maybe.some(says)
+      ? (story?.camera ?? null)
+      : null;
   // Someone who connected theirs isn't asked again about every other thing of that maker.
-  const maybe = family.connections.length
-    ? []
-    : rows(family.maybe, ({ item, note, action }) => ({
-        key: item.id,
-        name: item.name,
-        // Known by its network card only, whose maker says nothing about which one it is. Its address does.
-        model: item.via === 'dhcp' ? item.address : item.model,
-        address: item.address,
-        note,
-        action,
-        button: w.button.tryThis,
-      }));
+  const maybe =
+    family.connections.length || camera
+      ? []
+      : rows(family.maybe, ({ item, note, action }) => ({
+          key: item.id,
+          name: item.name,
+          // Known by its network card only, whose maker says nothing about which one it is. Its address does.
+          model: item.via === 'dhcp' ? item.address : item.model,
+          address: item.address,
+          note,
+          action,
+          button: w.button.tryThis,
+        }));
   const pending = rows(family.pending, (p) => ({
     key: p.setup,
     name: p.name,
@@ -274,7 +283,7 @@ export function connectorPage({
             ? 'maybe'
             : start.why && start.how !== 'link'
               ? 'blocked'
-              : looks
+              : looks || camera
                 ? 'missing'
                 : 'start';
   const heard = view.heard.filter((item) => !family.found.some((f) => f.item.id === item.id));
@@ -284,7 +293,7 @@ export function connectorPage({
     known: w.title.known,
     found: w.title.found,
     maybe: story?.ask?.title ?? w.title.maybe,
-    missing: story?.missing ?? fillWords(w.missing.title, { name: family.title }),
+    missing: camera?.title ?? story?.missing ?? fillWords(w.missing.title, { name: family.title }),
     start: w.title.start,
     blocked: w.title.blocked,
   }[next];
@@ -294,7 +303,7 @@ export function connectorPage({
     known: null,
     found: null,
     maybe: story?.ask?.text ?? null,
-    missing: missingText(view, heard.length, w, o),
+    missing: camera?.text ?? missingText(view, heard.length, w, o),
     start: start.why ?? (start.how === 'address' ? w.silent : (family.note ?? null)),
     blocked: start.why ?? family.note,
   }[next];
@@ -309,7 +318,7 @@ export function connectorPage({
     known: 'whombat',
     found: 'some',
     maybe: 'maker',
-    missing: view.lastScanAt ? 'none' : null,
+    missing: camera ? 'maker' : view.lastScanAt ? 'none' : null,
     start: null,
     blocked: null,
   };

@@ -133,6 +133,76 @@ describe('a connector’s page', () => {
     expect(never.text).not.toMatch(/\d\d:\d\d/);
   });
 
+  describe('a UniFi camera here and its recorder elsewhere', () => {
+    // As a real home answered: a camera, an access point, and a router Home knows by its network card.
+    const [card] = items.filter((i) => i.brand === 'network' && /ubiquiti/i.test(i.model ?? ''));
+    const unifi = (id: string, model: string, address: string, via: DiscoveredDevice['via'] = 'ssdp') =>
+      ({
+        ...(card as DiscoveredDevice),
+        id: `unifi:${id}`,
+        brand: 'unifi',
+        name: `Garden ${model}`,
+        model,
+        address,
+        via,
+        hardwareId: id,
+        family: 'c-unifi-protect',
+        fit: 'maybe',
+      }) satisfies DiscoveredDevice;
+    const camera = unifi('02005e0000a1', 'UVC G5 Pro', '10.100.20.83');
+    const others = [
+      unifi('02005e0000a2', 'UFP-UAP-B', '10.100.20.84'),
+      unifi('02005e0000a3', 'UniFi', '10.100.20.1', 'dhcp'),
+    ];
+    const at = (...found: DiscoveredDevice[]): Home => ({ minor: 62, families: BOX_FAMILIES, items: found });
+
+    it('asks for the recorder’s address, and offers no router, access point or camera as one', () => {
+      const made = page('c-unifi-protect', at(camera, ...others));
+      expect(made).toMatchObject({ next: 'missing', maybe: [], found: [], helpFound: 'maker' });
+      expect([made.title, made.text]).toEqual([made.story?.camera?.title, made.story?.camera?.text]);
+      expect(made.start).toMatchObject({ how: 'address', look: true });
+      // The same on a box that names no connector.
+      const { family: _f, fit: _t, ...older } = camera;
+      expect(page('c-unifi-protect', { items: [older] })).toMatchObject({
+        next: 'missing',
+        title: made.title,
+      });
+    });
+
+    it('still asks about one that says it is a console, and finds the recorder when it does', () => {
+      const console_ = unifi('02005e0000a4', 'Dream Machine Pro', '10.100.20.2');
+      const asks = page('c-unifi-protect', at(camera, ...others, console_));
+      expect(asks.next).toBe('maybe');
+      expect(asks.maybe.map((r) => r.name)).toEqual(expect.arrayContaining([console_.name]));
+      expect(asks.maybe.map((r) => r.source.item.model)).not.toContain('UFP-UAP-B');
+      expect(page('c-unifi-protect', at(camera, { ...console_, fit: 'is' }))).toMatchObject({
+        next: 'found',
+      });
+    });
+
+    it('says nothing of it without a camera, or once theirs is connected', () => {
+      expect(page('c-unifi-protect', at(...others))).toMatchObject({ next: 'maybe', maybe: [{}] });
+      expect(page('c-unifi-protect', at(others[0] as DiscoveredDevice))).toMatchObject({ next: 'missing' });
+      expect(page('c-unifi-protect', at(others[0] as DiscoveredDevice)).title).not.toBe(
+        page('c-unifi-protect').story?.camera?.title,
+      );
+      const connections = [saved('c-unifi-protect', '10.100.20.250')];
+      expect(page('c-unifi-protect', { ...at(camera), connections })).toMatchObject({ next: 'connected' });
+    });
+
+    it('is a card of its own on Add a device', () => {
+      const view = connectorDirectoryView(home(at(camera, ...others)), { now: now.getTime() });
+      const [one, ...rest] = connectorAdd({ view }).found;
+      expect(rest).toEqual([]);
+      expect(one).toMatchObject({
+        family: 'c-unifi-protect',
+        fit: 'maybe',
+        action: null,
+        text: page('c-unifi-protect').story?.camera?.title,
+      });
+    });
+  });
+
   it('puts a half finished setup, then what is connected, before anything found', () => {
     const bridge = items.find((i) => i.brand === 'philips-hue') as DiscoveredDevice;
     const pending = [

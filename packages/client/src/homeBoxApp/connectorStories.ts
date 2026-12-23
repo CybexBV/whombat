@@ -150,6 +150,8 @@ export interface ConnectorStory {
   count(count: number): string;
   /** What to ask when Home only knows the maker. */
   ask: { title: string; text: string } | null;
+  /** What to say when Home hears a camera of the maker, and not the recorder it belongs to. */
+  camera: { title: string; text: string } | null;
 }
 
 type Word<F extends StoryFamily, Part extends string> = Part extends keyof Trees[F]
@@ -527,6 +529,7 @@ interface Words {
   missing: string;
   count: (count: number) => string;
   ask?: { title: string; text: string };
+  camera?: { title: string; text: string };
   gets: Record<string, { title: string; text?: string; when?: string; does?: string }>;
   steps: Record<string, string>;
   before?: string;
@@ -619,6 +622,7 @@ export function connectorStory(family: string, locale?: string | null): Connecto
     missing: w.missing,
     count: w.count,
     ask: w.ask ?? null,
+    camera: w.camera ?? null,
   };
 }
 

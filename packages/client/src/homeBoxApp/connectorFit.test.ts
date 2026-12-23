@@ -1,6 +1,6 @@
 import { DiscoveredDevice } from '@whombat/home-api/v2';
 import { describe, expect, it } from 'vitest';
-import { connectorFit } from './connectorFit';
+import { connectorFit, likelyKind } from './connectorFit';
 import fixture from './fixtures/homeApi261.json';
 
 const items = fixture.discovery.items.map((item) => DiscoveredDevice.parse(item));
@@ -51,6 +51,32 @@ describe('which connector a found device belongs to', () => {
     const inverter = { ...receiver, brand: 'solaredge', model: null, via: 'mdns' as const };
     expect(connectorFit(inverter, older)).toEqual({ family: 'c-solaredge', fit: 'is' });
     expect(connectorFit({ ...inverter, via: 'dhcp' }, older)?.fit).toBe('maybe');
+  });
+
+  it('tells a camera and an access point of UniFi from what may be the recorder, by its model', () => {
+    const kinds = (...models: (string | null)[]) => [
+      ...new Set(models.map((model) => likelyKind('c-unifi-protect', { model }))),
+    ];
+    expect(kinds('UVC G5 Pro', 'UVC-G4-Doorbell', 'G4 Doorbell Pro', 'G6 Bullet', 'AI Pro')).toEqual([
+      'camera',
+    ]);
+    // An access point that also listens to Protect's sensors says `UFP-UAP-B`.
+    expect(kinds('UFP-UAP-B', 'U6-LR', 'U7 Pro', 'UAP-AC-Pro', 'USW-24-PoE', 'US 8 60W', 'USP-Plug')).toEqual(
+      ['other'],
+    );
+    expect(
+      kinds(
+        'UNVR Pro',
+        'Dream Machine SE',
+        'Cloud Key Gen2 Plus',
+        'UniFi Express 7',
+        'UDR7',
+        'UX',
+        'UniFi',
+        null,
+      ),
+    ).toEqual(['may']);
+    expect(likelyKind('c-solaredge', { model: 'U6-LR' })).toBe('may');
   });
 
   it('goes by what the box says from 2.62, and by nothing else', () => {
