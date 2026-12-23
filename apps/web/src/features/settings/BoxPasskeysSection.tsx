@@ -25,6 +25,7 @@ import { SectionLabel } from '../../components/SectionLabel';
 import { useToast } from '../../components/Toast';
 import { OWN_ADDRESS_TEXT, PASSKEY_COPY, PERSONAL_PASSKEY_TEXT } from '../../i18n/clientWords';
 import { useWebI18n } from '../../i18n/provider';
+import { removePasskeyHere } from '../../managed/removePasskey';
 import styles from './SettingsScreen.module.css';
 import {
   myPersonalPasskeys,
@@ -105,8 +106,15 @@ export function BoxPasskeysSection({
   const remove = async (id: string, name: string) => {
     if (!window.confirm(PASSKEY_COPY.removeConfirm(name))) return;
     try {
-      await sessionOps.passkeyRemove(session, id);
-      toast.show(PASSKEY_COPY.removed);
+      const { removed } = await removePasskeyHere({
+        session,
+        appliance: managed?.appliancePeerId ?? '',
+        endpoint: managed?.devicePeerId ?? null,
+        id,
+        onPrompt: setNote,
+      });
+      setNote(null);
+      if (removed) toast.show(PASSKEY_COPY.removed);
     } catch (error) {
       setNote(passkeyErrorText(error) ?? T.failed);
     }

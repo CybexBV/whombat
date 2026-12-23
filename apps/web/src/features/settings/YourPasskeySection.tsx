@@ -34,6 +34,7 @@ import { useToast } from '../../components/Toast';
 import { OWN_ADDRESS_TEXT, PASSKEY_COPY, PERSONAL_PASSKEY_TEXT } from '../../i18n/clientWords';
 import { useWebI18n } from '../../i18n/provider';
 import { personalPasskeyHere, usePersonalPasskeySetup } from '../../managed/personalPasskey';
+import { removePasskeyHere } from '../../managed/removePasskey';
 import { useWebLinkEverywhere } from '../../managed/webLinkEverywhere';
 import { openAccountPage } from '../homeBoxApp/frameAccount';
 import type { HomeBoxHub } from '../homeBoxApp/hub';
@@ -225,7 +226,10 @@ export function PasskeyRows({
   const remove = async (id: string) => {
     if (!window.confirm(here.words?.removeConfirm ?? P.removeConfirm)) return;
     try {
-      await sessionOps.passkeyRemove(session, id);
+      const { appliance, endpoint } = here;
+      const { removed } = await removePasskeyHere({ session, appliance, endpoint, id, onPrompt: setNote });
+      setNote(null);
+      if (!removed) return;
       if (!shared && yourKey?.credentialId === id && yourKey.appliancesCount <= 1) {
         void here.control?.clearYourKey?.().catch(() => {});
         setYourKey(null);
@@ -237,6 +241,8 @@ export function PasskeyRows({
     onChanged();
   };
   const make = ps.way === 'make';
+  // The last one was removed without a touch: a new one has to wait (PK-15).
+  const waits = list?.addFrom ? PASSKEY_COPY.waitUntil(list.addFrom) : null;
   const setupRow =
     canCreateHere && !hasHere ? (
       <div className={styles.row} data-row="personal-passkey" data-personal-passkey={ps.way}>
@@ -248,20 +254,24 @@ export function PasskeyRows({
             {mine.length > 0 && pageRpId === HOSTED_APP_RP_ID ? P.setUp : P.none}
           </span>
           <span className={styles.rowMeta}>
-            {make ? PERSONAL_PASSKEY_TEXT.here.noneText : (here.words?.none ?? P.noneMeta)}
+            {waits ?? (make ? PERSONAL_PASSKEY_TEXT.here.noneText : (here.words?.none ?? P.noneMeta))}
           </span>
-          {ps.prompt || ps.problem || note ? (
+          {!waits && (ps.prompt || ps.problem || note) ? (
             <span className={styles.rowMeta} role="status">
               {ps.problem ?? ps.prompt ?? note}
             </span>
           ) : null}
         </span>
-        <Button variant="link" disabled={ps.busy} onClick={make ? ps.again : ps.makeNew}>
-          {make ? PERSONAL_PASSKEY_TEXT.setup.again : PERSONAL_PASSKEY_TEXT.setup.makeInstead}
-        </Button>
-        <Button variant="secondary" size="sm" disabled={ps.busy || !list} onClick={() => void ps.run()}>
-          {make ? PERSONAL_PASSKEY_TEXT.here.make : P.setUp}
-        </Button>
+        {waits ? null : (
+          <>
+            <Button variant="link" disabled={ps.busy} onClick={make ? ps.again : ps.makeNew}>
+              {make ? PERSONAL_PASSKEY_TEXT.setup.again : PERSONAL_PASSKEY_TEXT.setup.makeInstead}
+            </Button>
+            <Button variant="secondary" size="sm" disabled={ps.busy || !list} onClick={() => void ps.run()}>
+              {make ? PERSONAL_PASSKEY_TEXT.here.make : P.setUp}
+            </Button>
+          </>
+        )}
       </div>
     ) : null;
 

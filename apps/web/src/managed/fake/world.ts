@@ -130,6 +130,7 @@ import {
   localLinkFor,
   type OwnerPasskeyRecord,
   PASSKEYS_PER_ACCOUNT_MAX,
+  type PasskeyChange,
   PERSONAL_PASSKEY_RP_ID,
   PERSONAL_PASSKEY_TIMEOUT_MS,
   type PersonalPasskeyList,
@@ -180,6 +181,7 @@ import {
   clientData,
   type FakeControlPasskey,
   type FakeWhombatPasskey,
+  fakePasskeyChanges,
   passkeySummary,
   personalRpIdOf,
 } from './passkeys';
@@ -457,6 +459,8 @@ interface ApplianceState {
   /** Passkeys that open this Whombat (PK-06), and the person's “Only passkeys that stay on one device” (PK-07). */
   passkeys?: FakeWhombatPasskey[];
   passkeysDeviceBoundOnly?: boolean;
+  /** Account → until when it can add no passkey (PK-15). */
+  passkeyWaits?: Record<string, string>;
   /** Endpoint PeerId → the passkey that let it in (`current` in `passkeys.list`). */
   enrolledWith?: Record<string, string>;
   /** The level its battery stops charging at while plugged in (`host.battery.set`); 80 until one is picked. */
@@ -1221,6 +1225,8 @@ export async function createFakeWorld(): Promise<FakeWorld> {
   /** Passkeys (PK-04, PK-06): control's challenges and the Whombats' begins, in memory like the real ones' TTLs. */
   const authChallenges = new Map<string, string>();
   let registerChallenge: { challenge: string; appliance: string; ownerHandle?: string } | null = null;
+  /** The touch before a passkey is added or removed (Whombat PK-15). */
+  const passkeyChanges = fakePasskeyChanges(() => hex(32));
   const passkeyBegins = new Map<
     string,
     { nonce: string; accountId: string; ownerHandle?: string; rpId?: string }
@@ -2094,6 +2100,8 @@ export async function createFakeWorld(): Promise<FakeWorld> {
             return invalid();
           if ((a.passkeys ?? []).some((p) => p.id === r.response.id))
             return err(409, 'conflict', 'That passkey is here already.', { code: 'passkey_exists' });
+          const refusal = passkeyChanges.refusal(a, `${device}|${me}`, begin.accountId, now);
+          if (refusal) return err(403, 'forbidden', 'No new passkey now.', refusal);
           const passkey: FakeWhombatPasskey = {
             id: r.response.id,
             name: r.name,
@@ -2218,6 +2226,10 @@ export async function createFakeWorld(): Promise<FakeWorld> {
             return err(403, 'forbidden', 'The passkey didn’t verify.', { code: 'passkey_invalid' });
           if (here && !linking)
             return err(409, 'conflict', 'That passkey is here already.', { code: 'passkey_exists' });
+          if (!here || here.removed) {
+            const refusal = passkeyChanges.refusal(a, `${device}|${me}`, begin.accountId, now);
+            if (refusal) return err(403, 'forbidden', 'No new passkey now.', refusal);
+          }
           const passkey: FakeWhombatPasskey = here ?? {
             id: record.credentialId,
             name: r.name,
@@ -2934,6 +2946,8 @@ export async function createFakeWorld(): Promise<FakeWorld> {
             return err(403, 'not_allowed', 'Only passkeys that stay on one device.', {
               code: 'passkey_not_allowed',
             });
+          const refusal = passkeyChanges.refusal(a, `${device}|${me}`, begin.accountId, now);
+          if (refusal) return err(403, 'forbidden', 'No new passkey now.', refusal);
           const passkey: FakeWhombatPasskey = {
             id: r.response.id,
             name: r.name,
@@ -2973,6 +2987,10 @@ export async function createFakeWorld(): Promise<FakeWorld> {
           )
             return err(403, 'forbidden', 'The passkey didn’t verify.', { code: 'passkey_invalid' });
           let passkey = a.passkeys?.find((p) => p.id === record.credentialId);
+          if (!passkey || passkey.removed) {
+            const refusal = passkeyChanges.refusal(a, `${device}|${me}`, begin.accountId, now);
+            if (refusal) return err(403, 'forbidden', 'No new passkey now.', refusal);
+          }
           if (!passkey) {
             passkey = {
               id: record.credentialId,
@@ -2993,6 +3011,7 @@ export async function createFakeWorld(): Promise<FakeWorld> {
         }
         case 'passkeys.list': {
           const live = (a.passkeys ?? []).filter((p) => !p.removed);
+          const addFrom = passkeyChanges.waits(a, a.endpoints[me]?.accountId ?? '', now);
           return json(200, {
             passkeys: [...live]
               .reverse()
@@ -3004,14 +3023,32 @@ export async function createFakeWorld(): Promise<FakeWorld> {
                 ),
               ),
             policy: { deviceBoundOnly: a.passkeysDeviceBoundOnly === true },
+            ...(addFrom && { addFrom }),
           });
+        }
+        case 'passkey.confirm.begin':
+        case 'passkey.confirm': {
+          const accountId = a.endpoints[me]?.accountId;
+          if (!accountId) return err(403, 'forbidden', 'Enrolled devices only.');
+          const session = `${device}|${me}`;
+          const by = { accountId, appliance: peers[device] as string, endpoint: me, now };
+          if (op === 'passkey.confirm.begin') {
+            const { change } = input as unknown as { change: PasskeyChange };
+            return json(200, passkeyChanges.begin(a, session, { ...by, change }));
+          }
+          const ok = passkeyChanges.confirm(a, session, by, input as never);
+          save();
+          return ok
+            ? json(200, { ok })
+            : err(403, 'forbidden', 'The passkey didn’t verify.', { code: 'passkey_invalid' });
         }
         case 'passkey.remove': {
           const p = (a.passkeys ?? []).find((x) => x.id === input.id && !x.removed);
           if (!p) return err(404, 'not_found', 'No such passkey.');
+          const addFrom = passkeyChanges.removing(a, `${device}|${me}`, p, now);
           p.removed = true;
           save();
-          return json(200, { ok: true });
+          return json(200, { ok: true, ...(addFrom && { addFrom }) });
         }
         case 'passkeys.policy': {
           a.passkeysDeviceBoundOnly = input.deviceBoundOnly === true;

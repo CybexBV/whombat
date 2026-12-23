@@ -27,7 +27,7 @@ import {
   passkeyEnrolledDevices,
   passkeyErrorText,
   passkeyMeta,
-  passkeyRemove,
+  passkeyRemoveAtControl,
   passkeySetupText,
   platformName,
 } from '@whombat/client/managed';
@@ -61,6 +61,7 @@ import { managedCopy, managedText } from './copy';
 import { NeedsNewerApp } from './NeedsNewerApp';
 import { PASSKEYS } from './passkeyEnv';
 import { usePhoneFrame } from './phoneFrame';
+import { removePasskeyHere } from './removePasskey';
 import type { DevicesAt } from './thisWhombat';
 import { Card, Field, LinkRow, Note, Row } from './ui';
 import { useApplianceStatus } from './useApplianceStatus';
@@ -408,7 +409,7 @@ function PasskeysCard({
 }) {
   const { rawLocale } = useI18n();
   const passkeyCopyHere = passkeyCopy(rawLocale);
-  const { session, control, appliancePeerId, connection } = useManagedOrThrow();
+  const { session, control, appliancePeerId, devicePeerId, connection } = useManagedOrThrow();
   const account = usePhoneFrame()?.account ?? null;
   const theme = useTheme();
   const tap = useBackupPasskeyTap();
@@ -466,17 +467,22 @@ function PasskeysCard({
         text: t.remove,
         style: 'destructive',
         onPress: () =>
-          void passkeyRemove({
+          void removePasskeyHere({
             session,
-            control,
-            passkey: { id, accountId, ownerHandle: list?.passkeys.find((p) => p.id === id)?.ownerHandle },
-            me,
             appliance: appliancePeerId,
+            endpoint: devicePeerId,
+            id,
+            onPrompt: setNote,
+            locale: rawLocale,
           })
-            .then(
-              () => setNote(t.removed),
-              (e: unknown) => setNote(passkeyErrorText(e, rawLocale)),
-            )
+            .then(async ({ removed, addFrom }) => {
+              setNote(removed ? (addFrom ? t.waitUntil(addFrom) : t.removed) : null);
+              if (!removed) return;
+              const { ownerHandle } = list?.passkeys.find((p) => p.id === id) ?? {};
+              const passkey = { id, accountId, ownerHandle };
+              await passkeyRemoveAtControl({ control, passkey, me, appliance: appliancePeerId });
+            })
+            .catch((e: unknown) => setNote(passkeyErrorText(e, rawLocale)))
             .finally(() => {
               load();
               void tap?.refresh();
