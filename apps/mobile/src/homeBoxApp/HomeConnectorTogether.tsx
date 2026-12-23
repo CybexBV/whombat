@@ -8,9 +8,10 @@ import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { Check, CircleAlert } from '../ui/icons';
 import { Button } from '../ui/primitives';
+import { useTextRoom } from '../ui/textRoom';
 import type { AddTogether, Together } from './addTogether';
 import type { DirectoryControls } from './connectorControls';
-import { LogoTile } from './connectorLook';
+import { EndRow, LogoTile, ON_PAGE } from './connectorLook';
 
 export function TogetherCard({
   batch,
@@ -25,6 +26,7 @@ export function TogetherCard({
   look?: boolean;
 }) {
   const theme = useTheme();
+  const room = useTextRoom();
   const { rawLocale } = useI18n();
   const { t, tp } = useMobileT();
   const { d, choose, show } = controls;
@@ -64,59 +66,59 @@ export function TogetherCard({
         {batch.rows.map(({ item, is, text }) => {
           const next = is === 'needs' || is === 'failed' ? again(item.id) : undefined;
           const said = is === 'added' ? t('homeConnect.addedOne') : text;
+          const label = t('homeConnect.onItsOwn');
+          const tone = is === 'added' || is === 'waiting' ? theme.colors.mut : theme.colors.warnText;
           return (
             <View
               key={item.id}
-              style={{
-                flexDirection: 'row',
-                flexWrap: 'wrap',
-                alignItems: 'center',
-                gap: 10,
-                borderTopWidth: 1,
-                borderTopColor: theme.colors.line,
-                paddingTop: 10,
-              }}
+              style={{ borderTopWidth: 1, borderTopColor: theme.colors.line, paddingTop: 10 }}
             >
-              <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-                {is === 'added' ? (
-                  <Check size={18} color={theme.colors.ok} strokeWidth={2.25} />
-                ) : is === 'waiting' ? (
-                  <View style={{ width: 18 }} />
-                ) : (
-                  <CircleAlert size={18} color={theme.colors.warnText} strokeWidth={1.9} />
-                )}
-              </View>
-              <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 150, minWidth: 0, gap: 1 }}>
-                <Text size={15} weight={500} lh={1.35}>
-                  {item.name}
-                </Text>
-                {said ? (
-                  <Text
-                    size={13.5}
-                    lh={1.4}
-                    color={
-                      is === 'added'
-                        ? theme.colors.mut
-                        : is === 'waiting'
-                          ? theme.colors.mut
-                          : theme.colors.warnText
-                    }
-                  >
-                    {said}
+              <EndRow
+                inset={ON_PAGE + 2 + 32}
+                gap={10}
+                indent={28}
+                leadWidth={18}
+                lead={
+                  <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                    {is === 'added' ? (
+                      <Check size={18} color={theme.colors.ok} strokeWidth={2.25} />
+                    ) : is === 'waiting' ? (
+                      <View style={{ width: 18 }} />
+                    ) : (
+                      <CircleAlert size={18} color={theme.colors.warnText} strokeWidth={1.9} />
+                    )}
+                  </View>
+                }
+                words={[
+                  { text: item.name, size: 15 },
+                  { text: said, size: 13.5 },
+                ]}
+                endWidth={room.button(label, 15, 30)}
+                end={
+                  next?.action && !batch.busy ? (
+                    <Button
+                      variant="secondary"
+                      label={label}
+                      accessibilityLabel={`${label}: ${item.name}`}
+                      onPress={() => {
+                        if (next.action) choose(next.action, family);
+                      }}
+                      style={{ paddingHorizontal: 14 }}
+                    />
+                  ) : null
+                }
+              >
+                <View style={{ gap: 1 }}>
+                  <Text size={15} weight={500} lh={1.35}>
+                    {item.name}
                   </Text>
-                ) : null}
-              </View>
-              {next?.action && !batch.busy ? (
-                <Button
-                  variant="secondary"
-                  label={t('homeConnect.onItsOwn')}
-                  accessibilityLabel={`${t('homeConnect.onItsOwn')}: ${item.name}`}
-                  onPress={() => {
-                    if (next.action) choose(next.action, family);
-                  }}
-                  style={{ paddingHorizontal: 14 }}
-                />
-              ) : null}
+                  {said ? (
+                    <Text size={13.5} lh={1.4} color={tone}>
+                      {said}
+                    </Text>
+                  ) : null}
+                </View>
+              </EndRow>
             </View>
           );
         })}

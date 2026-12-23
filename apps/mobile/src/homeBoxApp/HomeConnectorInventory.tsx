@@ -27,8 +27,9 @@ import {
 } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Touchable } from '../ui/Touchable';
+import { useTextRoom } from '../ui/textRoom';
 import type { DirectoryControls } from './connectorControls';
-import { LogoTile } from './connectorLook';
+import { LogoTile, ON_PAGE } from './connectorLook';
 import { Pill } from './HomeChoices';
 import { PendingCards } from './HomeConnectorPending';
 import { MoreRows } from './HomeConnectorRows';
@@ -96,8 +97,12 @@ function Fields({ rows }: { rows: [string, string][] }) {
   return (
     <View style={{ gap: 10 }}>
       {rows.map(([name, value], i) => (
-        <View key={name + String(i)} style={{ flexDirection: 'row', alignItems: 'baseline', gap: 12 }}>
-          <Text size={14} color={colors.mut} style={{ flex: 1 }}>
+        <View
+          key={name + String(i)}
+          // A value that has no room beside its name goes under it.
+          style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 12 }}
+        >
+          <Text size={14} lh={1.45} color={colors.mut} style={{ flexGrow: 1 }}>
             {name}
           </Text>
           <Text size={14.5} weight={500} style={{ flexShrink: 1, textAlign: 'right' }}>
@@ -248,17 +253,33 @@ function DeviceRows({
   inventory: ConnectorInventory;
   controls: DirectoryControls;
 }) {
+  const room = useTextRoom();
   return (
     <MoreRows items={rows} o={o} initial={16} inset>
       {(d, i) => {
         const issue = deviceIssue(d);
+        const problem = issue ? w.inventory[issue] : null;
+        const place = d.roomName ?? w.inventory.noRoom;
+        // The value is in the mono face, six tenths of its size for each letter.
+        const beside =
+          !problem ||
+          room.beside({
+            inset: ON_PAGE + 2 + 64,
+            lead: 0,
+            end: problem.length * 0.6 * 14 * room.scale,
+            words: [
+              { text: d.name, size: 14.5 },
+              { text: place, size: 13 },
+            ],
+          });
         return (
           <HomeRow
             key={d.id}
             name={d.name}
             first={i === 0}
-            note={d.roomName ?? w.inventory.noRoom}
-            value={issue ? w.inventory[issue] : null}
+            note={beside ? place : `${place} · ${problem}`}
+            noteWarn={!beside}
+            value={beside ? problem : null}
             warn={!!issue}
             onPress={() => v.inspect(d.id)}
           />

@@ -171,15 +171,18 @@ function BridgeChoice({
       logo={HUE_LOGO}
       name={bridge.name}
       detail={bridge.address}
-      button={
-        <Button
-          label={label}
-          accessibilityLabel={[label, bridge.name, bridge.address].filter(Boolean).join(' · ')}
-          disabled={disabled}
-          onPress={choose}
-          style={{ paddingHorizontal: 16 }}
-        />
-      }
+      button={{
+        label,
+        draw: (
+          <Button
+            label={label}
+            accessibilityLabel={[label, bridge.name, bridge.address].filter(Boolean).join(' · ')}
+            disabled={disabled}
+            onPress={choose}
+            style={{ paddingHorizontal: 16 }}
+          />
+        ),
+      }}
     />
   );
 }

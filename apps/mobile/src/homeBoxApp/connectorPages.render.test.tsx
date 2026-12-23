@@ -41,6 +41,12 @@ import {
   until,
 } from '../test/connectorHome';
 
+/** The phone: 390 points wide with text as it comes, unless a test says otherwise. */
+const phone = vi.hoisted(() => ({ width: 390, height: 844, scale: 3, fontScale: 1 }));
+vi.mock('react-native', async (original) => ({
+  ...(await original<object>()),
+  useWindowDimensions: () => ({ ...phone }),
+}));
 vi.mock('../data/BurrowProvider', async (original) => ({
   ...(await original<object>()),
   useBurrowBase: () => ({ mode: 'managed', me: { name: 'Mara' }, clock: Date.now }),
@@ -103,6 +109,7 @@ const { t } = mobileTranslator('en');
 const KEY = 'made-up-key-for-examples';
 afterEach(async () => {
   await closeScreens();
+  Object.assign(phone, { width: 390, fontScale: 1 });
   nav.focused = true;
   nav.back = null;
   copied.length = 0;
@@ -212,6 +219,14 @@ describe('connecting by login', () => {
     expect(sent()).toContain('"address":"192.168.4.2"');
     expect(sent()).not.toContain('/protect/');
     expect(sent()).not.toContain('"signIn"');
+    // The question somebody has here is about who answered, not about the address they just gave.
+    const { ask, answer } = pw.common.mine;
+    const [where] = story('c-unifi-protect').questions.find;
+    expect(button(screen, ask)).toBeDefined();
+    expect(button(screen, where?.ask ?? '')).toBeUndefined();
+    await press(screen, ask);
+    expect(screen.texts()).toContain(answer);
+    await press(screen, connectorHelpWords('en').close);
     await press(screen, cw.identity.yes);
     const { login } = story('c-unifi-protect');
     await until(screen, () => testID(screen, 'connector-login-steps'));
@@ -263,6 +278,57 @@ describe('connecting by login', () => {
     expect(field(screen, pw.address.label)?.props.value).toContain('192.168.4.2');
     await back(screen);
     expect(tile(screen, 'c-unifi-protect')).toBeDefined();
+  });
+
+  it('ticks nothing by itself, and all of them or none with one press', async () => {
+    const { screen } = await draw(fixture({ empty: false }));
+    await press(screen, pw.add.title);
+    await toKey(screen);
+    await press(screen, cw.identity.yes);
+    await type(screen, cw.login.apiKey, KEY);
+    await press(screen, cw.login.send);
+    await until(screen, () => testID(screen, 'connection-choose'));
+    const ticks = () =>
+      screen
+        .all('Pressable')
+        .filter((n) => n.props.accessibilityRole === 'checkbox')
+        .map((n) => n.props.accessibilityState.checked);
+    expect(ticks()).toEqual([false, false, false]);
+    await press(screen, t('homeConnect.allOfThem'));
+    expect(ticks()).toEqual([true, true, true]);
+    expect(button(screen, t('homeConnect.allOfThem'))).toBeUndefined();
+    await press(screen, cw.choose.none);
+    expect(ticks()).toEqual([false, false, false]);
+  });
+
+  it('goes back from choosing to the login, asks nothing twice, and keeps what was ticked', async () => {
+    const { screen, fake } = await draw(fixture({ empty: false }));
+    const asked = (action: string) =>
+      vi
+        .mocked(fake.session.call)
+        .mock.calls.filter(([, input]) => (input as { action?: string }).action === action).length;
+    await press(screen, pw.add.title);
+    await toKey(screen);
+    await press(screen, cw.identity.yes);
+    await type(screen, cw.login.apiKey, KEY);
+    await press(screen, cw.login.send);
+    await until(screen, () => testID(screen, 'connection-choose'));
+    await tick(screen, 'Front door');
+    await back(screen);
+    expect(testID(screen, 'connection-signIn')).toBe(true);
+    expect(field(screen, cw.login.apiKey)?.props.value).toBe('');
+    expect(asked('begin')).toBe(1);
+    await type(screen, cw.login.apiKey, KEY);
+    await press(screen, cw.login.send);
+    await until(screen, () => testID(screen, 'connection-choose'));
+    expect(asked('signIn')).toBe(2);
+    expect(asked('begin')).toBe(1);
+    const front = screen
+      .all('Pressable')
+      .find((n) => n.props.accessibilityRole === 'checkbox' && n.props.accessibilityLabel === 'Front door');
+    expect(front?.props.accessibilityState.checked).toBe(true);
+    await pressSoon(screen, cw.check.review);
+    await until(screen, () => testID(screen, 'connection-check'));
   });
 
   it('finds the same connector and address again after the session was away, and never a login', async () => {
@@ -434,9 +500,9 @@ describe('help on the step', () => {
   });
 });
 
-describe('Add a device in a home full of devices', () => {
-  const full = (options = {}) => fixture({ empty: false, connectors: { busyNetwork: true }, ...options });
+const full = () => fixture({ empty: false, connectors: { busyNetwork: true } });
 
+describe('Add a device in a home full of devices', () => {
   it('has one card for each connector, a question for a maker alone, and folds for the rest', async () => {
     const { screen } = await draw(full());
     await press(screen, pw.add.title);
@@ -502,6 +568,59 @@ describe('Add a device in a home full of devices', () => {
     expect(screen.texts().filter((line) => line === t('homeConnect.changed'))).toHaveLength(2);
     expect(requested()).not.toContain('discovery.add');
   });
+});
+
+describe('a row with a button', () => {
+  const nl = connectorPageWords('nl');
+  /** Where the button of the card or row that says `name` is. */
+  const where = (screen: Screen, name: string) => {
+    const rows = screen.all('View').filter((v) => /^row-(beside|under)$/.test(String(v.props.testID)));
+    const row = rows.find((r) => r.findAll((n) => n.props.children === name).length);
+    return row?.props.testID;
+  };
+
+  it.each([
+    // “HomeWizard” has no room beside “Alles toevoegen”, “ESPHome” has beside “Verbinden”.
+    { fontScale: 1, homeWizard: 'row-under', espHome: 'row-beside' },
+    { fontScale: 1.3, homeWizard: 'row-under', espHome: 'row-under' },
+    { fontScale: 1.6, homeWizard: 'row-under', espHome: 'row-under' },
+    { fontScale: 2, homeWizard: 'row-under', espHome: 'row-under' },
+  ])(
+    'goes under a name that would break beside it, in Dutch at 360 points and text × $fontScale',
+    async (at) => {
+      Object.assign(phone, { width: 360, fontScale: at.fontScale });
+      const { screen } = await draw(full(), 'nl');
+      await press(screen, nl.add.title);
+      expect(where(screen, 'HomeWizard')).toBe(at.homeWizard);
+      expect(where(screen, 'ESPHome')).toBe(at.espHome);
+      // What is found on a connector's own page, and what it asks about, follow the same rule.
+      await openTile(screen, 'c-unifi-protect');
+      expect(where(screen, 'Ubiquiti Inc 2')).toBe('row-under');
+    },
+  );
+
+  it('stays beside it on a wider phone', async () => {
+    Object.assign(phone, { width: 430, fontScale: 1 });
+    const { screen } = await draw(full(), 'nl');
+    await press(screen, nl.add.title);
+    expect(where(screen, 'HomeWizard')).toBe('row-beside');
+  });
+});
+
+it('speaks about the whole list only while it shows, and has a search hint that fits', async () => {
+  const { screen } = await draw(fixture({ connectors: { busyNetwork: true } }));
+  expect(screen.texts()).toContain(pw.add.lead);
+  await search(screen, 'unifi');
+  expect(screen.texts()).not.toContain(pw.add.lead);
+  await search(screen, '');
+  expect(screen.texts()).toContain(pw.add.lead);
+  const input = () => field(screen, pw.add.search)?.props;
+  expect(input()?.placeholder).toBe(pw.add.search);
+  await closeScreens();
+  Object.assign(phone, { width: 360, fontScale: 2 });
+  const large = await draw();
+  // Its whole name stays what a screen reader says.
+  expect(field(large.screen, pw.add.search)?.props.placeholder).toBe(t('homeConnect.search'));
 });
 
 describe('what a Whombat is connected to', () => {

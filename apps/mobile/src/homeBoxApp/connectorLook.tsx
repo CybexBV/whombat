@@ -7,7 +7,7 @@ import type { ConnectorChip, ConnectorLogo, ConnectorPage, StoryGet } from '@who
 import { connectorPageWords } from '@whombat/client/home-box-app';
 import { nativeThemes } from '@whombat/tokens';
 import { type ReactNode, useState } from 'react';
-import { useWindowDimensions, View } from 'react-native';
+import { View } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useI18n, useMobileT } from '../i18n';
 import { HomeCard } from '../screens/homeBox/parts';
@@ -18,7 +18,14 @@ import { mixColor } from '../ui/HomeMark';
 import { ChevronDown, ChevronRight, ChevronUp, type LucideIcon } from '../ui/icons';
 import { useLargeText } from '../ui/largeText';
 import { Touchable } from '../ui/Touchable';
+import { type RowWords, useTextRoom, widestWord } from '../ui/textRoom';
 import { CONNECTOR_ICON } from './connectorIcons';
+
+/** What a page, a card on it and a row in that card keep free at their sides, with their borders. */
+export const ON_PAGE = 32;
+export const IN_CARD = ON_PAGE + 2 + 36;
+export const ROW_IN_CARD = IN_CARD + 26;
+export const ROW_ON_PAGE = ON_PAGE + 26;
 
 /** A logo's tile is paper in both themes: the blue of Hue, UniFi and Victron disappears on a dark one. */
 const PAPER = nativeThemes.light.colors;
@@ -110,7 +117,18 @@ export function ConnectorHero({
   small?: boolean;
 }) {
   const theme = useTheme();
-  const large = useLargeText();
+  const room = useTextRoom();
+  const beside = room.beside({
+    inset: IN_CARD,
+    lead: 64,
+    end: 0,
+    gap: 16,
+    words: [
+      { text: page.name, size: 26 },
+      { text: page.line, size: 16 },
+    ],
+  });
+  const large = useLargeText() || !beside;
   return (
     <HomeCard>
       <Wash color={page.logo.color} />
@@ -155,17 +173,18 @@ export function ConnectorHero({
   );
 }
 
-/** The page's and the card's sides, and the room a step's longest word takes. */
-const SIDES = 80;
-const STEP_WORD = 88;
+/** Between the parts of the bar. */
+const GAP = 6;
 
 /** Where the person is: a bar for each step with its name, or the one they are at in a line with large text. */
 export function StepBar({ steps, at }: { steps: readonly { label: string }[]; at: number }) {
   const theme = useTheme();
   const { t } = useMobileT();
-  const { width, fontScale } = useWindowDimensions();
-  // A third of the card has to hold the longest word of a step, such as “wachtwoord”.
-  const large = useLargeText() || (width - SIDES) / steps.length / fontScale < STEP_WORD;
+  const room = useTextRoom();
+  // A step's part of the bar has to hold its longest word, such as “wachtwoord”.
+  const part = (room.width - IN_CARD - GAP * (steps.length - 1)) / steps.length;
+  const widest = Math.max(...steps.map((step, i) => widestWord(`${i + 1}. ${step.label}`, 13)));
+  const large = useLargeText() || widest * room.scale > part;
   const here = steps[Math.min(at, steps.length - 1)];
   if (!here) return null;
   const n = Math.min(at + 1, steps.length);
@@ -179,7 +198,7 @@ export function StepBar({ steps, at }: { steps: readonly { label: string }[]; at
       testID="connector-steps"
       style={{ gap: 8 }}
     >
-      <View style={{ flexDirection: 'row', gap: 6 }}>
+      <View style={{ flexDirection: 'row', gap: GAP }}>
         {steps.map((step, i) => {
           const now = i === at;
           const done = i < at;
@@ -248,6 +267,63 @@ export function InfoNote({
   );
 }
 
+/**
+ * Words with something after them, such as a button. It goes under them as soon as their longest word has no room
+ * beside it, whatever the text size: a phone breaks a word that doesn't fit in the middle.
+ */
+export function EndRow({
+  lead = null,
+  leadWidth = 0,
+  words,
+  end,
+  endWidth,
+  inset,
+  gap = 12,
+  indent = 0,
+  children,
+}: {
+  /** Before the words: a logo or an icon, `leadWidth` wide. */
+  lead?: ReactNode;
+  leadWidth?: number;
+  /** What `children` say, to measure. */
+  words: readonly RowWords[];
+  end: ReactNode;
+  endWidth: number;
+  /** What is free at both sides of the row together (`ROW_IN_CARD`). */
+  inset: number;
+  gap?: number;
+  /** How far in it starts under them: where the words do, past an icon or a tick. */
+  indent?: number;
+  children: ReactNode;
+}) {
+  const room = useTextRoom();
+  const before = leadWidth ? leadWidth + gap : 0;
+  const beside = !end || room.beside({ inset, lead: before, end: endWidth, gap, words });
+  return (
+    <View
+      testID={beside ? 'row-beside' : 'row-under'}
+      style={{
+        flexDirection: beside ? 'row' : 'column',
+        alignItems: beside ? 'center' : 'stretch',
+        gap,
+      }}
+    >
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap,
+          ...(beside && { flex: 1, minWidth: 0 }),
+        }}
+      >
+        {lead}
+        <View style={{ flex: 1, minWidth: 0 }}>{children}</View>
+      </View>
+      {beside || !end ? end : <View style={{ alignItems: 'flex-start', paddingLeft: indent }}>{end}</View>}
+    </View>
+  );
+}
+
 /** One thing to go on with: its logo, name and what tells it apart, and its own button. */
 export function ConnectorRow({
   logo,
@@ -256,6 +332,7 @@ export function ConnectorRow({
   note,
   tone = 'plain',
   open,
+  inset = ROW_IN_CARD,
   children,
   button,
 }: {
@@ -266,34 +343,34 @@ export function ConnectorRow({
   tone?: 'plain' | 'ok' | 'warn';
   /** What the row itself opens: the one device it is. */
   open?: { label: string; run: () => void } | null;
+  inset?: number;
   /** Under it: the devices of a connection. */
   children?: ReactNode;
-  button?: ReactNode;
+  /** Its button, and the words on it. */
+  button?: { label: string; draw: ReactNode } | null;
 }) {
   const theme = useTheme();
-  const large = useLargeText();
+  const room = useTextRoom();
   const color =
     tone === 'warn' ? theme.colors.warnText : tone === 'ok' ? theme.colors.okText : theme.colors.ink2;
   const words = (
-    <>
-      <LogoTile logo={logo} />
-      <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: large ? 190 : 120, minWidth: 0, gap: 2 }}>
-        <Text size={15} weight={600} lh={1.3}>
-          {name}
+    <View style={{ gap: 2 }}>
+      <Text size={15} weight={600} lh={1.3}>
+        {name}
+      </Text>
+      {detail ? (
+        <Text size={13.5} lh={1.4} color={theme.colors.mut}>
+          {detail}
         </Text>
-        {detail ? (
-          <Text size={13.5} lh={1.4} color={theme.colors.mut}>
-            {detail}
-          </Text>
-        ) : null}
-        {note ? (
-          <Text size={13.5} lh={1.4} color={color}>
-            {note}
-          </Text>
-        ) : null}
-      </View>
-    </>
+      ) : null}
+      {note ? (
+        <Text size={13.5} lh={1.4} color={color}>
+          {note}
+        </Text>
+      ) : null}
+    </View>
   );
+  const chevron = open ? 17 + 12 : 0;
   return (
     <View
       style={{
@@ -304,32 +381,38 @@ export function ConnectorRow({
         overflow: 'hidden',
       }}
     >
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, padding: 12 }}>
-        {open ? (
-          <Touchable
-            accessibilityRole="button"
-            accessibilityLabel={open.label}
-            accessibilityHint={[detail, note].filter(Boolean).join(', ')}
-            feedback="fade"
-            ringRadius={12}
-            onPress={open.run}
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 12,
-              flexGrow: 1,
-              flexShrink: 1,
-              flexBasis: 180,
-              minHeight: 44,
-            }}
-          >
-            {words}
-            <ChevronRight size={17} color={theme.colors.mut} />
-          </Touchable>
-        ) : (
-          words
-        )}
-        {button ?? null}
+      <View style={{ padding: 12 }}>
+        <EndRow
+          inset={inset}
+          lead={open ? null : <LogoTile logo={logo} />}
+          // A row that opens something holds its own logo and chevron.
+          leadWidth={open ? 0 : 40}
+          words={[
+            { text: name, size: 15 },
+            { text: detail, size: 13.5 },
+            { text: note, size: 13.5 },
+          ]}
+          end={button?.draw ?? null}
+          endWidth={button ? room.button(button.label) + (open ? 40 + 12 + chevron : 0) : 0}
+        >
+          {open ? (
+            <Touchable
+              accessibilityRole="button"
+              accessibilityLabel={open.label}
+              accessibilityHint={[detail, note].filter(Boolean).join(', ')}
+              feedback="fade"
+              ringRadius={12}
+              onPress={open.run}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 }}
+            >
+              <LogoTile logo={logo} />
+              <View style={{ flex: 1, minWidth: 0 }}>{words}</View>
+              <ChevronRight size={17} color={theme.colors.mut} />
+            </Touchable>
+          ) : (
+            words
+          )}
+        </EndRow>
       </View>
       {children}
     </View>

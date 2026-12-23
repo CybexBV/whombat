@@ -200,24 +200,23 @@ function Rows({
           // What to do first is said once above them; a row says why it can't be connected.
           note={row.action && page.before ? null : row.note}
           tone={row.action ? 'plain' : 'warn'}
-          button={
-            <RowButton
-              label={row.button}
-              name={row.name}
-              detail={row.detail}
-              action={row.action}
-              controls={controls}
-              family={family}
-              primary={primary && i === 0}
-            />
-          }
+          button={rowButton({
+            label: row.button,
+            name: row.name,
+            detail: row.detail,
+            action: row.action,
+            controls,
+            family,
+            primary: primary && i === 0,
+          })}
         />
       )}
     </MoreRows>
   );
 }
 
-function RowButton({
+/** A row's button with its words, or none where there is nothing to press. */
+function rowButton({
   label,
   name,
   detail,
@@ -235,7 +234,7 @@ function RowButton({
   primary: boolean;
 }) {
   if (!action || !controls.available(action)) return null;
-  return (
+  const draw = (
     <Button
       label={label}
       variant={primary ? 'primary' : 'secondary'}
@@ -244,6 +243,7 @@ function RowButton({
       style={{ paddingHorizontal: 16 }}
     />
   );
+  return { label, draw };
 }
 
 function Connected({
@@ -279,17 +279,15 @@ function Connected({
       open={
         single ? { label: `${t('homeConnect.look')}: ${row.name}`, run: () => openDevice(single.id) } : null
       }
-      button={
-        <RowButton
-          label={row.button}
-          name={row.name}
-          detail={c.address}
-          action={rowLeads(row) ? row.action : null}
-          controls={controls}
-          family={family}
-          primary={c.attention}
-        />
-      }
+      button={rowButton({
+        label: row.button,
+        name: row.name,
+        detail: c.address,
+        action: rowLeads(row) ? row.action : null,
+        controls,
+        family,
+        primary: c.attention,
+      })}
     >
       {c.devices && !single ? (
         <View style={{ borderTopWidth: 1, borderTopColor: theme.colors.line }}>
@@ -457,13 +455,17 @@ function AddressStart({
       hint={page.story?.where ?? null}
       inputRef={input}
       onGo={go}
-    >
-      <Button
-        label={w.button.connect}
-        variant={primary ? 'primary' : 'secondary'}
-        onPress={go}
-        style={{ paddingHorizontal: 18, minHeight: 46 }}
-      />
-    </AddressInput>
+      button={{
+        label: w.button.connect,
+        draw: (
+          <Button
+            label={w.button.connect}
+            variant={primary ? 'primary' : 'secondary'}
+            onPress={go}
+            style={{ paddingHorizontal: 18, minHeight: 46 }}
+          />
+        ),
+      }}
+    />
   );
 }

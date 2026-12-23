@@ -7,7 +7,7 @@ import { openSignInPage } from '../managed/openSignInPage';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { copyToClipboard } from '../ui/clipboard';
-import { Copy, ExternalLink } from '../ui/icons';
+import { Check, Copy, ExternalLink } from '../ui/icons';
 import { Touchable } from '../ui/Touchable';
 
 export function QuestionPill({ label, onPress }: { label: string; onPress: () => void }) {
@@ -66,34 +66,39 @@ export function MakerLink({ link, address }: { link: StoryLink | null; address: 
 
 /** Words to paste somewhere else, exactly as they are. */
 export function CopyText({ text }: { text: string }) {
+  const theme = useTheme();
   const { rawLocale } = useI18n();
   const { t } = useMobileT();
   const [copied, setCopied] = useState(false);
   return (
-    <SideButton
-      icon={Copy}
-      mono
-      label={text}
-      after={copied ? t('homeConnect.copied') : null}
-      accessibilityLabel={copied ? t('homeConnect.copied') : t('homeConnect.copy', { text })}
-      onPress={() =>
-        void copyToClipboard(text, t('homeConnect.copied'), rawLocale).then((went) => setCopied(went))
-      }
-    />
+    <View style={{ gap: 4, alignItems: 'flex-start', maxWidth: '100%' }}>
+      <SideButton
+        icon={copied ? Check : Copy}
+        mono
+        label={text}
+        accessibilityLabel={copied ? t('homeConnect.copied') : t('homeConnect.copy', { text })}
+        onPress={() =>
+          void copyToClipboard(text, t('homeConnect.copied'), rawLocale).then((went) => setCopied(went))
+        }
+      />
+      {copied ? (
+        <Text size={13.5} color={theme.colors.okText} accessibilityLiveRegion="polite">
+          {t('homeConnect.copied')}
+        </Text>
+      ) : null}
+    </View>
   );
 }
 
 function SideButton({
   icon: Icon,
   label,
-  after,
   mono = false,
   accessibilityLabel,
   onPress,
 }: {
   icon: typeof Copy;
   label: string;
-  after?: string | null;
   mono?: boolean;
   accessibilityLabel: string;
   onPress: () => void;
@@ -123,11 +128,6 @@ function SideButton({
         {label}
       </Text>
       <Icon size={16} color={theme.colors.mut} strokeWidth={1.9} />
-      {after ? (
-        <Text size={13.5} color={theme.colors.okText} accessibilityLiveRegion="polite">
-          {after}
-        </Text>
-      ) : null}
     </Touchable>
   );
 }

@@ -23,8 +23,9 @@ import { useTheme } from '../theme/theme';
 import { Check, ChevronRight } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Touchable } from '../ui/Touchable';
+import { useTextRoom } from '../ui/textRoom';
 import { homeVersionOf } from './appSensorsHere';
-import { LogoTile, StoryTile } from './connectorLook';
+import { EndRow, IN_CARD, LogoTile, StoryTile } from './connectorLook';
 import { useStage } from './connectorStage';
 import type { HomeBoxHere } from './here';
 
@@ -85,6 +86,7 @@ const SHOWS: ReadonlySet<StoryDoor> = new Set(['energy', 'dashboard']);
 /** “Start with one of these”, with only what leads somewhere. */
 export function ConnectorAfter({ after, doors }: { after: readonly StoryAfter[]; doors: Doors }) {
   const theme = useTheme();
+  const room = useTextRoom();
   const { rawLocale } = useI18n();
   const { t } = useMobileT();
   const open = after.flatMap((one) => {
@@ -97,37 +99,45 @@ export function ConnectorAfter({ after, doors }: { after: readonly StoryAfter[];
       <Text size={18} weight={700} lh={1.25} tracking={-0.01} accessibilityRole="header">
         {connectorPageWords(rawLocale).title.after}
       </Text>
-      {open.map((one) => (
-        <View
-          key={one.key}
-          style={{
-            flexDirection: 'row',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            gap: 12,
-            borderTopWidth: 1,
-            borderTopColor: theme.colors.line,
-            paddingTop: 12,
-          }}
-        >
-          <StoryTile icon={one.icon} />
-          <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 140, minWidth: 0, gap: 2 }}>
-            <Text size={15} weight={600} lh={1.35}>
-              {one.title}
-            </Text>
-            <Text size={14} lh={1.45} color={theme.colors.mut}>
-              {one.text}
-            </Text>
+      {open.map((one) => {
+        const label = t(SHOWS.has(one.door) ? 'homeConnect.look' : 'homeConnect.setUp');
+        return (
+          <View
+            key={one.key}
+            style={{ borderTopWidth: 1, borderTopColor: theme.colors.line, paddingTop: 12 }}
+          >
+            <EndRow
+              inset={IN_CARD}
+              lead={<StoryTile icon={one.icon} />}
+              leadWidth={36}
+              indent={48}
+              words={[
+                { text: one.title, size: 15 },
+                { text: one.text, size: 14 },
+              ]}
+              endWidth={room.button(label)}
+              end={
+                <Button
+                  variant="secondary"
+                  label={label}
+                  accessibilityLabel={`${label}: ${one.title}`}
+                  onPress={one.run}
+                  style={{ paddingHorizontal: 16 }}
+                />
+              }
+            >
+              <View style={{ gap: 2 }}>
+                <Text size={15} weight={600} lh={1.35}>
+                  {one.title}
+                </Text>
+                <Text size={14} lh={1.45} color={theme.colors.mut}>
+                  {one.text}
+                </Text>
+              </View>
+            </EndRow>
           </View>
-          <Button
-            variant="secondary"
-            label={t(SHOWS.has(one.door) ? 'homeConnect.look' : 'homeConnect.setUp')}
-            accessibilityLabel={`${t(SHOWS.has(one.door) ? 'homeConnect.look' : 'homeConnect.setUp')}: ${one.title}`}
-            onPress={one.run}
-            style={{ paddingHorizontal: 16 }}
-          />
-        </View>
-      ))}
+        );
+      })}
       {open.some((one) => one.door === 'routine' || one.door === 'scene') ? (
         <Text size={14} lh={1.45} color={theme.colors.mut}>
           {t('homeConnect.checkEach')}
@@ -214,7 +224,7 @@ export function ConnectorDone({
   const head = useRef<View>(null);
   // Once, as it appears: a later read of the home leaves the person where they are.
   useEffect(() => {
-    stage?.at('done', null);
+    stage?.at('done', null, undefined);
     stage?.toTop();
     void AccessibilityInfo.isScreenReaderEnabled().then((on) => {
       const node = on && head.current ? findNodeHandle(head.current) : null;

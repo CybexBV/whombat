@@ -50,9 +50,12 @@ import { DashSlider } from '../screens/homeBox/dashboards/parts';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { FormField } from '../ui/formField';
+import { Square, SquareCheck } from '../ui/icons';
 import { Button } from '../ui/primitives';
+import { textWidth, useTextRoom } from '../ui/textRoom';
 import { AddressInput, useAddressInput } from './AddressInput';
 import { LoginSteps } from './connectorLogin';
+import { EndRow, IN_CARD, QuietButton } from './connectorLook';
 import { StepCard, useStageAddress, useStageBack, useStageField, useStagePage } from './connectorStage';
 import {
   AccessNote,
@@ -104,6 +107,17 @@ interface Step extends Props {
   busy: boolean;
 }
 
+/**
+ * One step back. From choosing that is the login: the person already said who answers, and the box still has that draft
+ * and takes another login for it. Without a login to give, it is the address.
+ */
+function stepBack(family: ConnectionFamily, g: ConnectionGuideHook) {
+  if (g.step !== 'choose' || !g.draft || CONNECTION_LOGINS[family].kind === 'none') return g.guide.back();
+  // What was ticked stays by name, as the box names each thing anew after another login.
+  g.guide.keepsake();
+  void g.guide.accept();
+}
+
 export function HomeConnectionGuide(props: Props) {
   const { here, family, start, go = false, o } = props;
   const w = connectionsWords(o.locale);
@@ -117,7 +131,7 @@ export function HomeConnectionGuide(props: Props) {
     const inside = ['identity', 'signIn', 'choose', 'check'].includes(g.step);
     const first = g.step === 'choose' && !adding && !g.draft;
     if (!inside || first || g.busy || g.change.busy) return false;
-    g.guide.back();
+    stepBack(family, g);
     return true;
   });
   // Encryption and the port are the person's to choose first, so a broker waits for its button.
@@ -156,6 +170,7 @@ export function HomeConnectionGuide(props: Props) {
       title={title}
       step={STORY_STEP_OF.connection[g.step]}
       steps={adding}
+      about={g.step === 'identity' ? 'mine' : undefined}
       problem={g.problem?.is === 'problem' ? g.problem.problem : null}
       testID={`connection-${g.step}`}
     >
@@ -188,6 +203,7 @@ function Where({ here, family, start, choices, g, w, busy }: Step) {
   const theme = useTheme();
   const page = useStagePage();
   const typed = useAddressInput(where.address);
+  const room = useTextRoom();
   const input = useRef<TextInput>(null);
   useStageField(() => input.current?.focus());
   const found = useConnectionsFound(here, family, start.kind === 'add' && g.access === 'ready');
@@ -244,11 +260,37 @@ function Where({ here, family, start, choices, g, w, busy }: Step) {
         <View style={{ gap: 4 }}>
           <FieldLabel>{w.where.found}</FieldLabel>
           {rows.map((d) => (
-            <View
+            <EndRow
               key={d.discovery}
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6 }}
+              inset={IN_CARD}
+              words={[
+                { text: d.name, size: 14.5 },
+                { text: d.model, size: 13 },
+                { text: d.address, size: 13 },
+              ]}
+              endWidth={
+                d.connection
+                  ? textWidth(w.where.already, 13.5) * room.scale
+                  : room.button(w.where.look, 13.5, 26)
+              }
+              end={
+                d.connection ? (
+                  <Quiet>{w.where.already}</Quiet>
+                ) : (
+                  <PlainButton
+                    grow={false}
+                    label={w.where.look}
+                    accessibilityLabel={`${w.where.look} · ${d.name} · ${d.address}`}
+                    disabled={busy}
+                    onPress={() => {
+                      g.guide.setWhere({ ...where, address: d.address });
+                      go();
+                    }}
+                  />
+                )
+              }
             >
-              <View style={{ flex: 1, minWidth: 0 }}>
+              <View style={{ paddingVertical: 6 }}>
                 <Text size={14.5} weight={600}>
                   {d.name}
                 </Text>
@@ -256,21 +298,7 @@ function Where({ here, family, start, choices, g, w, busy }: Step) {
                   {[d.model, d.address].filter(Boolean).join(' · ')}
                 </Text>
               </View>
-              {d.connection ? (
-                <Quiet>{w.where.already}</Quiet>
-              ) : (
-                <PlainButton
-                  grow={false}
-                  label={w.where.look}
-                  accessibilityLabel={`${w.where.look} · ${d.name} · ${d.address}`}
-                  disabled={busy}
-                  onPress={() => {
-                    g.guide.setWhere({ ...where, address: d.address });
-                    go();
-                  }}
-                />
-              )}
-            </View>
+            </EndRow>
           ))}
           <View style={{ paddingTop: 8 }}>
             <FieldLabel>{w.where.manual}</FieldLabel>
@@ -433,6 +461,9 @@ function Choose({
   const cameras = isCameraFamily(family);
   const items = cameras || isPlayerFamily(family);
   const chosen = new Map(settings.items.map((i) => [i.item, i]));
+  const { t } = useMobileT();
+  const all = g.found.flatMap((f) => (f.kind === 'devices' ? [] : [f]));
+  const every = all.every((f) => chosen.has(f.item));
   const offline = start.kind === 'change' && !g.draft;
   return (
     <>
@@ -445,6 +476,18 @@ function Choose({
         onChangeText={(name) => g.guide.edit({ ...settings, name })}
       />
       {cameras ? <Quiet>{w.choose.nobody}</Quiet> : null}
+      {items && all.length > 2 ? (
+        <QuietButton
+          icon={every ? Square : SquareCheck}
+          label={every ? w.choose.none : t('homeConnect.allOfThem')}
+          disabled={busy}
+          onPress={() => {
+            // Nobody is left ticked, and nothing is remembered to tick again.
+            if (every) g.guide.edit({ ...settings, items: [] });
+            else for (const f of all) g.guide.tick(f.item, true);
+          }}
+        />
+      ) : null}
       {items
         ? g.found.map((f) =>
             f.kind === 'devices' ? null : (
@@ -511,7 +554,7 @@ function Choose({
         variant="secondary"
         label={offline ? w.cancel : w.back}
         disabled={busy}
-        onPress={offline ? close : g.guide.back}
+        onPress={offline ? close : () => stepBack(family, g)}
       />
     </>
   );
@@ -546,33 +589,49 @@ function Item({
     if (homeless) setOpen(true);
   }, [homeless]);
   const name = choice?.name || found.name;
+  const room = useTextRoom();
+  const hint = found.kind === 'camera' ? (found.connected ? null : w.choose.offline) : found.model;
   return (
     <View
       testID={`connection-item-${found.kind}`}
       style={{ gap: 10, borderTopWidth: 1, borderTopColor: theme.colors.line, paddingTop: 6 }}
     >
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <TickRow
-          bold
-          label={name}
-          hint={found.kind === 'camera' ? (found.connected ? null : w.choose.offline) : found.model}
-          checked={!!choice}
-          onChange={(on) => {
-            tick(on);
-            if (!on) setOpen(false);
-          }}
-        />
-        {choice ? (
-          <PlainButton
-            grow={false}
-            label={w.page.settings}
-            after={foldIcon(open)}
-            expanded={open}
-            accessibilityLabel={fillWords(w.choose.options, { name })}
-            onPress={() => setOpen(!open)}
+      <EndRow
+        inset={IN_CARD}
+        gap={8}
+        indent={34}
+        words={[
+          { text: name, size: 14.5 },
+          { text: hint, size: 13 },
+        ]}
+        // The tick and its gap are in the same line, and the button has a chevron.
+        endWidth={choice ? room.button(w.page.settings, 13.5, 47) + 34 : 0}
+        end={
+          choice ? (
+            <PlainButton
+              grow={false}
+              label={w.page.settings}
+              after={foldIcon(open)}
+              expanded={open}
+              accessibilityLabel={fillWords(w.choose.options, { name })}
+              onPress={() => setOpen(!open)}
+            />
+          ) : null
+        }
+      >
+        <View style={{ flexDirection: 'row' }}>
+          <TickRow
+            bold
+            label={name}
+            hint={hint}
+            checked={!!choice}
+            onChange={(on) => {
+              tick(on);
+              if (!on) setOpen(false);
+            }}
           />
-        ) : null}
-      </View>
+        </View>
+      </EndRow>
       {choice && open ? (
         <View style={{ gap: 14, paddingBottom: 10 }}>
           <FormField

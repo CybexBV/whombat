@@ -40,6 +40,8 @@ export const HOME_CONNECT_EN = {
   'homeConnect.onItsOwn': 'Try on its own',
   'homeConnect.allTools': 'Everything Home saw, and what you ignored',
   'homeConnect.pressTogether': 'Add all {count}',
+  'homeConnect.allOfThem': 'All of them',
+  'homeConnect.search': 'Search',
 } as const satisfies Record<string, MessageValue>;
 
 export const HOME_CONNECT_NL: Record<keyof typeof HOME_CONNECT_EN, MessageValue> = {
@@ -76,4 +78,6 @@ export const HOME_CONNECT_NL: Record<keyof typeof HOME_CONNECT_EN, MessageValue>
   'homeConnect.onItsOwn': 'Apart proberen',
   'homeConnect.allTools': 'Alles wat Home zag, en wat je negeerde',
   'homeConnect.pressTogether': 'Alle {count} toevoegen',
+  'homeConnect.allOfThem': 'Allemaal',
+  'homeConnect.search': 'Zoeken',
 };

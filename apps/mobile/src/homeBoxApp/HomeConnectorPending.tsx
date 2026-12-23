@@ -8,7 +8,7 @@ import { View } from 'react-native';
 import { Text } from '../theme/Text';
 import { Button } from '../ui/primitives';
 import type { DirectoryControls } from './connectorControls';
-import { ConnectorRow } from './connectorLook';
+import { ConnectorRow, ROW_ON_PAGE } from './connectorLook';
 import { MoreRows } from './HomeConnectorRows';
 
 export function PendingCards({
@@ -34,16 +34,22 @@ export function PendingCards({
               logo={connectorLogo(family)}
               name={p.name}
               detail={[family.title !== p.name ? family.title : null, p.address].filter(Boolean).join(' · ')}
+              inset={ROW_ON_PAGE}
               button={
-                available(p.action) ? (
-                  <Button
-                    label={p.action.label}
-                    variant={i ? 'secondary' : 'primary'}
-                    accessibilityLabel={[p.action.label, p.name, p.address].join(', ')}
-                    onPress={() => choose(p.action, family, true)}
-                    style={{ paddingHorizontal: 16 }}
-                  />
-                ) : null
+                available(p.action)
+                  ? {
+                      label: p.action.label,
+                      draw: (
+                        <Button
+                          label={p.action.label}
+                          variant={i ? 'secondary' : 'primary'}
+                          accessibilityLabel={[p.action.label, p.name, p.address].join(', ')}
+                          onPress={() => choose(p.action, family, true)}
+                          style={{ paddingHorizontal: 16 }}
+                        />
+                      ),
+                    }
+                  : null
               }
             />
           ) : null;

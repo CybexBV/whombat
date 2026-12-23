@@ -494,7 +494,8 @@ function DirectoryVisit({
       title={title}
       back={parent}
       scroll={scroll}
-      {...(add && { lead: add.lead })}
+      // It speaks about the whole list, so not while part of it shows.
+      {...(add && !d.query.trim() && { lead: add.lead })}
       {...(page && { head: <ConnectorHero page={page} small={!!setup || !!panel} /> })}
       {...(listing || (page && !form && !panel)
         ? { onRefresh: inventory.active ? inventory.refresh : d.refresh, refreshing: d.refreshing }

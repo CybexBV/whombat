@@ -15,6 +15,8 @@ import { Text } from '../theme/Text';
 import { TextInput } from '../theme/TextInput';
 import { useTheme } from '../theme/theme';
 import { textMetrics } from '../theme/type';
+import { useTextRoom } from '../ui/textRoom';
+import { IN_CARD } from './connectorLook';
 
 /** What the field holds, and `read`, which gives the address or shows what is wrong with it. */
 export function useAddressInput(initial = '') {
@@ -49,7 +51,7 @@ export function AddressInput({
   onGo,
   inputRef,
   disabled = false,
-  children,
+  button,
 }: {
   field: AddressInputHook;
   /** “Its address on your home network” when left out. */
@@ -61,20 +63,31 @@ export function AddressInput({
   onGo: () => void;
   inputRef?: Ref<RNTextInput>;
   disabled?: boolean;
-  /** Its button, beside the field while there is room. */
-  children?: ReactNode;
+  /** Its button, beside the field while an address has room there, else under it. */
+  button?: { label: string; draw: ReactNode };
 }) {
   const theme = useTheme();
   const { rawLocale } = useI18n();
   const name = label ?? connectorPageWords(rawLocale).address.labelPlain;
   const metrics = textMetrics({ size: 16, family: 'sans', lineHeight: 1.3 });
   const wrong = field.problem ?? error;
+  const room = useTextRoom();
+  // The longest address, in the field's own sides (26), next to its button.
+  const beside =
+    !!button &&
+    room.beside({
+      inset: IN_CARD + 26,
+      lead: 0,
+      end: room.button(button.label, 15, 38),
+      gap: 8,
+      words: [{ text: '192.168.100.200', size: 16 }],
+    });
   return (
     <View style={{ gap: 6 }}>
       <Text size={14} weight={600} lh={1.35}>
         {name}
       </Text>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+      <View style={{ flexDirection: beside ? 'row' : 'column', gap: 8 }}>
         <TextInput
           ref={inputRef}
           value={field.text}
@@ -99,10 +112,7 @@ export function AddressInput({
           selectionColor={theme.colors.brand}
           cursorColor={theme.colors.ink}
           style={{
-            flexGrow: 1,
-            flexShrink: 1,
-            flexBasis: 150,
-            minWidth: 0,
+            ...(beside && { flex: 1, minWidth: 0 }),
             minHeight: 46,
             paddingVertical: 10,
             paddingHorizontal: 12,
@@ -116,7 +126,7 @@ export function AddressInput({
             includeFontPadding: false,
           }}
         />
-        {children}
+        {button?.draw ?? null}
       </View>
       {wrong ? (
         <Text size={13.5} lh={1.4} color={theme.colors.bad} accessibilityLiveRegion="polite">

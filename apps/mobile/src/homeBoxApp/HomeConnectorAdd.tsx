@@ -20,9 +20,10 @@ import { useTheme } from '../theme/theme';
 import { Check, ChevronRight, Radar } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Touchable } from '../ui/Touchable';
+import { useTextRoom } from '../ui/textRoom';
 import type { AddTogether } from './addTogether';
 import type { DirectoryControls } from './connectorControls';
-import { LogoTile, QuietButton, QuietFold } from './connectorLook';
+import { EndRow, LogoTile, ON_PAGE, QuietButton, QuietFold, ROW_ON_PAGE } from './connectorLook';
 import { Pill } from './HomeChoices';
 import { PendingCards } from './HomeConnectorPending';
 import { MoreRows } from './HomeConnectorRows';
@@ -192,6 +193,7 @@ function FoundCard({
   together: AddTogether;
 }) {
   const theme = useTheme();
+  const room = useTextRoom();
   const { d, choose, show, available } = controls;
   const family = d.families.find((f) => f.id === card.family);
   const action = card.action && available(card.action) ? card.action : null;
@@ -205,7 +207,7 @@ function FoundCard({
         : null;
   const first = card.items[0]?.item;
   const words = (
-    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+    <View style={{ gap: 2 }}>
       <Text size={16} weight={600} lh={1.3}>
         {card.name}
       </Text>
@@ -219,57 +221,53 @@ function FoundCard({
       ) : null}
     </View>
   );
+  const logo = <LogoTile logo={card.logo} size={44} />;
   return (
     <HomeCard>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, padding: 12 }}>
-        {family ? (
-          <Touchable
-            accessibilityRole="button"
-            accessibilityLabel={[card.name, card.text].join(', ')}
-            accessibilityHint={card.note ?? undefined}
-            feedback="fade"
-            ringRadius={12}
-            onPress={() => show(family)}
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 12,
-              flexGrow: 1,
-              flexShrink: 1,
-              flexBasis: 170,
-              minHeight: 44,
-            }}
-          >
-            <LogoTile logo={card.logo} size={44} />
-            {words}
-          </Touchable>
-        ) : (
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 12,
-              flexGrow: 1,
-              flexShrink: 1,
-              flexBasis: 170,
-            }}
-          >
-            <LogoTile logo={card.logo} size={44} />
-            {words}
-          </View>
-        )}
-        {run ? (
-          <Button
-            variant="secondary"
-            label={card.button}
-            disabled={all && !!together.batch?.busy}
-            accessibilityLabel={[card.button, card.name, card.count === 1 ? first?.address : card.text]
-              .filter(Boolean)
-              .join(', ')}
-            onPress={run}
-            style={{ paddingHorizontal: 16 }}
-          />
-        ) : null}
+      <View style={{ padding: 12 }} testID={`connector-found-${card.key}`}>
+        <EndRow
+          inset={ROW_ON_PAGE}
+          lead={family ? null : logo}
+          leadWidth={family ? 0 : 44}
+          words={[
+            { text: card.name, size: 16 },
+            { text: card.text, size: 14 },
+            { text: card.note, size: 14 },
+          ]}
+          // Where the words open the page, the logo is part of what is pressed.
+          endWidth={room.button(card.button) + (family ? 44 + 12 : 0)}
+          end={
+            run ? (
+              <Button
+                variant="secondary"
+                label={card.button}
+                disabled={all && !!together.batch?.busy}
+                accessibilityLabel={[card.button, card.name, card.count === 1 ? first?.address : card.text]
+                  .filter(Boolean)
+                  .join(', ')}
+                onPress={run}
+                style={{ paddingHorizontal: 16 }}
+              />
+            ) : null
+          }
+        >
+          {family ? (
+            <Touchable
+              accessibilityRole="button"
+              accessibilityLabel={[card.name, card.text].join(', ')}
+              accessibilityHint={card.note ?? undefined}
+              feedback="fade"
+              ringRadius={12}
+              onPress={() => show(family)}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 }}
+            >
+              {logo}
+              <View style={{ flex: 1, minWidth: 0 }}>{words}</View>
+            </Touchable>
+          ) : (
+            words
+          )}
+        </EndRow>
       </View>
     </HomeCard>
   );
@@ -289,16 +287,39 @@ function Fold({ fold, open, controls }: { fold: AddFold; open: boolean; controls
 /** Something no connector reads: its name, and the way to teach Home where there is one. */
 function Other({ found, controls }: { found: ConnectorDirectoryFound; controls: DirectoryControls }) {
   const theme = useTheme();
+  const room = useTextRoom();
   const { item, action, note } = found;
   const usable = action && controls.available(action) ? action : null;
+  const detail = [item.model !== item.name ? item.model : null, item.address].filter(Boolean).join(' · ');
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
-      <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 150, minWidth: 0, gap: 1 }}>
+    <EndRow
+      // The card's fold keeps 14 free at each side.
+      inset={ON_PAGE + 2 + 28}
+      gap={10}
+      words={[
+        { text: item.name, size: 15 },
+        { text: detail, size: 13.5 },
+        { text: usable && note, size: 13.5 },
+      ]}
+      endWidth={usable ? room.button(usable.label, 15, 30) : 0}
+      end={
+        usable ? (
+          <Button
+            variant="secondary"
+            label={usable.label}
+            accessibilityLabel={[usable.label, item.name, item.address].join(', ')}
+            onPress={() => controls.choose(usable)}
+            style={{ paddingHorizontal: 14 }}
+          />
+        ) : null
+      }
+    >
+      <View style={{ gap: 1 }}>
         <Text size={15} weight={500} lh={1.35}>
           {item.name}
         </Text>
         <Text size={13.5} lh={1.4} color={theme.colors.mut}>
-          {[item.model !== item.name ? item.model : null, item.address].filter(Boolean).join(' · ')}
+          {detail}
         </Text>
         {usable && note ? (
           <Text size={13.5} lh={1.4} color={theme.colors.ink2}>
@@ -306,16 +327,7 @@ function Other({ found, controls }: { found: ConnectorDirectoryFound; controls: 
           </Text>
         ) : null}
       </View>
-      {usable ? (
-        <Button
-          variant="secondary"
-          label={usable.label}
-          accessibilityLabel={[usable.label, item.name, item.address].join(', ')}
-          onPress={() => controls.choose(usable)}
-          style={{ paddingHorizontal: 14 }}
-        />
-      ) : null}
-    </View>
+    </EndRow>
   );
 }
 

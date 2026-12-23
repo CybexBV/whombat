@@ -9,6 +9,7 @@
 import {
   type ConnectorPage,
   connectorHelpWords,
+  connectorPageWords,
   connectorQuestions,
   type StoryQuestion,
   storyStepAt,
@@ -36,9 +37,22 @@ import { StepBar } from './connectorLook';
 import type { useHomeAsk } from './HomeQuestion';
 import type { HomeBoxHere } from './here';
 
+/** `mine`: the person is asked whether what answered is theirs, so that is the question they have. */
+type About = 'mine' | undefined;
+function questionsAt(
+  page: ConnectorPage,
+  step: HomeConnectorStep,
+  about: About,
+  locale: string | null | undefined,
+) {
+  if (about !== 'mine') return connectorQuestions(page, step, locale);
+  const { mine } = connectorPageWords(locale).common;
+  return [{ key: '~mine', ...mine, link: null, copy: null, toAddress: false }] satisfies StoryQuestion[];
+}
+
 export interface Stage {
   /** The step on screen, and Home's fixed word for why the last try failed. */
-  at(step: HomeConnectorStep, problem: string | null): void;
+  at(step: HomeConnectorStep, problem: string | null, about: About): void;
   /** Opens the help, with the answer to one of Home's own questions when it names one. */
   help(question?: string): void;
   /** Where the device is, once somebody said so: a link to its own page needs it. */
@@ -78,15 +92,15 @@ export function ConnectorStage({
   children: ReactNode;
 }) {
   const { rawLocale } = useI18n();
-  const [{ step, problem }, setAt] = useState<{ step: HomeConnectorStep; problem: string | null }>({
-    step: 'page',
-    problem: null,
-  });
+  const [{ step, problem, about }, setAt] = useState<{
+    step: HomeConnectorStep;
+    problem: string | null;
+    about: About;
+  }>({ step: 'page', problem: null, about: undefined });
   const address = useRef<string | null>(null);
   const typed = useRef('');
   const toAddress = useRef<(() => void) | null>(null);
-  const { story } = page;
-  const questions = connectorQuestions(page, step, rawLocale);
+  const questions = questionsAt(page, step, about, rawLocale);
   const help = useConnectorHelp<StoryQuestion>({
     connection: here.connection,
     homeName: here.name,
@@ -106,8 +120,12 @@ export function ConnectorStage({
   now.current = { help, toTop };
   const stage = useMemo(
     (): Stage => ({
-      at: (step, problem) =>
-        setAt((was) => (was.step === step && was.problem === problem ? was : { step, problem })),
+      at: (step, problem, about) =>
+        setAt((was) =>
+          was.step === step && was.problem === problem && was.about === about
+            ? was
+            : { step, problem, about },
+        ),
       help: (question) => {
         const { help } = now.current;
         const own = help.answers.find((one) => one.q === question);
@@ -175,6 +193,7 @@ export function StepCard({
   title,
   step,
   problem = null,
+  about,
   steps = true,
   busy = false,
   enter = false,
@@ -184,6 +203,7 @@ export function StepCard({
   title: string;
   step: HomeConnectorStep;
   problem?: string | null;
+  about?: About;
   /** The bar with the connector's steps. Not where something is changed or repaired. */
   steps?: boolean;
   busy?: boolean;
@@ -192,11 +212,12 @@ export function StepCard({
   testID?: string;
 }) {
   const theme = useTheme();
+  const { rawLocale } = useI18n();
   const stage = useStage();
   const head = useRef<View>(null);
   const key = `${step}|${title}`;
   const before = useRef(enter ? null : key);
-  useEffect(() => stage?.at(step, problem), [stage, step, problem]);
+  useEffect(() => stage?.at(step, problem, about), [stage, step, problem, about]);
   useEffect(() => {
     if (before.current === key) return;
     before.current = key;
@@ -228,7 +249,9 @@ export function StepCard({
           </View>
           {story ? <StepBar steps={story.steps} at={storyStepAt(story, step)} /> : null}
           {children}
-          {stage && page ? <Questions stage={stage} page={page} step={step} /> : null}
+          {stage && page ? (
+            <Questions stage={stage} questions={questionsAt(page, step, about, rawLocale)} />
+          ) : null}
         </View>
       </HomeCard>
     </View>
@@ -238,11 +261,10 @@ export function StepCard({
 const SHOWN = 2;
 
 /** Home's own questions for this step. Two in sight, the rest in the sheet. */
-function Questions({ stage, page, step }: { stage: Stage; page: ConnectorPage; step: HomeConnectorStep }) {
+function Questions({ stage, questions }: { stage: Stage; questions: readonly StoryQuestion[] }) {
   const theme = useTheme();
   const { rawLocale } = useI18n();
   const { t } = useMobileT();
-  const questions = connectorQuestions(page, step, rawLocale);
   if (!questions.length) return null;
   const all = questions.length <= SHOWN + 1;
   return (
