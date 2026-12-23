@@ -9,6 +9,7 @@ import {
   defaultBrandForMaker,
   type FloorSummary,
   type GuideTarget,
+  HOME_BRING_MINOR,
   type HomeCallName,
   type HomeError,
   type HomePlace,
@@ -17,6 +18,8 @@ import {
 } from '@whombat/home-api/v2';
 import { DISCOVERED_2_9 } from '@whombat/home-api/v2/examples';
 import type { FakeHomeState } from '../homeBox/fakeHome';
+import { connectorFit } from './connectorFit';
+import answers from './fixtures/homeApi261.json';
 
 type CallResult = { ok: true; output: unknown } | { ok: false; error: HomeError };
 
@@ -51,6 +54,11 @@ export function createFakeHomeDiscovery(options: {
   addDevice?: (row: DeviceRow, address: string) => DeviceRow;
   removeDevice?: (id: string) => void;
   onNameChange?: (name: string) => void;
+  /**
+   * Everything a full home has on its network, as a real box hears it: a receiver, ESPHome devices, UniFi and SolarEdge
+   * equipment that may have what a connector reads, and things Home could learn or can't read yet.
+   */
+  busy?: boolean;
 }): FakeHomeDiscovery {
   let place: HomePlace = {
     name: options.initialName,
@@ -271,12 +279,23 @@ export function createFakeHomeDiscovery(options: {
     },
   ];
 
+  // A gateway of its own is in the list above. The rest is what a real box answered, with invented names.
+  if (options.busy) {
+    const here = new Set(seedDiscovered.map((d) => d.maker));
+    const more = answers.discovery.items as unknown as DiscoveredDevice[];
+    seedDiscovered.push(...more.filter((d) => !d.maker || !here.has(d.maker)));
+  }
+
+  /** As a 2.62 box says it itself; for an older app the contract leaves these out again. */
+  const said = (item: DiscoveredDevice) => connectorFit(item, { major: 2, minor: HOME_BRING_MINOR - 1 });
+  const heard = { shellyPushUrl: 'ws://10.100.20.5:4785/shelly/ws', networks: ['10.100.20.0/24'] };
   const listItems = (includeIgnored: boolean): DiscoveredDevice[] =>
     seedDiscovered
       .filter((d) => includeIgnored || !ignored.has(d.id))
       .map((d) => ({
         ...d,
         ...(d.maker && { support: 'built_in' as const }),
+        ...said(d),
         state: ignored.has(d.id)
           ? 'ignored'
           : addedMap.has(d.id) || options.configured?.(d)
@@ -403,7 +422,7 @@ export function createFakeHomeDiscovery(options: {
             output: {
               scanning: false,
               lastScanAt,
-              shellyPushUrl: 'ws://10.100.20.5:4785/shelly/ws',
+              ...heard,
               items: listItems(Boolean(input.includeIgnored)),
             },
           };
@@ -414,7 +433,7 @@ export function createFakeHomeDiscovery(options: {
             output: {
               scanning: false,
               lastScanAt,
-              shellyPushUrl: 'ws://10.100.20.5:4785/shelly/ws',
+              ...heard,
               items: listItems(false),
             },
           };

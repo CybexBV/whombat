@@ -24,6 +24,7 @@ import {
 import { buildDeviceRow, type FakeDeviceSpec, type FakeHomeState } from '../homeBox/fakeHome';
 import { boxId, randomBase32 } from './fakeBoxIds';
 import type { ConnectorActor } from './fakeConnectorBox';
+import { boxFamily } from './fakeConnectorFamilies';
 
 export interface FakeAddressOptions {
   /** How long a look takes; at once when left out. */
@@ -125,74 +126,28 @@ const THINGS: Thing[] = [
   thing(BLINDS, A.blindsOtherKey, 32_100, null, ['Gateway', 'DEMO-GATEWAY-2'], 'blind', []),
 ];
 
-type Requires = ConnectorFamily['requires'][number];
 interface Known {
   id: string;
   title: string;
   brand: string;
-  protocols: string[];
-  requires: Requires[];
+  /** The box's own facts, the numbers to try among them. */
+  facts: ConnectorFamily;
   port: ConnectorByAddress['port'];
   unit: ConnectorByAddress['unit'];
-  reads: string[];
   actions: [key: string, value: string | null, en: string, nl: string][];
 }
+function known(id: string, actions: Known['actions']): Known {
+  const facts = boxFamily(id);
+  if (!facts.byAddress) throw new Error(`${id} isn't added by its address`);
+  const { title, brand, byAddress } = facts;
+  return { id, title, brand, facts, port: byAddress.port, unit: byAddress.unit, actions };
+}
 const FAMILIES: Known[] = [
-  {
-    id: PUMP,
-    title: 'NIBE S-series',
-    brand: 'nibe',
-    protocols: ['Modbus TCP'],
-    requires: ['modbus_tcp'],
-    port: { tries: [502], fixed: false },
-    unit: { tries: [1] },
-    reads: ['temperature', 'state'],
-    actions: [['hot_water_boost', null, 'More hot water', 'Meer warm water']],
-  },
-  {
-    id: PUMP_40,
-    title: 'NIBE with MODBUS 40',
-    brand: 'nibe',
-    protocols: ['Modbus TCP'],
-    requires: ['modbus_tcp', 'network_gateway'],
-    port: { tries: [502], fixed: false },
-    unit: { tries: [1] },
-    reads: ['temperature', 'state'],
-    actions: [['hot_water_boost', null, 'More hot water', 'Meer warm water']],
-  },
-  {
-    id: SOLAR,
-    title: 'SolarEdge inverter',
-    brand: 'solaredge',
-    protocols: ['Modbus TCP'],
-    requires: ['modbus_tcp'],
-    port: { tries: [1502, 502], fixed: false },
-    unit: { tries: [1] },
-    reads: ['power', 'energy'],
-    actions: [['production_limit', null, 'Production limit', 'Grens voor opwek']],
-  },
-  {
-    id: FAN,
-    title: 'Orcon ventilation',
-    brand: 'orcon',
-    protocols: ['Modbus TCP'],
-    requires: ['modbus_tcp', 'network_gateway'],
-    port: { tries: [502], fixed: false },
-    unit: { tries: [2, 3] },
-    reads: ['temperature', 'state'],
-    actions: [['ventilation_level', 'level', 'Ventilation level', 'Ventilatiestand']],
-  },
-  {
-    id: BLINDS,
-    title: 'Motion Blinds',
-    brand: 'motion-blinds',
-    protocols: ['UDP'],
-    requires: ['network_gateway'],
-    port: { tries: [32_100], fixed: true },
-    unit: null,
-    reads: ['position'],
-    actions: [['position', 'position', 'Position', 'Stand']],
-  },
+  known(PUMP, [['hot_water_boost', null, 'More hot water', 'Meer warm water']]),
+  known(PUMP_40, [['hot_water_boost', null, 'More hot water', 'Meer warm water']]),
+  known(SOLAR, [['production_limit', null, 'Production limit', 'Grens voor opwek']]),
+  known(FAN, [['ventilation_level', 'level', 'Ventilation level', 'Ventilatiestand']]),
+  known(BLINDS, [['position', 'position', 'Position', 'Stand']]),
 ];
 const VERSION = '1.0.0';
 const refOf = ({ id, title }: Known) => ({ id, version: VERSION, title });
@@ -243,7 +198,7 @@ export function createFakeConnectorAddress(
   const now = () => home.now().getTime();
   const nl = (actor: ConnectorActor) => actor.lang === 'nl';
   const changed = () => emit({ kind: 'changed', what: ['connectors', 'devices', 'discovery'] });
-  const known = (id: string) => FAMILIES.find((f) => f.id === id);
+  const familyOf = (id: string) => FAMILIES.find((f) => f.id === id);
   const deviceOf = (id: string) => home.devices.find((d) => d.id === id);
   const stateOf = (f: Known): ConnectorByAddress['state'] =>
     installed.has(f.id) ? 'here' : (config.states?.[f.id] ?? (link() ? 'download' : 'needs_link'));
@@ -251,27 +206,11 @@ export function createFakeConnectorAddress(
   const families = (): ConnectorFamily[] =>
     !options.offered
       ? []
-      : FAMILIES.map((f) => {
-          const here = installed.has(f.id);
-          return {
-            id: f.id,
-            maker: 'connector',
-            title: f.title,
-            brand: f.brand,
-            origin: 'catalog',
-            installed: here,
-            local: true,
-            protocols: f.protocols,
-            aliases: [],
-            models: [],
-            reads: here ? f.reads : null,
-            controls: here ? f.actions.map(([key]) => key) : null,
-            setup: ['connectors.address'],
-            requires: here ? f.requires : ['own_link', ...f.requires],
-            limits: here ? ['action_permissions'] : ['details_after_install', 'action_permissions'],
-            byAddress: { state: stateOf(f), port: f.port, unit: f.unit },
-          };
-        });
+      : FAMILIES.map((f) => ({
+          ...f.facts,
+          installed: installed.has(f.id),
+          byAddress: { state: stateOf(f), port: f.port, unit: f.unit },
+        }));
 
   function used(thing: Thing, except: string | null) {
     for (const [id, at] of places) {
@@ -305,7 +244,7 @@ export function createFakeConnectorAddress(
   async function look(input: Extract<ConnectorsAddressInput, { action: 'look' }>, actor: ConnectorActor) {
     const moving = 'device' in input.for ? input.for.device : null;
     const saved = moving === null ? null : places.get(moving);
-    const family = known('family' in input.for ? input.for.family : (saved?.family ?? ''));
+    const family = familyOf('family' in input.for ? input.for.family : (saved?.family ?? ''));
     if (moving !== null && !deviceOf(moving)) return no({ code: 'not_found', what: 'device' });
     if (!family) return failed('not_offered');
     const state = stateOf(family);
@@ -388,7 +327,7 @@ export function createFakeConnectorAddress(
       changed();
       return ok({ status: 'moved', device: decorate(buildDeviceRow(home, moved)) });
     }
-    const family = known(thing.family) as Known;
+    const family = familyOf(thing.family) as Known;
     const place = { name: input.name ?? family.title, room: input.room ?? null };
     const setup = boxId('cs');
     if (thing.family !== BLINDS)
@@ -426,7 +365,7 @@ export function createFakeConnectorAddress(
     const asked = pending;
     if (!asked || asked.setup !== setup || asked.session !== actor.session) return null;
     pending = null;
-    const connector = refOf(known(asked.thing.family) as Known);
+    const connector = refOf(familyOf(asked.thing.family) as Known);
     const right = /^[0-9A-Za-z-]{16}$/.test(answers?.app_key ?? '');
     if (!right || asked.thing.address === FAKE_ADDRESSES.blindsOtherKey)
       return ok({ state: 'failed', setup, connector, problem: 'wrong_answer' });
@@ -441,7 +380,7 @@ export function createFakeConnectorAddress(
   }
 
   function add(thing: Thing, { name, room }: { name: string; room: string | null }, actor: ConnectorActor) {
-    const family = known(thing.family) as Known;
+    const family = familyOf(thing.family) as Known;
     const since = home.now().toISOString();
     const row = installed.get(family.id);
     if (row) row.devices++;
@@ -514,7 +453,7 @@ export function createFakeConnectorAddress(
 
   function decorate(row: DeviceRow): DeviceRow {
     const at = places.get(row.id);
-    const family = at && known(at.family);
+    const family = at && familyOf(at.family);
     return family ? { ...row, brand: family.brand, connector: refOf(family) } : row;
   }
 
@@ -536,7 +475,7 @@ export function createFakeConnectorAddress(
           devices: 1,
           deviceIds: [id],
           // With more than one port to try, Home finds it by itself each time.
-          port: (known(at.family)?.port.tries.length ?? 0) > 1 ? null : at.port,
+          port: (familyOf(at.family)?.port.tries.length ?? 0) > 1 ? null : at.port,
           unit: at.unit,
         },
       ];

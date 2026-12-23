@@ -35,6 +35,8 @@ import { createFakeHomeDiscovery } from './fakeDiscovery';
 import { createFakeKnxDevices } from './fakeKnxDevices';
 
 export interface FakeConnectorOptions {
+  /** A full home's network: also things that may have what a connector reads, and what Home could learn. */
+  busyNetwork?: boolean;
   /** false for an earlier 2.47 box. Supply only the features this box advertises. */
   setup?: ConnectorsList['setup'] | false;
   hueOffline?(address: string): boolean;
@@ -161,6 +163,7 @@ export function createFakeConnectorBox(home: FakeHomeBox, options: Options) {
     initialName: options.initialName,
     onNameChange: options.onNameChange,
     hueOffline: config.hueOffline,
+    busy: config.busyNetwork,
     configure(maker, address) {
       const current = settings();
       if (maker === 'knx') saveSources({ ...current, knx: { on: true, interface: address } });

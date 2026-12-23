@@ -100,7 +100,9 @@ describe('where adding by address is offered', () => {
     const { families } = await view(home());
     for (const id of ALL) {
       const family = families.find((f) => f.id === id);
-      expect(family).toMatchObject({ installed: false, note: null, reads: null });
+      expect(family).toMatchObject({ installed: false, note: null });
+      // The signed download's own description comes with the list, so the page can say what it will read.
+      expect(family?.reads?.length).toBeGreaterThan(0);
       expect(family?.actions).toMatchObject([{ kind: 'address', label: 'Add by address' }]);
     }
   });
