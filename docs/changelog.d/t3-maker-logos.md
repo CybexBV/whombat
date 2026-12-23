@@ -1,1 +1,0 @@
-- [Whombat and Home] KNX, SolarEdge, Denon, Marantz, HEOS and Motion Blinds show their own logos in Home, not a plain icon.
