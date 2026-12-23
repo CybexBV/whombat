@@ -144,7 +144,10 @@ function chips(family: ConnectorDirectoryFamily, w: ConnectorPageWords): Connect
     ...(facts.controls ? [plain(facts.controls.length ? 'both' : 'reads')] : []),
     ...(family.origin === 'catalog' && !family.installed ? [plain('download')] : []),
     ...(family.origin === 'this_home' ? [plain('built')] : []),
-    ...(facts.tried === 'simulated' ? [{ key: 'untried', label: w.chip.untried, tone: 'new' } as const] : []),
+    // Not where one is connected: this home just tried it.
+    ...(facts.tried === 'simulated' && !family.connections.length
+      ? [{ key: 'untried', label: w.chip.untried, tone: 'new' } as const]
+      : []),
   ];
 }
 

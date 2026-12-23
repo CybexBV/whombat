@@ -175,6 +175,10 @@ describe('a connector’s page', () => {
     const chips = (minor: number, families: readonly ConnectorFamily[], id: string) =>
       page(id, { minor, families }).chips.map((c) => c.key);
     expect(chips(62, BOX_FAMILIES, 'c-unifi-protect')).toEqual(['home', 'reads', 'untried']);
+    // Connected here: this home has tried it.
+    const connections = [saved('c-unifi-protect', '10.100.20.10')];
+    const connected = page('c-unifi-protect', { minor: 62, families: BOX_FAMILIES, connections });
+    expect(connected.chips.map((c) => c.key)).toEqual(['home', 'reads']);
     expect(chips(62, BOX_FAMILIES, 'c-knx')).toEqual(['home', 'both']);
     expect(chips(62, BOX_FAMILIES, 'c-solaredge')).toEqual(['home', 'both', 'download', 'untried']);
     expect(chips(61, older.families as unknown as ConnectorFamily[], 'c-unifi-protect')).toEqual([
