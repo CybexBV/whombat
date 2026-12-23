@@ -316,7 +316,8 @@ export function createChatChannelFixtures(
       authorId: bot,
       createdAt: at(-6, '10:06'),
       threadRootId: DISK_THREAD as Message['id'],
-      // A long reply, as agents still write them: the apps fold it to its first paragraph (reply-fold.md).
+      // A long answer to the person's question: it shows whole (reply-fold.md).
+      detail: true,
       text: [
         'web-03 uses 410 GB, most of it old logs. The rest are under 60 GB each.',
         '',

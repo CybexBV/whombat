@@ -40,9 +40,21 @@ describe('leadOf', () => {
     expect(foldLead(text)).toBe(first);
   });
 
+  it('takes along what a first paragraph ending with a colon introduces', () => {
+    const list = `- ${sentence(1)}\n- ${sentence(2)}\n- ${sentence(3)}`;
+    const text = `There are three:\n\n${list}\n\n${sentences(4, 10)}`;
+    expect(foldLead(text)).toBe(`There are three:\n\n${list}`);
+    expect(leadOf(`**There are three:**\n${list}\n\n${sentence(4)}`)).toBe(`**There are three:**\n${list}`);
+    // Little is left after the list: it shows whole.
+    expect(
+      foldLead(`There are three:\n\n- ${sentences(1, 5)}\n- ${sentences(6, 5)}\n\nMore tomorrow.`),
+    ).toBeNull();
+    expect(leadOf(`What changed:\n\n## Chat\n${sentence(1)}`)).toBe('What changed:');
+  });
+
   it('stops at a list or table right under the first line', () => {
-    const list = `Here is what changed:\n- ${sentences(1, 4)}\n- ${sentences(5, 4)}\n- ${sentences(9, 4)}`;
-    expect(leadOf(list)).toBe('Here is what changed:');
+    const list = `Three things changed.\n- ${sentences(1, 4)}\n- ${sentences(5, 4)}\n- ${sentences(9, 4)}`;
+    expect(leadOf(list)).toBe('Three things changed.');
     const table =
       'Release 0.330 is in Beta.\n| What | Where |\n| --- | --- |\n| Chat | web |\n| Inbox | phone |';
     expect(leadOf(table)).toBe('Release 0.330 is in Beta.');

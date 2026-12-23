@@ -32,8 +32,8 @@ function leadFor(text: string): string | null {
 
 /**
  * The lead a message's shown text folds to for this viewer, or null when it shows whole: only an agent's message that
- * isn't the viewer's own, an answer to “More detail”, one with quick replies or one that asks (`mayFoldMessage`), only when the text is
- * long (`foldLead`), and never when its words end with a question: what it asks shows.
+ * isn't the viewer's own, an answer to something a person asked, one with quick replies or one that asks
+ * (`mayFoldMessage`), only when the text is long (`foldLead`), and never when its words end with a question: what it asks shows.
  * `text` is what the row shows of the message (its words beside a card may be fewer than `message.text`).
  */
 export function replyFoldLead(

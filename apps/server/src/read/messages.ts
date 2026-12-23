@@ -5,13 +5,15 @@ import {
   type Attachment,
   CARD_KINDS,
   type ChatSubject,
+  type DispatchTrigger,
   type Message,
   type MessageCard,
   type Reaction,
   type StoredCard,
   type ThreadSettle,
 } from '@whombat/core';
-import { and, asc, eq, gt, inArray, type SQL, type SQLWrapper, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, or, type SQL, type SQLWrapper, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { automationPlanCards } from '../automations/plan-store';
 import { threadSettleOf } from '../chats/settle-rules';
 import { messageSubjectOf } from '../chats/view';
@@ -42,6 +44,12 @@ import { scheduleCardsFor } from '../schedules/store';
 import { featureRequestCards } from '../trackers/feature-views';
 import { groupRows } from './group';
 import { loadApprovals, loadPlans, loadRunsByIds } from './work';
+
+/** The message that started a turn, beside the messages being read. */
+const triggerMessages = alias(messages, 'trigger_messages');
+
+/** Turns a person started with a button instead of a message. */
+const PRESSED_TRIGGERS: DispatchTrigger[] = ['expand', 'approval_granted', 'approval_declined'];
 
 /** A message's row as the runtime reads it. */
 export type MessageRow = typeof messages.$inferSelect;
@@ -222,7 +230,7 @@ export async function loadMessages(
     thingWatchViews,
     reactionRows,
     attachmentRows,
-    detailRows,
+    answerRows,
   ] = await Promise.all([
     loadPlans(db, planIds),
     loadRunsByIds(db, runIds),
@@ -257,15 +265,23 @@ export async function loadMessages(
           .leftJoin(principals, eq(principals.id, attachments.uploadedById))
           .where(inArray(attachments.id, attachmentIds))
       : Promise.resolve([] as { attachment: typeof attachments.$inferSelect; uploaderKind: string | null }[]),
-    // The turns that answered “More detail”: what they posted shows whole in the apps, never folded (reply-fold.md).
+    // The turns a person waited for: their message started it, or they pressed “More detail” or decided an ask. What
+    // these posted shows whole in the apps, never folded (reply-fold.md).
     dispatchIds.length
       ? db
           .select({ id: dispatches.id })
           .from(dispatches)
-          .where(and(inArray(dispatches.id, dispatchIds), eq(dispatches.trigger, 'expand')))
+          .leftJoin(triggerMessages, eq(triggerMessages.id, dispatches.messageId))
+          .leftJoin(principals, eq(principals.id, triggerMessages.authorId))
+          .where(
+            and(
+              inArray(dispatches.id, dispatchIds),
+              or(inArray(dispatches.trigger, PRESSED_TRIGGERS), eq(principals.kind, 'person')),
+            ),
+          )
       : Promise.resolve([] as { id: string }[]),
   ]);
-  const detailTurns = new Set(detailRows.map((r) => r.id));
+  const answerTurns = new Set(answerRows.map((r) => r.id));
 
   const resolveCard = (card: StoredCard | null): MessageCard | null => {
     // A kind this release doesn't make any more (the morning and evening brief's) leaves the message's own text.
@@ -381,8 +397,8 @@ export async function loadMessages(
     ...settledField(row),
     // The result of a job handed to T3 Code: the apps lay its text out as T3 Code's report; absent otherwise.
     ...(row.jobResult && !row.deletedAt ? { jobResult: row.jobResult } : {}),
-    // An answer to “More detail”; absent otherwise.
-    ...(row.dispatchId && detailTurns.has(row.dispatchId) ? { detail: true } : {}),
+    // An answer to the person (what they asked, or “More detail”); absent otherwise.
+    ...(row.dispatchId && answerTurns.has(row.dispatchId) ? { detail: true } : {}),
     // It asks the person something: the apps never fold it, so the question shows. Absent otherwise.
     ...(row.asks && !row.outsidersRun && !row.provenance && !row.deletedAt ? { asks: true } : {}),
   }));
