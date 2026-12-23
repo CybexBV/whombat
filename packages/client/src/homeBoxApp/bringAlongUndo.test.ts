@@ -167,3 +167,27 @@ describe('a GX or a charger', () => {
     expect(single.map((s) => s.address)).toEqual(['10.100.20.200']);
   });
 });
+
+describe('what was handled before', () => {
+  const full = () => ['con_victron', ...Array.from({ length: 63 }, (_, i) => `con_old_${i}`)];
+
+  it('is kept when one more than fits comes, but for what the Whombat no longer has', async () => {
+    const old = { ...HAS.charger, candidate: { ...HAS.charger.candidate, connection: 'con_old_0' } };
+    const w = bringWorld({ has: [HAS.victron, HAS.protect, old] });
+    await w.choose({ on: true, handled: full() });
+    await w.run.remember(w.whombat, { handled: ['con_unifi-protect'] });
+    const after = (await w.remembered())?.handled;
+    expect(after).toHaveLength(64);
+    // The oldest two are still there on the Whombat, so the next oldest goes, and only that one.
+    expect(after).toEqual(expect.arrayContaining(['con_victron', 'con_old_0', 'con_unifi-protect']));
+    expect(after).not.toContain('con_old_1');
+  });
+
+  it('loses no more than the oldest when the Whombat can’t say what it has', async () => {
+    const w = bringWorld({ has: [HAS.protect] });
+    await w.choose({ on: true, handled: full() });
+    w.lose({ side: 'whombat', call: 'bring.candidates', how: 'drop' });
+    await w.run.remember(w.whombat, { handled: ['con_unifi-protect'] });
+    expect((await w.remembered())?.handled).toEqual([...full().slice(1), 'con_unifi-protect']);
+  });
+});

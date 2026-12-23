@@ -106,8 +106,13 @@ describe('what can come', () => {
 
   it('keeps the newest when the box has no room for more, and drops what is gone first', () => {
     const had = Array.from({ length: 64 }, (_, i) => `con_${i}`);
-    const now = withHandled(had, ['con_new'], ['con_0', 'con_1']);
-    expect(now).toEqual(['con_0', 'con_1', 'con_new']);
+    // One more than fits: the oldest the Whombat no longer has goes, and the rest stays.
+    expect(withHandled(had, ['con_new'], ['con_0', 'con_1'])).toEqual([
+      'con_0',
+      'con_1',
+      ...had.slice(3),
+      'con_new',
+    ]);
     expect(withHandled(had, ['con_new'], had)).toHaveLength(64);
     expect(withHandled(had, ['con_new'], had).at(-1)).toBe('con_new');
   });

@@ -338,17 +338,26 @@ export function bringMemoryOf({ choice }: Pick<AssistantChoiceOutput, 'choice'>)
 export const isBringChosen = (memory: BringMemory, w: BringPin) =>
   memory.chosen?.appliance === w.appliance && memory.chosen.account === w.account;
 
-/** `had` with more handled. Past what the box keeps, those the Whombat no longer has go first, then the oldest. */
+/** Whether the box can remember all of these. */
+export const bringHandledFit = (had: readonly string[], more: readonly string[]) =>
+  new Set([...had, ...more]).size <= ASSISTANT_BRING_MAX;
+
+/**
+ * `had` with more handled. When that is more than the box keeps, only as many go as have to, for one that is forgotten comes
+ * back by itself: first those the Whombat no longer has, then the oldest. `there`: everything it has now, as it said itself;
+ * null when it couldn't be asked.
+ */
 export function withHandled(
   had: readonly string[],
   more: readonly string[],
-  stillThere: readonly string[],
+  there: readonly string[] | null,
 ): string[] {
   const all = [...had.filter((c) => !more.includes(c)), ...new Set(more)];
-  if (all.length <= ASSISTANT_BRING_MAX) return all;
-  const there = new Set([...stillThere, ...more]);
-  const kept = all.filter((c) => there.has(c));
-  return (kept.length > 0 ? kept : all).slice(-ASSISTANT_BRING_MAX);
+  let over = all.length - ASSISTANT_BRING_MAX;
+  if (over <= 0) return all;
+  const has = new Set([...(there ?? all), ...more]);
+  const kept = all.filter((c) => has.has(c) || over-- <= 0);
+  return kept.slice(-ASSISTANT_BRING_MAX);
 }
 
 const CHOICE_TRIES = 5;
@@ -359,14 +368,14 @@ const CHOICE_TRIES = 5;
 export async function keepBring(
   app: BringAsks,
   who: BringPin,
-  change: (now: AssistantBring) => AssistantBring,
+  change: (now: AssistantBring) => AssistantBring | Promise<AssistantBring>,
 ): Promise<'kept' | 'same' | 'other'> {
   let held = await app.call('assistant.choice', { action: 'read' });
   for (let i = 0; i < CHOICE_TRIES; i++) {
     const { choice, revision } = held;
     if (choice.kind !== 'chosen' || !isBringChosen(bringMemoryOf(held), who)) return 'other';
     const now = choice.bring ?? { on: false, handled: [] };
-    const next = change(now);
+    const next = await change(now);
     const { pin, rights } = choice;
     const send: Chosen = { kind: 'chosen', pin, rights, bring: next };
     if (choice.bring && sameAssistantChoice(send, choice)) return i > 0 ? 'kept' : 'same';

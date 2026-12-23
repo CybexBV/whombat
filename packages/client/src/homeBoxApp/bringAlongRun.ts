@@ -71,6 +71,7 @@ import {
   type BringUndoState,
   type BringWhombat,
   bringByDefault,
+  bringHandledFit,
   bringMemoryOf,
   bringOffers,
   isBringChosen,
@@ -98,6 +99,9 @@ export interface BringStart {
   /** After the yes and before anything reaches Home, such as choosing this Whombat. False: nothing comes. */
   first?: () => Promise<boolean>;
 }
+
+/** Whose memory it is, and how to ask what it has now. */
+type BringKept = BringPin & Partial<Pick<BringWhombat, 'api'>>;
 
 export interface BringPasskeys {
   /** Null where this device can't use passkeys. */
@@ -223,7 +227,7 @@ export function createBringRun(options: BringRunOptions) {
   let owner: string | null = null;
   let pending: { start: BringStart; by: BringRow['by']; yes: Yes | null } | null = null;
   const undoing = new Map<string, Undoing>();
-  const pins = new Map<string, BringPin>();
+  const pins = new Map<string, BringKept>();
   const visited = new Set<string>();
 
   function put(patch: Partial<BringRunState>) {
@@ -387,9 +391,9 @@ export function createBringRun(options: BringRunOptions) {
       return false;
     }
     const keys = new Set(input.items.map((i) => i.key));
-    const { device, name, appliance, account } = input.whombat;
+    const { device, name, appliance, account, api } = input.whombat;
     pending = { start: input, by, yes: null };
-    for (const key of keys) pins.set(key, { appliance, account });
+    for (const key of keys) pins.set(key, { appliance, account, api });
     put({
       rows: [
         ...state.rows.filter((r) => !keys.has(r.item.key)),
@@ -486,14 +490,29 @@ export function createBringRun(options: BringRunOptions) {
       },
     };
   }
-  async function keep(whombat: BringPin, more: readonly string[], on?: boolean) {
+  /** The connections a Whombat has now, asked once a visit: it tries every one of them to answer. */
+  const had = new Map<string, readonly string[]>();
+  async function everything({ appliance, account, api }: BringKept): Promise<readonly string[] | null> {
+    const key = `${appliance}|${account}`;
+    const known = had.get(key);
+    if (known || !api) return known ?? null;
+    try {
+      const { candidates: all } = await api.call('bring.candidates', {});
+      const there = all.map((c) => c.connection);
+      had.set(key, there);
+      return there;
+    } catch {
+      return null;
+    }
+  }
+  async function keep(whombat: BringKept, more: readonly string[], on?: boolean) {
     const app = options.app();
     if (!app || options.person() !== owner) return;
-    const there = state.rows.map((r) => r.item.connection);
-    await keepBring(app, whombat, (was) => ({
-      on: on ?? was.on,
-      handled: withHandled(was.handled, more, there),
-    }));
+    await keepBring(app, whombat, async (was) => {
+      // Only a Whombat that says what it has now may tell which are no longer needed. It is asked when it matters.
+      const there = bringHandledFit(was.handled, more) ? null : await everything(whombat);
+      return { on: on ?? was.on, handled: withHandled(was.handled, more, there) };
+    });
     options.remembered?.();
     saved();
   }
@@ -1197,7 +1216,7 @@ export function createBringRun(options: BringRunOptions) {
     start: (input: BringStart) => start(input),
     later,
     /** “Not now”: what was offered was left behind, so it isn't offered again. Its connector's page still has it. */
-    async putOffersAway(whombat: BringPin): Promise<void> {
+    async putOffersAway(whombat: BringKept): Promise<void> {
       const { offer } = state;
       if (!offer) return;
       put({ offer: null });
@@ -1225,7 +1244,7 @@ export function createBringRun(options: BringRunOptions) {
       put({ rows, problem: null, ...(state.phase === 'done' && !rows.length && { phase: 'idle' }) });
     },
     /** Adds to what never comes or is offered by itself, or switches coming along on and off. */
-    async remember(whombat: BringPin, change: { handled?: readonly string[]; on?: boolean }) {
+    async remember(whombat: BringKept, change: { handled?: readonly string[]; on?: boolean }) {
       owner ??= options.person();
       await keep(whombat, change.handled ?? [], change.on);
     },
