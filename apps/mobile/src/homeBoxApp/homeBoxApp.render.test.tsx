@@ -9,6 +9,7 @@ import { homeBoxChannelChoice, homeBoxWords, homeSetupWords, homeSince } from '@
 import { FAKE_RECOVERY_CODE } from '@whombat/client/home-box/fake';
 import {
   connectorDirectoryWords,
+  connectorPageWords,
   fillWords,
   type HomeSwitchRow,
   homeAppApi,
@@ -580,6 +581,7 @@ describe('Whombat Home on the phone', () => {
     'opens a Connectors Settings link with the permissions of a %s',
     async (as) => {
       const words = connectorDirectoryWords('en');
+      const { add } = connectorPageWords('en');
       const page = await renderOnPhone(
         <HomeBoxHereProvider value={hereFor(as)}>
           <HomeBoxSettingsPage section="connectors" />
@@ -593,11 +595,11 @@ describe('Whombat Home on the phone', () => {
           expect(page.texts()).toContain('Shelly');
           await page
             .buttons()
-            .find((b) => b.label === words.inventory.addConnector)
+            .find((b) => b.label === add.title)
             ?.press();
-        } else expect(page.texts()).not.toContain(words.inventory.addConnector);
-        expect(page.texts()).toContain(as === 'member' ? words.access.forbidden : words.subtitle);
-        expect(page.all('TextInput').some((field) => field.props.accessibilityLabel === words.search)).toBe(
+        } else expect(page.texts()).not.toContain(add.title);
+        expect(page.texts()).toContain(as === 'member' ? words.access.forbidden : add.all);
+        expect(page.all('TextInput').some((field) => field.props.accessibilityLabel === add.search)).toBe(
           as !== 'member',
         );
       } finally {

@@ -42,6 +42,7 @@ import { WaitMark } from './controls';
 import { EverydayMatterGuide } from './Everyday';
 import { HomeBrandMark } from './HomeBrandMark';
 import { HomeCard, HomeSmallButton } from './parts';
+import { type Room, RoomChoice } from './RoomChoice';
 
 // The camera's scanner loads when someone taps Scan, so the sheet opens without the camera's module.
 const QrScanner = lazy(() => import('../../managed/QrScanner').then((m) => ({ default: m.QrScanner })));
@@ -50,8 +51,6 @@ export type AddFlow =
   | { kind: 'zigbee' }
   | { kind: 'hue'; address?: string; bridgeId?: string }
   | { kind: 'matter' };
-
-type Room = { id: string; name: string };
 
 /** The discovery sheet's “Add a device” card: Zigbee, Philips Hue and Matter, each opening its flow. */
 export function AddDeviceCard({
@@ -154,63 +153,6 @@ function useTick(on: boolean): number {
     return () => clearInterval(t);
   }, [on]);
   return now;
-}
-
-/** A row of rooms to choose from, each 44 tall: none, or one. */
-export function RoomChoice({
-  rooms,
-  room,
-  onRoom,
-  label,
-  none,
-  disabled = false,
-}: {
-  rooms: readonly Room[];
-  room: string;
-  onRoom: (room: string) => void;
-  label: string;
-  none: string;
-  disabled?: boolean;
-}) {
-  const theme = useTheme();
-  if (rooms.length === 0) return null;
-  return (
-    <View style={{ gap: 6 }}>
-      <Text size={13} weight={500} color={theme.colors.ink2}>
-        {label}
-      </Text>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-        {[{ id: '', name: none }, ...rooms].map((r) => {
-          const chosen = r.id === room;
-          return (
-            <Touchable
-              key={r.id}
-              disabled={disabled}
-              accessibilityLabel={r.name}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: chosen, disabled }}
-              feedback="wash"
-              ringRadius={10}
-              onPress={() => onRoom(r.id)}
-              style={{
-                minHeight: 44,
-                justifyContent: 'center',
-                paddingHorizontal: 12,
-                borderRadius: 10,
-                borderWidth: 1,
-                borderColor: chosen ? theme.colors.ink : theme.colors.line2,
-                backgroundColor: chosen ? theme.colors.sf2 : theme.colors.sf,
-              }}
-            >
-              <Text size={13.5} weight={chosen ? 600 : 400}>
-                {r.name}
-              </Text>
-            </Touchable>
-          );
-        })}
-      </View>
-    </View>
-  );
 }
 
 /* Zigbee --------------------------------------------------------------------------------------------------------- */
