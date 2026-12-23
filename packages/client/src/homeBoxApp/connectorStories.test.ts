@@ -7,7 +7,7 @@ import { HOME_CONNECTOR_STORIES_HOME } from '../i18n/messages/homeConnectorStori
 import { HOME_CONNECTOR_STORIES_MEDIA } from '../i18n/messages/homeConnectorStoriesMedia';
 import { CAPABILITY_GROUPS, capabilityKey } from './connectorCapabilities';
 import { connectorFacts } from './connectorFacts';
-import { CONNECTOR_STAND_INS, connectorLogo } from './connectorLogo';
+import { CONNECTOR_STAND_INS, calledWords, connectorLogo } from './connectorLogo';
 import {
   CONNECTOR_ICONS,
   connectorStory,
@@ -36,7 +36,7 @@ describe('every connector a Home box ships', () => {
     const families = [...box, ...BOX_FAMILIES, ...MADE_UP_FAMILIES.filter((f) => f.id !== 'c-onvif')];
     expect(families.map((f) => f.id).filter((id) => !hasStory(id))).toEqual([]);
     const undecided = [...box, ...BOX_FAMILIES, ...MADE_UP_FAMILIES].filter(
-      (f) => !connectorLogo(f).mark && !Object.hasOwn(CONNECTOR_STAND_INS, f.id),
+      (f) => !connectorLogo(f).marks.length && !Object.hasOwn(CONNECTOR_STAND_INS, f.id),
     );
     expect(undecided.map((f) => f.id)).toEqual([]);
   });
@@ -49,16 +49,26 @@ describe('every connector a Home box ships', () => {
     const protect = box.find((f) => f.id === 'c-unifi-protect') as (typeof box)[number];
     expect(protect.brand).toBe('ubiquiti');
     expect(connectorLogo(protect)).toEqual({
-      mark: 'unifi_protect',
+      marks: ['unifi_protect'],
       icon: 'Cpu',
       scale: 0.6,
       color: '#0559C9',
     });
-    expect(connectorLogo({ id: 'c-knx', brand: 'knx' })).toMatchObject({
-      mark: null,
-      icon: 'Cable',
+    expect(connectorLogo({ id: 'c-p1', brand: 'p1' })).toMatchObject({
+      marks: [],
+      icon: 'Gauge',
       color: null,
     });
+  });
+
+  it('shows both makers of receivers, and the one a found receiver names', () => {
+    const receiver = box.find((f) => f.id === 'c-av-receiver') as (typeof box)[number];
+    expect(connectorLogo(receiver).marks).toEqual(['denon', 'marantz']);
+    const marantz = { name: 'Denonavr 1', model: 'Marantz AV8805' };
+    const denon = { name: 'Denon AVR-X2700H', model: null };
+    expect(connectorLogo(receiver, calledWords([marantz])).marks).toEqual(['marantz']);
+    expect(connectorLogo(receiver, calledWords([denon])).marks).toEqual(['denon']);
+    expect(connectorLogo(receiver, calledWords([marantz, denon])).marks).toEqual(['denon', 'marantz']);
   });
 
   it('uses only icons that web and phone both have', async () => {

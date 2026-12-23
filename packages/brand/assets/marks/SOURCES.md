@@ -9,8 +9,9 @@ and 16.35.0 (the operating systems', Gmail, MCP, and the connections of Whombat 
 column is Simple Icons' record for the mark. The TrueNAS connection draws `truenas.svg`, the operating system's. A
 connection always shows its maker's own logo: GPL artwork (SABnzbd, NZBHydra2, Sonarr, Radarr) is carried under Whombat's AGPL-3.0, and a
 Lucide icon stands only where nobody makes the thing (an AI gateway, an API, a website) or its maker doesn't allow its
-logo there (Apple's for a Mac and Find My, Windows' for a PC; Home Connect's, KNX's, SolarEdge's and others are not drawn at
-all, “Not drawn” below). Pterodactyl's and QNAP's navy vanished on the dark theme, so they are drawn in `currentColor` like CentOS's;
+logo there (Apple's for a Mac and Find My, Windows' for a PC; Home Connect's is not drawn at all, “Not drawn” below). Six
+makers' logos are drawn without their written consent (“Drawn without the maker’s written consent” below).
+Pterodactyl's and QNAP's navy vanished on the dark theme, so they are drawn in `currentColor` like CentOS's;
 Synology publishes its wordmark black, so it is too; T3 Code's logo, white letters on a black tile, is drawn as its letters alone, in
 `currentColor`; Link's white bubble is drawn in `currentColor` too, so the glyph reads on a light tile. The marks and
 names are trademarks of their owners; showing them names the service or system and
@@ -36,6 +37,7 @@ implies no endorsement.
 | `custom_mcp.svg` | Model Context Protocol | Simple Icons `modelcontextprotocol` (<https://github.com/modelcontextprotocol/docs/blob/573dc60c2e7aab2605b29d0bf27194aa7b02e4fb/logo/light.svg>) | CC0-1.0 |
 | `debian.svg` | Debian | Simple Icons `debian` (<https://www.debian.org/logos>) | CC-BY-SA-3.0 |
 | `deepin.svg` | deepin | Simple Icons `deepin` (<https://commons.wikimedia.org/wiki/File:Deepin_logo.svg>) | CC0-1.0 |
+| `denon.svg` | Denon | the wordmark on denon.com (its header logo, <https://www.denon.com/on/demandware.static/Sites-denon_us-Site/-/default/dwb5cc2492/images/logo.svg>, fetched 23 December 2026), without the ® beside it; published in one flat colour, so in `currentColor` | Denon brand |
 | `devin.svg` | Devin | LobeHub Icons `devin` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>) | MIT (LobeHub) |
 | `docker.svg` | Docker | Simple Icons `docker` (<https://www.docker.com/company/newsroom/media-resources>) | CC0-1.0 |
 | `dropbox.svg` | Dropbox | Simple Icons `dropbox` (<https://www.dropbox.com/branding>) | CC0-1.0 |
@@ -59,6 +61,7 @@ implies no endorsement.
 | `gmail.svg` | Gmail | Simple Icons `gmail` (<https://fonts.gstatic.com/s/i/productlogos/gmail_2020q4/v8/192px.svg>) | CC0-1.0 |
 | `google.svg` | Google | Google's Sign-In branding “G” | Google brand terms |
 | `grafana.svg` | Grafana | Simple Icons `grafana` (<https://grafana.com>) | CC0-1.0 |
+| `heos.svg` | HEOS | the symbol in Denon's own manual of the AVR-X2800H (<https://manuals.denon.com/AVRX2800H/NA/EN/download.php?filename=/AVRX2800H/NA/EN/pdf/AVRX2800H_NA_EN.pdf>, page 152, fetched 23 December 2026), its outlines filled as in the HEOS app's icon, which is near-black, so in `currentColor` | HEOS brand |
 | `hetzner.svg` | Hetzner | Simple Icons `hetzner` (<https://www.hetzner.com>) | CC0-1.0 |
 | `homeassistant.svg` | Home Assistant | Simple Icons `homeassistant` (<https://github.com/home-assistant/assets/blob/0f69676da79c3881e7dfca6d6c0a5739f88273d8/logo/home-assistant-logo.zip>) | CC0-1.0 |
 | `homewizard.svg` | HomeWizard | the bolt of homewizard.com's own logo (`/wp-content/themes/smart-home-child-6/images/blackhwlogo.svg`), its lime-to-blue gradient as one colour | HomeWizard brand |
@@ -70,6 +73,7 @@ implies no endorsement.
 | `kalilinux.svg` | Kali Linux | Simple Icons `kalilinux` (<https://www.kali.org/docs/policy/trademark/>) | CC0-1.0 |
 | `kdeneon.svg` | KDE neon | Simple Icons `kdeneon` (<https://community.kde.org/Neon>) | CC0-1.0 |
 | `kimi.svg` | Kimi | LobeHub Icons `kimi` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>), its white letter in `currentColor` | MIT (LobeHub) |
+| `knx.svg` | KNX | the logo on knx.org (drawn in its home page, <https://www.knx.org/>, fetched 23 December 2026), without the ® beside it | KNX brand |
 | `kubuntu.svg` | Kubuntu | Simple Icons `kubuntu` (<https://kubuntu.org>) | CC0-1.0 |
 | `link_gateway.svg` | Link | Link's own glyph, `docs/design/icon/link-glyph.svg` in Link's repository (16 December 2026): its two interlocking bubbles on the 512-unit grid, cropped to the glyph; the green bubble in Link's `#34DA4F`, the white one (`#F4F5F7`) in `currentColor`, as Link's one-colour notification icon (`ic_link_mark.xml`) draws the same outline | Link brand |
 | `linux.svg` | Linux | Simple Icons `linux` (<https://www.linuxfoundation.org/the-linux-mark/>) | CC0-1.0 |
@@ -79,12 +83,14 @@ implies no endorsement.
 | `mac.svg` | Mac | Lucide `monitor` (Apple’s logo is a trademark and isn’t drawn) | ISC |
 | `mail.svg` | Email | Lucide `mail` | ISC |
 | `manjaro.svg` | Manjaro | Simple Icons `manjaro` (<https://manjaro.org>) | CC0-1.0 |
+| `marantz.svg` | Marantz | the wordmark on marantz.com (its header logo, <https://www.marantz.com/on/demandware.static/Sites-marantz_us-Site/-/default/dw6b928f8f/images/logo.svg>, fetched 23 December 2026), in one flat colour as the site's footer has it, so in `currentColor` | Marantz brand |
 | `matter.svg` | Matter | the symbol of the Connectivity Standards Alliance's Matter logo (<https://commons.wikimedia.org/wiki/File:Logo_of_Matter_connectivity_standard.svg>, from buildwithmatter.com), black so drawn in `currentColor` | CSA brand |
 | `meta.svg` | Meta | LobeHub Icons `meta` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>), its blue gradients drawn as flat blues | MIT (LobeHub) |
 | `menerga.svg` | Menerga | the symbol of menerga.com's own logo (`/assets/brand/menerga/logo.svg`, fetched 23 December 2026), without the name beside it | Menerga brand |
 | `microsoft.svg` | Microsoft | Microsoft's logo (four squares) | Microsoft brand terms |
 | `mollie.svg` | Mollie | the “m” of docs.mollie.com `Mollie-Logo-Black-2023-Clearspace.svg`, on its app icon’s tile | Mollie brand |
 | `moneybird.svg` | Moneybird | moneybird.nl `/assets/images/moneybird-logo-mark-blue.svg` | Moneybird brand |
+| `motion_blinds.svg` | Motion Blinds | the symbol of the logo on motionblinds.com (drawn in its home page, <https://motionblinds.com/>, fetched 23 December 2026), without the name beside it; black, so in `currentColor` | Coulisse brand |
 | `mqtt.svg` | MQTT | Simple Icons `mqtt` (<https://mqtt.org>) | CC0-1.0 |
 | `netbsd.svg` | NetBSD | Simple Icons `netbsd` (<https://www.netbsd.org>) | CC0-1.0 |
 | `nextcloud.svg` | Nextcloud | Simple Icons `nextcloud` (<https://nextcloud.com/press/>) | CC0-1.0 |
@@ -130,6 +136,7 @@ implies no endorsement.
 | `sabnzbd.svg` | SABnzbd | SABnzbd's `icons/logo-arrow.svg` (<https://github.com/sabnzbd/sabnzbd>, commit b9210a280193): the arrow and its outline | GPL-2.0-or-later (the SABnzbd team) |
 | `shelly.svg` | Shelly | Simple Icons `shelly` (<https://shelly.com>) | CC0-1.0 |
 | `slackware.svg` | Slackware | Simple Icons `slackware` (<https://en.wikipedia.org/wiki/Slackware>) | CC0-1.0 |
+| `solaredge.svg` | SolarEdge | the wordmark on SolarEdge's corporate site (its header logo, <https://corporate.solaredge.com/sites/corp/files/SolarEdge_logo_header_new_0.svg>, fetched 23 December 2026), its black letters in `currentColor` | SolarEdge brand |
 | `solus.svg` | Solus | Simple Icons `solus` (<https://getsol.us/branding/>) | CC0-1.0 |
 | `sonarr.svg` | Sonarr | Sonarr's `Logo/Sonarr.svg` (<https://github.com/Sonarr/Sonarr/blob/ef70df1db3f66ae99bf4d7054335310b9fa317fa/Logo/Sonarr.svg>, commit ef70df1db3f6; `Logo/sonarr-simple.svg` there is the same drawing): the disc, ring, eye and lines in its own colours, centred on a square box; Simple Icons has no Sonarr | GPL-3.0 (Sonarr) |
 | `sonos.svg` | Sonos | Simple Icons `sonos` (<https://www.sonos.com/en-gb/home>) | CC0-1.0 |
@@ -159,10 +166,31 @@ implies no endorsement.
 | `zigbee.svg` | Zigbee | Simple Icons `zigbee` (<https://csa-iot.org>) | CC0-1.0 |
 | `zorin.svg` | Zorin | Simple Icons `zorin` (<https://zorin.com/press>) | CC0-1.0 |
 
+## Drawn without the maker’s written consent
+
+These makers' terms ask for a written consent for their logo, and Whombat has none. John decided on 23 December 2026 to show
+the logos all the same, to name the maker's own product beside its name. It implies no endorsement by the maker and no tie
+with it. When a maker asks, its mark goes back to an icon. Each maker's terms, checked 23 December 2026:
+
+- **KNX** (`knx.svg`). “‘KNX’ and the KNX logo are registered trademarks of KNX Association. They may only be used
+  in accordance with the KNX trademark rules, including the KNX Trademark License Agreement for member companies”
+  (<https://www.knx.org/legal-notice>), and only members may certify a product and then use the logo
+  (<https://buildwithknxiot.knx.org/public-projects/knx-iot-docs/certification/introduction/>). Whombat is no member.
+- **SolarEdge** (`solaredge.svg`). Its name, tagline, product names and logos “may not be used without prior written
+  permission from SolarEdge” (<https://www.solaredge.com/en/terms-and-conditions>).
+- **Denon, Marantz and HEOS** (`denon.svg`, `marantz.svg`, `heos.svg`; HARMAN). “Our name, the terms, logos, trademarks, and
+  all related names, logos, product and service names, designs and slogans are our trademarks (or our affiliates or
+  licensors’ trademarks). You must not use such marks without our prior written permission”
+  (<https://www.denon.com/en-us/support/terms-of-use.html>, the same text at
+  <https://www.marantz.com/en-us/support/terms-of-use.html>).
+- **Motion Blinds** (`motion_blinds.svg`; Coulisse). It is “not permitted to copy, distribute, process or otherwise use this
+  information, in any way other than to consult it through and on the website, unless otherwise agreed in writing by Coulisse
+  B.V.” (<https://motionblinds.com/disclaimer>), and the site offers no logo for others to use.
+
 ## Not drawn
 
-A maker that allows its logo only with a consent Whombat doesn't have gets no mark here: the apps show the plain icon
-or the status they would show anyway and name the maker in words.
+This maker allows its logo only with a consent Whombat doesn't have, and gets no mark here: the apps show the status they
+would show anyway and name the maker in words.
 
 - **Home Connect** (Home API 2.35's online accounts, provider `home_connect`). Home Connect GmbH allows its brand or
   logo only through a separate approval, asked for with a client's publication request, and then only as its HC
@@ -172,20 +200,3 @@ or the status they would show anyway and name the maker in words.
   Icons 16.35.0 has no Home Connect mark, and the press logos on home-connect.com come with no licence for an app.
   Whombat has no such consent, so an account shows its status icon and says “Home Connect” in its text. Checked 17
   December 2026; draw the logo only once Home Connect GmbH has given that consent in writing.
-- **KNX** (Whombat Home's `knx`). “‘KNX’ and the KNX logo are registered trademarks of KNX Association. They may only be used
-  in accordance with the KNX trademark rules, including the KNX Trademark License Agreement for member companies”
-  (<https://www.knx.org/legal-notice>), and only members may certify a product and then use the logo
-  (<https://buildwithknxiot.knx.org/public-projects/knx-iot-docs/certification/introduction/>). Whombat is no member. Checked
-  23 December 2026; the name in words stays.
-- **SolarEdge** (`solaredge`). Its name, tagline, product names and logos “may not be used without prior written permission
-  from SolarEdge” (<https://www.solaredge.com/en/terms-and-conditions>). Simple Icons 16.35.0 has no SolarEdge mark. Checked
-  23 December 2026.
-- **Denon, Marantz and HEOS** (`denonavr`, `heos`; HARMAN). “Our name, the terms, logos, trademarks, and all related names,
-  logos, product and service names, designs and slogans are our trademarks (or our affiliates or licensors’ trademarks). You
-  must not use such marks without our prior written permission”
-  (<https://www.denon.com/en-us/support/terms-of-use.html>, the same text at
-  <https://www.marantz.com/en-us/support/terms-of-use.html>). Simple Icons 16.35.0 has a Denon mark, but its licence covers the
-  drawing, not the trademark, and it points to these same terms. Checked 23 December 2026.
-- **Motion Blinds** (`motion-blinds`; Coulisse). It is “not permitted to copy, distribute, process or otherwise use this
-  information, in any way other than to consult it through and on the website, unless otherwise agreed in writing by Coulisse
-  B.V.” (<https://motionblinds.com/disclaimer>), and the site offers no logo for others to use. Checked 23 December 2026.

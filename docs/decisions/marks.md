@@ -35,3 +35,7 @@ in the maker's colours (a gradient as one of its colours). GPL artwork (SABnzbd,
 AGPL-3.0. A drawn stand-in is only for what nobody makes (an AI gateway, an API, a website, a report tracker) or where
 the maker doesn't allow its logo there (Apple's for a Mac and Find My, Windows' for a PC). A new connection ships with
 its logo; `packages/brand/assets/marks/SOURCES.md` says where each came from.
+
+John (2026-12-23), asked whether to request KNX's, SolarEdge's, Denon's, Marantz's, HEOS' and Motion Blinds' written
+permission first: “No, we use them anyway.” Their real logos name the maker's own product and imply no endorsement; a mark
+goes back to an icon when its maker asks. SOURCES.md keeps each maker's terms. Home Connect's logo stays undrawn.

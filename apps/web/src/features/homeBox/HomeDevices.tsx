@@ -385,7 +385,13 @@ export function DevicePageView({
           <>
             {view.place ? <span>{view.place}</span> : null}
             <span className={styles.makerWord}>
-              <HomeBrandMark brand={view.brand} maker={view.makerKey} size={14} /> {view.maker}
+              <HomeBrandMark
+                brand={view.brand}
+                maker={view.makerKey}
+                called={`${q.data?.device.where ?? ''} ${view.name}`}
+                size={14}
+              />{' '}
+              {view.maker}
             </span>
           </>
         ) : null}

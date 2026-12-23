@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 23 December 2026
 
+- [Whombat and Home] KNX, SolarEdge, Denon, Marantz, HEOS and Motion Blinds show their own logos in Home, not a plain icon.
 - [Home] When Home hears your UniFi cameras but not their recorder, the UniFi Protect page says so and asks for the
   recorder’s address. Access points and switches are no longer offered as one.
 - [Whombat and Home] Every connector in Home has a new page with the maker’s logo: what it does for you, and the steps

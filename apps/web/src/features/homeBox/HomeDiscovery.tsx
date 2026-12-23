@@ -15,6 +15,7 @@ import {
 } from '@whombat/client/home-box';
 import {
   type ConnectorDirectoryAction,
+  calledWords,
   connectorDirectoryWords,
   type DiscoveredDevice,
   discoveryBulkAddable,
@@ -473,7 +474,13 @@ export function DiscoveryPage({
         {grouped.supported.map((group) => (
           <section key={group.brand} className={ds.card} data-home-discovery-group={group.brand}>
             <div className={ds.groupHead}>
-              <HomeBrandMark brand={group.brand} maker={group.maker} size={20} tile />
+              <HomeBrandMark
+                brand={group.brand}
+                maker={group.maker}
+                called={calledWords(group.items)}
+                size={20}
+                tile
+              />
               <div>
                 <h2 className={ds.groupTitle}>{group.label}</h2>
                 <span className={ds.groupMeta}>{dw.groupCount(group.items.length)}</span>
@@ -556,7 +563,7 @@ export function DiscoveryPage({
             {showUnsupported
               ? unsupported.map((item) => (
                   <div key={item.id} className={ds.itemRow}>
-                    <HomeBrandMark brand={item.brand} size={18} tile />
+                    <HomeBrandMark brand={item.brand} called={calledWords([item])} size={18} tile />
                     <div className={ds.itemInfo}>
                       <span className={ds.itemName}>{item.name}</span>
                       <span className={ds.itemSub}>

@@ -4,7 +4,7 @@
  * around them. Nothing here knows what a connector does; the pages do.
  */
 import type { ConnectorChip, ConnectorLogo, ConnectorPage, StoryGet } from '@whombat/client/home-box-app';
-import { connectorPageWords } from '@whombat/client/home-box-app';
+import { connectorPageWords, LOGO_PAIR_AT } from '@whombat/client/home-box-app';
 import { nativeThemes } from '@whombat/tokens';
 import { type ReactNode, useState } from 'react';
 import { View } from 'react-native';
@@ -30,7 +30,7 @@ export const ROW_ON_PAGE = ON_PAGE + 26;
 /** A logo's tile is paper in both themes: the blue of Hue, UniFi and Victron disappears on a dark one. */
 const PAPER = nativeThemes.light.colors;
 
-/** Decorative: the connector's name is always beside it. */
+/** Decorative: the connector's name is always beside it. A connector for two makers has both their names above each other. */
 export function LogoTile({ logo, size = 40 }: { logo: ConnectorLogo; size?: number }) {
   const theme = useTheme();
   const Stand = CONNECTOR_ICON[logo.icon];
@@ -49,9 +49,22 @@ export function LogoTile({ logo, size = 40 }: { logo: ConnectorLogo; size?: numb
         justifyContent: 'center',
       }}
     >
-      {logo.mark ? (
-        <BrandMark mark={logo.mark} size={Math.round(size * logo.scale)} color={PAPER.ink} />
-      ) : (
+      {logo.marks.map((mark, i) => (
+        <View
+          key={mark}
+          style={
+            logo.marks.length > 1
+              ? {
+                  position: 'absolute',
+                  transform: [{ translateY: size * LOGO_PAIR_AT[i ? 1 : 0] }],
+                }
+              : undefined
+          }
+        >
+          <BrandMark mark={mark} size={Math.round(size * logo.scale)} color={PAPER.ink} />
+        </View>
+      ))}
+      {logo.marks.length ? null : (
         <Stand size={Math.round(size * 0.5)} color={PAPER.ink} strokeWidth={1.75} />
       )}
     </View>

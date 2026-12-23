@@ -56,7 +56,7 @@ describe('marks', () => {
     expect(CATALOG_CONNECTABLE.map((e) => e.id).filter((id) => !isBrandMark(id))).toEqual([]);
   });
 
-  it('resolves smart-home vendor slugs cleanly and returns null for unknown or trademark-restricted brands', () => {
+  it('resolves smart-home vendor slugs cleanly and returns null for unknown brands', () => {
     expect(HOME_MARKS.filter((m) => !isBrandMark(m))).toEqual([]);
     expect(homeBrandMarkName('shelly')).toBe('shelly');
     expect(homeBrandMarkName('victron')).toBe('victron');
@@ -81,23 +81,37 @@ describe('marks', () => {
     for (const mark of BRAND_MARKS) expect(brandMarkColor(mark) ?? '#ABCDEF').toMatch(/^#[\dA-F]{6}$/);
   });
 
-  it('draws no mark whose maker allows it only with written consent, and keeps the evidence of each', () => {
+  it('draws six makers without their written consent, and keeps the terms of each', () => {
     const sources = readFileSync(new URL('../assets/marks/SOURCES.md', import.meta.url), 'utf8');
-    const notDrawn = sources.slice(sources.indexOf('## Not drawn'));
-    for (const [slug, terms] of [
-      ['knx', 'https://www.knx.org/legal-notice'],
-      ['solaredge', 'https://www.solaredge.com/en/terms-and-conditions'],
-      ['denonavr', 'https://www.denon.com/en-us/support/terms-of-use.html'],
-      ['heos', 'https://www.marantz.com/en-us/support/terms-of-use.html'],
-      ['motion-blinds', 'https://motionblinds.com/disclaimer'],
+    const from = sources.indexOf('## Drawn without the maker’s written consent');
+    const part = sources.slice(from, sources.indexOf('## Not drawn'));
+    expect(from).toBeGreaterThan(0);
+    for (const [slug, mark, terms] of [
+      ['knx', 'knx', 'https://www.knx.org/legal-notice'],
+      ['solaredge', 'solaredge', 'https://www.solaredge.com/en/terms-and-conditions'],
+      ['denonavr', 'denon', 'https://www.denon.com/en-us/support/terms-of-use.html'],
+      ['marantz', 'marantz', 'https://www.marantz.com/en-us/support/terms-of-use.html'],
+      ['heos', 'heos', 'https://www.denon.com/en-us/support/terms-of-use.html'],
+      ['motion-blinds', 'motion_blinds', 'https://motionblinds.com/disclaimer'],
+      ['motion_blinds', 'motion_blinds', 'https://motionblinds.com/disclaimer'],
     ] as const) {
-      expect(homeBrandMarkName(slug), slug).toBeNull();
-      expect(notDrawn).toContain(`\`${slug}\``);
-      expect(notDrawn).toContain(`<${terms}>`);
+      expect(homeBrandMarkName(slug), slug).toBe(mark);
+      expect(sources).toContain(`| \`${mark}.svg\` |`);
+      expect(part).toContain(`\`${mark}.svg\``);
+      expect(part).toContain(`<${terms}>`);
     }
-    expect(BRAND_MARKS.filter((m) => /knx|solaredge|denon|marantz|heos|motion|coulisse/i.test(m))).toEqual(
-      [],
-    );
+  });
+
+  it('tells a Marantz receiver from a Denon by what it is called', () => {
+    const named = (called: string | null, brand = 'denonavr') => homeBrandMarkName(brand, null, called);
+    expect(named(null)).toBe('denon');
+    // What a box says of one it found: its own name for it starts with the driver's.
+    expect(named('Marantz AV8805 Denonavr 1')).toBe('marantz');
+    expect(named('Denon AVR-X2700H')).toBe('denon');
+    expect(named('Marantz AV8805 Denon AVR-X2700H')).toBe('denon');
+    expect(named(null, 'av-receiver')).toBeNull();
+    expect(named('Marantz AV8805', 'av-receiver')).toBe('marantz');
+    expect(named('Marantz', 'sonos')).toBe('sonos');
   });
 
   it('draws no Home Connect mark, whose maker allows its logo only with written consent, and keeps the evidence', () => {
