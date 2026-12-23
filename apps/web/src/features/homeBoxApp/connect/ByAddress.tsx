@@ -93,6 +93,8 @@ export function ByAddress(props: Props) {
       id={step}
       title={title}
       step={target.device ? 'repair' : step === 'confirm' ? 'check' : 'find'}
+      // One without a check of its own is still being found: its key or its name comes after the yes.
+      lit={step === 'confirm' ? ['check', 'find'] : undefined}
       steps={!target.device}
       problem={g.problem?.is === 'refused' ? g.problem.problem : null}
       address={g.where.address}

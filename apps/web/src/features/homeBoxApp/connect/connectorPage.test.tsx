@@ -1,5 +1,5 @@
 /** What a connector's page says to do next, in each state, and that every step has a place to go back and return to. */
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import {
   connectionsWords,
   connectorPageWords,
@@ -210,5 +210,44 @@ describe('devices that join the Home box itself', () => {
     await get('[data-connect-card="done"]');
     expect(document.documentElement.outerHTML).not.toContain('34970112332');
     expect(home.at()).not.toContain('3497');
+  }, 15_000);
+});
+
+describe('the bar of steps', () => {
+  const lit = () => document.querySelector('[data-connect-steps]')?.getAttribute('data-connect-steps');
+  it.each([
+    ['c-homewizard', '10.100.20.42', 0, '[data-home-discovery-manual="check"]', 2],
+    ['c-solaredge', '192.168.4.33', 0, '[data-home-address-facts]', 1],
+    ['c-nibe-s-series', '192.168.4.31', 0, '[data-home-address-facts]', 2],
+    // Its key comes after the yes, so until then it is still being found.
+    ['c-motion-blinds', '192.168.4.50', 0, '[data-step="confirm"]', 0],
+  ])('says for %s what the card asks', async (id, at, first, found, then) => {
+    openHome(page(id), { connectors: 'address' });
+    await get('[data-connect-address]');
+    expect(lit()).toBe(String(first));
+    await address(at);
+    await get(found);
+    expect(lit()).toBe(String(then));
+  });
+
+  it('goes with a bridge, a stick and a code', async () => {
+    openHome(page('c-philips-hue'));
+    await get('[data-connect-next="found"]');
+    expect(lit()).toBe('0');
+    fireEvent.click(await get('[data-home-connector-action="hue"]'));
+    await get('[data-home-hue="confirm"]');
+    expect(lit()).toBe('1');
+    tidy();
+    cleanup();
+    openHome(`${page('c-zigbee')}&way=device`);
+    fireEvent.click(await get('[data-home-zigbee-join]'));
+    expect(lit()).toBe('1');
+    await get('[data-home-joined]');
+    expect(lit()).toBe('2');
+    cleanup();
+    openHome(page('c-shelly'), { connectors: 'empty' });
+    fireEvent.click(await get('[data-home-connector-action="discovery"]'));
+    await get('[data-home-discovery-review]');
+    expect(lit()).toBe('2');
   }, 15_000);
 });

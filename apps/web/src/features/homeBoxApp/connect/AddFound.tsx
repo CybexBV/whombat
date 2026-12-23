@@ -103,6 +103,8 @@ export function AddFound({
       id="choose"
       title={several ? w.found.choose : bare ? (all[0]?.name ?? '') : w.found.name}
       step="choose"
+      // The one thing found is only to be named. A stick is a way in, not a device yet.
+      lit={bare ? ['stick'] : several ? ['add', 'name'] : ['name']}
       busy={add.busy}
       data={{ 'data-home-discovery-review': '' }}
     >

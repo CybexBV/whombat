@@ -140,8 +140,16 @@ export function Busy({ children }: { children: ReactNode }) {
   );
 }
 
-function Steps({ story, step }: { story: ConnectorStory; step: HomeConnectorStep }) {
-  const at = storyStepAt(story, step);
+function Steps({
+  story,
+  step,
+  lit,
+}: {
+  story: ConnectorStory;
+  step: HomeConnectorStep;
+  lit: readonly string[] | undefined;
+}) {
+  const at = storyStepAt(story, step, lit);
   return (
     <ol className={s.steps} data-connect-steps={at}>
       {story.steps.map(({ label }, i) => (
@@ -173,6 +181,7 @@ export function StepCard({
   busy,
   children,
   steps = true,
+  lit,
   quiet = false,
   focus = false,
   data,
@@ -187,6 +196,8 @@ export function StepCard({
   focus?: boolean;
   /** False where the steps say nothing: what is connected already, or a setting of it. */
   steps?: boolean;
+  /** Which of the connector's own steps this is, where `step` alone doesn't say: the first of these keys it has. */
+  lit?: readonly string[] | undefined;
   children: ReactNode;
   data?: Readonly<Record<`data-${string}`, string | undefined>>;
   className?: string | undefined;
@@ -205,7 +216,7 @@ export function StepCard({
       <h2 className={s.h2} ref={heading} tabIndex={-1}>
         {title}
       </h2>
-      {steps && frame?.story ? <Steps story={frame.story} step={step} /> : null}
+      {steps && frame?.story ? <Steps story={frame.story} step={step} lit={lit} /> : null}
       {children}
       {frame ? <Stuck /> : null}
     </section>

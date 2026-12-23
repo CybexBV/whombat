@@ -127,6 +127,7 @@ export function ZigbeeSetup({ here, rooms, o, close }: DeviceSetupProps) {
       id={ready ? 'join' : 'stick'}
       title={ready ? w.zigbee.title : words.title.missing}
       step={ready ? 'choose' : 'find'}
+      lit={joined.length ? ['name'] : undefined}
       data={{ 'data-home-zigbee': ready ? 'ready' : 'waiting' }}
     >
       {status.error ? (

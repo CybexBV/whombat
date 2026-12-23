@@ -108,6 +108,8 @@ export function NextStep(props: NextStepProps) {
       step={trouble ? 'repair' : connected ? 'done' : steps ? 'find' : 'page'}
       problem={trouble && REPAIRS.has(trouble.source.problem ?? '') ? trouble.source.problem : null}
       steps={steps && !connected}
+      // Nothing found yet: what comes first is at the device itself, for one that needs that.
+      lit={next === 'missing' || next === 'start' ? ['on', 'module', 'gateway'] : undefined}
       data={{ 'data-connect-next': next }}
     >
       {page.before && steps ? (

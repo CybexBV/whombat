@@ -384,7 +384,14 @@ function Way(props: SetupProps & { action: Action }) {
       ) : null;
     case 'push':
       return (
-        <StepCard id="push" title={cw.next.devices} step="done" steps={false}>
+        <StepCard
+          id="push"
+          title={cw.next.devices}
+          step="done"
+          // For a broker or a node this is the last step of connecting it. For another maker it is a setting.
+          steps={!!connectorStory(place.at.connector ?? '')?.steps.some((x) => x.key === 'devices')}
+          lit={['devices']}
+        >
           <PushSetup family={action.family} ctx={{ here, o, cw: homeChannelsWords(o.locale) }} />
         </StepCard>
       );

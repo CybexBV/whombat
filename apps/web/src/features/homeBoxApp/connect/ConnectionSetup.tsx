@@ -160,12 +160,14 @@ export function ConnectionSetup(props: ConnectionSetupProps) {
     done: '',
   }[step];
   if (step === 'done') return <Done {...all} />;
+  const things = isCameraFamily(family) || isPlayerFamily(family);
   const why = g.problem?.is === 'problem' ? g.problem.problem : null;
   return (
     <StepCard
       id={step}
       title={title}
-      step={start.kind === 'add' ? SAYS[step] : 'repair'}
+      // A broker or a node has only its name to give here, so what people ask is about saving it, not about a list.
+      step={start.kind !== 'add' ? 'repair' : step === 'choose' && !things ? 'check' : SAYS[step]}
       steps={start.kind === 'add'}
       problem={why}
       address={g.draft?.address ?? g.where.address}

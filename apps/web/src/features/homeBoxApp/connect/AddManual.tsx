@@ -156,6 +156,7 @@ export function AddManual({
       id={step}
       title={seen ? w.found.name : w.title.missing}
       step={seen ? 'check' : 'find'}
+      lit={seen ? ['name'] : undefined}
       problem={problem?.code}
       address={typed}
       busy={call.isPending}

@@ -40,7 +40,7 @@ type Words = ConnectorManage['words'];
 type Panel<K extends ConnectorManagePanel['kind']> = Extract<ConnectorManagePanel, { kind: K }>;
 
 const STEP_OF: Partial<Record<ConnectorManagePanel['kind'], HomeConnectorStep>> = {
-  install: 'find',
+  install: 'page',
   step: 'sign_in',
   added: 'done',
 };

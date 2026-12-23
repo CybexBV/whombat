@@ -39,18 +39,19 @@ async function answer(card: HTMLElement, secret: string) {
   return go(c.save);
 }
 
+/** With the connector's own step that is lit at each step of the setup. */
 it.each([
-  ['c-unifi-protect', '192.168.4.2'],
-  ['c-frigate', '192.168.4.20'],
-  ['mqtt', '192.168.4.3'],
-  ['esphome', '192.168.4.41'],
-  ['c-heos', '192.168.4.30'],
-  ['c-av-receiver', '192.168.4.31'],
-  ['c-pjlink', '192.168.4.32'],
-  ['c-home-screen', null],
+  ['c-unifi-protect', '192.168.4.2', [0, 1, 2, 2]],
+  ['c-frigate', '192.168.4.20', [0, 1, 2, 2]],
+  ['mqtt', '192.168.4.3', [0, 1, 1, 1]],
+  ['esphome', '192.168.4.41', [0, 1, 1, 1]],
+  ['c-heos', '192.168.4.30', [1, 2]],
+  ['c-av-receiver', '192.168.4.31', [1, 2]],
+  ['c-pjlink', '192.168.4.32', [1, 2, 2]],
+  ['c-home-screen', null, [1, 2]],
 ])(
   'connects %s to the end',
-  async (id, at) => {
+  async (id, at, lit) => {
     const secret = KEYS[id] ?? 'made-up-password';
     const home = openHome(`${CONNECTORS}?connector=${id}`, at ? { connectors: 'empty' } : {});
     await next();
@@ -65,6 +66,7 @@ it.each([
     const onScreen = () =>
       document.querySelector<HTMLElement>('[data-connect-card][data-step]:not([data-step="done"])');
     const seen = ['where'];
+    const bars: number[] = [];
     const isNew = () =>
       waitFor(() => {
         const card = onScreen();
@@ -73,9 +75,11 @@ it.each([
       });
     for (let card = await isNew(); card; card = await isNew()) {
       seen.push(card.dataset.step ?? '');
+      bars.push(Number(card.querySelector('[data-connect-steps]')?.getAttribute('data-connect-steps')));
       await answer(card, secret);
     }
     await get('[data-connect-card="done"]');
+    expect(bars).toEqual(lit);
     expect(home.asked('connections.setup').length).toBeGreaterThan(1);
     expect(document.documentElement.outerHTML).not.toContain(secret);
     await press(w.done.button);
