@@ -5,6 +5,7 @@
 import { homeBoxWords } from '@whombat/client/home-box';
 import { useHomeOverview } from '@whombat/client/home-box/react';
 import {
+  calledWords,
   type DiscoveredDevice,
   type HomeTeaching,
   homeBrandLabel,
@@ -123,7 +124,7 @@ export function HomeTeachingEntry({
               }}
             >
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                <HomeBrandMark brand={item.brand} kind={item.deviceKind} tile />
+                <HomeBrandMark brand={item.brand} kind={item.deviceKind} called={calledWords([item])} tile />
                 <View style={{ flex: 1 }}>
                   <Text size={14.5} weight={600}>
                     {item.name}

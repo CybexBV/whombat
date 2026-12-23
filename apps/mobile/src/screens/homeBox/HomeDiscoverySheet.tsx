@@ -14,6 +14,7 @@ import {
 } from '@whombat/client/home-box';
 import {
   type ConnectorDirectoryAction,
+  calledWords,
   type DiscoveredDevice,
   discoveryNeedText,
   fillWords,
@@ -397,7 +398,13 @@ export function HomeDiscoverySheet({
                 borderBottomColor: theme.colors.line,
               }}
             >
-              <HomeBrandMark brand={group.brand} maker={group.maker} size={20} tile />
+              <HomeBrandMark
+                brand={group.brand}
+                maker={group.maker}
+                called={calledWords(group.items)}
+                size={20}
+                tile
+              />
               <View style={{ flex: 1 }}>
                 <Text size={15} weight={600}>
                   {homeBrandLabel(group.brand, group.maker)}
@@ -548,7 +555,13 @@ export function HomeDiscoverySheet({
               <View style={{ paddingHorizontal: 16, paddingBottom: 14, gap: 10 }}>
                 {unsupported.map((item) => (
                   <View key={item.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                    <HomeBrandMark brand={item.brand} maker={item.maker} size={18} tile />
+                    <HomeBrandMark
+                      brand={item.brand}
+                      maker={item.maker}
+                      called={calledWords([item])}
+                      size={18}
+                      tile
+                    />
                     <View style={{ flex: 1 }}>
                       <Text size={14.5} weight={600}>
                         {item.name}

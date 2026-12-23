@@ -4,6 +4,7 @@
  */
 import { homeBoxWords } from '@whombat/client/home-box';
 import {
+  calledWords,
   type DiscoveredDevice,
   type HomeTeaching,
   homeBrandLabel,
@@ -167,7 +168,7 @@ export function TeachingEntry({
         <section className={cx(h.card, s.entry)} data-home-teaching="">
           {items.map((item) => (
             <div key={item.id} className={ds.itemRow} data-home-discovered={item.id}>
-              <HomeBrandMark brand={item.brand} kind={item.deviceKind} tile />
+              <HomeBrandMark brand={item.brand} kind={item.deviceKind} called={calledWords([item])} tile />
               <div className={h.tx}>
                 <b>{item.name}</b>
                 <small>
