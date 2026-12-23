@@ -51,6 +51,7 @@ declare namespace NodeJS {
     /**
      * `new`: the demo phone also has a Home box nobody has set up yet, claimed by the phone and reached on a made-up
      * home network, for a household's first use from an empty home (`fixtures/homeBoxApp.ts`, `demoFreshHome`).
+     * `full`, `older` or `empty`: another network around Linden Lane, to see connecting devices (`DEMO_NETWORKS`).
      */
     EXPO_PUBLIC_WHOMBAT_HOME?: string;
     /**
