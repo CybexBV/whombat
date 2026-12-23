@@ -2,6 +2,7 @@
 import {
   type ConnectorConnection,
   type DiscoveredDevice,
+  type DiscoveryFit,
   HUE_FAMILY,
   HueBridgeId,
   roleMay,
@@ -22,11 +23,16 @@ import {
   directoryMatches,
   directoryNames,
 } from './connectorDirectorySearch';
+import { connectorFit } from './connectorFit';
+import { type ConnectorStart, connectorStart } from './connectorStart';
 import { groupDiscoveredForTeaching, homeBrandLabel } from './discovery';
 
 export interface ConnectorDirectoryFound {
   item: DiscoveredDevice;
+  /** The connector that reads it. Null: none does, or this box doesn't have it yet. */
   family: string | null;
+  /** How sure that is. `maybe` is only the same maker: ask, and never say it is one. Null: no connector reads it. */
+  fit: DiscoveryFit | null;
   action: ConnectorDirectoryAction | null;
   note: string | null;
 }
@@ -48,9 +54,13 @@ export interface ConnectorDirectoryFamily extends DirectoryEntry, ReturnType<typ
   model: string | null;
   connections: ConnectorDirectoryConnection[];
   found: ConnectorDirectoryFound[];
+  /** Of the same maker, and may have what it reads. */
+  maybe: ConnectorDirectoryFound[];
   pending: ConnectorDirectorySetup[];
   actions: ConnectorDirectoryAction[];
   note: string | null;
+  /** Its one clear way to start. */
+  start: ConnectorStart;
   /** Older boxes have only aggregate counts. Never treat a stopped driver as a saved connection. */
   legacyDevices: number | null;
 }
@@ -85,16 +95,27 @@ function discoveries(
   const raw = data.discovery?.items ?? [];
   const connections = data.directory?.connections ?? [];
   const seen = new Set<string>();
-  const byMaker = new Map(entries.filter((e) => e.origin === 'built_in').map((e) => [e.maker, e]));
-  const all = raw.filter(
-    (item) =>
+  const byId = new Map(entries.map((e) => [e.id, e]));
+  const fits = new Map(raw.map((item) => [item, connectorFit(item, data.api)]));
+  const all = raw.filter((item) => {
+    const fit = fits.get(item);
+    return (
       item.category !== 'home_assistant' &&
       item.brand !== 'home-assistant' &&
-      item.support !== 'none' &&
+      (item.support !== 'none' || !!fit) &&
       (item.state === 'new' || item.state === 'needs_step') &&
-      !item.existingDevice,
+      !item.existingDevice &&
+      // Connected already, but heard in a way that doesn't say so.
+      !(fit && !item.maker && connections.some((c) => c.family === fit.family && c.address === item.address))
+    );
+  });
+  // What a connector reads is never offered to learn.
+  const teach = new Set(
+    groupDiscoveredForTeaching(
+      all.filter((item) => !fits.get(item)),
+      routes.canTeach,
+    ).learnable,
   );
-  const teach = new Set(groupDiscoveredForTeaching(all, routes.canTeach).learnable);
   const known = connections.filter((c) => c.family === HUE_FAMILY);
   const bridges = new Set(known.map((c) => bridgeId(c.bridgeId)).filter(Boolean));
   const addresses = new Set([
@@ -119,15 +140,20 @@ function discoveries(
       if (id) item = full.get(`${id}@${item.address}`) ?? item;
       addresses.add(item.address);
     }
+    const fit = fits.get(item) ?? null;
     const identity =
       item.hardwareId && item.via !== 'usb'
-        ? [item.maker, item.brand, item.hardwareId.toLowerCase()].join(':')
+        ? [fit ? fit.family : `${item.maker}:${item.brand}`, item.hardwareId.toLowerCase()].join(':')
         : item.id;
     if (seen.has(identity)) continue;
     seen.add(identity);
-    const entry =
-      item.maker && (!item.support || item.support === 'built_in') ? byMaker.get(item.maker) : undefined;
-    result.push({ item, family: entry?.id ?? null, ...routes.found(item, entry, teach.has(item)) });
+    const entry = fit ? byId.get(fit.family) : undefined;
+    result.push({
+      item,
+      family: entry?.id ?? null,
+      fit: fit?.fit ?? null,
+      ...routes.found(item, entry, fit, teach.has(item)),
+    });
   }
   return result;
 }
@@ -150,6 +176,7 @@ export function connectorDirectoryView(
   const connected: ConnectorDirectoryConnection[] = [];
   const pending: ConnectorDirectorySetup[] = [];
   const found: ConnectorDirectoryFound[] = [];
+  const maybe: ConnectorDirectoryFound[] = [];
   const shortcuts: ConnectorDirectoryAction[] = [];
   const categories: ConnectorDirectoryCategory[] = ['all'];
   const empty = {
@@ -158,12 +185,18 @@ export function connectorDirectoryView(
     connected,
     pending,
     found,
+    /** Of the same maker as a connector here: ask, and never say it is one. */
+    maybe,
     shortcuts,
     categories,
     /** The owner's own connections (2.60): what came back from a backup, and an older file that didn't read. */
     connections: null as ConnectorDirectoryData['connections'] | null,
     legacy: false,
-    lastScanAt: null,
+    lastScanAt: null as string | null,
+    /** Everything Home hears around it now, for a page that says what it did see. */
+    heard: [] as DiscoveredDevice[],
+    /** The networks Home hears (2.62). Empty below that. */
+    networks: [] as string[],
     canScan: false,
     scanning: false,
     discoveryFailed: false,
@@ -180,7 +213,9 @@ export function connectorDirectoryView(
         setups.push({ ...p, action: { kind: 'resume', setup: p.setup, label: w.action.resume } });
     }
   }
-  const equipment = discoveries(data, list, routes, setups);
+  const seen = discoveries(data, list, routes, setups);
+  const equipment = seen.filter((f) => f.fit !== 'maybe');
+  const likely = seen.filter((f) => f.fit === 'maybe' && f.family);
   const connections: ConnectorDirectoryConnection[] = [];
   for (const c of data.directory?.connections ?? []) {
     const entry = active.get(c.family);
@@ -227,14 +262,17 @@ export function connectorDirectoryView(
         ));
     if (namedEquipment) namedFamilies.set(entry.id, names);
     if (selected && match.matches && !namedEquipment) matching.add(entry.id);
+    const ways = routes.family(entry);
     const family: ConnectorDirectoryFamily = {
       ...entry,
-      ...directoryDetails(entry, w),
-      ...routes.family(entry),
+      ...directoryDetails(entry, w, locale),
+      ...ways,
+      start: connectorStart(entry, ways, routes.discover),
       categories: groups,
       connections: connections.filter((c) => c.family === entry.id),
       pending: setups.filter((p) => p.family === entry.id),
       found,
+      maybe: likely.filter((f) => f.family === entry.id),
       evidence: discoveredModel ? 'unverified' : namedEquipment ? 'family' : match.evidence,
       model: match.model,
       legacyDevices: !data.directory ? (entry.row?.devices ?? null) : null,
@@ -255,6 +293,9 @@ export function connectorDirectoryView(
     const { name, model, brand, address } = f.item;
     if (fits(f.family, name, model, homeBrandLabel(brand), address)) found.push(f);
   }
+  for (const f of likely) {
+    if (fits(f.family, f.item.name, f.item.model, homeBrandLabel(f.item.brand))) maybe.push(f);
+  }
   const related = new Set([...connected, ...pending, ...found].map((item) => item.family));
   for (const family of families) if (matching.has(family.id) || related.has(family.id)) browse.push(family);
   return {
@@ -263,6 +304,10 @@ export function connectorDirectoryView(
     connections: data.connections ?? null,
     legacy: !data.directory,
     lastScanAt: data.discovery?.lastScanAt ?? null,
+    heard: (data.discovery?.items ?? []).filter(
+      (item) => item.category !== 'home_assistant' && item.brand !== 'home-assistant',
+    ),
+    networks: data.discovery?.networks ?? [],
     canScan: routes.discover,
     scanning: data.discovery?.scanning ?? false,
     discoveryFailed: routes.discover && !data.discovery,

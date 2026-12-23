@@ -30,6 +30,7 @@ import {
 } from './connectorAddress';
 import type { ConnectorDirectoryData } from './connectorDirectoryRead';
 import { connectorDirectoryWords, type DirectoryEntry } from './connectorDirectorySearch';
+import type { ConnectorFit } from './connectorFit';
 import { connectorManageWords } from './connectorManage';
 import { homeChannelSetupMayAsk, homeChannelSetupSpoken } from './deviceChannels';
 import { homeDeviceSetupSpoken, homeDeviceSetupWords } from './deviceSetup';
@@ -43,23 +44,19 @@ import { hueGuideSupported } from './hueGuide';
 import { knxSetupSupported } from './knxSetup';
 
 type BuiltIn = Exclude<Maker, 'connector'>;
-/** Brands Home may hear on the network that name one family. Ubiquiti alone could be a router. */
-const DISCOVERED: Readonly<Record<string, ConnectionFamily>> = {
-  'unifi-protect': 'unifi_protect',
-  frigate: 'frigate',
-  onvif: 'onvif',
-  heos: 'heos',
-  pjlink: 'pjlink',
-  mqtt: 'mqtt',
-  esphome: 'esphome',
-};
 type Equipment = 'hue' | 'matter' | 'zigbee';
 export type ConnectorDirectoryAction = { label: string } & (
   | { kind: 'hue'; target: { discovery: string } | { connection: string } | null }
   | { kind: 'resume'; setup: string }
   | { kind: 'knx'; discovery: string | null }
   | { kind: 'device'; maker: Equipment; item: DiscoveredDevice | null }
-  | { kind: 'discovery'; item: DiscoveredDevice | null; maker: BuiltIn | null }
+  | {
+      kind: 'discovery';
+      item: DiscoveredDevice | null;
+      maker: BuiltIn | null;
+      /** With `maker` and without `item`: where to look, for a device Home heard in a way it can't add it from. */
+      address?: string;
+    }
   | { kind: 'sources'; maker: BuiltIn | null }
   | { kind: 'push'; family: PushFamily | null }
   | {
@@ -219,44 +216,89 @@ export function directoryActions(data: ConnectorDirectoryData, locale?: string |
     return family(entry).actions.find((a) => ['knx', 'sources', 'manage', 'push'].includes(a.kind)) ?? null;
   }
 
-  function found(item: DiscoveredDevice, entry: DirectoryEntry | undefined, learnable: boolean) {
-    const { maker, support, needs } = item;
-    let note: string | null =
-      needs === 'knx_project_or_ha'
-        ? w.note.knx
-        : needs === 'press_link_button'
-          ? w.note.button
-          : needs
-            ? discoveryNeedText(needs, locale)
-            : null;
-    let action: ConnectorDirectoryAction | null = null;
-    // A brand that is only ever one of these goes to its guide, with the address filled in.
-    const own = mayConnect ? DISCOVERED[item.brand] : undefined;
-    if (own && families.has(own)) return { action: connection(own, { address: item.address }), note: null };
-    if (!discover || support === 'none' || support === 'not_yet') note = w.note.unsupported;
-    else if (support === 'can_learn') {
-      if (learnable && canTeach) action = { kind: 'teach', item, label: teaching.teach };
-      else note = w.note.update;
-    } else if (support === 'ready') {
-      if (api.minor >= HOME_CONNECTORS_MINOR) {
-        action = { kind: 'install', item, label: w.action.install };
-        note = w.note.ready;
-      } else note = w.note.update;
-    } else if (!maker || maker === 'connector' || item.category === 'unsupported') note = w.note.unsupported;
-    else if (!devices && ['hue', 'matter', 'zigbee', 'homewizard', 'p1'].includes(maker))
-      note = w.note.update;
-    else if (maker === 'hue') {
-      if (full) note = w.note.full;
-      else if (!hue || !entry?.family || entry.family.setup.includes('connectors.guide'))
-        action = bridge(item);
-    } else if (maker === 'matter') {
-      if (!entry?.family || entry.family.setup.includes('matter.commission'))
-        action = deviceForm(maker, item);
-    } else if (maker === 'knx' && knx) {
-      if (!entry?.family || entry.family.setup.includes('knx.mapping')) action = gateway(item.id);
-    } else if (discoveryBulkAddable(item) && (!entry?.family || entry.family.setup.includes('discovery.add')))
-      action = { kind: 'discovery', item, maker, label: w.action.review };
-    return { action, note: note ?? (action ? null : w.note.unsupported) };
+  /** What a found device needs first, in words. */
+  function needText({ needs }: DiscoveredDevice) {
+    if (needs === 'knx_project_or_ha') return w.note.knx;
+    if (needs === 'press_link_button') return w.note.button;
+    return needs ? discoveryNeedText(needs, locale) : null;
+  }
+
+  /** A found device whose connector is known goes to that connector's own start, with its address filled in. */
+  function toConnector(item: DiscoveredDevice, entry: DirectoryEntry | undefined, fit: ConnectorFit) {
+    const none = (note: string) => ({ action: null, note });
+    // The box knows the device but not yet its connector, or doesn't offer it here.
+    if (!entry) return none(w.note.update);
+    const { address, support, maker } = item;
+    const offers = (call: ConnectorFamily['setup'][number]) =>
+      !entry.family || entry.family.setup.includes(call);
+    const note = needText(item);
+    const own =
+      setUpHere && entry.family?.setup.includes('connections.setup') ? connectionFamilyOf(entry.id) : null;
+    if (own) {
+      if (mayConnect && families.has(own)) return { action: connection(own, { address }), note: null };
+      return none(!mayConnect ? (role === 'owner' ? w.note.route : w.note.owner) : w.note.update);
+    }
+    if (entry.maker === 'mqtt' || entry.maker === 'esphome' || entry.maker === 'connector') {
+      const start = family(entry);
+      const install = (): ConnectorDirectoryAction => ({ kind: 'install', item, label: w.action.install });
+      const ready = support === 'ready' && api.minor >= HOME_CONNECTORS_MINOR;
+      if (ready && fit.fit === 'is') return { action: install(), note: note ?? w.note.ready };
+      const at = start.actions.find((a) => a.kind === 'address');
+      if (at?.kind === 'address') return { action: { ...at, where: { address, port: '', unit: '' } }, note };
+      if (ready) return { action: install(), note: note ?? w.note.ready };
+      const way = start.actions.find((a) => a.kind === 'link' || a.kind === 'push' || a.kind === 'manage');
+      return { action: way ?? null, note: note ?? start.note };
+    }
+    if (!discover) return none(w.note.unsupported);
+    if (!devices && ['hue', 'matter', 'zigbee', 'homewizard', 'p1'].includes(entry.maker))
+      return none(w.note.update);
+    if (entry.maker === 'hue') {
+      if (full) return none(w.note.full);
+      return !hue || offers('connectors.guide') ? { action: bridge(item), note } : none(w.note.unsupported);
+    }
+    if (entry.maker === 'matter')
+      return offers('matter.commission')
+        ? { action: deviceForm(entry.maker, item), note }
+        : none(w.note.unsupported);
+    if (entry.maker === 'knx' && knx)
+      return offers('knx.mapping') ? { action: gateway(item.id), note } : none(w.note.unsupported);
+    if (maker === entry.maker && item.category !== 'unsupported' && discoveryBulkAddable(item))
+      return offers('discovery.add')
+        ? { action: { kind: 'discovery' as const, item, maker, label: w.action.review }, note }
+        : none(w.note.unsupported);
+    // It announced itself in another way than the one Home adds it from, so only its address is of use.
+    if (maker !== entry.maker && offers('discovery.addManual'))
+      return {
+        action: {
+          kind: 'discovery' as const,
+          item: null,
+          maker: entry.maker,
+          address,
+          label: w.action.review,
+        },
+        note,
+      };
+    return none(note ?? w.note.unsupported);
+  }
+
+  function found(
+    item: DiscoveredDevice,
+    entry: DirectoryEntry | undefined,
+    fit: ConnectorFit | null,
+    learnable: boolean,
+  ): { action: ConnectorDirectoryAction | null; note: string | null } {
+    if (fit) return toConnector(item, entry, fit);
+    const { support } = item;
+    if (!discover) return { action: null, note: w.note.unsupported };
+    if (support === 'can_learn')
+      return learnable && canTeach
+        ? { action: { kind: 'teach', item, label: teaching.teach }, note: needText(item) }
+        : { action: null, note: w.note.update };
+    if (support === 'ready')
+      return api.minor >= HOME_CONNECTORS_MINOR
+        ? { action: { kind: 'install', item, label: w.action.install }, note: w.note.ready }
+        : { action: null, note: w.note.update };
+    return { action: null, note: w.note.unsupported };
   }
 
   /** The box can read this one at another address. */

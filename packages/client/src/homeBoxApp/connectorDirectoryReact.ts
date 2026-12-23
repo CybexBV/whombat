@@ -1,6 +1,6 @@
 /** The same signed-in directory on web and phone. No review or search is kept in the Home start cache. */
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
-import { type HomeRole, roleMay } from '@whombat/home-api/v2';
+import { HOME_BRING_MINOR, type HomeRole, roleMay } from '@whombat/home-api/v2';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { QUERY_ROOT } from '../query/keys';
 import type { HomeConnection, HomeConnectionState } from './connection';
@@ -125,12 +125,17 @@ function useScan(scope: Scope | null, qc: QueryClient, enabled: boolean) {
   }, [scope]);
   const [status, set] = useState<{ scope: Scope; failed: boolean } | null>(null);
   const scanning = !!status && status.scope === scope && !status.failed;
-  async function scan() {
+  /** `family`: look for what one connector reads. From 2.62 Home then also asks that maker's own question. */
+  async function scan(family?: string) {
     if (!enabled || !scope?.current() || mounted.current !== scope || running.current === scope) return;
     running.current = scope;
     set({ scope, failed: false });
+    const open = scope.session.state();
+    const minor = open.state === 'open' ? open.api.minor : 0;
     try {
-      await scope.session.call('discovery.scan', {});
+      await scope.session.call('discovery.scan', {
+        ...(family && minor >= HOME_BRING_MINOR && { family }),
+      });
       if (!scope.current()) return;
       await Promise.all([
         invalidateConnectorDirectory(qc),

@@ -45,6 +45,21 @@ const BRAND_LABELS: Readonly<Record<string, string>> = {
   onvif: 'ONVIF',
   pjlink: 'PJLink',
   mqtt: 'MQTT',
+  frigate: 'Frigate',
+  unifi: 'UniFi',
+  ubiquiti: 'UniFi',
+  'victron-gx': 'Victron GX',
+  denonavr: 'Denon and Marantz',
+  'av-receiver': 'AV receiver',
+  solaredge: 'SolarEdge',
+  nibe: 'NIBE',
+  orcon: 'Orcon',
+  'motion-blinds': 'Motion Blinds',
+  wled: 'WLED',
+  'androidtv-remote': 'Android TV',
+  'apple-tv': 'Apple TV',
+  cast: 'Google Cast',
+  homekit: 'HomeKit',
 };
 
 /** Human-readable vendor name for a brand slug (with legacy maker fallback). */
