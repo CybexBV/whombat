@@ -29,6 +29,35 @@ paths = [
 ]
 
 [[allowlists]]
+description = "Made-up UniFi keys in the tests of bringing connections along to Whombat Home, which look for them everywhere they must not be"
+condition = "AND"
+regexes = [
+  '''^cnry-unifi-protect-key-7Qp4Lm9Xv2Wz8Rk3$''',
+  '''^cnry-unifi-network-key-9Tr5Jn2Yc6Vb4Qm8$''',
+  '''^cnry-unifi-unpinned-key-3Km8Wp5Nx2Qv7Rt4$''',
+  '''^unifi-live-api-key-9f8e7d6c5b4a$''',
+]
+paths = ['''^apps/server/src/home-bring/home-bring\.(?:int\.)?test\.ts$''']
+
+[[allowlists]]
+description = "Example lock of the Home API with the key pair that made it, derived from the hash of a sentence: both sides test against its bytes"
+condition = "AND"
+regexes = [
+  '''^QLAQ4P9_V86SYdvUMFyG2rCutubw0geQw5ukhDh3pjo$''',
+  '''^aiwvo0UuJ5J4L52_dR9XN7gMyQ9H3DzXTmbMiKBeHk4$''',
+]
+paths = ['''^packages/home-api/src/v2/bring-along-examples\.ts$''']
+
+[[allowlists]]
+description = "The demo's passkey id (base64 of maras-passkey), and a made-up key a question about a connector must not carry"
+condition = "AND"
+regexes = ['''^bWFyYXMtcGFzc2tleQ$''', '''^sk-secret998877665544$''']
+paths = [
+  '''^packages/client/src/homeBoxApp/fakeBringAlong\.ts$''',
+  '''^packages/client/src/homeBoxApp/connectorHelp\.test\.tsx$''',
+]
+
+[[allowlists]]
 description = "Conformance vectors and their generator: development keys derived from public seeds, dummy secrets"
 paths = [
   '''^contracts/vectors/''',
