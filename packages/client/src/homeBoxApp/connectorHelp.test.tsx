@@ -205,10 +205,13 @@ describe('what goes along', () => {
 describe('a question of the person’s own', () => {
   it('is answered on the page, and the next one at this step is a reply in its thread', async () => {
     const s = setup();
+    // Before anybody was chosen only the Whombat has a name.
+    expect(s.get().title).toBe('Office helps you here');
     expect(s.get().gets.line).toContain('Never keys, addresses or pictures');
     await s.ask('Which menu\n is it in?');
     expect(s.get().busy).toBe(true);
     await written(s);
+    expect(s.get().title).toBe('Dusty helps you here');
     expect(s.get().question).toBe('');
     expect(s.get().gets.line).toBe(null);
     s.finish({ text: 'Under Settings, then Integrations.' });

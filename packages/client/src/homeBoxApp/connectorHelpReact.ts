@@ -263,7 +263,8 @@ export function useConnectorHelp<A = unknown>(props: ConnectorHelpProps<A>) {
   const name = assistant.is === 'ready' ? assistant.name : names.assistant || w.askWhich;
   return {
     w,
-    title: fillWords(assistant.is === 'ready' ? w.title : w.titleHome, { assistant: name }),
+    // Before an assistant is chosen only the Whombat's name is known; who answered says their own.
+    title: fillWords(assistant.is === 'ready' ? w.title : w.titleHome, { assistant: awaitedBy ?? name }),
     /** The panel beside the step. Closing it keeps the conversation; leaving the page ends it. */
     isOpen,
     open: () => open(true),

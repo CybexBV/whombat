@@ -13,13 +13,8 @@
       "origin": "built_in",
       "installed": true,
       "local": true,
-      "protocols": [
-        "KNXnet/IP"
-      ],
-      "aliases": [
-        "KNX/IP",
-        "EIB"
-      ],
+      "protocols": ["KNXnet/IP"],
+      "aliases": ["KNX/IP", "EIB"],
       "models": [],
       "reads": [
         "on",
@@ -63,20 +58,9 @@
         "color_temp_percent",
         "colour"
       ],
-      "setup": [
-        "discovery.add",
-        "discovery.addManual",
-        "sources.set",
-        "knx.mapping"
-      ],
-      "requires": [
-        "knx_interface",
-        "free_tunnel",
-        "group_addresses"
-      ],
-      "limits": [
-        "mapping_required"
-      ]
+      "setup": ["discovery.add", "discovery.addManual", "sources.set", "knx.mapping"],
+      "requires": ["knx_interface", "free_tunnel", "group_addresses"],
+      "limits": ["mapping_required"]
     },
     {
       "id": "c-shelly",
@@ -86,16 +70,8 @@
       "origin": "built_in",
       "installed": true,
       "local": true,
-      "protocols": [
-        "HTTP",
-        "RPC",
-        "CoIoT",
-        "WebSocket"
-      ],
-      "aliases": [
-        "Shelly Plus",
-        "Shelly Pro"
-      ],
+      "protocols": ["HTTP", "RPC", "CoIoT", "WebSocket"],
+      "aliases": ["Shelly Plus", "Shelly Pro"],
       "models": [
         {
           "model": "SHSW-25",
@@ -138,27 +114,10 @@
         "wet",
         "light"
       ],
-      "controls": [
-        "power_on",
-        "brightness",
-        "color_temp",
-        "colour",
-        "position",
-        "move",
-        "stop"
-      ],
-      "setup": [
-        "discovery.add",
-        "discovery.addManual",
-        "sources.set"
-      ],
-      "requires": [
-        "network_ready"
-      ],
-      "limits": [
-        "sleeping_push",
-        "model_dependent"
-      ]
+      "controls": ["power_on", "brightness", "color_temp", "colour", "position", "move", "stop"],
+      "setup": ["discovery.add", "discovery.addManual", "sources.set"],
+      "requires": ["network_ready"],
+      "limits": ["sleeping_push", "model_dependent"]
     },
     {
       "id": "c-victron",
@@ -168,14 +127,8 @@
       "origin": "built_in",
       "installed": true,
       "local": true,
-      "protocols": [
-        "Modbus TCP"
-      ],
-      "aliases": [
-        "Victron Energy",
-        "GX",
-        "ESS"
-      ],
+      "protocols": ["Modbus TCP"],
+      "aliases": ["Victron Energy", "GX", "ESS"],
       "models": [],
       "reads": [
         "battery",
@@ -196,25 +149,10 @@
         "inverter-mode",
         "ess-mode"
       ],
-      "controls": [
-        "min_soc",
-        "grid_setpoint",
-        "max_discharge",
-        "max_feed_in",
-        "inverter_mode",
-        "ess_mode"
-      ],
-      "setup": [
-        "discovery.add",
-        "discovery.addManual",
-        "sources.set"
-      ],
-      "requires": [
-        "modbus_tcp"
-      ],
-      "limits": [
-        "equipment_profile"
-      ]
+      "controls": ["min_soc", "grid_setpoint", "max_discharge", "max_feed_in", "inverter_mode", "ess_mode"],
+      "setup": ["discovery.add", "discovery.addManual", "sources.set"],
+      "requires": ["modbus_tcp"],
+      "limits": ["equipment_profile"]
     },
     {
       "id": "c-menerga",
@@ -224,12 +162,8 @@
       "origin": "built_in",
       "installed": true,
       "local": true,
-      "protocols": [
-        "Modbus TCP"
-      ],
-      "aliases": [
-        "Menerga HRV"
-      ],
+      "protocols": ["Modbus TCP"],
+      "aliases": ["Menerga HRV"],
       "models": [],
       "reads": [
         "room-air",
@@ -249,20 +183,10 @@
         "damper-1",
         "damper-2"
       ],
-      "controls": [
-        "target"
-      ],
-      "setup": [
-        "discovery.add",
-        "discovery.addManual",
-        "sources.set"
-      ],
-      "requires": [
-        "modbus_tcp"
-      ],
-      "limits": [
-        "equipment_profile"
-      ]
+      "controls": ["target"],
+      "setup": ["discovery.add", "discovery.addManual", "sources.set"],
+      "requires": ["modbus_tcp"],
+      "limits": ["equipment_profile"]
     },
     {
       "id": "c-victron-charger",
@@ -272,44 +196,19 @@
       "origin": "built_in",
       "installed": true,
       "local": true,
-      "protocols": [
-        "Modbus TCP"
-      ],
-      "aliases": [
-        "Victron EV Charging Station",
-        "EVCS"
-      ],
+      "protocols": ["Modbus TCP"],
+      "aliases": ["Victron EV Charging Station", "EVCS"],
       "models": [
         {
           "model": "EVCS 32A V2",
           "evidence": "simulated"
         }
       ],
-      "reads": [
-        "state",
-        "power",
-        "last-charge",
-        "current",
-        "actual-current",
-        "total",
-        "charging",
-        "mode"
-      ],
-      "controls": [
-        "charging",
-        "current"
-      ],
-      "setup": [
-        "discovery.add",
-        "discovery.addManual",
-        "sources.set"
-      ],
-      "requires": [
-        "modbus_tcp"
-      ],
-      "limits": [
-        "equipment_profile"
-      ]
+      "reads": ["state", "power", "last-charge", "current", "actual-current", "total", "charging", "mode"],
+      "controls": ["charging", "current"],
+      "setup": ["discovery.add", "discovery.addManual", "sources.set"],
+      "requires": ["modbus_tcp"],
+      "limits": ["equipment_profile"]
     },
     {
       "id": "c-zigbee",
@@ -319,15 +218,8 @@
       "origin": "built_in",
       "installed": true,
       "local": true,
-      "protocols": [
-        "Zigbee",
-        "USB"
-      ],
-      "aliases": [
-        "Ember",
-        "Z-Stack",
-        "deCONZ"
-      ],
+      "protocols": ["Zigbee", "USB"],
+      "aliases": ["Ember", "Z-Stack", "deCONZ"],
       "models": [
         {
           "model": "LCA006",
@@ -371,17 +263,9 @@
         "valve",
         "thermostat_mode"
       ],
-      "setup": [
-        "discovery.add",
-        "sources.set",
-        "zigbee.permitJoin"
-      ],
-      "requires": [
-        "zigbee_coordinator"
-      ],
-      "limits": [
-        "supported_clusters"
-      ]
+      "setup": ["discovery.add", "sources.set", "zigbee.permitJoin"],
+      "requires": ["zigbee_coordinator"],
+      "limits": ["supported_clusters"]
     },
     {
       "id": "c-philips-hue",
@@ -391,15 +275,8 @@
       "origin": "built_in",
       "installed": true,
       "local": true,
-      "protocols": [
-        "CLIP v2",
-        "HTTPS",
-        "SSE"
-      ],
-      "aliases": [
-        "Hue",
-        "Phillips Hue"
-      ],
+      "protocols": ["CLIP v2", "HTTPS", "SSE"],
+      "aliases": ["Hue", "Phillips Hue"],
       "models": [
         {
           "model": "BSB002",
@@ -422,24 +299,10 @@
         "button",
         "battery"
       ],
-      "controls": [
-        "power_on",
-        "brightness",
-        "color_temp",
-        "colour"
-      ],
-      "setup": [
-        "connectors.guide"
-      ],
-      "requires": [
-        "hue_bridge",
-        "link_button"
-      ],
-      "limits": [
-        "bridge_v2",
-        "eight_bridges",
-        "no_bluetooth"
-      ]
+      "controls": ["power_on", "brightness", "color_temp", "colour"],
+      "setup": ["connectors.guide"],
+      "requires": ["hue_bridge", "link_button"],
+      "limits": ["bridge_v2", "eight_bridges", "no_bluetooth"]
     },
     {
       "id": "c-matter",
@@ -449,9 +312,7 @@
       "origin": "built_in",
       "installed": true,
       "local": true,
-      "protocols": [
-        "Matter"
-      ],
+      "protocols": ["Matter"],
       "aliases": [],
       "models": [],
       "reads": [
@@ -487,16 +348,9 @@
         "setpoint",
         "thermostat_mode"
       ],
-      "setup": [
-        "matter.commission"
-      ],
-      "requires": [
-        "network_ready",
-        "setup_code"
-      ],
-      "limits": [
-        "supported_clusters"
-      ]
+      "setup": ["matter.commission"],
+      "requires": ["network_ready", "setup_code"],
+      "limits": ["supported_clusters"]
     },
     {
       "id": "c-homewizard",
@@ -506,14 +360,8 @@
       "origin": "built_in",
       "installed": true,
       "local": true,
-      "protocols": [
-        "HTTP"
-      ],
-      "aliases": [
-        "HomeWizard Energy",
-        "P1 Meter",
-        "Energy Socket"
-      ],
+      "protocols": ["HTTP"],
+      "aliases": ["HomeWizard Energy", "P1 Meter", "Energy Socket"],
       "models": [
         {
           "model": "HWE-P1",
@@ -555,21 +403,10 @@
         "power-l2",
         "power-l3"
       ],
-      "controls": [
-        "power_on"
-      ],
-      "setup": [
-        "discovery.add",
-        "discovery.addManual",
-        "sources.set"
-      ],
-      "requires": [
-        "local_api"
-      ],
-      "limits": [
-        "local_api_v1",
-        "model_dependent"
-      ]
+      "controls": ["power_on"],
+      "setup": ["discovery.add", "discovery.addManual", "sources.set"],
+      "requires": ["local_api"],
+      "limits": ["local_api_v1", "model_dependent"]
     },
     {
       "id": "c-p1",
@@ -579,17 +416,8 @@
       "origin": "built_in",
       "installed": true,
       "local": true,
-      "protocols": [
-        "DSMR 4",
-        "DSMR 5",
-        "e-MUCS",
-        "USB"
-      ],
-      "aliases": [
-        "P1",
-        "DSMR",
-        "e-MUCS"
-      ],
+      "protocols": ["DSMR 4", "DSMR 5", "e-MUCS", "USB"],
+      "aliases": ["P1", "DSMR", "e-MUCS"],
       "models": [],
       "reads": [
         "grid",
@@ -614,16 +442,9 @@
         "power-peak"
       ],
       "controls": [],
-      "setup": [
-        "discovery.add",
-        "sources.set"
-      ],
-      "requires": [
-        "p1_cable"
-      ],
-      "limits": [
-        "read_only"
-      ]
+      "setup": ["discovery.add", "sources.set"],
+      "requires": ["p1_cable"],
+      "limits": ["read_only"]
     },
     {
       "id": "mqtt",
@@ -633,33 +454,14 @@
       "origin": "built_in",
       "installed": true,
       "local": true,
-      "protocols": [
-        "MQTT discovery"
-      ],
+      "protocols": ["MQTT discovery"],
       "aliases": [],
       "models": [],
-      "reads": [
-        "on",
-        "brightness",
-        "open",
-        "value"
-      ],
-      "controls": [
-        "switch",
-        "brightness"
-      ],
-      "setup": [
-        "connections.setup",
-        "push.setup"
-      ],
-      "requires": [
-        "owner",
-        "mqtt_broker"
-      ],
-      "limits": [
-        "fresh_reports",
-        "action_permissions"
-      ]
+      "reads": ["on", "brightness", "open", "value"],
+      "controls": ["switch", "brightness"],
+      "setup": ["connections.setup", "push.setup"],
+      "requires": ["owner", "mqtt_broker"],
+      "limits": ["fresh_reports", "action_permissions"]
     },
     {
       "id": "esphome",
@@ -669,33 +471,14 @@
       "origin": "built_in",
       "installed": true,
       "local": true,
-      "protocols": [
-        "ESPHome Native API"
-      ],
+      "protocols": ["ESPHome Native API"],
       "aliases": [],
       "models": [],
-      "reads": [
-        "on",
-        "brightness",
-        "open",
-        "value"
-      ],
-      "controls": [
-        "switch",
-        "brightness"
-      ],
-      "setup": [
-        "connections.setup",
-        "push.setup"
-      ],
-      "requires": [
-        "owner",
-        "esphome_key"
-      ],
-      "limits": [
-        "fresh_reports",
-        "action_permissions"
-      ]
+      "reads": ["on", "brightness", "open", "value"],
+      "controls": ["switch", "brightness"],
+      "setup": ["connections.setup", "push.setup"],
+      "requires": ["owner", "esphome_key"],
+      "limits": ["fresh_reports", "action_permissions"]
     },
     {
       "id": "c-unifi-protect",
@@ -705,34 +488,14 @@
       "origin": "built_in",
       "installed": true,
       "local": true,
-      "protocols": [
-        "HTTPS",
-        "WebSocket"
-      ],
-      "aliases": [
-        "UniFi",
-        "Ubiquiti"
-      ],
+      "protocols": ["HTTPS", "WebSocket"],
+      "aliases": ["UniFi", "Ubiquiti"],
       "models": [],
-      "reads": [
-        "motion",
-        "person",
-        "vehicle",
-        "animal",
-        "package",
-        "doorbell"
-      ],
+      "reads": ["motion", "person", "vehicle", "animal", "package", "doorbell"],
       "controls": [],
-      "setup": [
-        "connections.setup"
-      ],
-      "requires": [
-        "owner",
-        "local_api_key"
-      ],
-      "limits": [
-        "model_dependent"
-      ]
+      "setup": ["connections.setup"],
+      "requires": ["owner", "local_api_key"],
+      "limits": ["model_dependent"]
     },
     {
       "id": "c-frigate",
@@ -742,32 +505,14 @@
       "origin": "built_in",
       "installed": true,
       "local": true,
-      "protocols": [
-        "HTTPS",
-        "MQTT"
-      ],
-      "aliases": [
-        "NVR"
-      ],
+      "protocols": ["HTTPS", "MQTT"],
+      "aliases": ["NVR"],
       "models": [],
-      "reads": [
-        "motion",
-        "person",
-        "vehicle",
-        "animal"
-      ],
+      "reads": ["motion", "person", "vehicle", "animal"],
       "controls": [],
-      "setup": [
-        "connections.setup"
-      ],
-      "requires": [
-        "owner",
-        "local_account",
-        "mqtt_broker"
-      ],
-      "limits": [
-        "model_dependent"
-      ]
+      "setup": ["connections.setup"],
+      "requires": ["owner", "local_account", "mqtt_broker"],
+      "limits": ["model_dependent"]
     },
     {
       "id": "c-heos",
@@ -777,37 +522,14 @@
       "origin": "built_in",
       "installed": true,
       "local": true,
-      "protocols": [
-        "HEOS CLI"
-      ],
-      "aliases": [
-        "Denon",
-        "Marantz"
-      ],
+      "protocols": ["HEOS CLI"],
+      "aliases": ["Denon", "Marantz"],
       "models": [],
-      "reads": [
-        "volume",
-        "mute",
-        "source",
-        "playback"
-      ],
-      "controls": [
-        "volume",
-        "mute",
-        "source",
-        "playback",
-        "group"
-      ],
-      "setup": [
-        "connections.setup"
-      ],
-      "requires": [
-        "owner",
-        "network_ready"
-      ],
-      "limits": [
-        "model_dependent"
-      ]
+      "reads": ["volume", "mute", "source", "playback"],
+      "controls": ["volume", "mute", "source", "playback", "group"],
+      "setup": ["connections.setup"],
+      "requires": ["owner", "network_ready"],
+      "limits": ["model_dependent"]
     },
     {
       "id": "c-av-receiver",
@@ -817,38 +539,14 @@
       "origin": "built_in",
       "installed": true,
       "local": true,
-      "protocols": [
-        "Telnet"
-      ],
-      "aliases": [
-        "Denon",
-        "Marantz"
-      ],
+      "protocols": ["Telnet"],
+      "aliases": ["Denon", "Marantz"],
       "models": [],
-      "reads": [
-        "power",
-        "volume",
-        "mute",
-        "source"
-      ],
-      "controls": [
-        "power",
-        "volume",
-        "mute",
-        "source"
-      ],
-      "setup": [
-        "connections.setup"
-      ],
-      "requires": [
-        "owner",
-        "network_ready"
-      ],
-      "limits": [
-        "one_app_at_a_time",
-        "readable_on_network",
-        "model_dependent"
-      ]
+      "reads": ["power", "volume", "mute", "source"],
+      "controls": ["power", "volume", "mute", "source"],
+      "setup": ["connections.setup"],
+      "requires": ["owner", "network_ready"],
+      "limits": ["one_app_at_a_time", "readable_on_network", "model_dependent"]
     },
     {
       "id": "c-pjlink",
@@ -858,34 +556,14 @@
       "origin": "built_in",
       "installed": true,
       "local": true,
-      "protocols": [
-        "PJLink"
-      ],
-      "aliases": [
-        "PJLink",
-        "Beamer"
-      ],
+      "protocols": ["PJLink"],
+      "aliases": ["PJLink", "Beamer"],
       "models": [],
-      "reads": [
-        "power",
-        "source"
-      ],
-      "controls": [
-        "power",
-        "source"
-      ],
-      "setup": [
-        "connections.setup"
-      ],
-      "requires": [
-        "owner",
-        "network_ready"
-      ],
-      "limits": [
-        "one_app_at_a_time",
-        "readable_on_network",
-        "model_dependent"
-      ]
+      "reads": ["power", "source"],
+      "controls": ["power", "source"],
+      "setup": ["connections.setup"],
+      "requires": ["owner", "network_ready"],
+      "limits": ["one_app_at_a_time", "readable_on_network", "model_dependent"]
     },
     {
       "id": "c-home-screen",
@@ -896,28 +574,13 @@
       "installed": true,
       "local": true,
       "protocols": [],
-      "aliases": [
-        "Projection screen"
-      ],
+      "aliases": ["Projection screen"],
       "models": [],
-      "reads": [
-        "position",
-        "power"
-      ],
-      "controls": [
-        "position",
-        "power"
-      ],
-      "setup": [
-        "connections.setup"
-      ],
-      "requires": [
-        "owner",
-        "matching_device"
-      ],
-      "limits": [
-        "action_permissions"
-      ]
+      "reads": ["position", "power"],
+      "controls": ["position", "power"],
+      "setup": ["connections.setup"],
+      "requires": ["owner", "matching_device"],
+      "limits": ["action_permissions"]
     },
     {
       "id": "c-nibe-s-series",
@@ -927,19 +590,8 @@
       "origin": "catalog",
       "installed": false,
       "local": true,
-      "protocols": [
-        "Modbus TCP"
-      ],
-      "aliases": [
-        "Heat pump",
-        "Warmtepomp",
-        "S1155",
-        "S1255",
-        "S320",
-        "S735",
-        "SMO S40",
-        "myUplink"
-      ],
+      "protocols": ["Modbus TCP"],
+      "aliases": ["Heat pump", "Warmtepomp", "S1155", "S1255", "S320", "S735", "SMO S40", "myUplink"],
       "models": [],
       "reads": [
         "state",
@@ -957,36 +609,18 @@
         "cooling-offset",
         "fault"
       ],
-      "controls": [
-        "heating_offset",
-        "cooling_offset",
-        "hot_water_boost"
-      ],
-      "setup": [
-        "connectors.install",
-        "connectors.address"
-      ],
-      "requires": [
-        "own_link",
-        "modbus_tcp",
-        "home_address"
-      ],
-      "limits": [
-        "action_permissions",
-        "model_dependent"
-      ],
+      "controls": ["heating_offset", "cooling_offset", "hot_water_boost"],
+      "setup": ["connectors.install", "connectors.address"],
+      "requires": ["own_link", "modbus_tcp", "home_address"],
+      "limits": ["action_permissions", "model_dependent"],
       "byAddress": {
         "state": "download",
         "port": {
-          "tries": [
-            502
-          ],
+          "tries": [502],
           "fixed": false
         },
         "unit": {
-          "tries": [
-            1
-          ]
+          "tries": [1]
         }
       }
     },
@@ -998,20 +632,8 @@
       "origin": "catalog",
       "installed": false,
       "local": true,
-      "protocols": [
-        "Modbus RTU",
-        "Modbus TCP"
-      ],
-      "aliases": [
-        "Heat pump",
-        "Warmtepomp",
-        "F-series",
-        "F1145",
-        "F1245",
-        "F1155",
-        "F1255",
-        "F1345"
-      ],
+      "protocols": ["Modbus RTU", "Modbus TCP"],
+      "aliases": ["Heat pump", "Warmtepomp", "F-series", "F1145", "F1245", "F1155", "F1255", "F1345"],
       "models": [],
       "reads": [
         "state",
@@ -1028,36 +650,18 @@
         "cooling-offset",
         "fault"
       ],
-      "controls": [
-        "heating_offset",
-        "cooling_offset",
-        "hot_water_boost"
-      ],
-      "setup": [
-        "connectors.install",
-        "connectors.address"
-      ],
-      "requires": [
-        "own_link",
-        "network_gateway",
-        "home_address"
-      ],
-      "limits": [
-        "action_permissions",
-        "model_dependent"
-      ],
+      "controls": ["heating_offset", "cooling_offset", "hot_water_boost"],
+      "setup": ["connectors.install", "connectors.address"],
+      "requires": ["own_link", "network_gateway", "home_address"],
+      "limits": ["action_permissions", "model_dependent"],
       "byAddress": {
         "state": "download",
         "port": {
-          "tries": [
-            502
-          ],
+          "tries": [502],
           "fixed": false
         },
         "unit": {
-          "tries": [
-            1
-          ]
+          "tries": [1]
         }
       }
     },
@@ -1069,17 +673,8 @@
       "origin": "catalog",
       "installed": false,
       "local": true,
-      "protocols": [
-        "Modbus TCP",
-        "SunSpec"
-      ],
-      "aliases": [
-        "Solar panels",
-        "Zonnepanelen",
-        "Omvormer",
-        "SunSpec",
-        "StorEdge"
-      ],
+      "protocols": ["Modbus TCP", "SunSpec"],
+      "aliases": ["Solar panels", "Zonnepanelen", "Omvormer", "SunSpec", "StorEdge"],
       "models": [],
       "reads": [
         "inverter-power",
@@ -1103,38 +698,18 @@
         "current-l3",
         "temperature"
       ],
-      "controls": [
-        "production_limit"
-      ],
-      "setup": [
-        "connectors.install",
-        "connectors.address"
-      ],
-      "requires": [
-        "own_link",
-        "modbus_tcp",
-        "home_address"
-      ],
-      "limits": [
-        "one_app_at_a_time",
-        "action_permissions",
-        "model_dependent"
-      ],
+      "controls": ["production_limit"],
+      "setup": ["connectors.install", "connectors.address"],
+      "requires": ["own_link", "modbus_tcp", "home_address"],
+      "limits": ["one_app_at_a_time", "action_permissions", "model_dependent"],
       "byAddress": {
         "state": "download",
         "port": {
-          "tries": [
-            1502,
-            502
-          ],
+          "tries": [1502, 502],
           "fixed": false
         },
         "unit": {
-          "tries": [
-            1,
-            2,
-            3
-          ]
+          "tries": [1, 2, 3]
         }
       }
     },
@@ -1146,17 +721,8 @@
       "origin": "catalog",
       "installed": false,
       "local": true,
-      "protocols": [
-        "Modbus TCP"
-      ],
-      "aliases": [
-        "Ventilation",
-        "Ventilatie",
-        "WTW",
-        "HRC",
-        "Airios",
-        "BRDG-02EM23"
-      ],
+      "protocols": ["Modbus TCP"],
+      "aliases": ["Ventilation", "Ventilatie", "WTW", "HRC", "Airios", "BRDG-02EM23"],
       "models": [],
       "reads": [
         "ventilation-level",
@@ -1172,40 +738,18 @@
         "filter-left",
         "fault"
       ],
-      "controls": [
-        "ventilation_level"
-      ],
-      "setup": [
-        "connectors.install",
-        "connectors.address"
-      ],
-      "requires": [
-        "own_link",
-        "network_gateway",
-        "home_address"
-      ],
-      "limits": [
-        "action_permissions",
-        "model_dependent"
-      ],
+      "controls": ["ventilation_level"],
+      "setup": ["connectors.install", "connectors.address"],
+      "requires": ["own_link", "network_gateway", "home_address"],
+      "limits": ["action_permissions", "model_dependent"],
       "byAddress": {
         "state": "download",
         "port": {
-          "tries": [
-            502
-          ],
+          "tries": [502],
           "fixed": false
         },
         "unit": {
-          "tries": [
-            2,
-            3,
-            4,
-            5,
-            6,
-            7,
-            8
-          ]
+          "tries": [2, 3, 4, 5, 6, 7, 8]
         }
       }
     },
@@ -1217,49 +761,18 @@
       "origin": "catalog",
       "installed": false,
       "local": true,
-      "protocols": [
-        "UDP"
-      ],
-      "aliases": [
-        "Blinds",
-        "Raamdecoratie",
-        "Rolgordijnen",
-        "Coulisse",
-        "Brel"
-      ],
+      "protocols": ["UDP"],
+      "aliases": ["Blinds", "Raamdecoratie", "Rolgordijnen", "Coulisse", "Brel"],
       "models": [],
-      "reads": [
-        "position",
-        "tilt",
-        "move",
-        "battery",
-        "signal"
-      ],
-      "controls": [
-        "position",
-        "tilt",
-        "move",
-        "stop"
-      ],
-      "setup": [
-        "connectors.install",
-        "connectors.address"
-      ],
-      "requires": [
-        "own_link",
-        "network_gateway",
-        "home_address"
-      ],
-      "limits": [
-        "action_permissions",
-        "model_dependent"
-      ],
+      "reads": ["position", "tilt", "move", "battery", "signal"],
+      "controls": ["position", "tilt", "move", "stop"],
+      "setup": ["connectors.install", "connectors.address"],
+      "requires": ["own_link", "network_gateway", "home_address"],
+      "limits": ["action_permissions", "model_dependent"],
       "byAddress": {
         "state": "download",
         "port": {
-          "tries": [
-            32100
-          ],
+          "tries": [32100],
           "fixed": true
         },
         "unit": null
