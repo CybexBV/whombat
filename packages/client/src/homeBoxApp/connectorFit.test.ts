@@ -61,7 +61,7 @@ describe('which connector a found device belongs to', () => {
       'camera',
     ]);
     // An access point that also listens to Protect's sensors says `UFP-UAP-B`.
-    expect(kinds('UFP-UAP-B', 'U6-LR', 'U7 Pro', 'UAP-AC-Pro', 'USW-24-PoE', 'US-8-60W', 'USP-Plug')).toEqual(
+    expect(kinds('UFP-UAP-B', 'U6-LR', 'U7 Pro', 'UAP-AC-Pro', 'USW-24-PoE', 'US 8 60W', 'USP-Plug')).toEqual(
       ['other'],
     );
     expect(

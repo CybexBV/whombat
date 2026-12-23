@@ -82,7 +82,7 @@ export function likelyKind(
   if (family !== 'c-unifi-protect' || !model) return 'may';
   if (/^UVC\b|^(?:G[3-9]|AI)[\s-]|\bdoorbell\b/i.test(model)) return 'camera';
   // An access point says `UFP-UAP-B` when it also listens to Protect's sensors.
-  return /^(?:U[67]|UAP|UFP|USW|USP|US-|UBB|UDB|UACC|E7)/i.test(model) ? 'other' : 'may';
+  return /^(?:U[67]|UAP|UFP|USW|USP|US[\s-]|UBB|UDB|UACC|E7)/i.test(model) ? 'other' : 'may';
 }
 
 export function connectorFit(item: DiscoveredDevice, api: HomeApiVersion): ConnectorFit | null {
