@@ -10,6 +10,7 @@ import {
   CONNECTION_FAMILIES,
   CONNECTION_FIXED_PORTS,
   CONNECTION_LOGINS,
+  CONNECTION_REACHES_A_MINUTE,
   type ConnectionChange,
   type ConnectionDraft,
   type ConnectionFamily,
@@ -30,6 +31,7 @@ import {
 } from '@whombat/home-api/v2';
 import type { z } from 'zod';
 import { eventWord } from './eventsSetup';
+import { createFakeLocks, type FakeLocks } from './fakeBringAlong';
 import { createFakeChanges, fakeRef } from './fakeSourcesChange';
 
 /** The only logins that work here. */
@@ -84,6 +86,8 @@ interface Host {
   devices?: { ready: number; unsupported: number };
   /** An unencrypted broker that still asks for a login. */
   plainLogin?: true;
+  /** On another network of the house: it answers at its address, and Home never hears it. */
+  quiet?: true;
 }
 const ALL_STREAMS = ['low', 'medium', 'high'] as const;
 const HOSTS: Record<string, Host> = {
@@ -189,6 +193,22 @@ const HOSTS: Record<string, Host> = {
     things: [],
     devices: { ready: 4, unsupported: 1 },
   },
+  '192.168.4.41': {
+    family: 'esphome',
+    name: 'Desk plug',
+    identity: { kind: 'hardware', name: 'desk-plug', model: 'ESP32' },
+    things: [],
+    devices: { ready: 2, unsupported: 0 },
+    quiet: true,
+  },
+  '192.168.4.42': {
+    family: 'esphome',
+    name: 'Bathroom fan',
+    identity: { kind: 'hardware', name: 'bathroom-fan', model: 'ESP32' },
+    things: [],
+    devices: { ready: 3, unsupported: 0 },
+    quiet: true,
+  },
   '192.168.4.50': {
     family: 'unifi_protect',
     name: 'Holiday cameras',
@@ -196,17 +216,23 @@ const HOSTS: Record<string, Host> = {
     things: [camera('Gate', { doorbell: false })],
   },
 };
+/** As the real box has them. */
 const LIMITS: Record<ConnectionFamily, number> = {
   unifi_protect: 8,
-  frigate: 4,
-  onvif: 16,
-  heos: 4,
+  frigate: 8,
+  onvif: 8,
+  heos: 8,
   avr_ip: 8,
-  pjlink: 8,
+  pjlink: 16,
   home_screen: 8,
   mqtt: 4,
   esphome: 32,
 };
+const ALL = 64;
+/** Wrong logins at one address, by whichever draft, until the box leaves the device alone for a while. */
+const TRIES = 5;
+const LOCKED_MS = 10 * 60_000;
+const isSame = (a: ConnectionIdentity, b: ConnectionIdentity) => JSON.stringify(a) === JSON.stringify(b);
 const DAY = 86_400_000;
 
 interface Saved {
@@ -220,9 +246,10 @@ interface Draft {
   row: ConnectionDraft;
   host: Host;
   target: Extract<ConnectionsSetupInput, { action: 'begin' }>['target'];
-  tries: number;
   login: ConnectionRow['login']['kind'];
 }
+/** The box keeps this many unfinished ones; the oldest goes. */
+const DRAFTS = 4;
 type Row = z.infer<typeof OlderFile>;
 type ConnectionUse = z.infer<typeof ConnectionUseShape>;
 
@@ -238,14 +265,36 @@ export function createFakeConnections(
     valueName: (value: string) => string;
     /** Where MQTT and ESPHome go on: refs `push.setup` knows. */
     push: { connection: string; node: string };
+    /** A new ESPHome connection's own node there, with this many parts ready to use. Without it: `push.node`. */
+    node?: {
+      add: (name: string, ready: number) => string;
+      /** The devices the home took from it. */
+      devices: (node: string) => readonly { id: string; name: string }[];
+      there: (node: string, there: boolean) => void;
+    };
   },
 ) {
   const start = options.start ?? 'empty';
   const iso = (ms = 0) => new Date(now().getTime() + ms).toISOString();
   const saved = new Map<string, Saved>();
   const older: Row[] = start === 'older-refused' ? [{ file: 'media', state: 'refused', at: iso(-DAY) }] : [];
-  let draft: Draft | null = null;
+  const drafts = new Map<string, Draft>();
+  /** By the box's PeerId, as each lock names it. */
+  const locks = new Map<string, FakeLocks>();
   const items = new Map<string, FoundItem[]>();
+  /** What in the home rests on a connection, as a test says it. */
+  const rests = new Map<string, readonly ConnectionUse[]>();
+  const nodeOf = (row: ConnectionRow) => (row.via?.push === 'esphome' ? row.via.node : null);
+  const devicesOf = (row: ConnectionRow) => {
+    const node = nodeOf(row);
+    return (node && options.node?.devices(node)) || [];
+  };
+  /** The devices of an ESPHome node stop with its connection, and are there again when it comes back. */
+  function nodes() {
+    const there = new Set([...saved.values()].map((s) => nodeOf(s.row)));
+    for (const node of ownNodes) options.node?.there(node, there.has(node));
+  }
+  const ownNodes = new Set<string>();
 
   /** The same thing keeps its ref for as long as this home lives. */
   function found(address: string, host: Host): FoundItem[] {
@@ -292,7 +341,13 @@ export function createFakeConnections(
         },
       ];
     });
-    return { name: host.name, on: true, items: choices };
+    const broker = [...saved.values()].find((s) => s.row.family === 'mqtt')?.row.connection;
+    return {
+      name: host.name,
+      on: true,
+      items: choices,
+      ...(host.family === 'frigate' && broker && { broker }),
+    };
   }
   const portOf = (target: Draft['target']) =>
     'port' in target ? target.port : (CONNECTION_FIXED_PORTS[target.family] ?? null);
@@ -324,47 +379,74 @@ export function createFakeConnections(
         family === 'mqtt'
           ? { push: 'mqtt', connection: options.push.connection }
           : family === 'esphome'
-            ? { push: 'esphome', node: options.push.node }
+            ? (before?.row.via ?? {
+                push: 'esphome',
+                node: options.node?.add(settings.name, d.host.devices?.ready ?? 0) ?? options.push.node,
+              })
             : null,
       takenOver: false,
     };
     const next = { row, settings, keys: before?.keys ?? new Map() };
     saved.set(ref, next);
+    const node = nodeOf(row);
+    if (node && node !== options.push.node) ownNodes.add(node);
     return next;
   }
 
-  const changes = createFakeChanges<ConnectionChange, { connection: ConnectionRow | null }>(now, (change) => {
-    const before = structuredClone(
-      new Map([...saved].map(([k, v]) => [k, { row: v.row, settings: v.settings }])),
-    );
-    const keys = new Map([...saved].map(([k, v]) => [k, v.keys]));
-    const back = () => {
-      saved.clear();
-      for (const [k, v] of before) saved.set(k, { ...v, keys: keys.get(k) ?? new Map() });
-      emit({ kind: 'changed', what: ['connectors', 'devices'] });
-    };
-    let connection: ConnectionRow | null = null;
-    if (change.kind === 'save' && draft) {
-      connection = put(draft.row.connection ?? fakeRef('co'), draft, change.settings).row;
-      draft = null;
-    } else if (change.kind === 'settings') {
-      const was = saved.get(change.connection) as Saved;
-      connection = {
-        ...was.row,
-        name: change.settings.name,
-        items: change.settings.items.length,
-        state: !change.settings.on ? 'off' : was.row.state === 'off' ? 'on' : was.row.state,
+  const changes = createFakeChanges<ConnectionChange, { connection: ConnectionRow | null }, 'already_added'>(
+    now,
+    (change) => {
+      const before = structuredClone(
+        new Map([...saved].map(([k, v]) => [k, { row: v.row, settings: v.settings }])),
+      );
+      const keys = new Map([...saved].map(([k, v]) => [k, v.keys]));
+      const back = () => {
+        saved.clear();
+        for (const [k, v] of before) saved.set(k, { ...v, keys: keys.get(k) ?? new Map() });
+        nodes();
+        emit({ kind: 'changed', what: ['connectors', 'devices'] });
       };
-      saved.set(change.connection, { ...was, row: connection, settings: change.settings });
-    } else if (change.kind === 'resume') {
-      for (const ref of change.connections) {
-        const was = saved.get(ref);
-        if (was) saved.set(ref, { ...was, row: { ...was.row, state: 'on', since: iso() } });
-      }
-    } else if (change.kind === 'remove') saved.delete(change.connection);
-    emit({ kind: 'changed', what: ['connectors', 'devices'] });
-    return { body: { connection }, back };
-  });
+      let connection: ConnectionRow | null = null;
+      const draft = change.kind === 'save' && drafts.get(change.draft);
+      if (change.kind === 'save' && draft) {
+        connection = put(draft.row.connection ?? fakeRef('co'), draft, change.settings).row;
+        drafts.delete(change.draft);
+      } else if (change.kind === 'settings') {
+        const was = saved.get(change.connection) as Saved;
+        connection = {
+          ...was.row,
+          name: change.settings.name,
+          items: change.settings.items.length,
+          state: !change.settings.on ? 'off' : was.row.state === 'off' ? 'on' : was.row.state,
+        };
+        saved.set(change.connection, { ...was, row: connection, settings: change.settings });
+      } else if (change.kind === 'resume') {
+        for (const ref of change.connections) {
+          const was = saved.get(ref);
+          if (was) saved.set(ref, { ...was, row: { ...was.row, state: 'on', since: iso() } });
+        }
+      } else if (change.kind === 'remove') saved.delete(change.connection);
+      nodes();
+      emit({ kind: 'changed', what: ['connectors', 'devices'] });
+      return { body: { connection }, back };
+    },
+    elsewhere,
+  );
+  /** Another connection has the address and port of this draft by now, whatever kind it is. */
+  function elsewhere(change: ConnectionChange) {
+    const draft = change.kind === 'save' ? drafts.get(change.draft) : null;
+    return draft && isTaken(draft.target, draft.row.connection) ? 'already_added' : null;
+  }
+  function isTaken(target: Draft['target'], connection: string | null | undefined) {
+    const address = 'address' in target ? target.address : null;
+    const port = portOf(target);
+    return (
+      address !== null &&
+      [...saved.values()].some(
+        ({ row }) => row.connection !== connection && row.address === address && row.port === port,
+      )
+    );
+  }
 
   function seed(address: string, over: Partial<ConnectionRow> = {}, only = 2) {
     const host = HOSTS[address] as Host;
@@ -385,7 +467,6 @@ export function createFakeConnections(
         session: null,
         host,
         target,
-        tries: 5,
         login: CONNECTION_LOGINS[family].kind,
         row: { protection: protectionOf(host, target, 'account') } as ConnectionDraft,
       },
@@ -411,11 +492,31 @@ export function createFakeConnections(
     }
   }
 
-  const failed = (problem: ConnectionProblem, keep: Draft | null = null): ConnectionsSetupOutput => ({
+  /** Each `begin`, `signIn` and `test` reaches out once, and a box does that only so often. */
+  let reached: number[] = [];
+  function reaches(): boolean {
+    const at = now().getTime();
+    reached = reached.filter((t) => t > at - 60_000);
+    if (reached.length >= CONNECTION_REACHES_A_MINUTE) return false;
+    reached.push(at);
+    return true;
+  }
+  const wrong = new Map<string, { tries: number; until: number }>();
+  const locked = new Map<string, number>();
+  const isLocked = (address: string) => (locked.get(address) ?? 0) > now().getTime();
+  const wrongAt = (address: string) => {
+    const at = wrong.get(address);
+    return at && at.until > now().getTime() ? at.tries : 0;
+  };
+  const failed = (
+    problem: ConnectionProblem,
+    keep: Draft | null = null,
+    triesLeft: number | null = null,
+  ): ConnectionsSetupOutput => ({
     status: 'failed',
     problem,
     draft: keep?.row.draft ?? null,
-    triesLeft: problem === 'login_refused' && keep ? keep.tries : null,
+    triesLeft,
   });
   const offered = CONNECTION_FAMILIES.filter((f) => f !== 'onvif' || options.onvif);
 
@@ -430,12 +531,9 @@ export function createFakeConnections(
     const was = input.connection ? saved.get(input.connection) : null;
     if (input.connection && !was) return changes.refuse('unknown_ref');
     const address = 'address' in target ? target.address : null;
-    const taken = [...saved.values()].find(
-      (s) => address && s.row.address === address && s.row.family === family,
-    );
-    if (taken && taken.row.connection !== input.connection) return changes.refuse('already_added');
-    if (!was && [...saved.values()].filter((s) => s.row.family === family).length >= LIMITS[family])
-      return changes.refuse('full');
+    const used = [...saved.values()].filter((s) => s.row.family === family).length;
+    if (!was && (used >= LIMITS[family] || saved.size >= ALL)) return changes.refuse('full');
+    if (isTaken(target, input.connection)) return changes.refuse('already_added');
     let host: Host | undefined;
     if (target.family === 'home_screen') {
       const name = options.valueName(target.screen.value);
@@ -446,7 +544,10 @@ export function createFakeConnections(
         things: [player(name, 'Screen', target.screen.media, ['screen'])],
       };
       items.delete(target.screen.value);
-    } else host = HOSTS[target.address];
+    } else {
+      if (isLocked(target.address) || !reaches()) return failed('busy');
+      host = HOSTS[target.address];
+    }
     if (!host) return failed('unreachable');
     if (host.family !== family) return failed('wrong_device');
     let { identity } = host;
@@ -455,12 +556,11 @@ export function createFakeConnections(
         return failed('no_encryption');
       if (!target.tls) identity = { kind: 'plain' };
     }
-    draft = {
+    const made: Draft = {
       person,
       session,
       host,
       target,
-      tries: 5,
       login: 'none',
       row: {
         draft: fakeRef('cd'),
@@ -478,14 +578,18 @@ export function createFakeConnections(
         suggested: null,
       },
     };
-    return { status: 'draft', draft: draft.row };
+    while (drafts.size >= DRAFTS) drafts.delete(drafts.keys().next().value as string);
+    drafts.set(made.row.draft, made);
+    return { status: 'draft', draft: made.row };
   }
 
   function signIn(
     input: Extract<ConnectionsSetupInput, { action: 'signIn' }>,
     d: Draft,
   ): ConnectionsSetupOutput {
-    if (JSON.stringify(input.identity) !== JSON.stringify(d.row.identity)) return failed('changed');
+    if (!isSame(input.identity, d.row.identity)) return failed('changed', d);
+    const address = d.row.address ?? '';
+    if (d.host.family !== 'home_screen' && (isLocked(address) || !reaches())) return failed('busy', d);
     const { login } = input;
     const was = d.row.connection ? saved.get(d.row.connection) : null;
     const want = CONNECTION_LOGINS[d.host.family].kind;
@@ -498,17 +602,27 @@ export function createFakeConnections(
         ? !!was && !d.row.identityChanged
         : login.kind === 'none'
           ? !needs
-          : login.kind === want &&
+          : login.kind !== 'sealed' &&
+            login.kind === want &&
             (login.kind === 'account'
               ? login.username === S.username && login.password === S.password
               : login.kind === 'password'
                 ? login.password === S.password
                 : login.key === (login.kind === 'noise_key' ? S.noiseKey : S.apiKey));
-    if (!right) {
-      d.tries--;
-      if (d.tries <= 0) draft = null;
-      return failed('login_refused', draft);
+    if (!right || login.kind === 'sealed') {
+      const tries = wrongAt(address) + 1;
+      const until = now().getTime() + LOCKED_MS;
+      if (tries < TRIES) {
+        wrong.set(address, { tries, until });
+        return failed('login_refused', d, TRIES - tries);
+      }
+      // Enough of them to lock an account at many devices: this one is left alone for a while.
+      locked.set(address, until);
+      wrong.delete(address);
+      drafts.delete(d.row.draft);
+      return failed('login_refused', null, 0);
     }
+    wrong.delete(address);
     d.login = login.kind === 'keep' ? (was?.row.login.kind ?? 'none') : login.kind;
     const key = 'address' in d.target ? d.target.address : d.target.screen.value;
     const list = found(key, d.host);
@@ -533,7 +647,9 @@ export function createFakeConnections(
           }
         : ('unknown_ref' as const);
     if (change.kind === 'save') {
-      if (!draft || draft.row.draft !== change.draft || !draft.row.found) return 'unknown_ref' as const;
+      const draft = drafts.get(change.draft);
+      if (!draft?.row.found) return 'expired' as const;
+      if (isTaken(draft.target, draft.row.connection)) return 'already_added' as const;
       const { protection, address, port, connection } = draft.row;
       if ((protection === 'plain' || protection === 'open') && !change.understood)
         return 'needs_understood' as const;
@@ -561,16 +677,21 @@ export function createFakeConnections(
     if (!was) return 'unknown_ref' as const;
     const { address, port, name, protection } = was.row;
     const closes = change.kind === 'remove' || !change.settings.on;
-    const uses: ConnectionUse[] =
-      closes && was.settings.items.length
-        ? [
+    // A device of a node counts too: it stops when the connection goes.
+    const own = devicesOf(was.row).map(({ name }): ConnectionUse => ({ what: 'device', name }));
+    // What was connected days ago has a story here; for the rest a test says what uses it.
+    const settled = Date.parse(was.row.login.set) < now().getTime() - DAY;
+    const uses: ConnectionUse[] = !closes
+      ? []
+      : rests.has(change.connection) || !settled || !was.settings.items.length
+        ? [...own, ...(rests.get(change.connection) ?? [])]
+        : [
             {
               what: 'routine',
               name: was.row.family === 'heos' ? 'Breakfast radio' : 'Porch light at the door',
             },
             ...(was.row.family === 'heos' ? [] : [{ what: 'picture_access' as const, name: 'Robin' }]),
-          ]
-        : [];
+          ];
     if (change.kind === 'remove' && was.row.family === 'mqtt')
       for (const s of saved.values()) if (s.settings.broker === change.connection) return 'in_use' as const;
     const reopens = change.kind === 'settings' && change.settings.on && was.row.state === 'off';
@@ -585,7 +706,8 @@ export function createFakeConnections(
         name,
         protection,
         network,
-        uses,
+        uses: uses.slice(0, 32),
+        usesMore: Math.max(0, uses.length - 32),
         items: { ...none, removed: was.settings.items.length },
       };
     return {
@@ -603,14 +725,26 @@ export function createFakeConnections(
     };
   }
 
+  function mine(ref: string, person: string, session: symbol | null): Draft | null {
+    for (const [id, d] of drafts) if (Date.parse(d.row.expires) <= now().getTime()) drafts.delete(id);
+    const d = drafts.get(ref);
+    return d?.person === person && d.session === session ? d : null;
+  }
+  function locksOf(box: string): FakeLocks {
+    let mine = locks.get(box);
+    if (!mine) {
+      mine = createFakeLocks(box, now);
+      locks.set(box, mine);
+    }
+    return mine;
+  }
+
   function answer(
     input: ConnectionsSetupInput,
     person: string,
-    session: symbol | null = null,
+    session: symbol | null,
+    box: string,
   ): ConnectionsSetupOutput {
-    if (draft && Date.parse(draft.row.expires) <= now().getTime()) draft = null;
-    const mine = (ref: string) =>
-      draft?.row.draft === ref && draft.person === person && draft.session === session ? draft : null;
     switch (input.action) {
       case 'summary':
         return {
@@ -624,7 +758,7 @@ export function createFakeConnections(
             })),
             connections: [...saved.values()].map((s) => s.row),
             next: null,
-            room: 64 - saved.size,
+            room: ALL - saved.size,
             older,
           },
         };
@@ -657,7 +791,7 @@ export function createFakeConnections(
           status: 'found',
           family: input.family,
           devices: Object.entries(HOSTS)
-            .filter(([, h]) => h.family === input.family && !h.plainLogin)
+            .filter(([, h]) => h.family === input.family && !h.plainLogin && !h.quiet)
             .map(([address, h], i) => ({
               discovery: `fd-${input.family.replace('_', '-')}-${i + 1}`,
               name: h.name,
@@ -668,31 +802,43 @@ export function createFakeConnections(
         };
       case 'begin':
         return begin(input, person, session);
+      case 'lock': {
+        const d = mine(input.draft, person, session);
+        if (!d) return changes.refuse('expired');
+        // Another certificate answers than the one the owner checked, or nothing that says who answers: no login goes there.
+        if (d.row.identityChanged || !d.row.address || d.row.identity.kind === 'plain')
+          return changes.refuse('not_offered');
+        return { status: 'lock', lock: locksOf(box).make(d.row) };
+      }
       case 'signIn': {
-        const d = mine(input.draft);
-        return d ? signIn(input, d) : changes.refuse('unknown_ref');
+        const d = mine(input.draft, person, session);
+        return d ? signIn(input, d) : changes.refuse('expired');
       }
       case 'items':
-        return mine(input.draft) ? changes.refuse('stale') : changes.refuse('unknown_ref');
+        return mine(input.draft, person, session) ? changes.refuse('stale') : changes.refuse('expired');
       case 'test': {
         const s = saved.get(input.connection);
         if (!s) return changes.refuse('unknown_ref');
+        if (isLocked(s.row.address ?? '') || !reaches()) return failed('busy');
         const problem = s.row.state === 'changed' ? ('changed' as const) : null;
         return { status: 'tested', connection: s.row, problem };
       }
       case 'preview': {
-        if (input.change.kind === 'save' && !mine(input.change.draft)) return changes.refuse('unknown_ref');
+        if (input.revision !== changes.revision()) return changes.refuse('stale');
+        if (input.change.kind === 'save' && !mine(input.change.draft, person, session))
+          return changes.refuse('expired');
         const shown = previewOf(input.change);
         return typeof shown === 'string'
           ? changes.refuse(shown)
           : changes.preview(person, input.revision, input.change, shown);
       }
       case 'confirm':
-        return changes.confirm(person, input);
+        // Asked again it says that it was saved, and no longer which one.
+        return changes.confirm(person, input, () => ({ connection: null }));
       case 'undo':
         return changes.undo(person, input.undo);
       case 'cancel':
-        if (mine(input.draft)) draft = null;
+        if (mine(input.draft, person, session)) drafts.delete(input.draft);
         return { status: 'cancelled' };
       case 'topics': {
         if (!saved.has(input.connection)) return changes.refuse('unknown_ref');
@@ -710,8 +856,32 @@ export function createFakeConnections(
   }
 
   return {
-    answer: (input: ConnectionsSetupInput, person: string, session?: symbol | null) =>
-      ConnectionsSetupOutput.parse(answer(input, person, session)),
+    /** `box`: whose locks these are. A sealed login is opened first and then goes the way a typed one does. */
+    async answer(input: ConnectionsSetupInput, person: string, session: symbol | null, box: string) {
+      let asked = input;
+      if (input.action === 'signIn' && input.login.kind === 'sealed') {
+        const d = mine(input.draft, person, session);
+        if (!d) return ConnectionsSetupOutput.parse(changes.refuse('expired'));
+        if (isSame(input.identity, d.row.identity)) {
+          // Opened first, which uses the lock up, also when the box turns out to be busy.
+          const login = await locksOf(box).open(input.draft, input.login);
+          if (!login) return ConnectionsSetupOutput.parse(changes.refuse('lock'));
+          asked = { ...input, login };
+        }
+      }
+      return ConnectionsSetupOutput.parse(answer(asked, person, session, box));
+    },
+    /** What became of one by itself: its login stopped working, or by now something in the home uses it. */
+    became(
+      connection: string,
+      now: Partial<Pick<ConnectionRow, 'state' | 'login'>>,
+      uses?: readonly ConnectionUse[],
+    ) {
+      if (uses) rests.set(connection, uses);
+      const s = saved.get(connection);
+      if (s) saved.set(connection, { ...s, row: { ...s.row, ...now } });
+      emit({ kind: 'changed', what: ['connectors'] });
+    },
     /** Whether a broker can carry an event, for `events.setup`. */
     brokers: () => [...saved.values()].filter((s) => s.row.family === 'mqtt').map((s) => s.row),
     /** The rows of the connector directory. */
@@ -737,8 +907,8 @@ export function createFakeConnections(
         problem:
           row.state === 'changed' || row.state === 'auth' || row.state === 'unreachable' ? row.state : null,
         lastAt: row.since,
-        devices: settings.items.length,
-        deviceIds: [],
+        devices: row.family === 'esphome' ? devicesOf(row).length : settings.items.length,
+        deviceIds: devicesOf(row).map((d) => d.id),
       })),
   };
 }

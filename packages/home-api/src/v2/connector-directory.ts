@@ -129,6 +129,11 @@ export const ConnectorFamily = z.strictObject({
       ]),
     )
     .max(8),
+  /**
+   * From 2.62: whether anyone ran it on the real thing. `simulated`: only against a made-up device, so an app says that this
+   * home would be among the first. Absent below 2.62.
+   */
+  tried: z.enum(['real', 'simulated']).optional(),
   /** From 2.61: its devices can be added by address (`connectors.address`). Absent for the others and below 2.61. */
   byAddress: ConnectorByAddress.optional(),
 });

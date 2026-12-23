@@ -7,6 +7,7 @@ import { FINANCE_PAYMENTS_EN } from './messages/financePayments';
 import { FINANCE_TODO_EN } from './messages/financeTodo';
 import { HOME_APP_EN } from './messages/homeApp';
 import { HOME_BOX_APP_EN } from './messages/homeBoxApp';
+import { HOME_CONNECT_EN } from './messages/homeConnect';
 import { HOME_ENTRY_EN } from './messages/homeEntry';
 import { HOME_INBOX_EN } from './messages/homeInbox';
 import { HOME_LINK_EN } from './messages/homeLink';
@@ -29,6 +30,7 @@ export const EN = {
   ...FINANCE_PAYMENTS_EN,
   ...FINANCE_INVOICES_EN,
   ...HOME_BOX_APP_EN,
+  ...HOME_CONNECT_EN,
   ...PHONE_PLACES_EN,
   ...HOME_APP_EN,
   ...HOME_WIDGET_EN,

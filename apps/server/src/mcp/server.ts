@@ -34,7 +34,6 @@ import {
   mcpToolConnector,
   mcpToolPersonalOnly,
   parseTopic,
-  splitEndLines,
   TRACKER_RUN_TOOL_NAMES,
   VAULT_SELF_SERVE_TOOL_NAMES,
 } from '@whombat/core';
@@ -51,6 +50,7 @@ import { bearerOf } from '../auth/request';
 import { assessesInTurn, NOT_AN_ASSESSMENT } from '../automations/assessment';
 import { NOT_PROPOSING_ACTIONS, proposesInTurn } from '../automations/proposed-actions';
 import { HANDED_TURN_ENDED } from '../automations/turn-waits';
+import { hasConnectorReplyWords, hasHomeReplyText } from '../chats/home-help';
 import { seesActiveConnection } from '../connections/context';
 import { personalAccess, usableServices } from '../connectors/access';
 import { connectionsForAgent } from '../connectors/lookup';
@@ -377,7 +377,12 @@ function turnFacts(
       root.provenance ||
       root.outside ||
       root.finance ||
-      (root.card && !(root.card.kind === 'pill' && root.card.homeConnectorRequest))
+      (root.card &&
+        !(
+          root.card.kind === 'pill' &&
+          root.card.homeConnectorRequest &&
+          root.card.homeConnectorRequest.intent !== 'help'
+        ))
     )
       return false;
     const owner = await person();
@@ -827,7 +832,7 @@ async function runToolCall(
         !dispatch.threadRootId ||
         reply.messageId !== dispatch.threadRootId ||
         (reply.attachmentIds && reply.attachmentIds.length > 0) ||
-        !splitEndLines(reply.text).text.trim()
+        !hasHomeReplyText(reply.text)
       )
         return errorResult('forbidden', 'Only reply in words in this private Chat thread.');
     }
@@ -839,6 +844,8 @@ async function runToolCall(
     const routine = post.homeRoutine;
     const connector = post.homeConnector;
     if (homeTurn || proposal || routine || connector) {
+      if (connector?.intent === 'help')
+        return errorResult('forbidden', 'Only suggest the requested change in this private Chat thread.');
       const topic = homeTurn?.kind === 'proposal' ? homeTurn.topic : null;
       const matches = connector
         ? (!homeTurn || homeTurn.kind === 'proposal') &&
@@ -858,6 +865,11 @@ async function runToolCall(
         post.card.tone !== 'neutral'
       )
         return errorResult('forbidden', 'Only suggest the requested change in this private Chat thread.');
+      if (connector && !hasConnectorReplyWords(post.text))
+        return errorResult(
+          'validation_failed',
+          'Include at least one plain sentence in text answering what the person asked — never post a card alone.',
+        );
     }
   }
   // A step's turn that handed its T3 Code wait to Whombat has ended its part: nothing more runs in it, so it can't act

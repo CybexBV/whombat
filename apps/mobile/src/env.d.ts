@@ -51,8 +51,14 @@ declare namespace NodeJS {
     /**
      * `new`: the demo phone also has a Home box nobody has set up yet, claimed by the phone and reached on a made-up
      * home network, for a household's first use from an empty home (`fixtures/homeBoxApp.ts`, `demoFreshHome`).
+     * `full`, `older` or `empty`: another network around Linden Lane, to see connecting devices (`DEMO_NETWORKS`).
      */
     EXPO_PUBLIC_WHOMBAT_HOME?: string;
+    /**
+     * `choose`, `nopasskey`, `newpasskey`, `later`, `renew` or `older`: what the demo's own Whombat is connected to comes along to Linden Lane, and its
+     * assistant answers on a connector's page (`fixtures/homeBoxApp.ts`, `demoHomeBring`).
+     */
+    EXPO_PUBLIC_WHOMBAT_HOME_BRING?: string;
     /** `1` lets release builds talk plain HTTP (local servers). */
     EXPO_PUBLIC_ALLOW_INSECURE_HTTP?: string;
     /** control's origin (default `https://api.whombat.com`). */

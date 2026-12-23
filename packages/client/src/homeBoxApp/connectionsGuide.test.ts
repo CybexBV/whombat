@@ -198,6 +198,59 @@ describe('connecting something', () => {
     expect(guide.state().settings?.items).toMatchObject([{ name: 'Terrace camera' }]);
   });
 
+  it('leaves alone what the owner unticked, however often they sign in', async () => {
+    const { guide } = open('unifi_protect');
+    at(guide, '192.168.4.2');
+    const login = { kind: 'api_key', key: S.apiKey } as const;
+    const signIn = async () => {
+      if (guide.state().step === 'where') {
+        await guide.begin();
+        await guide.accept();
+      }
+      await guide.signIn(login);
+    };
+    const refOf = (name: string) => {
+      const row = guide.state().found.find((f) => f.kind !== 'devices' && f.name === name);
+      if (row?.kind !== 'camera') throw new Error(`no ${name}`);
+      return row.item;
+    };
+    const ticked = () => {
+      const { found, settings } = guide.state();
+      return found.flatMap((f) =>
+        f.kind !== 'devices' && settings?.items.some((i) => i.item === f.item) ? [f.name] : [],
+      );
+    };
+    await signIn();
+    const all = guide.state().found.flatMap((f) => (f.kind === 'camera' ? [f.name] : []));
+    const [gone = '', ...rest] = all;
+    expect(rest.length).toBeGreaterThan(1);
+    for (const name of all) guide.tick(refOf(name), true);
+    const { settings } = guide.state();
+    if (!settings) throw new Error('no settings');
+    guide.edit({
+      ...settings,
+      items: settings.items.map((i) => (i.item === refOf(gone) ? { ...i, name: 'The gate' } : i)),
+    });
+    guide.tick(refOf(gone), false);
+    // On the same draft, then on a new one.
+    await signIn();
+    expect(ticked()).toEqual(rest);
+    guide.back();
+    expect(guide.state().step).toBe('where');
+    await signIn();
+    expect(ticked()).toEqual(rest);
+    // “None” clears the list without unticking one by one.
+    const before = guide.state().settings;
+    if (!before) throw new Error('no settings');
+    guide.edit({ ...before, items: [] });
+    await signIn();
+    expect(ticked()).toEqual([]);
+    expect(guide.keepsake().choices.size).toBe(0);
+    // Ticked again, it is as they had set it.
+    guide.tick(refOf(gone), true);
+    expect(guide.state().settings?.items).toMatchObject([{ name: 'The gate' }]);
+  });
+
   it('forgets its draft when the owner leaves', async () => {
     const { guide, sent } = open('unifi_protect');
     at(guide, '192.168.4.2');
@@ -275,7 +328,9 @@ describe('a login', () => {
     const none = { username: '', secret: '' };
     expect(connectionLoginOf('mqtt', none)).toEqual({ login: { kind: 'none' } });
     expect(connectionLoginOf('pjlink', none)).toEqual({ login: { kind: 'none' } });
-    expect(connectionLoginOf('unifi_protect', none)).toEqual({ problem: 'both' });
+    // Each says what is missing there: a page with one field for a key has no username.
+    expect(connectionLoginOf('unifi_protect', none)).toEqual({ problem: 'noKey' });
+    expect(connectionLoginOf('frigate', none)).toEqual({ problem: 'both' });
     expect(connectionLoginOf('mqtt', { username: 'home', secret: '' })).toEqual({ problem: 'both' });
     expect(connectionLoginOf('esphome', { username: '', secret: 'short' })).toEqual({ problem: 'badKey' });
     expect(connectionLoginOf('esphome', { username: '', secret: ` ${S.noiseKey}\n` })).toEqual({

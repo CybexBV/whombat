@@ -953,6 +953,7 @@ export function UnifiedApp({
       open: (box, path) => selectAndPush({ kind: 'home' }, homeBoxUrl(box, path)),
       openWhombat: (device, path) => selectAndPush({ kind: 'box', device }, path),
       refresh: () => void poolRef.current?.refresh(),
+      bring: { endpoint: keyPairRef.current.peerId },
       whombats: () =>
         displayRef.current.map((s) => {
           const session = poolRef.current?.handle(s.device)?.session ?? null;

@@ -120,6 +120,8 @@ export const ConnectorsList = z.object({
       events: z.literal(true).optional(),
       /** 2.61: `connectors.address`. */
       address: z.literal(true).optional(),
+      /** 2.62: `connections.setup` takes a login sealed by the person's Whombat, and `assistant.choice` keeps `bring`. */
+      bring: z.literal(true).optional(),
     })
     .optional(),
   connectors: z.array(ConnectorRow).max(CONNECTORS_MAX),

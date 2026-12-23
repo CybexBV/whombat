@@ -339,11 +339,31 @@ and groups problems under Needs attention. Opening a device uses the existing co
 for pause and reachability. Used by loads references only on request. Technical details keeps addresses,
 firmware and signal history out of the default view. Optional Shelly Wi-Fi reports come from normal
 status reports on Home API 2.47 for admins and owners. Refresh reads Home's latest data.
-Add connector opens discoveries and supported families. An empty home opens that list directly.
-The family describes what can work. A connection identifies the specific equipment, so a second bridge
-can appear in discovery while the first has devices in rooms. On Home API 2.47 and later the app checks
-the optional `setup` flags returned by `connectors` before using the directory, Hue guide or KNX mapping.
-A box without those flags keeps its existing setup paths.
+
+**Add a device** shows what Home found, one card for each connector, what it can learn, and then every connector by
+category (`homeBoxApp/connectorAdd.ts`). An empty home opens it directly. From Home API 2.62 each found device names the
+connector that reads it and how sure Home is (`family`, `fit`). For an older box `connectorFit.ts` works that out.
+On Home API 2.47 and later the app checks the optional `setup` flags returned by `connectors` before using the directory,
+Hue guide or KNX mapping. A box without those flags keeps its existing setup paths.
+
+Every connector has a page: its maker's logo (`connectorLogo.ts`; an icon where the maker doesn't allow it), what it does
+for the person, and one card with the next step. `connectorPage.ts` decides for both apps what that is: finish a setup,
+take what the person's Whombat is connected to, connect what was found, or give an address. All steps of a setup happen in
+that card (web `features/homeBoxApp/connect/`, phone `homeBoxApp/connectorStage.tsx`). The words are the connector's story
+in both languages (`connectorStories.ts`, `i18n/messages/homeConnectorStories*.ts`): the steps, where to find its address
+and key at that maker, and answers to usual questions. One without a story, such as a new download, gets a page from its
+facts (`connectorFacts.ts`). Look again on a page sends `discovery.scan` with that `family`, which asks that maker's own question.
+
+Help stays on that page (`connectorHelp.ts`). Home's own answers come at once, also offline and on the phone. On the web a
+question of the person's own goes to their private Chat with the intent `help` (session minor 145), and the answer is read
+back beside the step. With it go the connector's public name, the step, Home's story of it, what Home found and why the
+last try failed, in fixed words. `helpQuestion.ts` holds back a question with an address, a key or a code in it.
+
+What the owner's Whombat is already connected to comes along to Home with one yes and one passkey touch, where they choose
+that Whombat and on a connector's page (`bringAlong.ts` says what can come, `bringAlongRun.ts` is the one run for each Home
+box, both for web and phone; the phone sends the owner to the web, as its Home app has no session with a Whombat). The app
+carries each login sealed between the two sessions and can't read it ([connections.md](connections.md)). It says how each
+went, offers Undo, and Home remembers what was left out (`assistant.choice` `bring`).
 
 Home owns pairing and checks who may resume it. For Philips Hue the person
 confirms pairing before pressing the bridge button. The bridge and devices are then saved. Naming and

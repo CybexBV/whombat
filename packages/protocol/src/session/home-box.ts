@@ -172,6 +172,11 @@ export const HomeErrorShape = z.discriminatedUnion('code', [
       'link_off',
     ]),
   }),
+  // Home API 2.62: nothing came along from this Whombat.
+  z.object({
+    code: z.literal('bring'),
+    problem: z.enum(['passkey_required', 'passkey_new', 'passkey_failed', 'expired']),
+  }),
   // Home API 2.8: Matter commissioning failed.
   z.object({
     code: z.literal('matter'),

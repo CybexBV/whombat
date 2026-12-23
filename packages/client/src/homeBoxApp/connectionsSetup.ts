@@ -143,11 +143,20 @@ export interface LoginFields {
   secret: string;
 }
 
+/** What is missing or wrong in what was typed; the words are `login`'s in `homeConnections`. */
+export type ConnectionLoginProblem = 'both' | 'noKey' | 'noPassword' | 'badKey';
+const LOGIN_PROBLEM = {
+  account: 'both',
+  api_key: 'noKey',
+  password: 'noPassword',
+  noise_key: 'badKey',
+} as const satisfies Record<string, ConnectionLoginProblem>;
+
 /** What was typed, as the one call takes it. An optional login left empty is none. */
 export function connectionLoginOf(
   family: ConnectionFamily,
   fields: LoginFields,
-): { login: ConnectionLogin } | { problem: 'both' | 'badKey' } {
+): { login: ConnectionLogin } | { problem: ConnectionLoginProblem } {
   const { kind, optional } = CONNECTION_LOGINS[family];
   const { username, secret } = fields;
   if (kind === 'none' || (optional && !username && !secret)) return { login: { kind: 'none' } };
@@ -159,7 +168,7 @@ export function connectionLoginOf(
         : { kind, key: kind === 'noise_key' ? secret.trim() : secret };
   const read = ConnectionLogin.safeParse(login);
   if (read.success) return { login: read.data };
-  return { problem: kind === 'noise_key' ? 'badKey' : 'both' };
+  return { problem: LOGIN_PROBLEM[kind] };
 }
 
 export function connectionSecretLabel(family: ConnectionFamily, w: ConnectionsWords): string {
@@ -382,13 +391,13 @@ export function connectionPreviewView(
       ? fillWords(p.network?.effect === 'close' ? w.check.networkClose : w.check.network, vars)
       : null,
     items:
-      added || changed || removed
-        ? fillWords(w.check.items, {
-            added: String(added),
-            changed: String(changed),
-            removed: String(removed),
-          })
-        : null,
+      [
+        added && w.check.added(added),
+        changed && w.check.changed(changed),
+        removed && w.check.removed(removed),
+      ]
+        .filter(Boolean)
+        .join(' ') || null,
     uses: p.uses.map((u, i) => ({ key: `${u.what}-${i}`, name: u.name, what: w.check.use[u.what] })),
     more: p.usesMore ? fillWords(w.check.more, { count: String(p.usesMore) }) : null,
   };

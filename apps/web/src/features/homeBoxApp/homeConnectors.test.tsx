@@ -5,6 +5,9 @@ import { homeBoxWords } from '@whombat/client/home-box';
 import {
   connectorDirectoryWords,
   connectorManageWords,
+  connectorPageWords,
+  connectorStory,
+  fillWords,
   HUE_ASK_EVERY_MS,
   homeBoxPath,
   homeDeviceSetupWords,
@@ -20,6 +23,7 @@ import { HomeOnlyApp } from './HomeOnlyApp';
 
 const path = homeBoxPath(FAKE_HOME_BOX.key);
 const w = connectorDirectoryWords('en');
+const c = connectorPageWords('en');
 const hue = hueGuideWords('en');
 const management = connectorManageWords('en');
 const dw = homeDiscoveryWords('en');
@@ -53,31 +57,34 @@ const back = async () => fireEvent.click(await get('[data-home-connector-back]')
 const search = async (value: string) => {
   await waitFor(() => {
     if (
-      !screen.queryByRole('button', { name: w.inventory.addConnector }) &&
-      !screen.queryByRole('searchbox', { name: w.search })
+      !screen.queryByRole('button', { name: connectorPageWords('en').add.title }) &&
+      !screen.queryByRole('searchbox', { name: c.add.search })
     )
       throw Error('Waiting for directory');
   });
-  const add = screen.queryByRole('button', { name: w.inventory.addConnector });
+  const add = screen.queryByRole('button', { name: connectorPageWords('en').add.title });
   if (add) fireEvent.click(add);
-  const input = await screen.findByRole('searchbox', { name: w.search });
+  const input = await screen.findByRole('searchbox', { name: c.add.search });
   fireEvent.change(input, { target: { value } });
   return input as HTMLInputElement;
 };
 const family = async (maker: string) => {
   await search(maker);
   fireEvent.click(await get(`[data-home-connector-family="${maker}"]`));
-  return get(`[data-home-connector-detail="${maker}"]`);
+  return get(`[data-home-connector-detail="${maker}"] [data-connect-card]`);
 };
 const action = async (kind: string, root: ParentNode = document) =>
   fireEvent.click(await get(`[data-home-connector-action="${kind}"]`, root));
 const shortcut = async (kind: string) =>
   fireEvent.click(await get(`[data-home-connector-shortcut="${kind}"]`));
 const nearby = '[data-home-connector-list="found"]';
-const selected = (list: HTMLElement, name: string) => {
-  const row = within(list).getByText(name).closest<HTMLElement>('[data-home-connector-found]');
-  if (!row) throw new Error('Missing equipment');
-  return row;
+/** One thing on a connector's card, by its own name. */
+const row = async (name: string, list = 'found') => {
+  await screen.findByText(name);
+  const rows = [...document.querySelectorAll<HTMLElement>(`[data-connect-row="${list}"]`)];
+  const mine = rows.find((r) => r.querySelector('h3')?.textContent === name);
+  if (!mine) throw new Error(`Missing ${name}`);
+  return mine;
 };
 
 describe('Settings and Add device', () => {
@@ -89,6 +96,8 @@ describe('Settings and Add device', () => {
     const form = within(await get('[data-home-knx="devices"] [data-knx-row]'));
     expect(form.getByDisplayValue('6/1/9')).toBeTruthy();
     expect(form.getByDisplayValue('Scene 4')).toBeTruthy();
+    await back();
+    await get('[data-connector="c-knx"] [data-connect-next]');
     await back();
     await search('KNX');
     expect(document.querySelector('[data-knx-row]')).toBeNull();
@@ -107,32 +116,33 @@ describe('Settings and Add device', () => {
       expect(link.textContent).toContain(w.subtitle);
       fireEvent.click(link);
       await search('lights');
-      expect(view.location()).toBe(path + connector);
+      expect(view.location()).toBe(`${path + connector}?add=true`);
       expect(await get('[data-home-connector-family="hue"]')).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: w.category.energy }));
       expect(document.querySelector('[data-home-connector-family="hue"]')).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: w.category.all }));
       await search('BSB002');
-      const result = await get('[data-home-connector-family="hue"]');
-      expect(result.textContent).toContain(w.evidence.simulated);
-      fireEvent.click(result);
-      expect(await screen.findByText(w.requires)).toBeTruthy();
-      expect(screen.getByText(w.limits)).toBeTruthy();
+      fireEvent.click(await get('[data-home-connector-family="hue"]'));
+      const story = connectorStory('c-philips-hue', 'en');
+      expect(await screen.findByText(story?.line as string)).toBeTruthy();
+      expect(view.location()).toBe(`${path + connector}?connector=c-philips-hue`);
+      // No raw word of the box: what it was tried on is said in a sentence, and the facts are folded.
+      expect((await get('[data-connect-chip="untried"]')).textContent).toBe(c.chip.untried);
+      expect((await get('[data-connect-technical]')).hasAttribute('open')).toBe(false);
       expect(document.querySelector('[data-home-hue]')).toBeNull();
       await back();
-      expect(((await screen.findByRole('searchbox', { name: w.search })) as HTMLInputElement).value).toBe(
+      expect(((await screen.findByRole('searchbox', { name: c.add.search })) as HTMLInputElement).value).toBe(
         'BSB002',
       );
-      await search('Hue XYZ0123');
-      expect((await get('[data-home-connector-family="hue"]')).textContent).toContain(w.evidence.unverified);
       await search('nothingmatcheszz');
-      expect(screen.getByText(w.empty)).toBeTruthy();
+      expect(screen.getByText(c.add.empty)).toBeTruthy();
+      await search('');
       expect(called()).not.toContain('discovery.scan');
       fireEvent.click(await get('[data-home-connector-scan]'));
       await waitFor(() => expect(called().filter((name) => name === 'discovery.scan')).toHaveLength(1));
       expect(called()).not.toContain('connectors.guide');
       expect(called()).not.toContain('connectors.build.start');
-      expect(view.location()).toBe(path + connector);
+      expect(view.location()).toBe(`${path + connector}?add=true`);
     },
   );
 
@@ -147,7 +157,7 @@ describe('Settings and Add device', () => {
     expect(document.querySelector('[data-home-connector-list="connected"]')).toBeNull();
     expect(document.querySelector('[data-home-connector-list="pending"]')).toBeNull();
     await family('hue');
-    expect(await get('header [data-home-connector-action="hue"]')).toBeTruthy();
+    expect(await get('[data-connect-card] [data-home-connector-action="hue"]')).toBeTruthy();
     expect(called()).not.toContain('discovery.scan');
     expect(leave).not.toHaveBeenCalled();
   });
@@ -159,7 +169,7 @@ describe('Settings and Add device', () => {
     expect(document.querySelector('[data-setting="connectors"]')).toBeNull();
     act(() => view.history.push(path + connector));
     expect(await screen.findByText(w.access.forbidden)).toBeTruthy();
-    expect(screen.queryByRole('searchbox', { name: w.search })).toBeNull();
+    expect(screen.queryByRole('searchbox', { name: c.add.search })).toBeNull();
     for (const name of ['connectors', 'discovery', 'connectors.directory', 'builder.status'])
       expect(called()).not.toContain(name);
   });
@@ -181,43 +191,40 @@ describe('Settings and Add device', () => {
     await screen.findByText(w.access.failed);
     expect(document.querySelector('[data-home-connector-list]')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: w.refresh }));
-    fireEvent.click(await screen.findByRole('button', { name: w.inventory.addConnector }));
+    fireEvent.click(await screen.findByRole('button', { name: connectorPageWords('en').add.title }));
     await screen.findByText(w.discoveryFailed);
     expect(await get('[data-home-connector-family="hue"]')).toBeTruthy();
-    expect(document.querySelector(nearby)).toBeNull();
+    expect(document.querySelector(`${nearby} [data-connect-found]`)).toBeNull();
     expect(observed.mock.calls.some(([name]) => name === 'discovery.scan')).toBe(false);
   });
 });
 
 describe('Equipment and guided setup', () => {
-  it('keeps the explicit bridge across setup and requires another tap before taking over a pending setup', async () => {
+  it('asks the chosen bridge at once and pairs nothing, and finds an unfinished setup again', async () => {
     const { services, calls, called } = home();
     const view = renderApp(path + connector, services);
-    await search('Phillips Hue');
-    const list = await get(nearby);
-    const up = selected(list, 'Hue Bridge upstairs');
-    const down = selected(list, 'Hue Bridge downstairs');
-    expect(down.textContent).not.toBe(up.textContent);
-    await action('hue', down);
-    const guide = within(await get('[data-home-hue]'));
-    const check = await guide.findByRole('button', { name: /Hue Bridge downstairs/ });
-    expect(guide.queryByText('Hue Bridge upstairs')).toBeNull();
+    await family('hue');
+    const down = await row('Hue Bridge downstairs');
+    await row('Hue Bridge upstairs');
     expect(called()).not.toContain('connectors.guide');
-    expect(called()).not.toContain('hue.pair');
-    fireEvent.click(check);
-    await guide.findByText(hue.confirm);
+    await action('hue', down);
+    // Home says who answered. Pairing still takes the person's own yes.
+    const guide = within(await get('[data-home-hue="confirm"]'));
+    expect(guide.queryByText('Hue Bridge upstairs')).toBeNull();
     const steps = () => calls.mock.calls.filter(([name]) => name === 'connectors.guide');
     expect(steps()).toHaveLength(1);
     expect(steps()[0]?.[1]).toMatchObject({ action: 'start', target: { discovery: expect.any(String) } });
-    await back();
-    await action('resume');
-    const resume = await screen.findByRole('button', { name: hue.resume });
+    expect(called()).not.toContain('hue.pair');
+    expect(view.location()).toBe(`${path + connector}?connector=c-philips-hue&way=hue`);
+    act(() => view.history.back());
+    // Half set up comes first on its page. Going on is the person's press, and asks Home where it was.
+    const half = await row('Hue Bridge downstairs', 'half');
+    expect((await get('[data-connect-next]')).getAttribute('data-connect-next')).toBe('half');
     expect(steps()).toHaveLength(1);
-    fireEvent.click(resume);
-    await screen.findByText(hue.confirm);
-    expect(steps()).toHaveLength(2);
+    await action('resume', half);
+    await get('[data-home-hue="confirm"]');
     expect(steps()[1]?.[1]).toMatchObject({ action: 'resume' });
-    expect(view.location()).toBe(path + connector);
+    expect(view.location()).toBe(`${path + connector}?connector=c-philips-hue&way=resume`);
   });
 
   it.each(['empty', 'configured'])(
@@ -226,8 +233,7 @@ describe('Equipment and guided setup', () => {
       if (state === 'empty') localStorage.setItem(scenario, 'empty');
       const { services, calls, called } = home();
       const view = renderApp(path + connector, services);
-      const detail = await family('knx');
-      await action('knx', await get('header', detail));
+      await action('knx', await family('knx'));
       await get('[data-home-knx] button');
       act(() => view.history.push(`${path}/discover`));
       await get('[data-home-discovery]');
@@ -245,21 +251,26 @@ describe('Equipment and guided setup', () => {
   );
 
   it.each(['matter', 'zigbee'] as const)(
-    'uses the existing %s dialog, discarding it on a disconnect',
+    'sets up %s in the card, never in a window over it, and starts nothing by itself',
     async (maker) => {
       const { services, app, called } = home();
-      renderApp(path + connector, services);
-      const detail = await family(maker);
-      await action('device', await get('header', detail));
+      const view = renderApp(path + connector, services);
+      if (maker === 'matter') await action('device', await family(maker));
+      else {
+        // The stick itself comes first, and leads on to what joins it.
+        await action('discovery', await family(maker));
+        fireEvent.click(await screen.findByRole('button', { name: setup.zigbee.open }));
+      }
       await get(`[data-home-${maker}]`);
-      expect(screen.getByRole('dialog')).toBeTruthy();
+      expect(screen.queryByRole('dialog')).toBeNull();
       expect(called()).not.toContain('matter.commission');
       expect(called()).not.toContain('zigbee.permitJoin');
       act(() => app.setReachable(false));
-      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(document.querySelector(`[data-home-${maker}]`)).toBeNull());
       act(() => app.setReachable(true));
-      await screen.findByRole('searchbox', { name: w.search });
-      expect(screen.queryByRole('dialog')).toBeNull();
+      // Home is back: the person is where they were.
+      await get(`[data-home-${maker}]`);
+      expect(view.location()).toMatch(/way=device$/);
     },
   );
 
@@ -286,14 +297,19 @@ describe('Equipment and guided setup', () => {
       renderApp(path + connector, services);
       await screen.findByText(w.older);
       await shortcut('hue');
-      const dialog = await screen.findByRole('dialog');
-      expect(dialog.textContent).toContain(setup.hue.title);
-      fireEvent.click(within(dialog).getByRole('button', { name: setup.add.close }));
+      const form = await get('[data-home-hue-pair]');
+      expect(form.textContent).toContain(setup.hue.title);
+      expect(form.querySelector('input')).toBeTruthy();
+      await back();
+      // A box that does list its connectors has this one's own page in between.
+      const place = await get('[data-connect-add], [data-connect-next]');
+      if (place.matches('[data-connect-next]')) await back();
       await shortcut('discovery');
-      const choose = await get('[data-home-hue-pair]');
-      fireEvent.click(choose);
-      const input = await get('[role="dialog"] input[readonly]');
-      expect((input as HTMLInputElement).value).toBeTruthy();
+      fireEvent.click(await get('[data-home-discovered] [data-home-hue-pair]'));
+      // The bridge Home found needs no address.
+      const found = await get('[data-connect-card][data-home-hue-pair]');
+      expect(found.querySelector('input')).toBeNull();
+      expect(found.textContent).toMatch(/10\.100\.20\./);
       for (const name of [
         'hue.pair',
         'connectors.guide',
@@ -307,68 +323,106 @@ describe('Equipment and guided setup', () => {
 });
 
 describe('Setup tools', () => {
-  it('limits review and submission to one discovered device', async () => {
+  it('adds one discovered device with its name and room, and says how that went', async () => {
     const { services, calls } = home();
-    renderApp(path + connector, services);
+    const view = renderApp(path + connector, services);
     await search('Shelly');
-    const list = await get(nearby);
-    await action('discovery', list);
+    await action('discovery', await get('[data-connect-found="c-shelly"]'));
     const review = await get('[data-home-discovery-review]');
     const rows = review.querySelectorAll('[data-home-discovered]');
     expect(rows).toHaveLength(1);
     expect(within(review).queryByRole('checkbox')).toBeNull();
     const id = rows[0]?.getAttribute('data-home-discovered');
     expect(id).toBeTruthy();
+    fireEvent.change(within(review).getByLabelText(dw.manage.deviceName), { target: { value: 'Boiler' } });
     fireEvent.click(within(review).getByRole('button', { name: dw.addSelected(1) }));
     await waitFor(() =>
-      expect(calls).toHaveBeenCalledWith('discovery.add', { items: [expect.objectContaining({ id })] }),
-    );
-    await screen.findByRole('searchbox', { name: w.search });
-  });
-  it('preselects HomeWizard for a manual address and tests only on request', async () => {
-    const { services, calls, called } = home();
-    renderApp(path + connector, services);
-    const detail = await family('homewizard');
-    await action('discovery', await get('header', detail));
-    const form = within(await get('[data-home-discovery-manual]'));
-    const maker = form.getByRole('combobox', { name: new RegExp(dw.manualMaker) }) as HTMLSelectElement;
-    expect(maker.value).toBe('homewizard');
-    expect(maker.disabled).toBe(true);
-    fireEvent.change(form.getByLabelText(dw.manualAddress), { target: { value: '10.100.20.42' } });
-    expect(called()).not.toContain('discovery.addManual');
-    fireEvent.click(form.getByRole('button', { name: dw.manualTest }));
-    await waitFor(() =>
-      expect(calls).toHaveBeenCalledWith('discovery.addManual', {
-        maker: 'homewizard',
-        address: '10.100.20.42',
-        testOnly: true,
+      expect(calls).toHaveBeenCalledWith('discovery.add', {
+        items: [expect.objectContaining({ id, name: 'Boiler' })],
       }),
     );
-    await waitFor(() => expect(form.getByRole('status').textContent).toBeTruthy());
+    expect(await screen.findByText(fillWords(c.done.title, { name: 'Boiler' }))).toBeTruthy();
+    expect(view.location()).toMatch(/way=discovery&step=done$/);
+    // Nothing is left to go back into: the list it was picked from is next, without it.
+    act(() => view.history.back());
+    await get('[data-connect-add]');
+    await waitFor(() => expect(document.querySelector('[data-connect-found="c-shelly"]')).toBeNull());
   });
-  it('discards a local password when the address changes or a manual check begins', async () => {
-    const { services } = home();
+  it('really adds all of a kind, with a result for each', async () => {
+    localStorage.setItem(scenario, 'busy');
+    const { services, calls } = home();
+    renderApp(`${path + connector}?add=true`, services);
+    const card = await get('[data-connect-found="c-homewizard"]');
+    fireEvent.click(within(card).getByRole('button', { name: new RegExp(`^${c.button.addAll}`) }));
+    await waitFor(() =>
+      expect(
+        [...card.querySelectorAll('[data-connect-result]')].map((r) => r.getAttribute('data-connect-result')),
+      ).toEqual(['added', 'added']),
+    );
+    expect(calls.mock.calls.filter(([name]) => name === 'discovery.add')).toHaveLength(2);
+    expect(within(card).getAllByRole('button', { name: new RegExp(`^${c.found.open}`) })).toHaveLength(2);
+  });
+  it('looks at an address before it adds what is there', async () => {
+    const { services, calls, called } = home();
     renderApp(path + connector, services);
-    await action('discovery', await get('header', await family('shelly')));
-    const form = within(await get('[data-home-discovery-manual]'));
-    const address = form.getByLabelText(dw.manualAddress);
-    const secret = form.getByLabelText(dw.passwordPlaceholder) as HTMLInputElement;
+    const card = await family('homewizard');
+    const field = await get('[data-connect-address] input', card);
+    fireEvent.change(field, { target: { value: 'IP: 10.100.20.42' } });
+    expect(called()).not.toContain('discovery.addManual');
+    fireEvent.click(within(card).getByRole('button', { name: c.button.connect }));
+    const check = await get('[data-home-discovery-manual="check"]');
+    expect(calls).toHaveBeenCalledWith('discovery.addManual', {
+      maker: 'homewizard',
+      address: '10.100.20.42',
+      testOnly: true,
+    });
+    expect(calls.mock.calls.filter(([name]) => name === 'discovery.addManual')).toHaveLength(1);
+    fireEvent.click(within(check).getByRole('button', { name: dw.manualAdd }));
+    await get('[data-home-discovery-manual="done"]');
+    expect(calls).toHaveBeenCalledWith('discovery.addManual', {
+      maker: 'homewizard',
+      address: '10.100.20.42',
+      testOnly: false,
+    });
+  });
+  it('asks a password only from a device that has one, and lets go of it as it is sent', async () => {
+    const { services, app, calls } = home();
+    calls.mockRestore();
+    const real = app.session.call.bind(app.session);
+    const asked = vi.spyOn(app.session, 'call').mockImplementation((async (name: string, input: never) => {
+      if (name !== 'discovery.addManual') return real(name as never, input);
+      const { testOnly, password } = input as { testOnly: boolean; password?: string };
+      return testOnly || password !== 'demo'
+        ? {
+            reachable: true,
+            problem: 'auth_required',
+            detectedModel: null,
+            detectedGeneration: 2,
+            device: null,
+          }
+        : real(name as never, input);
+    }) as never);
+    renderApp(path + connector, services);
+    fireEvent.click(await get('[data-connect-another]', await family('shelly')));
+    fireEvent.change(await get('[data-connect-address] input'), { target: { value: '10.100.20.42' } });
+    fireEvent.click(await get('[data-connect-address] button[type="submit"]'));
+    const secret = (await screen.findByLabelText(dw.passwordPlaceholder)) as HTMLInputElement;
     expect(secret.type).toBe('password');
-    fireEvent.change(address, { target: { value: '10.100.20.42' } });
-    fireEvent.change(secret, { target: { value: 'demo' } });
-    fireEvent.change(address, { target: { value: '10.100.20.43' } });
+    fireEvent.change(secret, { target: { value: 'wrong' } });
+    fireEvent.click(screen.getByRole('button', { name: dw.manualAdd }));
     expect(secret.value).toBe('');
+    expect(await screen.findByText(dw.problems.auth_required)).toBeTruthy();
     fireEvent.change(secret, { target: { value: 'demo' } });
-    fireEvent.click(form.getByRole('button', { name: dw.manualTest }));
-    expect(secret.value).toBe('');
-    await waitFor(() => expect(form.getByRole('status').textContent).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: dw.manualAdd }));
+    await get('[data-home-discovery-manual="done"]');
+    expect(asked.mock.calls.filter(([, input]) => JSON.stringify(input).includes('demo'))).toHaveLength(1);
+    expect(document.documentElement.outerHTML).not.toContain('demo');
   });
   it('opens family source settings and the complete list separately', async () => {
     const user = userEvent.setup({ delay: null });
     const { services, called } = home();
     renderApp(path + connector, services);
-    const detail = await family('shelly');
-    await action('sources', await get('header', detail));
+    fireEvent.click(await get('[data-connect-tool="sources"]', await family('shelly')));
     await user.click(await get('[data-home-box-sources-change]'));
     const first = await get('[data-home-box-sources-dialog]');
     expect(within(first).getAllByRole('group')).toHaveLength(1);
@@ -390,9 +444,10 @@ describe('Setup tools', () => {
     await api.call('discovery.add', { items: usb.map(({ id }) => ({ id })) });
     const before = (await api.call('sources', {})).settings;
     expect(before).toMatchObject({ p1: { on: true }, zigbee: { on: true } });
-    renderApp(path + connector, services);
-    const detail = await family('victron');
-    await action('sources', await get('header', detail));
+    const view = renderApp(path + connector, services);
+    await get('h1');
+    // From everything Home saw, a device's own maker has its settings; here there is nothing of it yet.
+    act(() => view.history.push(`${path + connector}?connector=c-victron&way=sources`));
     fireEvent.click(await get('[data-home-box-sources-change]'));
     const form = await get('[data-home-box-sources-dialog]');
     const group = within(form).getByRole('group');
@@ -412,7 +467,9 @@ describe('Setup tools', () => {
   it('opens local push setup filtered to the selected family', async () => {
     const { services, called } = home();
     renderApp(path + connector, services);
-    await action('push', await family('mqtt'));
+    fireEvent.click(
+      await get('[data-connect-tool="push"], [data-home-connector-action="push"]', await family('mqtt')),
+    );
     await get('[data-home-push]');
     const filter = await get('[data-home-push-filter="mqtt"]');
     expect(filter.getAttribute('aria-pressed')).toBe('true');
@@ -421,18 +478,12 @@ describe('Setup tools', () => {
 });
 
 describe('Signed connectors', () => {
-  it('returns to Found without installing from a brand and keeps Link off until the owner changes it', async () => {
+  it('shows what a download is for before it installs, and keeps Link off until the owner changes it', async () => {
     const { services, called } = home();
     const view = renderApp(path + connector, services);
     await search('WLED');
-    fireEvent.click(await get('[data-home-connector-family="connector"]'));
-    await action('found');
-    const list = await get(nearby);
-    expect(document.activeElement).toBe(list.querySelector('h2'));
-    expect((screen.getByRole('searchbox', { name: w.search }) as HTMLInputElement).value).toBe('');
-    if (!list.querySelector('[data-home-connector-action="install"]'))
-      fireEvent.click(await get('button[aria-expanded="false"]', list));
-    await action('install', selected(list, 'Kitchen strip'));
+    fireEvent.click(await get('[data-connect-tile="c-wled"]'));
+    await action('install', await row('Kitchen strip'));
     const form = within(await get('[data-home-connector-manage="install"]'));
     expect(called()).not.toContain('connectors.install');
     fireEvent.click(form.getByRole('button', { name: management.add }));
@@ -455,7 +506,7 @@ describe('Signed connectors', () => {
     renderApp(path + connector, services);
     await search('WLED');
     fireEvent.click(await get('[data-home-connector-family="connector"]'));
-    await action('manage', await get('[data-home-connector-detail="connector"] header'));
+    fireEvent.click(await get('[data-connect-tool="manage"]'));
     const manage = within(await get('[data-home-connector-manage="installed"]'));
     expect(manage.getByText(management.actionScope)).toBeTruthy();
     expect(called()).not.toContain('connectors.permission.set');
@@ -506,12 +557,12 @@ it('keeps health and device links separate for two connected bridges', async () 
   });
   const view = renderApp(path + connector, services);
   const detail = await family('hue');
-  expect(within(detail).getByRole('button', { name: w.action.anotherBridge })).toBeTruthy();
+  expect(within(detail).getByRole('button', { name: c.button.another })).toBeTruthy();
   const down = await within(detail).findByRole('link', { name: /Hall lamp/ });
   const up = await within(detail).findByRole('link', { name: /Bedside lamp/ });
-  const row = '[data-home-connector-row="connection"]';
-  const a = down.closest(row);
-  const b = up.closest(row);
+  const each = '[data-connect-row="connected"]';
+  const a = down.closest(each);
+  const b = up.closest(each);
   expect(a).not.toBe(b);
   expect(a?.textContent).toContain(w.status.unreachable);
   expect(a?.textContent).toContain(w.devices(2));
@@ -527,7 +578,7 @@ it('keeps health and device links separate for two connected bridges', async () 
 it('keeps a manual Hue address on blur and leaves approval for an explicit resume on pagehide', async () => {
   const { services, calls } = home();
   renderApp(path + connector, services);
-  await action('hue', await get('header', await family('hue')));
+  fireEvent.click(await get('[data-connect-another]', await family('hue')));
   const address = await screen.findByLabelText(hue.address);
   fireEvent.change(address, { target: { value: '10.100.20.81' } });
   fireEvent(window, new Event('blur'));
@@ -543,9 +594,8 @@ it('keeps a manual Hue address on blur and leaves approval for an explicit resum
 
 async function waitForHueButton({ services, calls } = home()) {
   renderApp(path + connector, services);
-  await search('Hue');
-  await action('hue', selected(await get(nearby), 'Hue Bridge downstairs'));
-  fireEvent.click(await screen.findByRole('button', { name: /Hue Bridge downstairs/ }));
+  await family('hue');
+  await action('hue', await row('Hue Bridge downstairs'));
   const approve = await screen.findByRole('button', { name: hue.approve });
   vi.useFakeTimers();
   await act(async () => approve.click());
@@ -573,7 +623,7 @@ it('keeps checking the Hue button and preserves unsaved light names and rooms on
   expect(within(lamp).getByLabelText(hue.room)).toHaveProperty('value', 'study');
   expect(steps()).toHaveLength(3);
   fireEvent.click(screen.getByRole('button', { name: hue.finish }));
-  await screen.findByText(hue.done);
+  await get('[data-home-hue="done"]');
   expect(steps().at(-1)).toMatchObject({
     action: 'finish',
     changes: [{ name: 'Reading light', room: 'study' }],
@@ -604,7 +654,7 @@ it('keeps unsaved Hue names and rooms across a tab switch until the person saves
   expect(lamp.getByLabelText(hue.room)).toHaveProperty('value', 'study');
   expect(steps()).toHaveLength(3);
   fireEvent.click(screen.getByRole('button', { name: hue.finish }));
-  await screen.findByText(hue.done);
+  await get('[data-home-hue="done"]');
   expect(steps().slice(3)).toMatchObject([
     { action: 'finish', changes: [{ name: 'Reading light', room: 'study' }] },
   ]);
@@ -631,9 +681,6 @@ it('resumes with only saved names and rooms after leaving the Hue review', async
   fireEvent(window, new Event('pagehide'));
   expect(document.querySelector('[data-home-hue]')).toBeNull();
   await action('resume');
-  const resume = await screen.findByRole('button', { name: hue.resume });
-  expect(steps()).toHaveLength(3);
-  fireEvent.click(resume);
   const lamp = within(await screen.findByRole('group', { name: 'Hall lamp' }));
   expect(lamp.getByLabelText(hue.name)).toHaveProperty('value', 'Hall lamp');
   expect(lamp.getByLabelText(hue.room)).toHaveProperty('value', '');
@@ -661,13 +708,15 @@ it('uses Dutch Settings copy, task names, prerequisites and guide actions', asyn
   const link = await get('[data-setting="connectors"]');
   expect(link.textContent).toContain(nl.subtitle);
   fireEvent.click(link);
-  fireEvent.click(await screen.findByRole('button', { name: nl.inventory.addConnector }));
-  const input = await screen.findByRole('searchbox', { name: nl.search });
+  fireEvent.click(await screen.findByRole('button', { name: connectorPageWords('nl').add.title }));
+  const input = await screen.findByRole('searchbox', { name: connectorPageWords('nl').add.search });
   fireEvent.change(input, { target: { value: 'verlichting' } });
   fireEvent.click(await get('[data-home-connector-family="hue"]'));
-  expect(await screen.findByText(nl.requires)).toBeTruthy();
-  expect(screen.getByText(nl.requirement.hue_bridge)).toBeTruthy();
-  expect(screen.getByRole('button', { name: nl.action.addBridge })).toBeTruthy();
+  const story = connectorStory('c-philips-hue', 'nl');
+  expect(await screen.findByText(story?.line as string)).toBeTruthy();
+  expect(screen.getByText(connectorPageWords('nl').title.gets)).toBeTruthy();
+  for (const { label } of story?.steps ?? [])
+    expect(screen.getByText(new RegExp(`\\d\\. ${label}$`))).toBeTruthy();
   expect(called()).not.toContain('discovery.scan');
 });
 
@@ -689,7 +738,7 @@ it('rejects adding a discovery that was ignored elsewhere after the review opene
   const { app, services, called } = home();
   renderApp(path + connector, services);
   await search('Shelly');
-  await action('discovery', await get(nearby));
+  await action('discovery', await get('[data-connect-found="c-shelly"]'));
   const review = await get('[data-home-discovery-review]');
   const id = review.querySelector('[data-home-discovered]')?.getAttribute('data-home-discovered');
   if (!id) throw new Error('Missing fixture device');

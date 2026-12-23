@@ -31,6 +31,8 @@ import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { copyToClipboard } from '../ui/clipboard';
 import { Button } from '../ui/primitives';
+import { useTextRoom } from '../ui/textRoom';
+import { EndRow, ON_PAGE } from './connectorLook';
 import {
   type ConnectionChoices,
   type ConnectionNext,
@@ -341,6 +343,7 @@ export function HomeConnectionsAttention({
   o: HomeViewOptions;
 }) {
   const theme = useTheme();
+  const room = useTextRoom();
   const w = connectionsWords(o.locale);
   const change = useSetupChange(here, 'connections.setup', summary?.revision);
   const attention = connectionsAttention(summary);
@@ -356,21 +359,30 @@ export function HomeConnectionsAttention({
       {held.length || change.saved ? (
         <SetupCard title={w.held.title} sub={w.held.lead} testID="connections-held">
           {held.map((row) => (
-            <View key={row.connection} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Plain bold>{row.name}</Plain>
-                <Text size={13} color={theme.colors.mut}>
-                  {w.family[row.family]}
-                </Text>
-              </View>
-              <PlainButton
-                grow={false}
-                label={w.page.remove}
-                accessibilityLabel={`${w.page.remove} · ${row.name}`}
-                disabled={!!change.busy}
-                onPress={() => change.ask({ kind: 'remove', connection: row.connection })}
-              />
-            </View>
+            <EndRow
+              key={row.connection}
+              inset={ON_PAGE + 2 + 32}
+              gap={8}
+              words={[
+                { text: row.name, size: 14.5 },
+                { text: w.family[row.family], size: 13 },
+              ]}
+              endWidth={room.button(w.page.remove, 13.5, 26)}
+              end={
+                <PlainButton
+                  grow={false}
+                  label={w.page.remove}
+                  accessibilityLabel={`${w.page.remove} · ${row.name}`}
+                  disabled={!!change.busy}
+                  onPress={() => change.ask({ kind: 'remove', connection: row.connection })}
+                />
+              }
+            >
+              <Plain bold>{row.name}</Plain>
+              <Text size={13} color={theme.colors.mut}>
+                {w.family[row.family]}
+              </Text>
+            </EndRow>
           ))}
           {held.length && !change.preview ? (
             <Button

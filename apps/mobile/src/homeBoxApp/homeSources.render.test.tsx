@@ -31,6 +31,11 @@ import { HomeEventsSetup } from './HomeEventsSetup';
 import { HomeWeatherPart } from './HomeWeatherPart';
 import { type HomeBoxHere, HomeBoxHereProvider } from './here';
 
+const nav = vi.hoisted(() => ({ dispatch: vi.fn(), navigate: vi.fn() }));
+vi.mock('../navigation/appNavigation', () => ({ useAppNavigation: () => nav }));
+vi.mock('@react-navigation/native', () => ({
+  StackActions: { push: (name: string, params: unknown) => ({ name, params }) },
+}));
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
 vi.mock('../managed/ui', () => ({
   ErrorLine: () => null,
@@ -129,7 +134,7 @@ async function choose(screen: Screen, label: string) {
   await until(screen, () => !!find());
   await act(async () => find()?.props.onPress());
 }
-const next = { access: vi.fn(), routine: vi.fn(), player: vi.fn(), devices: vi.fn(), broker: vi.fn() };
+const next = { devices: vi.fn(), broker: vi.fn() };
 const choices = { rooms: [{ id: 'hall', name: 'Hall' }], screens: [], brokers: [] };
 const o = { locale: 'en' };
 
@@ -176,8 +181,9 @@ describe('connecting something', () => {
       said(screen).includes(fillWords(w.check.network, { address: '192.168.4.2', port: '443' })),
     );
     await press(screen, w.save);
-    await press(screen, w.next.access);
-    expect(next.access).toHaveBeenCalledWith('porch/front-door');
+    await until(screen, () => screen.all('View').some((v) => v.props.testID === 'connection-done'));
+    expect(said(screen)).toContain('Front door');
+    expect(said(screen)).toContain(w.choose.nobody);
     expect(sent('connections.setup').filter((i) => JSON.stringify(i).includes(KEY))).toMatchObject([
       { action: 'signIn' },
     ]);
@@ -211,8 +217,7 @@ describe('connecting something', () => {
     expect(button(screen, w.save)?.disabled).toBe(true);
     await choose(screen, w.check.understood);
     await press(screen, w.save);
-    await press(screen, w.next.devices);
-    expect(next.devices).toHaveBeenCalledWith('mqtt');
+    await until(screen, () => screen.all('View').some((v) => v.props.testID === 'connection-done'));
   });
 });
 

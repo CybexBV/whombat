@@ -67,8 +67,20 @@ export function openHomeConnectorChatDraft({
   const length = window.history.length;
   let key: string | undefined = hosted ? window.history.state?.__TSR_key : history.location.state.__TSR_key;
   checkHomeQuestion(hosted ? atPath() : history.location.href === path && key);
+  // Once the person opens the step it is about, the suggestion goes along to it, and nowhere else.
+  let followed: string | null = null;
+  const isItsStep = (href: string) => {
+    const { pathname, searchParams } = new URL(href, 'https://home.invalid');
+    return (
+      pathname === path &&
+      !!draft.familyId &&
+      searchParams.get('connector') === draft.familyId &&
+      searchParams.has('way')
+    );
+  };
   const sameEntry = () =>
     !hosted ||
+    followed !== null ||
     (atPath() && (entry ? window.navigation?.currentEntry?.key === entry : window.history.length === length));
 
   const live = () => {
@@ -100,7 +112,7 @@ export function openHomeConnectorChatDraft({
         here.state.you.person === who.person &&
         here.role === who.role &&
         here.state.you.role === who.role &&
-        router.location.href === path &&
+        router.location.href === (followed ?? path) &&
         (!key || router.location.state.__TSR_key === key)
       );
     },
@@ -121,6 +133,9 @@ export function openHomeConnectorChatDraft({
           location.state.__TSR_key &&
           sameEntry()
         ) {
+          key = location.state.__TSR_key;
+        } else if (!arriving && action.type === 'PUSH' && isItsStep(location.href)) {
+          followed = location.href;
           key = location.state.__TSR_key;
         } else clear();
       });

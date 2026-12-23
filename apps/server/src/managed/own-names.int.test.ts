@@ -20,6 +20,7 @@ import { SoftwareAuthenticator } from '../test/webauthn';
 import type { SessionTransport } from './direct/transport';
 import { ownAddressItems } from './own-address/notices';
 import { spkiSha256 } from './own-address/state';
+import { SECURITY_NOTICES } from './security-push';
 import { pakeLocalClaim, type TestIdentity, type TestSessionClient, testIdentity } from './testing';
 
 const LABEL = 'maple-otter-river';
@@ -137,21 +138,31 @@ function daysBeforeLeaving(days: number): Date {
 /** A box passkey made by the owner's session at `host`. */
 async function register(host: string): Promise<string> {
   const session = await m.client(ownerId, { transport: door(host) });
-  const begin = out<{ nonce: string; rpId: string; user: { id: string }; challenge: string }>(
-    await session.request('boxPasskey.register.begin', {}),
-  );
-  expect(begin.rpId).toBe(host);
-  const response = authAt(host).create({
-    rpId: host,
-    origin: `https://${host}`,
-    challenge: begin.challenge,
-    userId: begin.user.id,
-  });
-  expect(
-    await session.request('boxPasskey.register', { nonce: begin.nonce, response, name: 'Firefox' }),
-  ).toMatchObject({ t: 'result', output: { rpId: host } });
-  session.close();
-  return response.id;
+  const pushSpy = m.runtime.trust.push ? vi.spyOn(m.runtime.trust.push, 'security') : null;
+  try {
+    const begin = out<{ nonce: string; rpId: string; user: { id: string }; challenge: string }>(
+      await session.request('boxPasskey.register.begin', {}),
+    );
+    expect(begin.rpId).toBe(host);
+    const response = authAt(host).create({
+      rpId: host,
+      origin: `https://${host}`,
+      challenge: begin.challenge,
+      userId: begin.user.id,
+    });
+    expect(
+      await session.request('boxPasskey.register', { nonce: begin.nonce, response, name: 'Firefox' }),
+    ).toMatchObject({ t: 'result', output: { rpId: host } });
+    expect(pushSpy).toHaveBeenCalledWith(
+      [session.connection.principal?.account?.id],
+      `passkey-registered:${response.id}`,
+      SECURITY_NOTICES.passkeyRegistered,
+    );
+    return response.id;
+  } finally {
+    pushSpy?.mockRestore();
+    session.close();
+  }
 }
 
 /** A new device joining at `host` with a box passkey: the RP the box names there signs it. */

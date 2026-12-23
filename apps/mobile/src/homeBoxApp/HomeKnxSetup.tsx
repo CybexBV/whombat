@@ -14,15 +14,17 @@ import {
   knxSetupWords,
 } from '@whombat/client/home-box-app';
 import { type KnxSetup, useKnxSetup } from '@whombat/client/home-box-app/react';
+import { useEffect, useRef } from 'react';
 import { View } from 'react-native';
 import { useI18n } from '../i18n';
 import { HomeCard, HomeCardHead, HomeHeading } from '../screens/homeBox/parts';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
-import { FormField } from '../ui/formField';
 import { Cable, FileText, Layers, Lightbulb, Plus, RefreshCw, Search } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Sheet, SheetScrollView } from '../ui/sheet';
+import { AddressInput, useAddressInput } from './AddressInput';
+import { StepCard } from './connectorStage';
 import { HomeKnxDevices } from './HomeKnxSetupDevices';
 import { HomeKnxSetupDraft, knxDataType, knxRoomName } from './HomeKnxSetupDraft';
 import { chooseKnxProject } from './HomeKnxSetupFile';
@@ -33,6 +35,8 @@ import { Note } from './setupParts';
 interface Props {
   here: HomeBoxHere;
   discovery?: string | null | undefined;
+  /** The person already chose that interface: its review opens at once. */
+  go?: boolean | undefined;
   /** A wall button heard elsewhere in the app: its form opens filled in. */
   button?: KnxButtonStart | null | undefined;
   openDevice: (device: string) => void;
@@ -68,6 +72,32 @@ interface InterfaceForm {
 
 const body = { padding: 16, paddingTop: 4, gap: 10 };
 
+/** Where the person is in setting up KNX, above its own cards: the interface first, then the devices. */
+export function KnxSteps({
+  w,
+  tunnel,
+  ready,
+  mapped,
+}: {
+  w: KnxSetupWords;
+  /** How its interface is, while it isn't ready. */
+  tunnel: KnxSetupStatus['tunnel'] | null;
+  /** The interface has a tunnel for Home. */
+  ready: boolean;
+  /** How many devices Home has from it. */
+  mapped: number;
+}) {
+  return (
+    <StepCard enter title={w.title} step={!ready ? 'find' : mapped ? 'check' : 'choose'} testID="knx-steps">
+      {!ready && tunnel ? (
+        <Text size={14.5} lh={1.5}>
+          {[w.tunnel[tunnel], w.interfaceHint].join(' ')}
+        </Text>
+      ) : null}
+    </StepCard>
+  );
+}
+
 /** A box from 2.53 sets up any KNX device; one before it keeps the screen for lights. */
 export function HomeKnxSetup(props: Props) {
   const { here } = props;
@@ -79,14 +109,37 @@ export function HomeKnxSetup(props: Props) {
   );
 }
 
-function HomeKnxLights({ here, discovery, openDevice }: Props) {
+/** The interface a person already chose, taken up once Home has read what is there. */
+export function useKnxChosen(
+  k: Pick<KnxSetup, 'access' | 'found' | 'busy'> & {
+    status: Pick<KnxSetupStatus, 'interface' | 'tunnel'> | null;
+    previewInterface: KnxSetup['previewInterface'];
+  },
+  discovery: string | null | undefined,
+  go: boolean | undefined,
+) {
+  const asked = useRef(false);
+  const item =
+    go && k.access === 'ready' && k.status && !k.busy ? k.found.find((f) => f.id === discovery) : null;
+  const used = k.status?.tunnel !== 'off' && item?.address === k.status?.interface;
+  const { previewInterface } = k;
+  useEffect(() => {
+    if (!item || used || asked.current) return;
+    asked.current = true;
+    void previewInterface(item.id);
+  }, [item, used, previewInterface]);
+}
+
+function HomeKnxLights({ here, discovery, go, openDevice }: Props) {
   const { rawLocale } = useI18n();
   const k = useKnxSetup(here);
   const w = knxSetupWords(rawLocale);
   const { status, notice, review } = k;
   const ready = k.access === 'ready';
+  useKnxChosen(k, discovery, go);
   return (
     <View style={{ gap: 16 }}>
+      <KnxSteps w={w} tunnel={status?.tunnel ?? null} ready={k.canMap} mapped={status?.mapped ?? 0} />
       {!ready ? (
         <Note live warn={k.access !== 'checking'}>
           {w.access[k.access]}
@@ -164,7 +217,8 @@ function SetupOptions({ k, w, discovery, openDevice }: Form & Pick<Props, 'disco
 export function Interface({ k, w }: InterfaceForm) {
   const theme = useTheme();
   const status = k.status;
-  if (!status) return null;
+  // Until there is one, the step above says to choose it.
+  if (!status || status.tunnel === 'not_set') return null;
   return (
     <HomeCard>
       <HomeCardHead icon={Cable} title={w.interface} sub={status.interface} />
@@ -193,6 +247,13 @@ export function Gateways({ k, w, discovery }: InterfaceForm & Pick<Props, 'disco
   const theme = useTheme();
   const disabled = !!k.busy;
   const current = k.status?.tunnel === 'off' ? null : k.status?.interface;
+  const typed = useAddressInput(k.address);
+  const go = () => {
+    const address = typed.read();
+    if (!address || disabled) return;
+    k.setAddress(address);
+    void k.previewInterface();
+  };
   return (
     <HomeCard>
       <HomeCardHead
@@ -239,25 +300,26 @@ export function Gateways({ k, w, discovery }: InterfaceForm & Pick<Props, 'disco
         })}
         <Button wrap variant="secondary" label={w.scan} disabled={disabled} onPress={() => void k.scan()} />
         <View style={{ borderTopWidth: 1, borderTopColor: theme.colors.line, paddingTop: 12 }}>
-          <FormField
+          <AddressInput
+            field={{
+              ...typed,
+              setText: (value) => {
+                typed.setText(value);
+                k.setAddress(value);
+              },
+            }}
             label={w.address}
-            value={k.address}
-            editable={!disabled}
-            autoCapitalize="none"
-            autoCorrect={false}
-            autoComplete="off"
-            importantForAutofill="no"
             error={k.notice === 'invalid_address' || k.notice === 'unreachable' ? w.notice[k.notice] : null}
-            keyboardType="numbers-and-punctuation"
-            onChangeText={(value) => k.setAddress(value)}
+            disabled={disabled}
+            onGo={go}
           />
         </View>
         <Button
           wrap
           label={w.reviewInterface}
           variant="secondary"
-          disabled={disabled || !k.address.trim() || k.address.trim() === current}
-          onPress={() => void k.previewInterface()}
+          disabled={disabled || !typed.text.trim() || typed.text.trim() === current}
+          onPress={go}
         />
       </View>
     </HomeCard>

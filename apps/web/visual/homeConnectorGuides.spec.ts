@@ -1,7 +1,7 @@
 /** Manual setup in an empty fixture home. The box simulates the bridge button and the KNX wall switch. */
 import type { Locator, TestInfo } from '@playwright/test';
 import {
-  connectorDirectoryWords,
+  connectorStory,
   homeBoxPath,
   hueGuideWords,
   knxFeedbackText,
@@ -45,7 +45,6 @@ for (const lang of ['en', 'nl'] as const) {
 }
 
 function guides(lang: 'en' | 'nl', theme: Theme, width: number) {
-  const directory = connectorDirectoryWords(lang);
   const phone = width === 390;
   test.describe(`Home Connectors (${lang}, ${theme}, ${width})`, () => {
     test.beforeEach(async ({ page }, info) => {
@@ -62,42 +61,38 @@ function guides(lang: 'en' | 'nl', theme: Theme, width: number) {
         height: phone ? 844 : 900,
       });
       const root = page.locator('[data-home-connectors]');
-      await expect(root.locator('[data-home-connector-family="hue"]')).toBeVisible();
-      await expect(heading(root, directory.connected)).toHaveCount(0);
+      // A cold development server compiles the page on its first visit. An empty home starts at “Add a device”.
+      await expect(root.locator('[data-connect-tile="c-philips-hue"]')).toBeVisible({ timeout: 40_000 });
+      await expect(root.locator('[data-connector-group]')).toHaveCount(0);
     });
 
     test('choose a Hue Bridge, pair it and place its lights', async ({ page }, info) => {
       const w = hueGuideWords(lang);
+      const story = connectorStory('c-philips-hue', lang);
+      if (!story) throw new Error('A bridge without a story');
       const root = page.locator('[data-home-connectors]');
       const search = root.getByRole('searchbox');
-      const meter = root.locator('[data-home-connector-family="p1"]');
+      const meter = root.locator('[data-connect-tile="c-p1"]');
       await expect(meter).toBeVisible();
       await search.fill(lang === 'nl' ? 'lampen' : 'lights');
       await expect(meter).toHaveCount(0);
-      await root.locator('[data-home-connector-family="hue"]').click();
-      const detail = root.locator('[data-home-connector-detail="hue"]');
-      await expect(detail).toContainText(directory.requirement.hue_bridge);
-      await expect(detail).toContainText(directory.requirement.link_button);
-      await shot(info, 'hue-requirements', detail.getByText(directory.requirement.hue_bridge));
-      await root.locator('[data-home-connector-back]').click();
+      await root.locator('[data-connect-tile="c-philips-hue"]').click();
+      const connector = root.locator('[data-connector="c-philips-hue"]');
+      for (const { title } of story.gets) await expect(connector).toContainText(title);
 
       // Exercise both rows so always choosing the first bridge cannot pass.
       const chosen = phone ? upstairs : downstairs;
       const other = phone ? downstairs : upstairs;
-      await search.fill('Hue');
-      const found = root.locator('[data-home-connector-list="found"] [data-home-connector-found]');
+      const found = connector.locator('[data-connect-row="found"]');
       const row = found.filter({ hasText: chosen.name });
-      await expect(row).toContainText(chosen.address);
-      await expect(found.filter({ hasText: other.name })).toContainText(other.address);
+      await expect(row).toHaveCount(1);
+      await expect(found.filter({ hasText: other.name })).toHaveCount(1);
       await shot(info, 'hue-bridges', row);
       await row.locator('[data-home-connector-action="hue"]').click();
       const guide = page.locator('[data-home-hue]');
-      const check = button(guide, `${w.start} · ${chosen.name} · ${chosen.address}`);
-      await expect(check).toBeVisible();
-      await expect(guide).not.toContainText(other.name);
-      await expect(button(guide, w.approve)).toHaveCount(0);
-      await check.click();
+      // The press that chose the bridge asks it. Nothing is paired before the next one.
       await expect(heading(guide, w.confirm)).toBeVisible();
+      await expect(guide).not.toContainText(other.name);
       await expect(guide).toContainText(chosen.name);
       await expect(guide).toContainText(chosen.address);
       await expect(guide).toContainText(lang === 'nl' ? 'bewaart' : 'saves');
@@ -154,7 +149,7 @@ function guides(lang: 'en' | 'nl', theme: Theme, width: number) {
       await expect(button(guide, w.finish)).toBeEnabled();
       await shot(info, 'hue-placements', button(guide, w.finish));
       await button(guide, w.finish).click();
-      await expect(heading(guide, w.done)).toBeVisible();
+      await expect(page.locator('[data-connect-card="done"]')).toContainText(chosen.name);
 
       // Read the saved placements in Devices. A page reload would discard this fixture home.
       await page.locator(phone ? 'a[data-household-settings]' : '[data-nav="settings"]').click();
@@ -171,12 +166,8 @@ function guides(lang: 'en' | 'nl', theme: Theme, width: number) {
       const w = knxSetupWords(lang);
       const root = page.locator('[data-home-connectors]');
       await root.getByRole('searchbox').fill('KNX');
-      await expect(root.locator('[data-home-connector-family="hue"]')).toHaveCount(0);
-      const found = root.locator('[data-home-connector-list="found"] [data-home-connector-found]');
-      await found
-        .filter({ hasText: 'KNX/IP Interface' })
-        .locator('[data-home-connector-action="knx"]')
-        .click();
+      await expect(root.locator('[data-connect-tile="c-philips-hue"]')).toHaveCount(0);
+      await root.locator('[data-connect-found="c-knx"] [data-home-connector-action]').click();
       const setup = page.locator('[data-home-knx]');
       const gateway = setup.locator('[aria-current="true"]');
       await expect(gateway).toContainText('10.100.20.2');

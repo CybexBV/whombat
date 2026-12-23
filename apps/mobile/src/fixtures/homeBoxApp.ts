@@ -22,11 +22,14 @@ import {
 import { memoryOwnHomeBoxStore } from '@whombat/client/home-box-app';
 import {
   createFakeAssistance,
+  createFakeBringDemo,
   createFakeHandover,
   createFakeHomeApp,
+  type FakeBringDemo,
   type FakeHomeApp,
   fakeHaFolderZip,
   fakeWhombatHomeCall,
+  isFakeBringStory,
 } from '@whombat/client/home-box-app/fake';
 import {
   FAKE_WORLD_HOME_LETTERS,
@@ -52,12 +55,34 @@ export const DEMO_WHOMBAT = 'demo-whombat';
 let app: FakeHomeApp | null = null;
 let device: HomeDevice | null = null;
 
+/** Connectors the made-up box fetches itself, so a device of theirs is added by its address. */
+const DEMO_FETCHED = {
+  'c-solaredge': 'download',
+  'c-motion-blinds': 'download',
+  'c-nibe-s-series': 'download',
+  'c-orcon': 'download',
+} as const;
+
+/**
+ * Other networks for Linden Lane, to see connecting devices: `full` is a home with many makers around it, on a box that
+ * fetches ready-made connectors; `older` the same on a box from before 2.62; `empty` a box with nothing connected yet.
+ */
+const DEMO_NETWORKS: Readonly<Record<string, Partial<Parameters<typeof createFakeHomeApp>[0]>>> = {
+  full: { connectors: { busyNetwork: true, address: { lookMs: 1500, states: DEMO_FETCHED } } },
+  older: { minor: 61, connectors: { busyNetwork: true } },
+  empty: { empty: true },
+};
+
 /**
  * The made-up box shares the phone's clock. The chat demo freezes time, which would make each new alarm read
  * stale on arrival and make review tokens expire before the person could use them.
  */
-export function demoHomeApp(whombatName = 'Home Whombat'): FakeHomeApp {
+export function demoHomeApp(
+  whombatName = 'Home Whombat',
+  home = process.env.EXPO_PUBLIC_WHOMBAT_HOME,
+): FakeHomeApp {
   app ??= createFakeHomeApp({
+    ...DEMO_NETWORKS[home ?? ''],
     lang: homeV2Lang(deviceLocale()),
     as: 'owner',
     via: { device: DEMO_WHOMBAT, name: whombatName },
@@ -67,6 +92,25 @@ export function demoHomeApp(whombatName = 'Home Whombat'): FakeHomeApp {
     access: {},
   });
   return app;
+}
+
+let bring: FakeBringDemo | null = null;
+/**
+ * What the demo's own Whombat is connected to, coming along to Linden Lane, and its assistant answering on a connector's
+ * page: what `useBringAlong` and `useConnectorHelp` take. Only with `EXPO_PUBLIC_WHOMBAT_HOME_BRING` set to one of the stories
+ * the website's `whombat:fixture-home-bring` knows; null otherwise, as in a Home app, which holds no session with a Whombat.
+ */
+export function demoHomeBring(
+  whombatName = 'Home Whombat',
+  story = process.env.EXPO_PUBLIC_WHOMBAT_HOME_BRING,
+): FakeBringDemo | null {
+  if (!isFakeBringStory(story)) return null;
+  bring ??= createFakeBringDemo(demoHomeApp(whombatName), story, {
+    device: DEMO_WHOMBAT,
+    name: whombatName,
+    lang: () => homeV2Lang(deviceLocale()),
+  });
+  return bring;
 }
 
 /**

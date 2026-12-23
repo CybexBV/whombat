@@ -53,6 +53,7 @@ import type { ScreenSessions } from '../desk/screen-sessions';
 import type { DeskService } from '../desk/service';
 import { financeAnswerFor } from '../finance/inbox';
 import { HA_HANDOVER_CALLS, HA_HANDOVER_SESSION_HANDLERS } from '../ha-handover/lazy';
+import { answerHomeBringCall, HOME_BRING_CALLS } from '../home-bring/lazy';
 import { hostAnswerFor, needsHostMonitoring } from '../hosts/older-apps';
 import { onLocaleChange } from '../i18n/locale';
 import { errorForLog, sqlState } from '../lib/db-errors';
@@ -950,14 +951,17 @@ export class SessionDispatcher {
       return this.run(spec, principal, request.input, control.session);
     }
     if (spec.op === 'homeBox.call') {
-      // Whombat links no Home box any more; it answers only the move from Home Assistant's own two calls for its owner
-      // (`ha-handover/ops.ts`). Ephemeral: no receipt, the ephemeral budget, and the stricter one as each tries every
-      // Home Assistant connection live or makes a token there.
+      // Whombat links no Home box any more; it answers only Home Assistant handover (`ha-handover/ops.ts`) and
+      // connection bring-along (`home-bring/ops.ts`) for its owner. Ephemeral: no receipt, the ephemeral budget, and
+      // the stricter one as each call probes local services or hands over a login.
       const innerCall =
         request.input && typeof request.input === 'object'
           ? (request.input as { call?: unknown }).call
           : undefined;
-      if (typeof innerCall !== 'string' || !HA_HANDOVER_CALLS.has(innerCall))
+      if (
+        typeof innerCall !== 'string' ||
+        (!HA_HANDOVER_CALLS.has(innerCall) && !HOME_BRING_CALLS.has(innerCall))
+      )
         return errorOf('not_implemented', 'Whombat Home is no longer linked through Whombat.');
       if (!this.ephemeralLimiter.take(principal.peerId) || !this.limiter.take(principal.peerId))
         return errorOf('rate_limited', 'Too many requests. Wait a minute.');
@@ -1351,7 +1355,9 @@ export class SessionDispatcher {
       (PERSONAL_PASSKEY_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
       (MEMBERS_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
       (VIEWING_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
-      (HA_HANDOVER_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op];
+      (spec.op === 'homeBox.call' && HOME_BRING_CALLS.has((input as { call?: string })?.call ?? '')
+        ? (answerHomeBringCall as SessionHandler)
+        : (HA_HANDOVER_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op]);
     if (!handler) throw new ApiError('not_implemented', `${spec.op} isn’t available on this appliance yet.`);
     // A page the box serves can't run a passkey ceremony (direct-connection.md DC-11): say so rather than fail later.
     // A community box's passkeys work only on its Tailscale page while that has HTTPS (HE-S230).

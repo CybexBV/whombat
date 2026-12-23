@@ -19,6 +19,7 @@ import {
   type HomeAgentLinkKey,
   homeAssistantPageWords,
   homeMayAsk,
+  homeTakesFromWhombat,
   memoryHomeAgentLinkStore,
 } from '@whombat/client/home-box-app';
 import {
@@ -28,7 +29,7 @@ import {
 } from '@whombat/client/home-box-app/react';
 import { useMemo, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
-import { useI18n } from '../i18n';
+import { useI18n, useMobileT } from '../i18n';
 import { usePhoneFrame } from '../managed/phoneFrame';
 import { Card, type Dot, ErrorLine, LinkRow, Row } from '../managed/ui';
 import { useAppNavigation } from '../navigation/appNavigation';
@@ -41,9 +42,11 @@ import { MessageCircleQuestion } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Sheet, SheetScrollView } from '../ui/sheet';
 import { phoneHomeAgentInputs, phoneHomeAgentLinks } from './agentLinks';
+import { homeVersionOf } from './appSensorsHere';
 import { listedName, useAssistantNames, useRefreshNames, whombatName } from './assistantNames';
 import { useHomeDevice } from './device';
 import { HomeAssistantHost } from './HomeAssistantHost';
+import { HomeFromWhombat } from './HomeFromWhombat';
 import { HomeWebHandoffSheet } from './HomeQuestionHandoff';
 import { type HomeBoxHere, useHomeBoxScope } from './here';
 import { type HomeWebHandoffState, useHomeWebHandoff } from './questionHost';
@@ -209,6 +212,7 @@ function Assistant({
 }) {
   const theme = useTheme();
   const { rawLocale } = useI18n();
+  const { t } = useMobileT();
   const navigation = useAppNavigation();
   const p = useMemo(() => homeAssistantPageWords(rawLocale), [rawLocale]);
   const device = useHomeDevice();
@@ -431,6 +435,13 @@ function Assistant({
           </View>
         </Card>
       </View>
+      {owner && homeTakesFromWhombat(homeVersionOf(here)) ? (
+        <Card>
+          <View style={{ paddingHorizontal: 16, paddingTop: 14, paddingBottom: 4 }}>
+            <HomeFromWhombat here={here} line={t('homeConnect.bringAll')} />
+          </View>
+        </Card>
+      ) : null}
       {owner ? (
         <HomeAssistantHost
           connection={here.connection}

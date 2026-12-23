@@ -9,6 +9,7 @@ import {
   defaultBrandForMaker,
   type FloorSummary,
   type GuideTarget,
+  HOME_BRING_MINOR,
   type HomeCallName,
   type HomeError,
   type HomePlace,
@@ -17,6 +18,8 @@ import {
 } from '@whombat/home-api/v2';
 import { DISCOVERED_2_9 } from '@whombat/home-api/v2/examples';
 import type { FakeHomeState } from '../homeBox/fakeHome';
+import { connectorFit } from './connectorFit';
+import answers from './fixtures/homeApi261.json' with { type: 'json' };
 
 type CallResult = { ok: true; output: unknown } | { ok: false; error: HomeError };
 
@@ -49,8 +52,15 @@ export function createFakeHomeDiscovery(options: {
   configured?: (item: DiscoveredDevice) => boolean;
   hueOffline?: (address: string) => boolean;
   addDevice?: (row: DeviceRow, address: string) => DeviceRow;
+  /** What Home has already where `onlyNew` asks to replace nothing. Null: nothing. */
+  kept?: (maker: string, address: string) => { device: DeviceRow | null } | null;
   removeDevice?: (id: string) => void;
   onNameChange?: (name: string) => void;
+  /**
+   * Everything a full home has on its network, as a real box hears it: a receiver, ESPHome devices, UniFi and SolarEdge
+   * equipment that may have what a connector reads, and things Home could learn or can't read yet.
+   */
+  busy?: boolean;
 }): FakeHomeDiscovery {
   let place: HomePlace = {
     name: options.initialName,
@@ -271,12 +281,26 @@ export function createFakeHomeDiscovery(options: {
     },
   ];
 
+  // A gateway of its own is in the list above. The rest is what a real box answered, with invented names.
+  if (options.busy) {
+    const here = new Set(seedDiscovered.map((d) => d.maker));
+    const more = answers.discovery.items as unknown as DiscoveredDevice[];
+    // How a box from before it could pair one saw a Hue Bridge. No box today says that.
+    const old = seedDiscovered.findIndex((d) => d.id === 'unsupported:hue-10.100.20.80');
+    if (old >= 0) seedDiscovered.splice(old, 1);
+    seedDiscovered.push(...more.filter((d) => !d.maker || !here.has(d.maker)));
+  }
+
+  /** As a 2.62 box says it itself; for an older app the contract leaves these out again. */
+  const said = (item: DiscoveredDevice) => connectorFit(item, { major: 2, minor: HOME_BRING_MINOR - 1 });
+  const heard = { shellyPushUrl: 'ws://10.100.20.5:4785/shelly/ws', networks: ['10.100.20.0/24'] };
   const listItems = (includeIgnored: boolean): DiscoveredDevice[] =>
     seedDiscovered
       .filter((d) => includeIgnored || !ignored.has(d.id))
       .map((d) => ({
         ...d,
         ...(d.maker && { support: 'built_in' as const }),
+        ...said(d),
         state: ignored.has(d.id)
           ? 'ignored'
           : addedMap.has(d.id) || options.configured?.(d)
@@ -403,7 +427,7 @@ export function createFakeHomeDiscovery(options: {
             output: {
               scanning: false,
               lastScanAt,
-              shellyPushUrl: 'ws://10.100.20.5:4785/shelly/ws',
+              ...heard,
               items: listItems(Boolean(input.includeIgnored)),
             },
           };
@@ -414,7 +438,7 @@ export function createFakeHomeDiscovery(options: {
             output: {
               scanning: false,
               lastScanAt,
-              shellyPushUrl: 'ws://10.100.20.5:4785/shelly/ws',
+              ...heard,
               items: listItems(false),
             },
           };
@@ -538,6 +562,18 @@ export function createFakeHomeDiscovery(options: {
                     : maker === 'victron'
                       ? 'victron-gx'
                       : 'knx-interface';
+          const there = input.onlyNew === true && options.kept?.(maker, address);
+          if (there)
+            return {
+              ok: true,
+              output: {
+                reachable: true,
+                problem: 'already_added',
+                detectedModel: null,
+                detectedGeneration: null,
+                device: there.device,
+              },
+            };
           const roomId = (input.room as string | null | undefined) ?? null;
           const row: DeviceRow = {
             id: deviceId,

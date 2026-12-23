@@ -9,6 +9,8 @@ import { homePriceValue, homeRuleEditorWords } from '@whombat/client/home-box';
 import {
   connectionsWords,
   connectorDirectoryWords,
+  connectorPageWords,
+  connectorStory,
   eventsSetupWords,
   fillWords,
   homeBoxPath,
@@ -22,6 +24,10 @@ import { fixtureServices, renderApp } from '../../test/renderApp';
 const path = homeBoxPath(FAKE_HOME_BOX.key);
 const w = connectionsWords('en');
 const d = connectorDirectoryWords('en');
+const c = connectorPageWords('en');
+const protect = connectorStory('c-unifi-protect', 'en');
+/** The step of the maker's own steps where the key goes names its field. */
+const KEY_FIELD = protect?.login?.steps.find((s) => s.field)?.text ?? '';
 const e = eventsSetupWords('en');
 const weather = weatherWords('en');
 const KEY = 'made-up-key-for-examples';
@@ -61,10 +67,23 @@ const inBrowse = (title: string) =>
     return row;
   });
 async function openFamily(title: string) {
-  await press(d.inventory.addConnector);
-  fireEvent.change(await screen.findByRole('searchbox', { name: d.search }), { target: { value: title } });
+  await press(connectorPageWords('en').add.title);
+  fireEvent.change(await screen.findByRole('searchbox', { name: c.add.search }), {
+    target: { value: title },
+  });
   fireEvent.click(await inBrowse(title));
-  await press(w.add);
+  await at('[data-connector]');
+}
+/** Its address in the field on the page, or in the step where it goes on. */
+async function connectAt(address: string) {
+  // Where something of the kind is connected already, a new one is one press away.
+  const form = await at('[data-connect-address], [data-connect-another]');
+  if (form.matches('[data-connect-another]')) {
+    fireEvent.click(form);
+    return connectAt(address);
+  }
+  fireEvent.change(form.querySelector('input') as HTMLElement, { target: { value: address } });
+  fireEvent.click(form.querySelector('button[type="submit"]') as HTMLElement);
 }
 
 describe('Connectors', () => {
@@ -79,20 +98,22 @@ describe('Connectors', () => {
     const logged = [vi.spyOn(console, 'error'), vi.spyOn(console, 'warn'), vi.spyOn(console, 'log')];
     const view = renderApp(`${path}/connectors`, services);
     await openFamily(w.family.unifi_protect);
-    await screen.findByText('Porch cameras');
-    await type(w.where.address, '8.8.8.8');
-    fireEvent.click((await screen.findAllByRole('button', { name: w.where.look })).at(-1) as HTMLElement);
-    expect(await screen.findByText(w.where.badAddress)).toBeTruthy();
+    await connectAt('8.8.8.8');
+    expect(await screen.findByText(c.address.problem.public)).toBeTruthy();
     expect(sent('connections.setup').some((i) => (i as { action: string }).action === 'begin')).toBe(false);
 
-    await type(w.where.address, '192.168.4.2');
-    fireEvent.click((await screen.findAllByRole('button', { name: w.where.look })).at(-1) as HTMLElement);
+    // What people copy from the browser's bar is as good as the address in it.
+    await connectAt('https://192.168.4.2/protect/dashboard');
     await screen.findByText('Camera console');
     await press(w.identity.show);
     expect(document.body.textContent).toContain('A7:A7:A7:A7 A7:A7:A7:A7');
     await press(w.identity.yes);
 
-    const field = (await screen.findByLabelText(w.login.apiKey)) as HTMLInputElement;
+    const field = (await screen.findByLabelText(KEY_FIELD)) as HTMLInputElement;
+    // The maker's own page opens at this very recorder, in another tab.
+    const keys = await at('[data-connect-key-page]');
+    expect(keys.getAttribute('href')).toBe('https://192.168.4.2/protect/integrations/');
+    expect(keys.getAttribute('target')).toBe('_blank');
     expect(field).toMatchObject({ type: 'password', autocomplete: 'off' });
     expect(field.name).toBe('');
     // Going out of sight empties it, and says so.
@@ -104,11 +125,11 @@ describe('Connectors', () => {
     expect(await screen.findByText(w.login.cleared)).toBeTruthy();
 
     fireEvent.change(field, { target: { value: 'the wrong one' } });
-    await press(w.login.send);
+    await press(c.found.go);
     expect(await screen.findByText(fillWords(w.login.tries, { count: '4' }))).toBeTruthy();
     expect(field.value).toBe('');
     fireEvent.change(field, { target: { value: KEY } });
-    await press(w.login.send);
+    await press(c.found.go);
 
     const items = await at('[data-home-connection-items]');
     const ticks = within(items).getAllByRole('checkbox') as HTMLInputElement[];
@@ -122,7 +143,11 @@ describe('Connectors', () => {
       await screen.findByText(fillWords(w.check.network, { address: '192.168.4.2', port: '443' })),
     ).toBeTruthy();
     await press(w.save);
-    await button(w.next.access);
+    expect(await screen.findByText(c.done.camerasTitle(1))).toBeTruthy();
+    // Each suggestion is a way into Home, and nobody sees a picture yet.
+    expect(await button(new RegExp(`^${c.done.setUp} · Choose who may see pictures`))).toBeTruthy();
+    expect(screen.getByText(w.choose.nobody)).toBeTruthy();
+    expect(view.location()).toBe(`${path}/connectors?connector=c-unifi-protect&way=connection&step=done`);
 
     const withKey = sent('connections.setup').filter((i) => JSON.stringify(i).includes(KEY));
     expect(withKey).toMatchObject([{ action: 'signIn' }]);
@@ -157,13 +182,14 @@ describe('Connectors', () => {
     const { services, sent } = home();
     renderApp(`${path}/connectors`, services);
     await openFamily('MQTT');
-    await type(w.where.address, '192.168.4.5');
+    // The first look is the safe one. It says so when nothing answers there, with the port and encryption to change.
+    await connectAt('192.168.4.5');
     fireEvent.click(await screen.findByLabelText(new RegExp(`^${w.where.tls.replace(/[()]/g, '\\$&')}`)));
     expect(((await screen.findByLabelText(w.where.port)) as HTMLInputElement).value).toBe('1883');
-    fireEvent.click((await screen.findAllByRole('button', { name: w.where.look })).at(-1) as HTMLElement);
+    await connectAt('192.168.4.5');
     await type(w.login.username, 'home');
     await type(w.login.password, 'made-up-password');
-    await press(w.login.send);
+    await press(c.found.go);
     await press(w.check.review);
     expect(await screen.findByText(w.check.limitsPlain)).toBeTruthy();
     expect(screen.queryByText(w.check.limitsOpen)).toBeNull();
@@ -171,7 +197,7 @@ describe('Connectors', () => {
     fireEvent.click(await screen.findByLabelText(w.check.understood));
     await waitFor(async () => expect(((await button(w.save)) as HTMLButtonElement).disabled).toBe(false));
     await press(w.save);
-    await button(w.next.devices);
+    await button(new RegExp(`^${c.done.setUp} · Choose your devices`));
     expect(sent('connections.setup')).toContainEqual(
       expect.objectContaining({ change: expect.objectContaining({ kind: 'save', understood: true }) }),
     );
@@ -202,7 +228,7 @@ describe('Connectors', () => {
   ])('offers other cameras only where the box does (%s)', async (sources, there) => {
     const { services } = home(sources);
     renderApp(`${path}/connectors`, services);
-    await press(d.inventory.addConnector);
+    await press(connectorPageWords('en').add.title);
     fireEvent.click(await screen.findByRole('button', { name: d.category.media }));
     await inBrowse(w.family.frigate);
     expect(!!screen.queryByText(w.family.onvif)).toBe(there);
@@ -211,15 +237,15 @@ describe('Connectors', () => {
   it('shows an admin the families, asks nothing for them, and an older box none', async () => {
     const admin = home(null, 'admin');
     const view = renderApp(`${path}/connectors`, admin.services);
-    await press(d.inventory.addConnector);
+    await press(connectorPageWords('en').add.title);
     fireEvent.click(await inBrowse(w.family.frigate));
     expect(await screen.findByText(d.note.owner)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: w.add })).toBeNull();
+    expect(document.querySelector('[data-connect-address], [data-home-connector-action]')).toBeNull();
     expect(admin.sent('connections.setup')).toEqual([]);
     view.unmount();
     const older = home('seeded', 'owner', '2.59');
     renderApp(`${path}/connectors`, older.services);
-    await press(d.inventory.addConnector);
+    await press(connectorPageWords('en').add.title);
     await inBrowse('MQTT');
     expect(screen.queryByText(w.family.frigate)).toBeNull();
     expect(screen.queryByRole('button', { name: d.category.media })).toBeNull();
@@ -243,29 +269,32 @@ describe('a certificate that changed', () => {
         : out;
     }) as never);
     renderApp(`${path}/connectors`, services);
-    await press(d.inventory.addConnector);
-    await type(d.search, w.family.unifi_protect);
+    await press(connectorPageWords('en').add.title);
+    fireEvent.change(await screen.findByRole('searchbox', { name: c.add.search }), {
+      target: { value: w.family.unifi_protect },
+    });
     fireEvent.click(await inBrowse(w.family.unifi_protect));
     const row = await waitFor(() => {
-      const rows = document.querySelectorAll<HTMLElement>(
-        '[data-home-connector-detail] [data-home-connector-row="connection"]',
-      );
+      const rows = document.querySelectorAll<HTMLElement>('[data-connector] [data-connect-row="connected"]');
       const mine = [...rows].find((r) => r.textContent?.includes(title));
       if (!mine) throw new Error(title);
       return mine;
     });
     expect(row.textContent).toContain(test ? d.status.reading : d.status.changed);
-    fireEvent.click(within(row).getByRole('button', { name: new RegExp(`^${w.page.title}`) }));
+    fireEvent.click(within(row).getByRole('button', { name: new RegExp(title) }));
     if (test) await press(w.page.test);
     const notice = await at('[data-household-notice="connection-changed"]');
     expect(notice.textContent).toContain(w.identity.changed);
-    expect(document.querySelector('[data-household-notice="connection-test"]')).toBeNull();
+    expect(document.querySelector('[data-connect-note="connection-test"]')).toBeNull();
     expect(document.body.textContent).not.toContain(w.state.unreachable);
     fireEvent.click(within(notice).getByRole('button', { name: w.page.check }));
     expect(await at('[data-home-connection-guide]')).toBeTruthy();
     if (!test) {
       await waitFor(() => expect(document.querySelectorAll('[data-home-identity]')).toHaveLength(2));
       expect(await button(w.identity.yes)).toBeTruthy();
+      // It isn't theirs: nothing changes, and the connection still says so.
+      await press(w.identity.no);
+      expect(await at('[data-household-notice="connection-changed"]')).toBeTruthy();
     }
   });
 });
@@ -525,11 +554,10 @@ describe('going on from there', () => {
     const { services } = home();
     renderApp(`${path}/connectors`, services);
     await openFamily(w.family.unifi_protect);
-    await type(w.where.address, '192.168.4.2');
-    fireEvent.click((await screen.findAllByRole('button', { name: w.where.look })).at(-1) as HTMLElement);
+    await connectAt('192.168.4.2');
     await press(w.identity.yes);
-    await type(w.login.apiKey, KEY);
-    await press(w.login.send);
+    await type(KEY_FIELD, KEY);
+    await press(c.found.go);
     const items = await at('[data-home-connection-items]');
     const ticks = within(items).getAllByRole('checkbox');
     fireEvent.click(ticks[0] as HTMLElement);
@@ -537,10 +565,8 @@ describe('going on from there', () => {
     await press(w.check.review);
     await waitFor(async () => expect(((await button(w.save)) as HTMLButtonElement).disabled).toBe(false));
     await press(w.save);
-    // Two cameras came along, so the owner says which one first.
-    const which = (await screen.findByLabelText(w.next.camera)) as HTMLSelectElement;
-    expect([...which.options].map((o) => o.text)).toEqual(['Front door', 'Drive']);
-    await press(w.next.access);
+    expect(await screen.findByText(c.done.camerasTitle(2))).toBeTruthy();
+    await press(new RegExp(`^${c.done.setUp} · Choose who may see pictures`));
     const sheet = within(await at('[data-household-sheet="camera-grant"]'));
     expect((await sheet.findByRole('radio', { checked: true })).closest('label')?.textContent).toBe(
       'Front door',

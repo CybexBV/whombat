@@ -22,6 +22,11 @@ import { ThemeProvider } from '../theme/theme';
 import { HomeConnectorManage } from './HomeConnectorManage';
 import { HomeBoxHereProvider } from './here';
 
+const nav = vi.hoisted(() => ({ dispatch: vi.fn(), navigate: vi.fn() }));
+vi.mock('../navigation/appNavigation', () => ({ useAppNavigation: () => nav }));
+vi.mock('@react-navigation/native', () => ({
+  StackActions: { push: (name: string, params: unknown) => ({ name, params }) },
+}));
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
 vi.mock('../ui/place', () => ({ PlaceState: () => null }));
 vi.mock('../managed/ui', () => ({ ErrorLine: () => null }));
@@ -158,7 +163,7 @@ it('reviews the exact discovery, adds it only after the button and PIN, and chec
   expect(screen.texts()).toEqual(expect.arrayContaining([w.newActions, 'Desk strip']));
   const [device] = (await fake.session.call('devices', { maker: 'connector' })).rows;
   if (!device?.connector) throw new Error('Missing connector');
-  await press(`${w.open} · Desk strip`);
+  await press('Look: Desk strip');
   expect(openDevice).toHaveBeenCalledWith(device.id);
   expect(screen.buttons()).toHaveLength(0);
 
@@ -171,7 +176,7 @@ it('reviews the exact discovery, adds it only after the button and PIN, and chec
   const before = requests('connectors.permission.set').length;
   await manage(device.connector.id);
   expect(screen.texts()).toEqual(
-    expect.arrayContaining([device.connector.version, w.actionScope, w.updates]),
+    expect.arrayContaining([`Version ${device.connector.version}`, w.actionScope, w.updates]),
   );
   expect(control(w.learning)).toBeUndefined();
   const action = (label: string) => `On and off · ${label}`;

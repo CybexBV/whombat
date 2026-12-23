@@ -12,7 +12,7 @@ import {
   fingerprintGroups,
 } from '@whombat/client/home-box-app';
 import type { LoginFieldsHook } from '@whombat/client/home-box-app/react';
-import { CircleAlert, CircleCheck, Undo2 } from 'lucide-react';
+import { CircleAlert, CircleCheck, Fingerprint, Undo2 } from 'lucide-react';
 import {
   type ComponentPropsWithoutRef,
   type ReactNode,
@@ -25,6 +25,7 @@ import {
 import { cx } from '../../components/cx';
 import { Input } from '../../components/Input';
 import { Button, Notice } from '../homeBox/householdParts';
+import { LinkButton } from './connect/frame';
 import s from './HomeConnections.module.css';
 
 type FieldProps = { label: string; hint?: string | null | undefined; error?: string | null | undefined };
@@ -295,7 +296,9 @@ export function Identities({
       </div>
       {sides.some((x) => x.identity.kind === 'certificate') ? (
         <div>
-          <Button onClick={() => show(!shown)}>{shown ? w.identity.hide : w.identity.show}</Button>
+          <LinkButton icon={Fingerprint} aria-expanded={shown} onClick={() => show(!shown)}>
+            {shown ? w.identity.hide : w.identity.show}
+          </LinkButton>
           {shown ? <p className={s.hint}>{w.identity.compare}</p> : null}
         </div>
       ) : null}

@@ -4,7 +4,12 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { homeBoxWords } from '@whombat/client/home-box';
-import { type DiscoveredDevice, homeBoxPath, homeDiscoveryWords } from '@whombat/client/home-box-app';
+import {
+  connectorPageWords,
+  type DiscoveredDevice,
+  homeBoxPath,
+  homeDiscoveryWords,
+} from '@whombat/client/home-box-app';
 import { FAKE_HOME_BOX } from '@whombat/client/home-box-app/fake';
 import { describe, expect, it, vi } from 'vitest';
 import type { fixtureHomeBoxHub } from '../../app/homeBoxAppFixtures';
@@ -12,6 +17,7 @@ import { fixtureServices, renderApp } from '../../test/renderApp';
 
 const DW = homeDiscoveryWords('en');
 const BASE = homeBoxPath(FAKE_HOME_BOX.key);
+const ADD = connectorPageWords('en').add.title;
 
 const waitForEl = (selector: string) =>
   waitFor(() => {
@@ -174,7 +180,8 @@ describe('Teach Home on a shared Home box', () => {
       const user = userEvent.setup();
       const { calls } = openAs(role, 'devices');
       await user.click(await waitForEl('[data-home-devices-discover]'));
-      const row = await waitForEl('[data-home-connector-found]');
+      // What Home can learn is folded away under what it can use right away.
+      const row = await waitForEl('[data-connect-fold="learn"]');
       expect(row.textContent).toContain('AirGradient ONE');
       expect(document.querySelector('[data-home-discovery-unsupported]')).toBeNull();
       expect(document.querySelector('[data-home-discovery-add-all]')).toBeNull();
@@ -193,7 +200,7 @@ describe('Teach Home on a shared Home box', () => {
   it('lets an owner turn on learning and choose either sign-in method without starting a build', async () => {
     const user = userEvent.setup();
     const { calls } = openAs('owner', 'connectors');
-    await user.click(await screen.findByRole('button', { name: 'Add connector' }));
+    await user.click(await screen.findByRole('button', { name: ADD }));
     await user.click(await screen.findByRole('button', { name: 'Learning devices' }));
     const signIn = await screen.findByRole('button', { name: 'Sign in to Claude' });
     expect(signIn.hasAttribute('disabled')).toBe(true);
@@ -210,7 +217,7 @@ describe('Teach Home on a shared Home box', () => {
   it('lets an admin read the owner’s learning settings with no sign-in controls', async () => {
     const user = userEvent.setup();
     openAs('admin', 'connectors');
-    await user.click(await screen.findByRole('button', { name: 'Add connector' }));
+    await user.click(await screen.findByRole('button', { name: ADD }));
     await user.click(await screen.findByRole('button', { name: 'Learning devices' }));
     const settings = within(await waitForEl('[data-home-teaching-panel="settings"]'));
     expect(await settings.findByText('Let Home learn devices')).toBeTruthy();

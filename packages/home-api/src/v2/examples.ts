@@ -19,6 +19,7 @@ import { ALARM_LIVE_CALL_EXAMPLES } from './alarm-live-examples.js';
 import { APP_SENSOR_CALL_EXAMPLES, APP_SENSOR_REFUSED } from './app-sensors-examples.js';
 import { ASSISTANT_CHOICE_CALL_EXAMPLES, ASSISTANT_CHOICE_REFUSED } from './assistant-choice-examples.js';
 import { ASSISTANT_HOST_CALL_EXAMPLES, ASSISTANT_HOST_REFUSED } from './assistant-host-examples.js';
+import { BRING_CALL_EXAMPLES, BRING_REFUSED } from './bring-along-examples.js';
 import { BUTTON_LIVE_EXAMPLES, BUTTONS_EXAMPLES, BUTTONS_REFUSED } from './buttons-examples.js';
 import type { HomeCallName } from './calls.js';
 import { CAMERA_LIVE_CALL_EXAMPLES, CAMERA_LIVE_REFUSED } from './camera-live-examples.js';
@@ -101,6 +102,7 @@ export {
 } from './app-sensors-examples.js';
 export * from './assistant-choice-examples.js';
 export * from './assistant-host-examples.js';
+export * from './bring-along-examples.js';
 export * from './camera-live-examples.js';
 export {
   CAMERA_CALL_EXAMPLES,
@@ -835,6 +837,7 @@ export const CALL_EXAMPLES = {
   ...KNX_DEVICES_CALL_EXAMPLES,
   ...BUTTONS_EXAMPLES,
   'connectors.address': CONNECTOR_ADDRESS_EXAMPLES.look,
+  ...BRING_CALL_EXAMPLES,
   'connections.setup': CONNECTIONS_SETUP_EXAMPLES.summary,
   'weather.setup': WEATHER_SETUP_EXAMPLES.status,
   'events.setup': EVENTS_SETUP_EXAMPLES.list,
@@ -1306,6 +1309,7 @@ export const OTHER_JOINS = [
 
 /** Inputs every answering side must refuse with `invalid_input`. */
 export const REFUSED = [
+  ...BRING_REFUSED,
   {
     call: 'boxes.add',
     input: { box: HOME_BOX.key, via: { route: 'home_network' } },

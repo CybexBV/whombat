@@ -52,7 +52,7 @@ export async function esphomeSession(channel: SocketChannel, deadlineAt: number)
   } catch (err) {
     // A socket that opened and said nothing, or closed: not the Builder's.
     if (err instanceof SocketClosed || err instanceof OutboundError)
-      throw new SocketProtocolError('It didn’t say what it is.', true);
+      throw new SocketProtocolError('It didn’t say what it is.', true, err instanceof OutboundError);
     throw err;
   }
   const hello = esphomeServerInfo(first);

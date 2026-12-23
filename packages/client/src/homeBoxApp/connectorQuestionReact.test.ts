@@ -67,15 +67,13 @@ describe('the shared connector form and card', () => {
     hook.unmount();
   });
 
-  const rollbacks = [0, 10, HOME_REVIEW_MS + 1, 2 ** 31];
-  it.each(rollbacks)('checks the review window after a clock rollback of %i ms', (early) => {
-    vi.useFakeTimers();
-    const office = whombat({ device: 'dev_office', peer: OFFICE });
+  /** An ordinary Chat reply with a card, written `ahead` ms after this app's own time. */
+  const card = (ahead = 0, id = 'msg_reply') => {
     const root = Message.parse({
       id: 'msg_root',
       conversationId: 'cnv_chat',
       authorId: 'prn_mara',
-      createdAt: new Date().toISOString(),
+      createdAt: new Date(Date.now() + ahead).toISOString(),
       editedAt: null,
       text: 'Help me connect Hue.',
       mentions: [],
@@ -90,7 +88,7 @@ describe('the shared connector form and card', () => {
     });
     const reply = Message.parse({
       ...root,
-      id: 'msg_reply',
+      id,
       threadRootId: root.id,
       authorId: 'prn_dusty',
       card: {
@@ -100,7 +98,14 @@ describe('the shared connector form and card', () => {
         homeConnector: { intent: 'start', query: 'Hue' },
       },
     });
-    const thread = { root, conversationId: root.conversationId, replies: [reply] };
+    return { root, conversationId: root.conversationId, replies: [reply] };
+  };
+
+  const rollbacks = [0, 10, HOME_REVIEW_MS + 1, 2 ** 31];
+  it.each(rollbacks)('checks the review window after a clock rollback of %i ms', (early) => {
+    vi.useFakeTimers();
+    const office = whombat({ device: 'dev_office', peer: OFFICE });
+    const thread = card();
     const hook = renderHook(
       ({ connected }) => useHomeConnectorCard(thread, connected ? office.session : undefined, 'en'),
       {
@@ -118,6 +123,24 @@ describe('the shared connector form and card', () => {
     }
     expect(hook.result.current?.offer).toBeNull();
     expect(office.calls).toEqual([]);
+    hook.unmount();
+  });
+
+  it.each([2_000, 3 * HOME_REVIEW_MS])('takes a card of a Whombat whose clock is %i ms ahead', (ahead) => {
+    vi.useFakeTimers();
+    const office = whombat({ device: 'dev_office', peer: OFFICE });
+    const thread = card(ahead, `msg_ahead_${ahead}`);
+    const hook = renderHook(() => useHomeConnectorCard(thread, office.session, 'en'));
+    expect(hook.result.current?.offer?.intent).toBe('start');
+    // From here it holds as long as any other, by this app's own clock, and not until the other one's.
+    act(() => vi.advanceTimersByTime(HOME_REVIEW_MS - 1));
+    hook.rerender();
+    expect(hook.result.current?.offer?.intent).toBe('start');
+    act(() => vi.advanceTimersByTime(1));
+    expect(hook.result.current?.offer).toBeNull();
+    act(() => vi.advanceTimersByTime(4 * HOME_REVIEW_MS));
+    hook.rerender();
+    expect(hook.result.current?.offer).toBeNull();
     hook.unmount();
   });
 });

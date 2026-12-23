@@ -2,17 +2,6 @@
   min-width: 0;
 }
 
-.title {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 16px;
-  font: var(--type-card-title);
-  letter-spacing: var(--type-card-title-tracking);
-  scroll-margin-block: 5rem;
-}
-
-.title:focus-visible,
 .field select:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 3px;
@@ -130,7 +119,6 @@
 }
 
 .footer {
-  justify-content: flex-end;
   margin-top: 16px;
 }
 
@@ -142,10 +130,7 @@
 }
 
 .devices {
-  padding-inline: 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--sf);
+  width: min(100%, 460px);
 }
 
 .summary > p,

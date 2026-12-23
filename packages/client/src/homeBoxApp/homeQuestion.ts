@@ -49,6 +49,7 @@ import {
   connectorTopic,
   freshConnectorSnapshot,
 } from './connectorQuestion';
+import { helpQuestionMayGo } from './helpQuestion';
 import {
   homeRoutineFits,
   homeRoutineForm,
@@ -251,6 +252,20 @@ function fresh(made: number) {
   const age = Date.now() - made;
   return age >= 0 && age < HOME_REVIEW_MS;
 }
+/** When this app first saw each card, by its own clock. */
+const seenCards = new Map<string, number>();
+/**
+ * When a card was made, by this app's clock. The Whombat that wrote it may run ahead, and then its time is still to come here:
+ * the card counts from when it was first seen, and only once.
+ */
+function madeHere(card: string, created: number): number {
+  const known = seenCards.get(card);
+  if (known !== undefined) return known;
+  const at = Math.min(created, Date.now());
+  if (seenCards.size >= 256) seenCards.delete([...seenCards.keys()][0] as string);
+  seenCards.set(card, at);
+  return at;
+}
 function forgetExpired() {
   for (const [key, g] of grants) if (!fresh(g.made)) grants.delete(key);
   for (const [key, g] of connectorGrants) if (!fresh(g.made)) connectorGrants.delete(key);
@@ -348,11 +363,9 @@ export async function askFromHome(share: HomeShare, active: () => boolean) {
   if (snapshot.connector) {
     check(chat.homeConnectors && topic === 'device' && !routine && !target);
     const { request, read } = snapshot.connector;
-    const now = await connectorQuestionSnapshot(
-      session,
-      { kind: 'connector', intent: request.intent, read },
-      locale,
-    );
+    const now = snapshot.again
+      ? await snapshot.again(session)
+      : await connectorQuestionSnapshot(session, { kind: 'connector', intent: request.intent, read }, locale);
     check(
       now.connector &&
         connectorBinding(now.connector) === connectorBinding(snapshot.connector) &&
@@ -368,7 +381,7 @@ export async function askFromHome(share: HomeShare, active: () => boolean) {
   let revision = await allowed(
     connection,
     { ...agent, revision: null },
-    { topic: connector ? connectorTopic(connector.request.intent) : topic },
+    { topic: connector ? connectorNeed(connector.request.intent) : topic },
   );
   if (extra) revision = await allowed(connection, { ...agent, revision }, { extra: true });
   check(
@@ -395,7 +408,11 @@ export async function askFromHome(share: HomeShare, active: () => boolean) {
     });
   check(sent.status === 'ok');
   const { conversation, message } = sent.data;
-  check(
+  // From here on it has gone, whatever is off about the answer: nobody may be told that nothing was sent.
+  const arrived = (ok: unknown) => {
+    if (!ok) throw new HomeDeliveryUnknown();
+  };
+  arrived(
     conversation.id === chat.chat &&
       conversation.kind === 'dm' &&
       !conversation.chat &&
@@ -405,10 +422,11 @@ export async function askFromHome(share: HomeShare, active: () => boolean) {
       !message.threadRootId &&
       message.card?.kind === 'pill' &&
       message.card.homeQuestion === topic &&
-      canonicalJson(message.card.homeConnectorRequest ?? null) ===
-        canonicalJson(connector?.request ?? null) &&
-      sessionKey(destination.session) === chat.key,
+      canonicalJson(message.card.homeConnectorRequest ?? null) === canonicalJson(connector?.request ?? null),
   );
+  // Words alone need nothing more. What an answer may do in the home is kept only for the session that asked.
+  if (connector ? connector.request.allowed : topic === 'rule' || topic === 'control')
+    arrived(destination.session.state().status === 'open' && sessionKey(destination.session) === chat.key);
   const targets = routine ? snapshot.targets : target ? [target] : [];
   if (connector?.request.allowed && active() && fresh(made)) {
     forgetExpired();
@@ -444,6 +462,64 @@ export async function askFromHome(share: HomeShare, active: () => boolean) {
     });
   }
   return message.id;
+}
+
+/** Help is only words about the page the person is on: it shares what Home reads there and suggests no setup. */
+const connectorNeed = (intent: HomeConnectorIntent) =>
+  intent === 'help' ? ('connector' as const) : connectorTopic(intent);
+
+/**
+ * The next question in a thread that help on a connector's page began. The same checks as for the first one, right before
+ * it goes: the same private Chat, the same person in the same home, and a choice that still lets this assistant help. `turn`: the
+ * assistant's turn it started, which its events name.
+ */
+export async function replyFromHome(
+  share: Pick<HomeShare, 'connection' | 'who' | 'destination' | 'consent' | 'question'> & {
+    root: string;
+    /** What became of the page since the thread's first message, in Home's own words. Empty: nothing did. */
+    facts: string;
+  },
+  active: () => boolean,
+): Promise<{ message: string; turn: string | null }> {
+  const { connection, who, destination, root, question, facts } = share;
+  const text = [question.trim(), facts].filter(Boolean).join('\n\n');
+  check(helpQuestionMayGo(question) && share.consent?.local);
+  const [{ client, chat }, session] = await Promise.all([
+    homePrivateChat(destination.session),
+    currentHome(connection, who),
+  ]);
+  check(canonicalJson(chat) === canonicalJson(destination.chat) && chat.homeConnectors);
+  const ids = account(destination.session);
+  await allowed(
+    connection,
+    {
+      key: { home: who.box, person: who.person },
+      local: share.consent.local,
+      target: { device: destination.id, appliance: ids.box, account: ids.account, assistant: chat.assistant },
+      revision: null,
+    },
+    { topic: connectorNeed('help') },
+  );
+  check(active() && sameHome(connection, who) === session && sessionKey(destination.session) === chat.key);
+  const sent = await client.messages
+    .send({
+      params: { burrow: chat.burrow, conversationId: chat.chat },
+      body: { text, threadRootId: root },
+    })
+    .catch(() => {
+      throw new HomeDeliveryUnknown();
+    });
+  check(sent.status === 'ok');
+  const { message, dispatches } = sent.data;
+  // It has gone, whatever is off about the answer.
+  if (
+    message.threadRootId !== root ||
+    message.conversationId !== chat.chat ||
+    message.authorId !== chat.owner ||
+    message.text !== text
+  )
+    throw new HomeDeliveryUnknown();
+  return { message: message.id, turn: dispatches[0]?.dispatchId ?? null };
 }
 
 export type HomeThread = Pick<ThreadView, 'root' | 'replies' | 'conversationId'>;
@@ -505,7 +581,6 @@ function connectorIn(session: ApplianceSession, thread: HomeThread) {
     check(!root.card && (!proposal.query || safeConnectorQuestion(proposal.query)));
   }
   check(homeConnectorFits(request ?? null, proposal));
-  const made = grant?.made ?? Date.parse(reply.createdAt);
   const stamp = sha256Hex(
     canonicalJson([
       key,
@@ -519,6 +594,7 @@ function connectorIn(session: ApplianceSession, thread: HomeThread) {
       proposal,
     ]),
   );
+  const made = grant?.made ?? madeHere(stamp, Date.parse(reply.createdAt));
   check(fresh(made) && !spentConnectors.has(stamp));
   const offer: HomeConnectorOffer = {
     key: stamp,

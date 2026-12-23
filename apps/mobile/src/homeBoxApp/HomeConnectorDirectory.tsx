@@ -1,18 +1,18 @@
-/** A connector choice belongs to this visit and this open session. Only the picker has an address. */
+/**
+ * Connecting devices on the phone: what is connected, Add a device, a connector's page, and each setup in that page. It
+ * holds where the person is and nothing they typed. A choice belongs to this visit and this open session. When the same
+ * person's session comes back after the app was away, they are on the same connector again, and a setup by address or
+ * login starts with the address it had. A login is never kept.
+ */
 import { StackActions, useIsFocused, usePreventRemove } from '@react-navigation/native';
-import type { HomeViewOptions } from '@whombat/client/home-box';
-import { useHomeDevices, useHomeOverview } from '@whombat/client/home-box/react';
 import {
-  addressMovedTo,
-  type ConnectorDirectoryAction,
-  type ConnectorDirectoryFamily,
-  connectionScreens,
+  type ConnectorDirectoryAction as Action,
+  connectorAdd,
   connectorDirectoryWords,
-  connectorMove,
-  homeChannelsWords,
-  homeDeviceSetupWords,
+  connectorPage,
+  connectorPageWords,
+  type ConnectorDirectoryFamily as Family,
   type KnxButtonStart,
-  knxSetupWords,
 } from '@whombat/client/home-box-app';
 import {
   type ConnectorDirectory,
@@ -21,44 +21,41 @@ import {
   useConnectorManage,
   useHomeTeaching,
 } from '@whombat/client/home-box-app/react';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { AppState, View } from 'react-native';
-import { useI18n, useMobileT } from '../i18n';
+import { useI18n } from '../i18n';
 import { useForeground } from '../lib/useForeground';
 import { useAppNavigation } from '../navigation/appNavigation';
-import { AddDeviceFlow, type AddFlow } from '../screens/homeBox/HomeAddDevice';
-import { HomeDiscoverySheet, ManualAddPanel, ReviewDiscovery } from '../screens/homeBox/HomeDiscoverySheet';
+import { HomeDiscoverySheet } from '../screens/homeBox/HomeDiscoverySheet';
 import { HomeTeachingPanel } from '../screens/homeBox/HomeTeaching';
-import { HomeCard } from '../screens/homeBox/parts';
 import { SettingsPage } from '../settings/SettingsPageFrame';
 import { useSettingsScroll } from '../settings/settingsScroll';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { Button } from '../ui/primitives';
+import { useAddTogether } from './addTogether';
 import { HomeConnectionLine } from './ConnectionLine';
-import { HomeConnection, HomeConnectionsAttention } from './HomeConnection';
-import { type ConnectionNext, HomeConnectionGuide } from './HomeConnectionGuide';
-import { HomeConnectorAddress } from './HomeConnectorAddress';
+import type { DirectoryControls } from './connectorControls';
+import { ConnectorHero } from './connectorLook';
+import { ConnectorStage } from './connectorStage';
+import { HomeConnectionsAttention } from './HomeConnection';
+import { HomeConnectorAdd } from './HomeConnectorAdd';
 import { HomeConnectorInventory } from './HomeConnectorInventory';
-import { ConnectorDetail, ConnectorPicker, type DirectoryControls } from './HomeConnectorList';
 import { HomeConnectorManage } from './HomeConnectorManage';
-import { HomeConnectorSources } from './HomeConnectorSources';
-import { HomeHueGuide } from './HomeHueGuide';
-import { HomeKnxSetup } from './HomeKnxSetup';
+import { HomeConnectorPage } from './HomeConnectorPage';
+import { HomeConnectorSetup, type SetupAction } from './HomeConnectorSetup';
+import { useHomeAsk } from './HomeQuestion';
 import type { HomeBoxHere } from './here';
-import { PushSetup } from './PushSetupParts';
 
-type Action = ConnectorDirectoryAction;
-type Family = ConnectorDirectoryFamily;
-type Form =
-  | { action: Extract<Action, { kind: 'hue' | 'resume' }>; family: Family }
-  | {
-      action: Extract<
-        Action,
-        { kind: 'knx' | 'discovery' | 'sources' | 'device' | 'push' | 'connection' | 'address' }
-      >;
-      family?: never;
-    };
+interface Form {
+  action: SetupAction;
+  /** Its connector, as it was when the person chose. */
+  family: Family | null;
+  /** The person already said which one: the first look needs no second press. */
+  go: boolean;
+}
+/** Enough to open the same setup again: its connector and the address in its action. */
+type Kept = { action: Extract<Action, { kind: 'connection' | 'address' }>; family: string };
 
 type Props = {
   here: HomeBoxHere;
@@ -78,26 +75,41 @@ export function HomeConnectorDirectory({ here, back, addHomeDevice, addHomeMedia
   const theme = useTheme();
   const d = useConnectorDirectory(focused ? here : null, rawLocale);
   const session = here.connection.session();
-  // A new connection can already have a warm query when a screen is retained. Reset synchronously, including
-  // on a change of person or role within a session. No key contains a person, address or equipment identifier.
   const { state, connection, role, box } = here;
+  const person = state.phase === 'open' ? state.you.person : null;
+  // A new connection can already have a warm query when a screen is retained, so this is settled while drawing, never
+  // an effect later. The place is kept only for the same person in the same role at the same box.
   const [visit, setVisit] = useState({
     session,
     state,
     connection,
     role,
     box,
+    person,
     key: 0,
     detail: null as string | null,
+    kept: null as Kept | null,
   });
-  if (
-    visit.session !== session ||
-    visit.state !== state ||
+  const other =
+    visit.box !== box ||
     visit.connection !== connection ||
-    visit.role !== role ||
-    visit.box !== box
-  ) {
-    setVisit({ session, state, connection, role, box, key: visit.key + 1, detail: null });
+    (!!role && !!visit.role && visit.role !== role) ||
+    (!!person && !!visit.person && visit.person !== person);
+  if (other || visit.session !== session || visit.state !== state || visit.role !== role) {
+    setVisit({
+      session,
+      state,
+      connection,
+      role: role ?? (other ? null : visit.role),
+      box,
+      person: person ?? (other ? null : visit.person),
+      key: visit.key + 1,
+      detail: other ? null : visit.detail,
+      kept: other ? null : visit.kept,
+    });
+  } else if (!focused && visit.kept) {
+    // Another screen over this one closes a setup. Only the connector's page is still there on the way back.
+    setVisit({ ...visit, kept: null });
   }
   if (!focused) return null;
   if (d.access === 'ready' && here.state.phase === 'open' && here.powers.setUp)
@@ -112,8 +124,9 @@ export function HomeConnectorDirectory({ here, back, addHomeDevice, addHomeMedia
         back={back}
         d={d}
         detail={visit.detail}
-        setDetail={(detail) =>
-          setVisit((current) => (current.key === visit.key ? { ...current, detail } : current))
+        kept={visit.kept}
+        put={(place) =>
+          setVisit((current) => (current.key === visit.key ? { ...current, ...place } : current))
         }
       />
     );
@@ -128,7 +141,26 @@ export function HomeConnectorDirectory({ here, back, addHomeDevice, addHomeMedia
   );
 }
 
-// Keep only the family page when a device opens above Settings. Reviews never survive a blur.
+/** The setup to open first: KNX for a wall button heard elsewhere, or the one the session was cut off in. */
+function firstForm(
+  d: ConnectorDirectory,
+  button: KnxButtonStart | undefined,
+  kept: Kept | null,
+  knx: string,
+) {
+  if (button)
+    return {
+      action: { kind: 'knx', discovery: null, label: knx },
+      family: d.families.find((f) => f.maker === 'knx') ?? null,
+      go: false,
+    } satisfies Form;
+  const family = kept && d.families.find((f) => f.id === kept.family);
+  if (!kept || !family) return null;
+  // Without a target the guide takes what was filled in, the address too, from where it was cut off.
+  const action = kept.action.kind === 'connection' ? { ...kept.action, target: null } : kept.action;
+  return { action, family, go: true } satisfies Form;
+}
+
 function DirectoryVisit({
   addHomeDevice,
   addHomeMedia,
@@ -138,16 +170,18 @@ function DirectoryVisit({
   back,
   d,
   detail,
-  setDetail,
+  kept,
+  put,
 }: Props & {
   buttonDone: () => void;
   d: ConnectorDirectory;
   detail: string | null;
-  setDetail: (detail: string | null) => void;
+  kept: Kept | null;
+  put: (place: { detail?: string | null; kept?: Kept | null }) => void;
 }) {
   const { rawLocale: locale } = useI18n();
-  const { t } = useMobileT();
   const w = connectorDirectoryWords(locale);
+  const pw = connectorPageWords(locale);
   const navigation = useAppNavigation();
   const scroll = useSettingsScroll();
   const inventory = useConnectorInventory(here, d, locale, addHomeDevice);
@@ -157,12 +191,9 @@ function DirectoryVisit({
     if (media.current) setCategory('media');
     media.current = false;
   }, [setCategory]);
-  const family = d.families.find((f) => f.id === detail);
-  const [form, setForm] = useState<Form | null>(
-    addKnxButton ? { action: { kind: 'knx', discovery: null, label: w.action.knx } } : null,
-  );
+  const [form, setForm] = useState<Form | null>(() => firstForm(d, addKnxButton, kept, w.action.knx));
   const [choice, setChoice] = useState(0);
-  // Only the two neutral lists can open another review. Returning to them must never restore form fields.
+  // Only the two neutral lists can open another setup. Returning to them must never restore form fields.
   const [origin, setOrigin] = useState<Extract<Action, { kind: 'discovery' | 'sources' }> | null>(null);
   const filter = useRef<Pick<ConnectorDirectory, 'query' | 'category'> | null>(null);
   // Legacy Hue only pairs. The guide knows when pairing has ended and room review can stay open.
@@ -170,20 +201,23 @@ function DirectoryVisit({
   const pairing = form?.action.kind === 'device' && form.action.maker === 'hue';
   useEffect(() => {
     if (!foreground && pairing) {
-      setForm(origin ? { action: origin } : null);
+      setForm(origin ? { action: origin, family: null, go: false } : null);
       setOrigin(null);
       d.refresh();
     }
   }, [foreground, pairing, origin, d]);
   const manager = useConnectorManage(here, locale);
+  // The connector a download or its settings belong to. The panel itself knows only a title.
+  const [managed, setManaged] = useState<string | null>(null);
   const teaching = useHomeTeaching(here.app, here.state, locale, true);
+  const together = useAddTogether(here, d.refresh);
   const panel = manager?.panel;
   const lesson = teaching?.panel;
   const action = form?.action;
   const o = { locale };
   const restore = useRef(0);
-  const jump = useRef<'found' | 'back' | null>(null);
-  const key = panel ? 'manage' : lesson ? 'teaching' : (action?.kind ?? (family ? 'family' : inventory.page));
+  const goingBack = useRef(false);
+  const stepBack = useRef<(() => boolean) | null>(null);
   const reviewing = !!(panel || lesson);
   const wasReviewing = useRef(false);
   useEffect(() => {
@@ -191,28 +225,32 @@ function DirectoryVisit({
     wasReviewing.current = reviewing;
   }, [reviewing, d]);
 
+  const tools =
+    (action?.kind === 'discovery' && !action.maker && !action.item) ||
+    (action?.kind === 'sources' && !action.maker)
+      ? action
+      : null;
+  const advanced = tools?.kind === 'discovery';
+  // Which connector the screen is about: the setup's or the panel's own, else the page that is open.
+  const about = lesson || tools ? null : panel ? managed : (form?.family?.id ?? (form ? null : detail));
+  const family = d.families.find((f) => f.id === about) ?? (about ? form?.family : null) ?? null;
+  const page = family ? connectorPage({ view: d, family: family.id, ...o }) : null;
+  const ask = useHomeAsk(page ? d.question(page.family, 'compatibility') : null);
+
   const openDevice = (device: string) =>
-    navigation.dispatch(
-      StackActions.push('HomeDevice', {
-        homeBox: here.box,
-        device,
-        back: w.title,
-      }),
-    );
+    navigation.dispatch(StackActions.push('HomeDevice', { homeBox: here.box, device, back: w.title }));
   const devices = () =>
     navigation.navigate({ name: 'HomeBox', params: { box: here.box, tab: 'devices' }, merge: true });
   const settings = () =>
     navigation.dispatch(
-      StackActions.push('HomeBoxSettings', {
-        box: here.box,
-        section: 'connections',
-        back: w.title,
-      }),
+      StackActions.push('HomeBoxSettings', { box: here.box, section: 'connections', back: w.title }),
     );
   const close = () => {
     buttonDone();
-    setForm(origin ? { action: origin } : null);
+    put({ kept: null });
+    setForm(origin ? { action: origin, family: null, go: false } : null);
     setOrigin(null);
+    if (!detail) goingBack.current = true;
     if (!origin && filter.current) {
       d.setQuery(filter.current.query);
       d.setCategory(filter.current.category);
@@ -220,20 +258,19 @@ function DirectoryVisit({
     }
     d.refresh();
   };
-  // Native swipe, Android Back and the Settings back bar all leave one local review at a time.
+  // Native swipe, Android's Back and the bar at the top all go one step back.
   const inside = !!(inventory.inspected || inventory.group || (inventory.adding && !addHomeDevice));
-  usePreventRemove(!!(panel || lesson || form || family || inside), ({ data }) => {
-    if (data.action.type !== 'GO_BACK' && data.action.type !== 'POP') {
-      navigation.dispatch(data.action);
-    } else if (panel) manager.close();
+  usePreventRemove(!!(panel || lesson || form || detail || inside), ({ data }) => {
+    if (data.action.type !== 'GO_BACK' && data.action.type !== 'POP') navigation.dispatch(data.action);
+    else if (panel) manager.close();
     else if (lesson && teaching) {
       if (!teaching.busy && !teaching.close.disabled) (teaching.exit ?? teaching.close).run();
-    } else if (form) close();
-    else if (!family && inside) inventory.back();
-    else {
-      jump.current = 'back';
-      setDetail(null);
-    }
+    } else if (form) {
+      if (!stepBack.current?.()) close();
+    } else if (detail) {
+      goingBack.current = true;
+      put({ detail: null });
+    } else inventory.back();
   });
 
   function available(next: Action) {
@@ -251,44 +288,59 @@ function DirectoryVisit({
         return true;
     }
   }
-  const tools =
-    (action?.kind === 'discovery' && !action.maker && !action.item) ||
-    (action?.kind === 'sources' && !action.maker)
-      ? action
-      : null;
-  function choose(next: Action, source?: Family) {
+  function open(next: SetupAction, source: Family | null, go: boolean) {
+    if (!detail && !form) restore.current = scroll.y.current;
+    setChoice((n) => n + 1);
+    setOrigin(tools);
+    setForm({ action: next, family: source, go });
+    const kept = source && (next.kind === 'connection' || next.kind === 'address');
+    const saved = kept && next.kind === 'connection' && next.target && 'connection' in next.target;
+    put({ kept: kept && !saved ? { action: next, family: source.id } : null });
+  }
+  function show(f: Family) {
+    if (!form && !detail) restore.current = scroll.y.current;
+    setForm(null);
+    setOrigin(null);
+    put({ detail: f.id });
+  }
+  function choose(next: Action, given?: Family, go = false) {
     if (!available(next) || panel || lesson || here.connection.state() !== here.state) return;
+    const source = given ?? null;
     switch (next.kind) {
       case 'hue':
       case 'resume':
-        // Hold the exact choice. The first successful guide read may remove this discovery from the directory.
-        if (source && AppState.currentState === 'active') {
-          setChoice((n) => n + 1);
-          setOrigin(tools);
-          setForm({ action: next, family: source });
-        }
+        if (source && AppState.currentState === 'active') open(next, source, go);
         return;
-      case 'knx':
-      case 'discovery':
-      case 'device':
-      case 'sources':
-      case 'push':
-      case 'connection':
       case 'address':
-        if (next.kind === 'address') setChoice((n) => n + 1);
-        if (next.kind === 'discovery' && !next.item && !next.maker) {
+        // Its page has the field for the address, and says what to do at the device first.
+        if (!next.where && !next.target.device && source) show(source);
+        else open(next, source, go);
+        return;
+      case 'connection':
+        if (!next.target && next.family !== 'home_screen' && source && source.id !== detail) show(source);
+        else open(next, source, go);
+        return;
+      case 'discovery':
+        if (!next.item && !next.maker) {
           // The advanced list includes unmatched and signed devices even after a narrow search.
           filter.current = { query: d.query, category: d.category };
           d.setQuery('');
           d.setCategory('all');
         }
-        setOrigin(tools);
-        setForm({ action: next });
+        open(next, source, go);
+        return;
+      case 'knx':
+      case 'device':
+      case 'sources':
+      case 'push':
+        open(next, source, go);
         return;
       case 'install':
+        setManaged(source?.id ?? null);
         manager?.install(next.item);
         return;
       case 'manage':
+        setManaged(source?.id ?? next.connector);
         void manager?.manage(next.connector);
         return;
       case 'link':
@@ -301,72 +353,60 @@ function DirectoryVisit({
         teaching?.settings.run();
         return;
       case 'found':
-        inventory.add();
-        jump.current = 'found';
-        setDetail(null);
-        setForm(null);
-        d.setQuery('');
-        d.setCategory('all');
+        // Its own page looks for it, and shows what Home found.
+        if (source) show(source);
         return;
     }
   }
-  const controls: DirectoryControls = {
-    d,
-    w,
-    o,
-    available,
-    choose,
-    openDevice,
-    devices,
-    show: (f) => {
-      restore.current = scroll.y.current;
-      setDetail(f.id);
-    },
-  };
-  const advanced = tools?.kind === 'discovery';
+  const controls: DirectoryControls = { d, w, o, available, choose, openDevice, devices, show };
+  const toTop = () => scroll.view.current?.scrollTo({ y: 0, animated: false });
+
+  const listing = !page && !form && !reviewing;
+  const adding = listing && !inventory.active;
+  const add = adding ? connectorAdd({ view: d, locale }) : null;
+  const list = inventory.active ? (inventory.group?.title ?? w.title) : pw.add.title;
   const title =
-    panel || lesson
-      ? w.title
-      : action?.kind === 'knx'
-        ? knxSetupWords(locale).title
-        : action?.kind === 'discovery'
-          ? advanced
+    page?.name ??
+    (listing
+      ? (add?.title ?? inventory.inspected?.name ?? inventory.group?.title ?? w.title)
+      : tools && !advanced
+        ? tools.label
+        : w.title);
+  const parent = reviewing
+    ? (tools?.label ?? (detail && page ? page.name : list))
+    : form
+      ? (origin?.label ?? (detail && page ? page.name : list))
+      : detail
+        ? list
+        : inventory.inspected
+          ? (inventory.group?.title ?? w.title)
+          : inside
             ? w.title
-            : action.label
-          : action?.kind === 'device'
-            ? homeDeviceSetupWords(locale)[action.maker].title
-            : action?.kind === 'address'
-              ? action.target.title
-              : action?.kind === 'push' || action?.kind === 'connection' || action?.kind === 'sources'
-                ? action.label
-                : (form?.family?.title ??
-                  family?.title ??
-                  (inventory.adding ? w.inventory.addConnector : null) ??
-                  inventory.inspected?.name ??
-                  inventory.group?.title ??
-                  w.title);
-  const parent =
-    (reviewing ? tools?.label : origin?.label) ??
-    (reviewing || action
-      ? (family?.title ?? w.title)
-      : family || inventory.inspected
-        ? (inventory.group?.title ?? w.title)
-        : inside
-          ? w.title
-          : back);
-  const picker = !family && !form && !reviewing;
-  return (
-    <SettingsPage
-      key={key}
-      title={title}
-      back={parent}
-      scroll={scroll}
-      {...(picker
-        ? { onRefresh: inventory.active ? inventory.refresh : d.refresh, refreshing: d.refreshing }
-        : {})}
-    >
-      <HomeConnectionLine here={here} />
-      {!inside && !family && !form && !reviewing ? (
+            : back;
+  // A connector's page and its steps are one page: its help stays open to where the person was. What is on it changes,
+  // so it starts at the top again.
+  const key = page
+    ? `connector-${page.family}`
+    : panel
+      ? 'manage'
+      : lesson
+        ? 'teaching'
+        : form
+          ? `form-${choice}`
+          : inventory.page;
+  const shown = panel ? 'panel' : form ? `form-${choice}` : 'page';
+  const before = useRef(shown);
+  useEffect(() => {
+    if (before.current === shown) return;
+    before.current = shown;
+    scroll.view.current?.scrollTo({ y: 0, animated: false });
+  }, [shown, scroll]);
+  const setup = form && !tools && !reviewing;
+  const content = (
+    <>
+      {/* On a connector's page it is one more fact nobody needs: without the home there is no page. */}
+      {page ? null : <HomeConnectionLine here={here} />}
+      {listing && !inventory.inspected && !inventory.group ? (
         <HomeConnectionsAttention here={here} summary={d.connections ?? null} o={o} />
       ) : null}
       {panel && manager ? (
@@ -383,43 +423,6 @@ function DirectoryVisit({
           teaching={teaching}
           panel={lesson}
         />
-      ) : (action?.kind === 'hue' || action?.kind === 'resume') && form?.family ? (
-        <HomeHueGuide key={choice} here={here} action={action} family={form.family} close={close} />
-      ) : action?.kind === 'knx' ? (
-        <HomeKnxSetup
-          here={here}
-          discovery={action.discovery}
-          openDevice={openDevice}
-          button={addKnxButton}
-          toTop={() => scroll.view.current?.scrollTo({ y: 0, animated: false })}
-        />
-      ) : action?.kind === 'device' ? (
-        <DeviceSetup here={here} action={action} o={o} close={close} />
-      ) : action?.kind === 'sources' ? (
-        <HomeConnectorSources here={here} maker={action.maker} close={close} />
-      ) : action?.kind === 'connection' ? (
-        <Connect key={choice} here={here} d={d} action={action} o={o} close={close} choose={choose} />
-      ) : action?.kind === 'address' ? (
-        <Address
-          key={choice}
-          here={here}
-          d={d}
-          action={action}
-          o={o}
-          close={close}
-          choose={choose}
-          openDevice={openDevice}
-          settings={settings}
-          manager={manager}
-        />
-      ) : action?.kind === 'push' ? (
-        <PushSetup ctx={{ here, o, cw: homeChannelsWords(locale) }} family={action.family} />
-      ) : action?.kind === 'discovery' && action.item ? (
-        <ReviewDiscovery here={here} item={action.item} o={o} onAdded={close} />
-      ) : action?.kind === 'discovery' && action.maker ? (
-        <HomeCard>
-          <ManualAddPanel here={here} locale={locale} only={action.maker} onAdded={close} />
-        </HomeCard>
       ) : advanced ? (
         <HomeDiscoverySheet
           visible
@@ -441,178 +444,98 @@ function DirectoryVisit({
               }
             : {})}
         />
-      ) : family ? (
-        <ConnectorDetail controls={controls} family={family} />
-      ) : inventory.active ? (
-        <HomeConnectorInventory here={here} controls={controls} inventory={inventory} />
-      ) : (
-        <ConnectorPicker
+      ) : form ? (
+        <HomeConnectorSetup
+          key={choice}
+          here={here}
           controls={controls}
-          restore={(y) => {
-            if (!jump.current) return false;
-            const found = jump.current === 'found';
-            scroll.y.current = found ? y : restore.current;
-            scroll.view.current?.scrollTo({ y: scroll.y.current, animated: false });
-            jump.current = null;
-            return found;
-          }}
-          current={teaching?.current ?? null}
-          learningHint={teaching?.hint}
-          learningBusy={!!(teaching?.busy || teaching?.settings.disabled)}
-          tools={t('homeSettings.connectorTools')}
+          action={form.action}
+          family={form.family}
+          go={form.go}
+          manager={manager}
+          button={addKnxButton}
+          toTop={toTop}
+          settings={settings}
+          onDone={() => put({ kept: null })}
+          close={close}
         />
+      ) : page && family ? (
+        <HomeConnectorPage here={here} controls={controls} family={family} page={page} together={together} />
+      ) : (
+        <Restored
+          at={() => (goingBack.current ? restore.current : null)}
+          done={() => {
+            goingBack.current = false;
+          }}
+          scrollTo={(y) => {
+            scroll.y.current = y;
+            scroll.view.current?.scrollTo({ y, animated: false });
+          }}
+        >
+          {inventory.active ? (
+            <HomeConnectorInventory here={here} controls={controls} inventory={inventory} />
+          ) : add ? (
+            <HomeConnectorAdd
+              add={add}
+              controls={controls}
+              together={together}
+              current={teaching?.current ?? null}
+              learningHint={teaching?.hint}
+              learningBusy={!!(teaching?.busy || teaching?.settings.disabled)}
+            />
+          ) : null}
+        </Restored>
+      )}
+    </>
+  );
+  return (
+    <SettingsPage
+      key={key}
+      title={title}
+      back={parent}
+      scroll={scroll}
+      // It speaks about the whole list, so not while part of it shows.
+      {...(add && !d.query.trim() && { lead: add.lead })}
+      {...(page && { head: <ConnectorHero page={page} small={!!setup || !!panel} /> })}
+      {...(listing || (page && !form && !panel)
+        ? { onRefresh: inventory.active ? inventory.refresh : d.refresh, refreshing: d.refreshing }
+        : {})}
+    >
+      {page ? (
+        <ConnectorStage key={page.family} page={page} here={here} back={stepBack} toTop={toTop} ask={ask}>
+          {content}
+        </ConnectorStage>
+      ) : (
+        content
       )}
     </SettingsPage>
   );
 }
 
-/** A new connection opens its guide, a saved one its page. Both go on to where people use it. */
-function Connect({
-  here,
-  d,
-  action,
-  o,
-  close,
-  choose,
+/** A list as the person left it: back from something on it, it is scrolled to where it was. */
+function Restored({
+  at,
+  done,
+  scrollTo,
+  children,
 }: {
-  here: HomeBoxHere;
-  d: ConnectorDirectory;
-  action: Extract<Action, { kind: 'connection' }>;
-  o: HomeViewOptions;
-  close: () => void;
-  choose: (next: Action) => void;
+  at: () => number | null;
+  done: () => void;
+  scrollTo: (y: number) => void;
+  children: ReactNode;
 }) {
-  const navigation = useAppNavigation();
-  const { family, target } = action;
-  const overview = useHomeOverview(here.api);
-  const devices = useHomeDevices(here.api, { limit: 200 }, family === 'home_screen');
-  const choices = {
-    rooms: (overview.data?.floors ?? []).flatMap((f) => f.rooms.map((r) => ({ id: r.id, name: r.name }))),
-    screens: connectionScreens(devices.data?.rows ?? []),
-    brokers: d.connections?.connections.filter((c) => c.family === 'mqtt') ?? [],
-  };
-  const tab = (tab?: string) =>
-    navigation.navigate({ name: 'HomeBox', params: { box: here.box, ...(tab && { tab }) }, merge: true });
-  const next: ConnectionNext = {
-    access: (camera) =>
-      navigation.dispatch(
-        StackActions.push('HomeBoxSettings', {
-          box: here.box,
-          section: 'security',
-          back: action.label,
-          ...(camera && { cameraAccess: camera }),
-        }),
-      ),
-    routine: () => tab('automations'),
-    player: () => tab(),
-    devices: (push) => choose({ kind: 'push', family: push, label: action.label }),
-    broker: () => choose({ kind: 'connection', family: 'mqtt', target: null, label: action.label }),
-  };
-  if (target && 'connection' in target)
-    return (
-      <HomeConnection
-        here={here}
-        connection={target.connection}
-        choices={choices}
-        next={next}
-        o={o}
-        close={close}
-      />
-    );
   return (
-    <HomeConnectionGuide
-      here={here}
-      family={family}
-      start={{ kind: 'add', ...(target && { address: target.address }) }}
-      choices={choices}
-      next={next}
-      o={o}
-      close={close}
-    />
-  );
-}
-
-/** A device by its address. Every way on closes this form first, or opens another one in its place. */
-function Address({
-  here,
-  d,
-  action,
-  o,
-  close,
-  choose,
-  openDevice,
-  settings,
-  manager,
-}: {
-  here: HomeBoxHere;
-  d: ConnectorDirectory;
-  action: Extract<Action, { kind: 'address' }>;
-  o: HomeViewOptions;
-  close: () => void;
-  choose: (next: Action) => void;
-  openDevice: (device: string) => void;
-  settings: () => void;
-  manager: ReturnType<typeof useConnectorManage>;
-}) {
-  const overview = useHomeOverview(here.api);
-  const rooms = (overview.data?.floors ?? []).flatMap((f) =>
-    f.rooms.map((r) => ({ id: r.id, name: r.name })),
-  );
-  return (
-    <HomeConnectorAddress
-      here={here}
-      target={action.target}
-      where={action.where}
-      rooms={rooms}
-      o={o}
-      close={close}
-      next={{
-        openDevice,
-        settings,
-        actions: (connector) => {
-          close();
-          void manager?.manage(connector);
-        },
-        move: (device) => {
-          const known = connectorMove(d.families, device, o.locale)?.action;
-          const own = known?.target.device;
-          return known && own ? (typed) => choose({ ...known, where: addressMovedTo(typed, own.at) }) : null;
-        },
-        setup: (setup, name, where) => {
-          close();
-          manager?.resume(setup, name, () => choose({ ...action, where }));
-        },
+    <View
+      testID="connector-list"
+      style={{ gap: 18 }}
+      onLayout={() => {
+        const y = at();
+        if (y === null) return;
+        done();
+        scrollTo(y);
       }}
-    />
-  );
-}
-
-function DeviceSetup({
-  here,
-  action,
-  o,
-  close,
-}: {
-  here: HomeBoxHere;
-  action: Extract<Action, { kind: 'device' }>;
-  o: HomeViewOptions;
-  close: () => void;
-}) {
-  const { item, maker } = action;
-  const flow: AddFlow =
-    maker === 'hue'
-      ? {
-          kind: maker,
-          ...(item ? { address: item.address } : {}),
-          ...(item?.hardwareId && /^[A-Fa-f0-9]{12,16}$/.test(item.hardwareId)
-            ? { bridgeId: item.hardwareId }
-            : {}),
-        }
-      : { kind: maker };
-  return (
-    <View style={{ gap: 12 }}>
-      {item ? <Text size={14}>{[item.name, item.address].filter(Boolean).join(' · ')}</Text> : null}
-      <AddDeviceFlow embedded here={here} o={o} flow={flow} onBack={close} />
+    >
+      {children}
     </View>
   );
 }

@@ -5,12 +5,6 @@
   min-width: 0;
 }
 
-.title {
-  font: var(--type-card-title);
-  letter-spacing: var(--type-card-title-tracking);
-}
-
-.title,
 .status,
 .editor > p,
 .problem {

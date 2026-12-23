@@ -14,12 +14,15 @@ import { HomeBoxV2Error, homeV2Lang, type WhombatHomeApi } from '@whombat/client
 import { type HomeSeen, joinCodeOf } from '@whombat/client/home-box-app';
 import {
   createFakeAssistance,
+  createFakeBringDemo,
   createFakeHandover,
   createFakeHomeApp,
   FAKE_MOVE_AI_SAFETY_NOW,
   type FakeAccessSetup,
   type FakeAssistance,
   type FakeAssistanceScenario,
+  type FakeBringDemo,
+  type FakeBringStory,
   type FakeChargerSetup,
   type FakeEnergySetupSetup,
   type FakeHandover,
@@ -38,6 +41,7 @@ import {
   fakeHaFolderZip,
   fakeWhombatHomeCall,
   isFakeAssistanceScenario,
+  isFakeBringStory,
   isFakeHandoverScenario,
   isFakeHeldScenario,
   isFakeHomeHealthPreset,
@@ -289,6 +293,21 @@ function homeSourcesFixture(): NonNullable<Parameters<typeof createFakeHomeApp>[
   return story === 'noPlace' ? { weather: { noPlace: true } } : undefined;
 }
 
+/**
+ * What the person's own Whombat is connected to, coming along to Home, and its assistant answering on a connector's page
+ * (Home API 2.62, `FAKE_BRING_STORIES`): `choose`, `nopasskey`, `newpasskey`, `later`, `renew` or `older`. Without it the fixture Whombat
+ * brings nothing and answers nothing here, as before. `later` opens on a home that has nothing yet, so something comes.
+ */
+export const HOME_BRING_FIXTURE_KEY = 'whombat:fixture-home-bring';
+export function homeBringFixture(): FakeBringStory | undefined {
+  try {
+    const stored = typeof localStorage === 'undefined' ? null : localStorage.getItem(HOME_BRING_FIXTURE_KEY);
+    return isFakeBringStory(stored) ? stored : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Whether the fixture home has energy meters (`some`) or none at all. */
 function homeEnergyFixture(): 'some' | 'none' {
   try {
@@ -307,6 +326,8 @@ function connectorFixture() {
       typeof localStorage !== 'undefined' && localStorage.getItem('whombat:fixture-home-connectors');
     if (scenario === 'empty') return { empty: true };
     if (scenario === 'legacy') return { connectors: { setup: false as const } };
+    // A home full of equipment, with several of one maker.
+    if (scenario === 'busy') return { connectors: { busyNetwork: true } };
     // The box may fetch connectors, and a look takes a moment, so its waiting page can be seen.
     if (scenario === 'address') {
       const families = ['nibe-s-series', 'nibe-modbus-40', 'solaredge', 'orcon', 'motion-blinds'];
@@ -467,12 +488,18 @@ export interface FixtureHomeBoxHubOptions {
   assistance?: FakeAssistanceScenario | false;
   /** How long the made-up help takes to answer (tests make it 0). */
   assistanceDelayMs?: number;
+  /** What comes along from the fixture Whombat; `HOME_BRING_FIXTURE_KEY` by default, none when neither names a story. */
+  bring?: FakeBringStory | false;
 }
 
 /** The shared Home box's hub in fixture mode, with the made-up standalone Home box. */
-export function fixtureHomeBoxHub(
-  options: FixtureHomeBoxHubOptions,
-): HomeBoxHub & { app: FakeHomeApp; rehearsal: FakeHandover | null; help: FakeAssistance | null } {
+export function fixtureHomeBoxHub(options: FixtureHomeBoxHubOptions): HomeBoxHub & {
+  app: FakeHomeApp;
+  rehearsal: FakeHandover | null;
+  help: FakeAssistance | null;
+  /** What `useBringAlong` and `useConnectorHelp` take from the fixture Whombat; null without a story. */
+  bring: FakeBringDemo | null;
+} {
   const now = options.now ?? (() => new Date());
   const health = options.health ?? homeHealthFixture();
   const room = options.room ?? homeRoomFixtureScenario();
@@ -483,9 +510,12 @@ export function fixtureHomeBoxHub(
   const charger = homeChargerFixture();
   const access = homeAccessFixture();
   const energySetup = homeEnergySetupFixture();
-  const sources = homeSourcesFixture();
+  const story = options.bring === false ? undefined : (options.bring ?? homeBringFixture());
+  const sources =
+    homeSourcesFixture() ?? (story === 'renew' ? { connections: 'seeded' as const } : undefined);
   const app = createFakeHomeApp({
     ...connectorFixture(),
+    ...(story === 'later' && { empty: true }),
     ...(sources && { sources }),
     get lang() {
       return homeV2Lang(currentLocale());
@@ -534,6 +564,16 @@ export function fixtureHomeBoxHub(
         delayMs: options.assistanceDelayMs ?? 250,
       })
     : null;
+  // Only the owner's own Whombat brings something along, as only the owner connects things to the home.
+  const bring =
+    story && options.as === 'owner'
+      ? createFakeBringDemo(app, story, {
+          device: FIXTURE_WHOMBAT_DEVICE,
+          name: options.whombatName,
+          now,
+          lang: () => homeV2Lang(currentLocale()),
+        })
+      : null;
   const listeners = new Set<() => void>();
   let kept = true;
   // A name given in its Settings or on Manage, as the browser's own list would keep it.
@@ -583,6 +623,8 @@ export function fixtureHomeBoxHub(
     handover: (box) => (kept && box === app.box ? rehearsal : null),
     help,
     assistance: (box) => (kept && box === app.box ? help : null),
+    bring,
+    ...(bring && { assistantSources: () => bring.sources }),
     subscribe(listener) {
       listeners.add(listener);
       return () => {

@@ -218,8 +218,8 @@ export const MEMBER_GUARD_RULES: Readonly<Record<MemberSessionOp, Rule>> = {
   'personalPasskey.link': ownAccount,
   'passkeys.list': ownAccount,
   'passkey.remove': ownAccount,
-  // Home Assistant hand-over (docs/decisions/home.md HOM-156): only `ha.candidates` and `ha.handOver` are
-  // answered, and `answerHaHandOver` refuses non-owners with `not_allowed`.
+  // Home Assistant hand-over and connection bring-along: only `ha.*` and `bring.*` are answered, and both handlers
+  // refuse non-owners (members, admins and the assistant) with `not_allowed`.
   'homeBox.call': ownAccount,
 };
 

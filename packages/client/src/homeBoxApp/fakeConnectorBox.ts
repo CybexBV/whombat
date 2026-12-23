@@ -35,6 +35,8 @@ import { createFakeHomeDiscovery } from './fakeDiscovery';
 import { createFakeKnxDevices } from './fakeKnxDevices';
 
 export interface FakeConnectorOptions {
+  /** A full home's network: also things that may have what a connector reads, and what Home could learn. */
+  busyNetwork?: boolean;
   /** false for an earlier 2.47 box. Supply only the features this box advertises. */
   setup?: ConnectorsList['setup'] | false;
   hueOffline?(address: string): boolean;
@@ -101,6 +103,7 @@ export function createFakeConnectorBox(home: FakeHomeBox, options: Options) {
           weather: true,
           events: true,
           address: true,
+          bring: true,
         } as const));
   const legacy = createFakeDeviceSetup({
     home: state,
@@ -160,6 +163,7 @@ export function createFakeConnectorBox(home: FakeHomeBox, options: Options) {
     initialName: options.initialName,
     onNameChange: options.onNameChange,
     hueOffline: config.hueOffline,
+    busy: config.busyNetwork,
     configure(maker, address) {
       const current = settings();
       if (maker === 'knx') saveSources({ ...current, knx: { on: true, interface: address } });
@@ -176,6 +180,18 @@ export function createFakeConnectorBox(home: FakeHomeBox, options: Options) {
       if (item.maker === 'p1' || item.maker === 'zigbee') return !!current[item.maker]?.on;
       return false;
     },
+    kept(maker, address) {
+      const current = settings();
+      if (maker === 'victron' || maker === 'charger' || maker === 'menerga') {
+        if (!current[maker].address) return null;
+        const device = state.devices.find((d) => d.maker === maker);
+        return { device: device ? buildDeviceRow(state, device) : null };
+      }
+      const known = state.devices.some(
+        (d) => d.maker === maker && 'address' in d.source && d.source.address === address,
+      );
+      return known ? { device: null } : null;
+    },
     addDevice(row, address) {
       const current = settings();
       const maker = row.maker;
@@ -183,6 +199,14 @@ export function createFakeConnectorBox(home: FakeHomeBox, options: Options) {
         (d) =>
           d.id === row.id || (d.maker === maker && 'address' in d.source && d.source.address === address),
       );
+      // The home keeps one of these, so another address takes the place of the first one's.
+      const one = maker === 'victron' || maker === 'charger' || maker === 'menerga';
+      if (existing && one && existing.source.via === 'modbus' && existing.source.address !== address) {
+        const moved = { ...existing, source: { ...existing.source, address } };
+        state.devices.splice(state.devices.indexOf(existing), 1, moved);
+        saveSources({ ...current, [maker]: { ...current[maker], on: true, address } });
+        return buildDeviceRow(state, moved);
+      }
       if (existing) return buildDeviceRow(state, existing);
       let source: Source;
       let next: SourceSettings;

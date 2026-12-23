@@ -26,6 +26,7 @@ const flags = {
   weather: true,
   events: true,
   address: true,
+  bring: true,
 };
 const downstairs = '10.100.20.81';
 const begin = (target: Extract<ConnectorsGuideInput, { action: 'start' }>['target']) =>

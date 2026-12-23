@@ -5,11 +5,6 @@
   min-width: 0;
 }
 
-.guide .confirm {
-  border-color: var(--warn);
-}
-
-.title,
 .identity,
 .bridge,
 .entry,
@@ -20,21 +15,8 @@
   min-width: 0;
 }
 
-.title {
-  scroll-margin-block: 4rem;
-}
-
-.success {
-  color: var(--ok-text);
-}
-
 .guide button {
   max-width: 100%;
-}
-
-.guide [data-home-ask] {
-  min-height: 44px;
-  white-space: normal;
 }
 
 .guide svg {
@@ -57,8 +39,30 @@
 .checking {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
-  padding: 4px 0 8px;
+  align-items: center;
+  gap: 4px 14px;
+}
+
+/* The round button on top of the bridge. */
+.ring {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 3px solid var(--line2);
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--sel) 45%, transparent 47%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ring {
+    animation: ring 1.6s ease-in-out infinite;
+  }
+}
+
+@keyframes ring {
+  50% {
+    border-color: var(--brand);
+  }
 }
 
 .checking [role="timer"] {
@@ -103,9 +107,18 @@
   gap: 8px;
 }
 
-.guide section > .actions,
 .manual {
   padding: 10px 0;
+}
+
+.status:empty {
+  display: none;
+}
+
+.review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
 }
 
 .bridge + .bridge,
@@ -135,12 +148,19 @@
   margin: 0;
   padding: 10px 0 18px;
   border: 0;
+}
+
+.device + .device {
+  padding-top: 18px;
   border-top: 1px solid var(--line);
 }
 
+/* A legend sits on its fieldset's line; as a block of its own it is an ordinary heading. */
 .device legend {
-  max-width: 100%;
-  padding: 0 12px 0 0;
+  float: left;
+  grid-column: 1 / -1;
+  width: 100%;
+  padding: 0;
 }
 
 .field {
@@ -173,14 +193,13 @@
   text-overflow: ellipsis;
 }
 
-.field select:focus-visible,
-.title:focus-visible {
+.field select:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 3px;
 }
 
 .footer {
-  justify-content: flex-end;
+  padding-top: 14px;
   border-top: 1px solid var(--line);
 }
 

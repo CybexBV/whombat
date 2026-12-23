@@ -4,9 +4,12 @@
  * button pressed, then its lights) and a Matter device (its pairing code typed or its QR code scanned with the camera,
  * the steps as they happen and what went wrong in plain words). Owners and admins.
  */
-import { formatHomeKind, type HomeViewOptions } from '@whombat/client/home-box';
+import { type HomeViewOptions, homeList } from '@whombat/client/home-box';
 import { useHomeOverview } from '@whombat/client/home-box/react';
 import {
+  connectionsWords,
+  connectorPageWords,
+  fillWords,
   formatCountdown,
   homeAppErrorText,
   homeDeviceSetupWords,
@@ -27,17 +30,21 @@ import {
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { showToast } from '../../data/toast';
+import { AddressInput, useAddressInput } from '../../homeBoxApp/AddressInput';
+import { StepCard, useStagePage } from '../../homeBoxApp/connectorStage';
+import { ConnectorDone, useConnectorDoors } from '../../homeBoxApp/HomeConnectorDone';
 import type { HomeBoxHere } from '../../homeBoxApp/here';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { FormField } from '../../ui/formField';
-import { Camera, Check, ChevronLeft, ChevronRight, Circle, CircleAlert } from '../../ui/icons';
+import { Camera, Check, ChevronRight, Circle, CircleAlert } from '../../ui/icons';
 import { Button } from '../../ui/primitives';
 import { Touchable } from '../../ui/Touchable';
 import { WaitMark } from './controls';
 import { EverydayMatterGuide } from './Everyday';
 import { HomeBrandMark } from './HomeBrandMark';
 import { HomeCard, HomeSmallButton } from './parts';
+import { type Room, RoomChoice } from './RoomChoice';
 
 // The camera's scanner loads when someone taps Scan, so the sheet opens without the camera's module.
 const QrScanner = lazy(() => import('../../managed/QrScanner').then((m) => ({ default: m.QrScanner })));
@@ -46,8 +53,6 @@ export type AddFlow =
   | { kind: 'zigbee' }
   | { kind: 'hue'; address?: string; bridgeId?: string }
   | { kind: 'matter' };
-
-type Room = { id: string; name: string };
 
 /** The discovery sheet's “Add a device” card: Zigbee, Philips Hue and Matter, each opening its flow. */
 export function AddDeviceCard({
@@ -111,70 +116,33 @@ export function AddDeviceCard({
   );
 }
 
-/** One flow in the sheet, with its way back to the list. */
+/** One of these on the connector's own page: each draws its steps there (`StepCard`). */
 export function AddDeviceFlow({
   here,
   o,
   flow,
-  onBack,
-  embedded = false,
+  close,
 }: {
   here: HomeBoxHere;
   o: HomeViewOptions;
   flow: AddFlow;
-  onBack: () => void;
-  embedded?: boolean;
+  close: () => void;
 }) {
-  const theme = useTheme();
-  const w = homeDeviceSetupWords(o.locale);
   const overview = useHomeOverview(here.api);
   const rooms = useMemo(
     () => (overview.data?.floors ?? []).flatMap((f) => f.rooms.map((r) => ({ id: r.id, name: r.name }))),
     [overview.data],
   );
-  const title = flow.kind === 'zigbee' ? w.zigbee.title : flow.kind === 'hue' ? w.hue.title : w.matter.title;
+  if (flow.kind === 'zigbee') return <ZigbeeFlow here={here} rooms={rooms} o={o} close={close} />;
+  if (flow.kind === 'matter') return <MatterFlow here={here} rooms={rooms} o={o} close={close} />;
   return (
-    <View style={{ gap: 14 }}>
-      {!embedded ? (
-        <>
-          <Touchable
-            accessibilityRole="button"
-            accessibilityLabel={w.add.close}
-            feedback="wash"
-            ringRadius={8}
-            onPress={onBack}
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 6,
-              minHeight: 44,
-              alignSelf: 'flex-start',
-            }}
-          >
-            <ChevronLeft size={18} color={theme.colors.ink} />
-            <Text size={14.5} weight={500}>
-              {w.add.title}
-            </Text>
-          </Touchable>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <HomeBrandMark brand={flow.kind === 'hue' ? 'philips-hue' : flow.kind} size={20} tile />
-            <Text size={17} weight={600} style={{ flex: 1 }}>
-              {title}
-            </Text>
-          </View>
-        </>
-      ) : null}
-      {flow.kind === 'zigbee' ? <ZigbeeFlow here={here} rooms={rooms} o={o} /> : null}
-      {flow.kind === 'hue' ? (
-        <HueFlow
-          here={here}
-          o={o}
-          address={flow.address ?? ''}
-          {...(flow.bridgeId ? { bridgeId: flow.bridgeId } : {})}
-        />
-      ) : null}
-      {flow.kind === 'matter' ? <MatterFlow here={here} rooms={rooms} o={o} /> : null}
-    </View>
+    <HueFlow
+      here={here}
+      o={o}
+      close={close}
+      address={flow.address ?? ''}
+      {...(flow.bridgeId ? { bridgeId: flow.bridgeId } : {})}
+    />
   );
 }
 
@@ -189,66 +157,16 @@ function useTick(on: boolean): number {
   return now;
 }
 
-/** A row of rooms to choose from, each 44 tall: none, or one. */
-export function RoomChoice({
-  rooms,
-  room,
-  onRoom,
-  label,
-  none,
-  disabled = false,
-}: {
-  rooms: readonly Room[];
-  room: string;
-  onRoom: (room: string) => void;
-  label: string;
-  none: string;
-  disabled?: boolean;
-}) {
-  const theme = useTheme();
-  if (rooms.length === 0) return null;
-  return (
-    <View style={{ gap: 6 }}>
-      <Text size={13} weight={500} color={theme.colors.ink2}>
-        {label}
-      </Text>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-        {[{ id: '', name: none }, ...rooms].map((r) => {
-          const chosen = r.id === room;
-          return (
-            <Touchable
-              key={r.id}
-              disabled={disabled}
-              accessibilityLabel={r.name}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: chosen, disabled }}
-              feedback="wash"
-              ringRadius={10}
-              onPress={() => onRoom(r.id)}
-              style={{
-                minHeight: 44,
-                justifyContent: 'center',
-                paddingHorizontal: 12,
-                borderRadius: 10,
-                borderWidth: 1,
-                borderColor: chosen ? theme.colors.ink : theme.colors.line2,
-                backgroundColor: chosen ? theme.colors.sf2 : theme.colors.sf,
-              }}
-            >
-              <Text size={13.5} weight={chosen ? 600 : 400}>
-                {r.name}
-              </Text>
-            </Touchable>
-          );
-        })}
-      </View>
-    </View>
-  );
-}
-
 /* Zigbee --------------------------------------------------------------------------------------------------------- */
 
-function ZigbeeFlow({ here, rooms, o }: { here: HomeBoxHere; rooms: readonly Room[]; o: HomeViewOptions }) {
+interface FlowProps {
+  here: HomeBoxHere;
+  rooms: readonly Room[];
+  o: HomeViewOptions;
+  close: () => void;
+}
+
+function ZigbeeFlow({ here, rooms, o, close }: FlowProps) {
   const theme = useTheme();
   const w = homeDeviceSetupWords(o.locale);
   const status = useHomeZigbee(here.app);
@@ -274,41 +192,46 @@ function ZigbeeFlow({ here, rooms, o }: { here: HomeBoxHere; rooms: readonly Roo
     permit.mutate({ seconds }, { onError: (err) => showToast(homeAppErrorText(err, { locale: o.locale })) });
   const s = status.data;
   return (
-    <View style={{ gap: 12 }}>
+    <StepCard
+      enter
+      title={w.zigbee.title}
+      step={s?.adapterFound && s.on ? 'choose' : 'find'}
+      lit={joined.length ? ['name'] : undefined}
+      busy={status.isPending}
+      testID="add-zigbee"
+    >
       {status.error ? (
         <Text size={13.5} color={theme.colors.warnText}>
           {homeAppErrorText(status.error, { locale: o.locale })}
         </Text>
       ) : null}
       {s ? (
-        <HomeCard>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 }}>
-            <View
-              style={{
-                width: 9,
-                height: 9,
-                borderRadius: 5,
-                backgroundColor: s.adapterFound && s.on ? theme.colors.ok : theme.colors.line2,
-              }}
-            />
-            <View style={{ flex: 1 }}>
-              <Text size={14.5} weight={600}>
-                {!s.adapterFound
-                  ? w.zigbee.noStick
-                  : !s.on
-                    ? w.zigbee.off
-                    : s.channel !== null
-                      ? w.zigbee.stick.replace('{channel}', String(s.channel))
-                      : w.zigbee.stickNoChannel}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <View
+            style={{
+              width: 9,
+              height: 9,
+              borderRadius: 5,
+              backgroundColor: s.adapterFound && s.on ? theme.colors.ok : theme.colors.line2,
+            }}
+          />
+          <View style={{ flex: 1 }}>
+            <Text size={14.5} weight={600}>
+              {!s.adapterFound
+                ? w.zigbee.noStick
+                : !s.on
+                  ? w.zigbee.off
+                  : s.channel !== null
+                    ? w.zigbee.stick.replace('{channel}', String(s.channel))
+                    : w.zigbee.stickNoChannel}
+            </Text>
+            {s.adapterFound ? (
+              <Text size={12.5} color={theme.colors.mut}>
+                {w.zigbee.devices(s.devices)}
               </Text>
-              {s.adapterFound ? (
-                <Text size={12.5} color={theme.colors.mut}>
-                  {w.zigbee.devices(s.devices)}
-                </Text>
-              ) : null}
-            </View>
+            ) : null}
           </View>
-        </HomeCard>
+        </View>
       ) : null}
       {s?.adapterFound && s.on ? (
         <>
@@ -360,9 +283,12 @@ function ZigbeeFlow({ here, rooms, o }: { here: HomeBoxHere; rooms: readonly Roo
               {w.zigbee.left}
             </Text>
           ) : null}
+          {joined.length ? (
+            <Button variant="secondary" label={connectionsWords(o.locale).next.done} onPress={close} />
+          ) : null}
         </>
       ) : null}
-    </View>
+    </StepCard>
   );
 }
 
@@ -418,112 +344,91 @@ function HueFlow({
   o,
   address: initialAddress,
   bridgeId,
+  close,
 }: {
   here: HomeBoxHere;
   o: HomeViewOptions;
+  close: () => void;
   address: string;
   bridgeId?: string;
 }) {
   const theme = useTheme();
   const w = homeDeviceSetupWords(o.locale);
-  const [address, setAddress] = useState(initialAddress);
   const pair = useHomeHuePair(here.app);
   const st = pair.state;
+  const typed = useAddressInput(initialAddress);
+  const page = useStagePage();
+  const doors = useConnectorDoors(here, w.hue.title);
   // A selected bridge fills the address. Only Pair may begin checking the physical button.
   if (st.phase === 'paired') {
-    const out = st.out;
+    const { out } = st;
     return (
-      <View style={{ gap: 10 }}>
-        <Text size={14} color={theme.colors.okText}>
-          {out.name ? w.hue.paired.replace('{name}', out.name) : w.hue.pairedNoName}
-        </Text>
-        {out.devices.length === 0 ? (
-          <Text size={13.5} color={theme.colors.mut}>
-            {w.hue.noneFound}
-          </Text>
-        ) : (
-          <HomeCard>
-            <View style={{ paddingHorizontal: 14, paddingVertical: 8 }}>
-              <Text size={14.5} weight={600} style={{ paddingVertical: 6 }}>
-                {w.hue.found(out.devices.length)}
-              </Text>
-              {out.devices.map((d) => (
-                <View
-                  key={d.id}
-                  style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 }}
-                >
-                  <Check size={16} color={theme.colors.ok} />
-                  <View style={{ flex: 1 }}>
-                    <Text size={14.5}>{d.name}</Text>
-                    <Text size={12.5} color={theme.colors.mut}>
-                      {[formatHomeKind(d.kind, o.locale), d.roomName].filter(Boolean).join(' · ')}
-                    </Text>
-                  </View>
-                </View>
-              ))}
-            </View>
-          </HomeCard>
-        )}
-      </View>
+      <ConnectorDone
+        page={page}
+        title={out.name ? w.hue.paired.replace('{name}', out.name) : w.hue.pairedNoName}
+        line={out.devices.length ? w.hue.found(out.devices.length) : w.hue.noneFound}
+        came={
+          out.devices.length
+            ? fillWords(connectorPageWords(o.locale).done.cameras, {
+                names: homeList(
+                  out.devices.map((d) => d.name),
+                  o.locale,
+                ),
+              })
+            : null
+        }
+        doors={doors}
+        close={close}
+      />
     );
   }
-  if (st.phase === 'press_button') {
+  if (st.phase === 'press_button')
     return (
-      <View accessibilityLiveRegion="polite" style={{ gap: 8 }}>
-        <Text size={15.5} weight={600}>
-          {w.hue.pressTitle}
-        </Text>
-        <Text size={13.5} lh={1.45} color={theme.colors.mut}>
+      <StepCard enter title={w.hue.pressTitle} step="sign_in" testID="add-hue-press">
+        <Text size={15} lh={1.5}>
           {w.hue.pressText}
         </Text>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <WaitMark />
-          <Text size={13.5} color={theme.colors.mut}>
+          <Text size={14} color={theme.colors.mut}>
             {w.hue.waiting}
           </Text>
         </View>
-      </View>
+      </StepCard>
     );
-  }
+  const again = st.phase === 'too_long' || st.phase === 'failed';
+  const asking = st.phase === 'asking';
+  const go = () => {
+    const address = typed.read();
+    if (address && !asking) void pair.start({ address, ...(bridgeId ? { bridgeId } : {}) });
+  };
   return (
-    <View style={{ gap: 12 }}>
-      <FormField
+    <StepCard enter title={w.hue.title} step="find" testID="add-hue">
+      <AddressInput
+        field={typed}
         label={w.hue.address}
-        editable={!initialAddress && st.phase !== 'asking'}
-        value={address}
-        onChangeText={setAddress}
         hint={w.hue.addressHint}
-        mono
-        placeholder="10.100.20.40"
-        autoCapitalize="none"
-        autoCorrect={false}
-        keyboardType="numbers-and-punctuation"
+        disabled={!!initialAddress || asking}
+        onGo={go}
       />
-      {st.phase === 'too_long' ? (
-        <Text size={13.5} color={theme.colors.warnText}>
-          {w.hue.tooLong}
-        </Text>
-      ) : null}
-      {st.phase === 'failed' ? (
-        <Text size={13.5} color={theme.colors.warnText}>
-          {homeAppErrorText(st.error, { locale: o.locale })}
+      {again ? (
+        <Text size={14} lh={1.45} color={theme.colors.warnText} accessibilityLiveRegion="polite">
+          {st.phase === 'failed' ? homeAppErrorText(st.error, { locale: o.locale }) : w.hue.tooLong}
         </Text>
       ) : null}
       <Button
-        variant="primary"
-        size="md"
-        label={st.phase === 'too_long' || st.phase === 'failed' ? w.hue.tryAgain : w.hue.pair}
-        busy={st.phase === 'asking'}
-        disabled={!address.trim() || st.phase === 'asking'}
-        onPress={() => void pair.start({ address: address.trim(), ...(bridgeId ? { bridgeId } : {}) })}
+        label={again ? w.hue.tryAgain : w.hue.pair}
+        busy={asking}
+        disabled={!typed.text.trim() || asking}
+        onPress={go}
       />
-    </View>
+    </StepCard>
   );
 }
 
 /* Matter --------------------------------------------------------------------------------------------------------- */
 
-function MatterFlow({ here, rooms, o }: { here: HomeBoxHere; rooms: readonly Room[]; o: HomeViewOptions }) {
+function MatterFlow({ here, rooms, o, close }: FlowProps) {
   const theme = useTheme();
   const w = homeDeviceSetupWords(o.locale);
   const commission = useHomeMatterCommission(here.app, here.connection);
@@ -539,6 +444,8 @@ function MatterFlow({ here, rooms, o }: { here: HomeBoxHere; rooms: readonly Roo
       ? homeAppErrorText(commission.error, { locale: o.locale })
       : null;
 
+  const page = useStagePage();
+  const doors = useConnectorDoors(here, w.matter.title);
   const submitting = useRef(false);
   const start = async (raw: string) => {
     if (submitting.current || here.connection.state() !== here.state) return;
@@ -567,15 +474,16 @@ function MatterFlow({ here, rooms, o }: { here: HomeBoxHere; rooms: readonly Roo
   };
 
   if (commission.isSuccess && commission.data) {
+    const { device } = commission.data;
     return (
-      <View style={{ gap: 12 }}>
-        {view ? <MatterSteps view={view} /> : null}
-        <Text size={14} color={theme.colors.okText}>
-          {w.matter.added.replace('{name}', commission.data.device.name)}
-        </Text>
+      <ConnectorDone
+        page={page}
+        title={w.matter.added.replace('{name}', device.name)}
+        doors={doors}
+        close={close}
+      >
         <Button
           variant="secondary"
-          size="md"
           label={w.matter.another}
           onPress={() => {
             commission.reset();
@@ -583,12 +491,18 @@ function MatterFlow({ here, rooms, o }: { here: HomeBoxHere; rooms: readonly Roo
             setName('');
           }}
         />
-      </View>
+      </ConnectorDone>
     );
   }
 
   return (
-    <View style={{ gap: 12 }}>
+    <StepCard
+      enter
+      title={w.matter.title}
+      step={commission.isPending ? 'check' : 'sign_in'}
+      busy={commission.isPending}
+      testID="add-matter"
+    >
       {view && (commission.isPending || view.failed) ? <MatterSteps view={view} /> : null}
       {view?.problem ? (
         <Text size={13.5} lh={1.45} color={theme.colors.warnText}>
@@ -623,11 +537,6 @@ function MatterFlow({ here, rooms, o }: { here: HomeBoxHere; rooms: readonly Roo
             mono
             secret
           />
-          {invalid ? (
-            <Text size={13} color={theme.colors.bad}>
-              {w.matter.invalid}
-            </Text>
-          ) : null}
           <FormField label={w.matter.nameOptional} value={name} onChangeText={setName} />
           <RoomChoice rooms={rooms} room={room} onRoom={setRoom} label={w.add.room} none={w.add.noRoom} />
           <Button
@@ -660,7 +569,7 @@ function MatterFlow({ here, rooms, o }: { here: HomeBoxHere; rooms: readonly Roo
           />
         </Suspense>
       ) : null}
-    </View>
+    </StepCard>
   );
 }
 

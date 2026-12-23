@@ -18,6 +18,10 @@ import { OwnerPasskeyHandle, OwnerPasskeyRecord } from './owner-passkey.js';
 export const PasskeyNonce = z.string().regex(/^[0-9a-f]{64}$/);
 export type PasskeyNonce = z.infer<typeof PasskeyNonce>;
 
+/** As the Home API's `BringTicket` and `WhombatConnectionId`, which this package doesn't read. */
+const BringTicket = z.string().regex(/^bt_[A-Za-z0-9_-]{43}$/);
+const BringConnection = z.string().regex(/^con_[A-Za-z0-9_-]{1,64}$/);
+
 const Base64url = (max: number) =>
   z
     .string()
@@ -166,6 +170,41 @@ export function passkeyRemoteHelpChallengeBase64url(input: {
   duration: string;
 }): string {
   return base64urlEncode(passkeyRemoteHelpChallenge(input));
+}
+
+/** Confirming that a Whombat's logins come along to a Home box (Whombat Home API 2.62, `bring.begin`). */
+export const PASSKEY_BRING_PURPOSE = 'whombat-home-bring/1';
+
+/**
+ * The bring-along challenge: `SHA-256(utf8(canonicalJson({purpose: 'whombat-home-bring/1', ticket, endpoint, box,
+ * connections})))`, `ticket` the Whombat's from `bring.begin`, `endpoint` the caller's session PeerId, `box` the Home box's
+ * and `connections` the ids in the order asked. The assertion says yes to exactly those logins for exactly that box, from
+ * that device, once. Throws on a malformed ticket, PeerId or connection.
+ */
+export function passkeyBringChallenge(input: {
+  ticket: string;
+  endpoint: string;
+  box: string;
+  connections: readonly string[];
+}): Uint8Array {
+  return sha256Bytes(
+    canonicalJson({
+      purpose: PASSKEY_BRING_PURPOSE,
+      ticket: BringTicket.parse(input.ticket),
+      endpoint: PeerIdString.parse(input.endpoint),
+      box: PeerIdString.parse(input.box),
+      connections: z.array(BringConnection).min(1).max(32).parse(input.connections),
+    }),
+  );
+}
+
+export function passkeyBringChallengeBase64url(input: {
+  ticket: string;
+  endpoint: string;
+  box: string;
+  connections: readonly string[];
+}): string {
+  return base64urlEncode(passkeyBringChallenge(input));
 }
 
 /* WebAuthn JSON ---------------------------------------------------------------------------------------------- */

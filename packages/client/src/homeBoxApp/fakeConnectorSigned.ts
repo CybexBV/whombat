@@ -68,6 +68,7 @@ export function createFakeSignedConnector(
     limits: installed
       ? ['action_permissions', 'model_dependent']
       : ['details_after_install', 'action_permissions'],
+    tried: 'simulated',
   });
   const decorate = (row: DeviceRow): DeviceRow =>
     row.id === strip.id && row.maker === 'connector' ? { ...row, brand: found.brand, connector } : row;

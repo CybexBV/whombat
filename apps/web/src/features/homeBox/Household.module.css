@@ -309,10 +309,11 @@
 
 .card {
   min-width: 0;
-  padding: 20px 22px 10px;
-  border: 1px solid var(--line);
+  /* Inside another card (a connector's setup) it is a part of that one, without a box of its own. */
+  padding: var(--household-card-padding, 20px 22px 10px);
+  border: var(--household-card-line, 1px solid var(--line));
   border-radius: var(--radius-card);
-  background: var(--sf);
+  background: var(--household-card-background, var(--sf));
 }
 
 .cardHead {
@@ -904,7 +905,7 @@
   }
 
   .card {
-    padding: 15px 16px 8px;
+    padding: var(--household-card-padding, 15px 16px 8px);
   }
 
   .row {

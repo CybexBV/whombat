@@ -1,12 +1,17 @@
 import { type DeviceRow, homeDevicePageView } from '@whombat/client/home-box';
 import { useHomeDevice } from '@whombat/client/home-box/react';
-import { connectorDeviceInfo, connectorGroupings, deviceIssue } from '@whombat/client/home-box-app';
+import {
+  connectorDeviceInfo,
+  connectorGroupings,
+  connectorLogo,
+  connectorPageWords,
+  deviceIssue,
+} from '@whombat/client/home-box-app';
 import { type ConnectorInventory, useConnectorUsage } from '@whombat/client/home-box-app/react';
 import { type ReactNode, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useHomeHere } from '../managed/useHomeBox';
 import { HomeValueControlRow, useHomeControls } from '../screens/homeBox/controls';
-import { HomeBrandMark } from '../screens/homeBox/HomeBrandMark';
 import { DeviceManageCard } from '../screens/homeBox/HomeManageModals';
 import { HomeCard, HomeHeading, HomeRow } from '../screens/homeBox/parts';
 import { Text } from '../theme/Text';
@@ -22,8 +27,12 @@ import {
 } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Touchable } from '../ui/Touchable';
+import { useTextRoom } from '../ui/textRoom';
+import type { DirectoryControls } from './connectorControls';
+import { LogoTile, ON_PAGE } from './connectorLook';
 import { Pill } from './HomeChoices';
-import { type DirectoryControls, PendingRows, Rows } from './HomeConnectorList';
+import { PendingCards } from './HomeConnectorPending';
+import { MoreRows } from './HomeConnectorRows';
 import { HomeSettingsSearch } from './HomeSettingsSearch';
 import type { HomeBoxHere } from './here';
 import { Hint } from './parts';
@@ -88,8 +97,12 @@ function Fields({ rows }: { rows: [string, string][] }) {
   return (
     <View style={{ gap: 10 }}>
       {rows.map(([name, value], i) => (
-        <View key={name + String(i)} style={{ flexDirection: 'row', alignItems: 'baseline', gap: 12 }}>
-          <Text size={14} color={colors.mut} style={{ flex: 1 }}>
+        <View
+          key={name + String(i)}
+          // A value that has no room beside its name goes under it.
+          style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 12 }}
+        >
+          <Text size={14} lh={1.45} color={colors.mut} style={{ flexGrow: 1 }}>
             {name}
           </Text>
           <Text size={14.5} weight={500} style={{ flexShrink: 1, textAlign: 'right' }}>
@@ -240,23 +253,39 @@ function DeviceRows({
   inventory: ConnectorInventory;
   controls: DirectoryControls;
 }) {
+  const room = useTextRoom();
   return (
-    <Rows items={rows} o={o} initial={16}>
+    <MoreRows items={rows} o={o} initial={16} inset>
       {(d, i) => {
         const issue = deviceIssue(d);
+        const problem = issue ? w.inventory[issue] : null;
+        const place = d.roomName ?? w.inventory.noRoom;
+        // The value is in the mono face, six tenths of its size for each letter.
+        const beside =
+          !problem ||
+          room.beside({
+            inset: ON_PAGE + 2 + 64,
+            lead: 0,
+            end: problem.length * 0.6 * 14 * room.scale,
+            words: [
+              { text: d.name, size: 14.5 },
+              { text: place, size: 13 },
+            ],
+          });
         return (
           <HomeRow
             key={d.id}
             name={d.name}
             first={i === 0}
-            note={d.roomName ?? w.inventory.noRoom}
-            value={issue ? w.inventory[issue] : null}
+            note={beside ? place : `${place} · ${problem}`}
+            noteWarn={!beside}
+            value={beside ? problem : null}
             warn={!!issue}
             onPress={() => v.inspect(d.id)}
           />
         );
       }}
-    </Rows>
+    </MoreRows>
   );
 }
 export function HomeConnectorInventory(props: Props) {
@@ -269,7 +298,10 @@ export function HomeConnectorInventory(props: Props) {
 
   return (
     <>
-      <Button label={g ? a.addDevice : a.addConnector} onPress={() => v.startSetup(show, controls.choose)} />
+      <Button
+        label={g ? a.addDevice : connectorPageWords(controls.o.locale).add.title}
+        onPress={() => v.startSetup(show, controls.choose)}
+      />
       {v.failed ? (
         <>
           <Hint>{a.failedDevices}</Hint>
@@ -313,7 +345,7 @@ export function HomeConnectorInventory(props: Props) {
         </>
       ) : (
         <>
-          <PendingRows controls={controls} items={controls.d.pending} />
+          <PendingCards controls={controls} items={controls.d.pending} />
           {v.attentionCount ? (
             <Fold
               icon={CircleAlert}
@@ -335,47 +367,50 @@ export function HomeConnectorInventory(props: Props) {
               <DeviceRows rows={v.issues} controls={controls} inventory={v} />
             </Fold>
           ) : null}
-          <HomeCard>
-            {v.groups.map((group, i) => {
+          <View style={{ gap: 10 }}>
+            {v.groups.map((group) => {
               const f = group.families[0];
-              return f ? (
+              if (!f) return null;
+              const look =
+                group.devices.filter(deviceIssue).length +
+                v.connections.filter((c) => group.families.includes(c.f)).length;
+              return (
                 <Touchable
                   key={group.key}
                   accessibilityRole="button"
                   accessibilityLabel={group.title}
-                  accessibilityHint={w.devices(group.count)}
+                  accessibilityHint={[w.devices(group.count), look ? a.attention : null]
+                    .filter(Boolean)
+                    .join(', ')}
                   onPress={() => v.open(group.key)}
                   feedback="wash"
+                  ringRadius={14}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 12,
+                    minHeight: 68,
+                    padding: 12,
+                    borderRadius: 14,
+                    borderWidth: 1,
+                    borderColor: colors.line,
+                    backgroundColor: colors.sf,
+                  }}
                 >
-                  <View
-                    style={{
-                      ...inset,
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      borderTopWidth: i ? 1 : 0,
-                      borderColor: colors.line,
-                    }}
-                  >
-                    <HomeBrandMark
-                      tile
-                      size={23}
-                      brand={f.brand}
-                      maker={f.maker === 'mqtt' || f.maker === 'esphome' ? null : f.maker}
-                    />
-                    <View style={{ flex: 1, gap: 3 }}>
-                      <Text weight={600} size={16}>
-                        {group.title}
-                      </Text>
-                      <Text size={14} color={colors.mut}>
-                        {w.devices(group.count)}
-                      </Text>
-                    </View>
-                    <ChevronRight size={17} color={colors.mut} />
+                  <LogoTile logo={connectorLogo(f)} size={44} />
+                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                    <Text weight={600} size={16} lh={1.3}>
+                      {group.title}
+                    </Text>
+                    <Text size={14} lh={1.4} color={look ? colors.warnText : colors.mut}>
+                      {look ? `${w.devices(group.count)} · ${a.attention}` : w.devices(group.count)}
+                    </Text>
                   </View>
+                  <ChevronRight size={17} color={colors.mut} />
                 </Touchable>
-              ) : null;
+              );
             })}
-          </HomeCard>
+          </View>
         </>
       )}
     </>

@@ -61,6 +61,7 @@ import {
 } from './feedback';
 import { financeReadTurnLines } from './finance-read';
 import { ghLines } from './gh';
+import { homeConnectorHelpPrompt } from './home-connector-help';
 import { personalLines } from './personal';
 import { planStepLines } from './plans';
 import { threadTitleTurnLines } from './thread-title';
@@ -894,6 +895,15 @@ export function turnPrompt(ctx: DispatchContext, options: TurnPromptOptions = {}
     const topic = card.homeQuestion;
     const connector = card.homeConnectorRequest;
     if (topic === 'device' && connector) {
+      if (connector.intent === 'help' && connector.help) {
+        return homeConnectorHelpPrompt(
+          ctx,
+          connector,
+          connector.help,
+          [line(ctx, root), ...ctx.thread.replies.map((m) => line(ctx, m))],
+          nowLine(ctx),
+        );
+      }
       return joined([
         ...languageLines(ctx),
         nowLine(ctx),
@@ -904,7 +914,7 @@ export function turnPrompt(ctx: DispatchContext, options: TurnPromptOptions = {}
         JSON.stringify(connector),
         ...(homeConnectorCanOffer(connector)
           ? [
-              `To continue, use post_card once in this thread with homeConnector.intent "${connector.intent}". The person reviews and confirms in Home. Finish with ${NO_REPLY} alone after posting.`,
+              `To continue, use post_card once in this thread with homeConnector.intent "${connector.intent}". Always write at least one short plain sentence in text answering what the person asked, in their language — never post a card alone or an empty text. The person reviews and confirms in Home. After posting the card with your answer, finish with ${NO_REPLY} alone.`,
               ...(connector.intent === 'place'
                 ? [
                     'In suggestions use only the numbered devices and rooms in this preview, starting at 1. Each item needs device and a proposed name or room number or both. Ask if unclear. Never guess which number refers to what.',
@@ -913,7 +923,7 @@ export function turnPrompt(ctx: DispatchContext, options: TurnPromptOptions = {}
               JSON.stringify({
                 conversationId: ctx.conversation.id,
                 threadRootId: root.id,
-                text: '…',
+                text: 'Short plain answer to what the person asked, in their language.',
                 card: { kind: 'pill', text: 'Whombat Home', tone: 'neutral' },
                 homeConnector: {
                   intent: connector.intent,
@@ -1025,7 +1035,7 @@ export function turnPrompt(ctx: DispatchContext, options: TurnPromptOptions = {}
     root.authorId === ctx.onBehalfOf?.person.id &&
     ['dm', 'retry', 'expand'].includes(ctx.dispatch.trigger)
       ? [
-          'For Whombat Home compatibility, discovery or setup questions (“Help me connect Hue downstairs”, “Help me met het aansluiten van Hue beneden”), offer Open in Home with post_card in this thread. Use card {kind:"pill",text:"Whombat Home",tone:"neutral"} and homeConnector {intent,query}. Use compatibility, find, start, resume or place. Only a public product or model in query. Ask if unclear.',
+          'For Whombat Home compatibility, discovery or setup questions (“Help me connect Hue downstairs”, “Help me met het aansluiten van Hue beneden”), offer Open in Home with post_card in this thread. Always include at least one plain sentence in text answering what the person asked — never post a card alone. Use card {kind:"pill",text:"Whombat Home",tone:"neutral"} and homeConnector {intent,query}. Use compatibility, find, start, resume or place. Only a public product or model in query. Ask if unclear.',
           'You cannot see or operate Home. Never scan, pair, teach, use other tools or request credentials, codes or files for it. Ask the person to open Home, choose the home and equipment, and review there. Home checks support and permissions. Never claim success.',
         ]
       : []),

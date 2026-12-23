@@ -3,11 +3,12 @@
  * and the save. The steps are `useConnectionGuide`'s; this draws the one it is at. A login is only in its own field: it
  * is emptied as it is sent, when the app leaves the front and when the form closes.
  */
-import type { HomeViewOptions } from '@whombat/client/home-box';
+import { type HomeViewOptions, homeList } from '@whombat/client/home-box';
 import {
   CONNECTION_LOGINS,
   type ConnectionFamily,
   type ConnectionGuideStart,
+  type ConnectionLoginProblem,
   type ConnectionRow,
   type ConnectionSettings,
   type ConnectionsWords,
@@ -25,27 +26,35 @@ import {
   connectionSecretLabel,
   connectionsWords,
   connectionWithTls,
+  connectorPageWords,
   type FoundItem,
   fillWords,
   type ItemChoice,
   isCameraFamily,
   isPlayerFamily,
+  STORY_STEP_OF,
   toggled,
 } from '@whombat/client/home-box-app';
 import {
   type ConnectionGuideHook,
   useConnectionCameras,
   useConnectionGuide,
-  useConnectionsFound,
   useLoginFields,
 } from '@whombat/client/home-box-app/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { TextInput } from 'react-native';
 import { View } from 'react-native';
+import { useAppNavigation } from '../navigation/appNavigation';
 import { DashSlider } from '../screens/homeBox/dashboards/parts';
-import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { FormField } from '../ui/formField';
+import { Square, SquareCheck } from '../ui/icons';
 import { Button } from '../ui/primitives';
+import { useTextRoom } from '../ui/textRoom';
+import { AddressInput, useAddressInput } from './AddressInput';
+import { LoginSteps } from './connectorLogin';
+import { EndRow, IN_CARD, QuietButton } from './connectorLook';
+import { StepCard, useStageAddress, useStageBack, useStageField, useStagePage } from './connectorStage';
 import {
   AccessNote,
   ChangeOutcome,
@@ -55,22 +64,19 @@ import {
   Plain,
   Quiet,
   SecretInput,
-  SetupCard,
   TickList,
   TickRow,
   useHidden,
-  useStepFocus,
+  Working,
 } from './HomeConnectionParts';
+import { ConnectorDone, useConnectorDoors } from './HomeConnectorDone';
 import type { HomeBoxHere } from './here';
 import { FieldLabel, foldIcon, PlainButton } from './parts';
 import { Note } from './setupNote';
 
-/** Where a person goes on after connecting something. */
+/** Where a person goes on from a step to something else to set up. */
 export interface ConnectionNext {
-  /** `camera`: the one to fill in, as camera access names it. */
-  access(camera: string | null): void;
-  routine(): void;
-  player(): void;
+  /** The devices of a broker or an ESPHome device. */
   devices(family: 'mqtt' | 'esphome'): void;
   /** Frigate needs a broker first. */
   broker(): void;
@@ -84,9 +90,13 @@ interface Props {
   here: HomeBoxHere;
   family: ConnectionFamily;
   start: ConnectionGuideStart;
+  /** The person already said which one: Home looks there at once. */
+  go?: boolean;
   choices: ConnectionChoices;
   next: ConnectionNext;
   o: HomeViewOptions;
+  /** Saved. */
+  onDone?: () => void;
   close: () => void;
 }
 interface Step extends Props {
@@ -95,62 +105,113 @@ interface Step extends Props {
   busy: boolean;
 }
 
+/**
+ * One step back. From choosing that is the login: the person already said who answers, and the box still has that draft
+ * and takes another login for it. Without a login to give, it is the address.
+ */
+function stepBack(family: ConnectionFamily, g: ConnectionGuideHook) {
+  if (g.step !== 'choose' || !g.draft || CONNECTION_LOGINS[family].kind === 'none') return g.guide.back();
+  // What was ticked stays by name, as the box names each thing anew after another login.
+  g.guide.keepsake();
+  void g.guide.accept();
+}
+
 export function HomeConnectionGuide(props: Props) {
-  const { here, family, start, o } = props;
+  const { here, family, start, go = false, o } = props;
   const w = connectionsWords(o.locale);
+  const page = useStagePage();
   const g = useConnectionGuide(here, family, start, o.locale);
-  const head = useStepFocus(g.step);
   const step = { ...props, g, w, busy: !!g.busy || !!g.change.busy || g.access !== 'ready' };
   const problem = connectionGuideProblemText(g, family, w);
+  const adding = start.kind === 'add';
+  const things = isCameraFamily(family) || isPlayerFamily(family);
+  useStageAddress(g.draft?.address ?? g.where.address);
+  useStageBack(() => {
+    const inside = ['identity', 'signIn', 'choose', 'check'].includes(g.step);
+    const first = g.step === 'choose' && !adding && !g.draft;
+    if (!inside || first || g.busy || g.change.busy) return false;
+    stepBack(family, g);
+    return true;
+  });
+  // Encryption and the port are the person's to choose first, so a broker waits for its button.
+  const asked = useRef(false);
+  const ready = g.access === 'ready' && g.step === 'where' && !g.busy;
+  const typed = !!g.where.address.trim();
+  // Before the first frame, so the form doesn't flash by.
+  useLayoutEffect(() => {
+    if (!go || !adding || asked.current || !ready || !typed || connectionHasPort(family)) return;
+    asked.current = true;
+    void g.guide.begin();
+  }, [go, adding, ready, typed, family, g.guide]);
+  const done = g.step === 'done';
+  const { onDone } = props;
+  const saved = useRef(onDone);
+  saved.current = onDone;
+  useEffect(() => {
+    if (done) saved.current?.();
+  }, [done]);
+  if (g.step === 'done') return <Done {...step} />;
+  const login = page?.story?.login;
   const title = {
     where: family === 'home_screen' ? w.where.which : w.where.title,
     identity: w.identity.title,
-    signIn: w.login.title,
+    signIn: CONNECTION_LOGINS[family].kind === 'none' ? w.login.title : (login?.title ?? w.login.title),
     choose: isCameraFamily(family)
       ? w.choose.cameras
       : isPlayerFamily(family)
         ? w.choose.players
         : w.choose.title,
     check: w.check.title,
-    done: g.change.undone
-      ? w.undone
-      : fillWords(w.saved, { name: g.change.saved?.connection?.name ?? w.family[family] }),
   }[g.step];
   return (
-    <View ref={head} accessibilityLabel={title}>
-      <SetupCard title={title} testID={`connection-${g.step}`}>
-        <AccessNote access={g.access} w={w} />
-        {problem ? (
-          <Note warn live testID="guide-problem">
-            {problem}
-          </Note>
-        ) : null}
-        {g.busy ? (
-          <Quiet live>
-            {g.busy === 'begin' && g.where.address
-              ? fillWords(w.busy.begin, { address: g.where.address })
-              : g.busy === 'load'
-                ? w.access.loading
-                : w.login.busy}
-          </Quiet>
-        ) : null}
-        {g.step === 'where' && g.busy !== 'load' ? <Where {...step} /> : null}
-        {g.step === 'identity' ? <Identity {...step} /> : null}
-        {g.step === 'signIn' ? <SignIn {...step} /> : null}
-        {g.step === 'choose' && g.settings ? <Choose {...step} settings={g.settings} /> : null}
-        {g.step === 'check' ? <CheckStep {...step} /> : null}
-        {g.step === 'done' ? <Done {...step} /> : null}
-      </SetupCard>
-    </View>
+    <StepCard
+      enter
+      title={title}
+      // A broker or a node has only its name to give here, so what people ask is about saving it, not about a list.
+      step={g.step === 'choose' && !things ? 'check' : STORY_STEP_OF.connection[g.step]}
+      steps={adding}
+      about={g.step === 'identity' ? 'mine' : undefined}
+      problem={g.problem?.is === 'problem' ? g.problem.problem : null}
+      testID={`connection-${g.step}`}
+    >
+      <AccessNote access={g.access} w={w} />
+      {problem ? (
+        <Note warn live testID="guide-problem">
+          {problem}
+        </Note>
+      ) : null}
+      {g.busy ? (
+        <Working>
+          {g.busy === 'begin' && g.where.address
+            ? fillWords(w.busy.begin, { address: g.where.address })
+            : g.busy === 'load'
+              ? w.access.loading
+              : w.login.busy}
+        </Working>
+      ) : null}
+      {g.step === 'where' && !g.busy ? <Where {...step} /> : null}
+      {g.step === 'identity' ? <Identity {...step} /> : null}
+      {g.step === 'signIn' ? <SignIn {...step} /> : null}
+      {g.step === 'choose' && g.settings ? <Choose {...step} settings={g.settings} /> : null}
+      {g.step === 'check' ? <CheckStep {...step} /> : null}
+    </StepCard>
   );
 }
 
-function Where({ here, family, start, choices, g, w, busy }: Step) {
+function Where({ family, choices, g, w, busy }: Step) {
   const { where, problem } = g;
-  const theme = useTheme();
-  const found = useConnectionsFound(here, family, start.kind === 'add' && g.access === 'ready');
+  const page = useStagePage();
+  const typed = useAddressInput(where.address);
+  const input = useRef<TextInput>(null);
+  useStageField(() => input.current?.focus());
   const wrong = problem?.is === 'where' ? problem.why : null;
   const go = () => void g.guide.begin();
+  const look = () => {
+    const address = typed.read();
+    if (!address || busy) return;
+    g.guide.setWhere({ ...where, address });
+    go();
+  };
   if (family === 'home_screen') {
     if (!choices.screens.length) return <Plain>{w.where.whichEmpty}</Plain>;
     const { screen } = where;
@@ -189,54 +250,21 @@ function Where({ here, family, start, choices, g, w, busy }: Step) {
       </>
     );
   }
-  const rows = found.data ?? [];
   return (
     <>
-      {rows.length ? (
-        <View style={{ gap: 4 }}>
-          <FieldLabel>{w.where.found}</FieldLabel>
-          {rows.map((d) => (
-            <View
-              key={d.discovery}
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6 }}
-            >
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text size={14.5} weight={600}>
-                  {d.name}
-                </Text>
-                <Text size={13} color={theme.colors.mut}>
-                  {[d.model, d.address].filter(Boolean).join(' · ')}
-                </Text>
-              </View>
-              {d.connection ? (
-                <Quiet>{w.where.already}</Quiet>
-              ) : (
-                <PlainButton
-                  grow={false}
-                  label={w.where.look}
-                  accessibilityLabel={`${w.where.look} · ${d.name} · ${d.address}`}
-                  disabled={busy}
-                  onPress={() => {
-                    g.guide.setWhere({ ...where, address: d.address });
-                    go();
-                  }}
-                />
-              )}
-            </View>
-          ))}
-          <View style={{ paddingTop: 8 }}>
-            <FieldLabel>{w.where.manual}</FieldLabel>
-          </View>
-        </View>
-      ) : null}
-      <FormField
-        {...localInput}
-        label={w.where.address}
-        hint={w.where.addressHint}
+      <AddressInput
+        field={{
+          ...typed,
+          setText: (address) => {
+            typed.setText(address);
+            g.guide.setWhere({ ...where, address });
+          },
+        }}
+        label={page?.addressLabel ?? w.where.address}
+        hint={page?.story?.where ?? w.where.addressHint}
         error={wrong === 'badAddress' ? w.where.badAddress : null}
-        keyboardType="numbers-and-punctuation"
-        value={where.address}
-        onChangeText={(address) => g.guide.setWhere({ ...where, address })}
+        inputRef={input}
+        onGo={look}
       />
       {connectionHasPort(family) ? (
         <>
@@ -257,12 +285,7 @@ function Where({ here, family, start, choices, g, w, busy }: Step) {
           />
         </>
       ) : null}
-      <Button
-        label={w.where.look}
-        variant={rows.length ? 'secondary' : 'primary'}
-        disabled={busy || !where.address.trim()}
-        onPress={go}
-      />
+      <Button label={w.where.look} disabled={busy || !typed.text.trim()} onPress={look} />
     </>
   );
 }
@@ -291,7 +314,8 @@ function Identity({ g, w, o, busy }: Step) {
 
 function SignIn({ family, g, w, busy }: Step) {
   const login = useLoginFields();
-  const [wrong, setWrong] = useState<'both' | 'badKey' | null>(null);
+  const how = useStagePage()?.story?.login?.steps ?? null;
+  const [wrong, setWrong] = useState<ConnectionLoginProblem | null>(null);
   useHidden(login.hide);
   if (CONNECTION_LOGINS[family].kind === 'none')
     return (
@@ -313,18 +337,12 @@ function SignIn({ family, g, w, busy }: Step) {
     void g.guide.signIn(made.login);
   };
   const { optional } = CONNECTION_LOGINS[family];
-  const hint = [connectionLoginHint(family, w), optional ? w.login.optional : null].filter(Boolean).join(' ');
-  return (
-    <>
-      {hint ? <Plain>{hint}</Plain> : null}
-      {g.draft?.identity.kind === 'plain' && (family === 'mqtt' || family === 'onvif') ? (
-        <Quiet warn>{w.login.plain}</Quiet>
-      ) : null}
-      {login.cleared ? (
-        <Quiet warn live>
-          {w.login.cleared}
-        </Quiet>
-      ) : null}
+  // The story says how to make it, step by step. Without one there is a line.
+  const hint = [how ? null : connectionLoginHint(family, w), optional ? w.login.optional : null]
+    .filter(Boolean)
+    .join(' ');
+  const fields = (
+    <View style={{ gap: 14, alignSelf: 'stretch' }}>
       {connectionAsksName(family) ? (
         <FormField
           {...localInput}
@@ -336,11 +354,32 @@ function SignIn({ family, g, w, busy }: Step) {
       ) : null}
       <SecretInput
         label={connectionSecretLabel(family, w)}
-        hint={w.login.kept}
+        // The step says where it stays; without one it is said here.
+        hint={how?.some((one) => one.field && one.hint) ? null : w.login.kept}
         error={wrong ? w.login[wrong] : null}
         login={login}
         w={w}
       />
+    </View>
+  );
+  return (
+    <>
+      {hint ? <Plain>{hint}</Plain> : null}
+      {g.draft?.identity.kind === 'plain' && (family === 'mqtt' || family === 'onvif') ? (
+        <Quiet warn>{w.login.plain}</Quiet>
+      ) : null}
+      {login.cleared ? (
+        <Quiet warn live>
+          {w.login.cleared}
+        </Quiet>
+      ) : null}
+      {how?.some((one) => one.field) ? (
+        <LoginSteps steps={how} address={g.draft?.address ?? g.where.address}>
+          {fields}
+        </LoginSteps>
+      ) : (
+        fields
+      )}
       <Button label={w.login.send} disabled={busy} onPress={submit} />
       <Button variant="secondary" label={w.back} disabled={busy} onPress={g.guide.back} />
     </>
@@ -364,6 +403,9 @@ function Choose({
   const cameras = isCameraFamily(family);
   const items = cameras || isPlayerFamily(family);
   const chosen = new Map(settings.items.map((i) => [i.item, i]));
+  const pw = connectorPageWords(o.locale);
+  const all = g.found.flatMap((f) => (f.kind === 'devices' ? [] : [f]));
+  const every = all.every((f) => chosen.has(f.item));
   const offline = start.kind === 'change' && !g.draft;
   return (
     <>
@@ -376,6 +418,18 @@ function Choose({
         onChangeText={(name) => g.guide.edit({ ...settings, name })}
       />
       {cameras ? <Quiet>{w.choose.nobody}</Quiet> : null}
+      {items && all.length > 2 ? (
+        <QuietButton
+          icon={every ? Square : SquareCheck}
+          label={every ? pw.found.none : pw.found.every}
+          disabled={busy}
+          onPress={() => {
+            // Nobody is left ticked, and nothing is remembered to tick again.
+            if (every) g.guide.edit({ ...settings, items: [] });
+            else for (const f of all) g.guide.tick(f.item, true);
+          }}
+        />
+      ) : null}
       {items
         ? g.found.map((f) =>
             f.kind === 'devices' ? null : (
@@ -442,7 +496,7 @@ function Choose({
         variant="secondary"
         label={offline ? w.cancel : w.back}
         disabled={busy}
-        onPress={offline ? close : g.guide.back}
+        onPress={offline ? close : () => stepBack(family, g)}
       />
     </>
   );
@@ -477,33 +531,49 @@ function Item({
     if (homeless) setOpen(true);
   }, [homeless]);
   const name = choice?.name || found.name;
+  const room = useTextRoom();
+  const hint = found.kind === 'camera' ? (found.connected ? null : w.choose.offline) : found.model;
   return (
     <View
       testID={`connection-item-${found.kind}`}
       style={{ gap: 10, borderTopWidth: 1, borderTopColor: theme.colors.line, paddingTop: 6 }}
     >
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <TickRow
-          bold
-          label={name}
-          hint={found.kind === 'camera' ? (found.connected ? null : w.choose.offline) : found.model}
-          checked={!!choice}
-          onChange={(on) => {
-            tick(on);
-            if (!on) setOpen(false);
-          }}
-        />
-        {choice ? (
-          <PlainButton
-            grow={false}
-            label={w.page.settings}
-            after={foldIcon(open)}
-            expanded={open}
-            accessibilityLabel={fillWords(w.choose.options, { name })}
-            onPress={() => setOpen(!open)}
+      <EndRow
+        inset={IN_CARD}
+        gap={8}
+        indent={34}
+        words={[
+          { text: name, size: 14.5 },
+          { text: hint, size: 13 },
+        ]}
+        // The tick and its gap are in the same line, and the button has a chevron.
+        endWidth={choice ? room.button(w.page.settings, 13.5, 47) + 34 : 0}
+        end={
+          choice ? (
+            <PlainButton
+              grow={false}
+              label={w.page.settings}
+              after={foldIcon(open)}
+              expanded={open}
+              accessibilityLabel={fillWords(w.choose.options, { name })}
+              onPress={() => setOpen(!open)}
+            />
+          ) : null
+        }
+      >
+        <View style={{ flexDirection: 'row' }}>
+          <TickRow
+            bold
+            label={name}
+            hint={hint}
+            checked={!!choice}
+            onChange={(on) => {
+              tick(on);
+              if (!on) setOpen(false);
+            }}
           />
-        ) : null}
-      </View>
+        </View>
+      </EndRow>
       {choice && open ? (
         <View style={{ gap: 14, paddingBottom: 10 }}>
           <FormField
@@ -734,58 +804,58 @@ export function PreviewLines({
   );
 }
 
-function Done({ here, family, g, w, o, next, close }: Step) {
+function Done({ here, family, start, g, w, o, next, close }: Step) {
   const { change } = g;
-  const { cameras, reading } = useConnectionCameras(
+  const page = useStagePage();
+  const connection = change.saved?.connection ?? null;
+  const { cameras: seen } = useConnectionCameras(
     here,
-    isCameraFamily(family) && !change.undone ? (change.saved?.connection?.connection ?? null) : null,
+    isCameraFamily(family) && !change.undone ? (connection?.connection ?? null) : null,
   );
-  const [picked, setPicked] = useState<string | null>(null);
-  const camera = picked ?? cameras[0]?.key ?? null;
+  const name = connection?.name ?? w.family[family];
+  const doors = useConnectorDoors(here, name, {
+    // With more than one, the page for pictures asks which.
+    camera: seen.length === 1 ? (seen[0]?.key ?? null) : null,
+    devices: family === 'mqtt' || family === 'esphome' ? () => next.devices(family) : null,
+  });
+  const navigation = useAppNavigation();
+  const { done } = connectorPageWords(o.locale);
   const problem = change.problem ? connectionChangeProblemText(change.problem, w) : null;
-  const goes = change.undone
-    ? []
-    : isCameraFamily(family)
-      ? [
-          { label: w.next.access, run: () => next.access(camera), wait: reading },
-          { label: w.next.routine, run: next.routine, wait: false },
-        ]
-      : isPlayerFamily(family)
-        ? [{ label: w.next.player, run: next.player, wait: false }]
-        : [
-            {
-              label: w.next.devices,
-              run: () => next.devices(family === 'mqtt' ? 'mqtt' : 'esphome'),
-              wait: false,
-            },
-          ];
+  const items = g.settings?.items.map((item) => item.name) ?? [];
+  const names = homeList(items, o.locale);
+  const cameras = isCameraFamily(family);
+  const title =
+    cameras && items.length && start.kind === 'add'
+      ? done.camerasTitle(items.length)
+      : fillWords(done.title, { name });
+  const came =
+    items.length && (cameras || isPlayerFamily(family))
+      ? fillWords(cameras ? done.cameras : done.players, { names })
+      : null;
   return (
-    <>
-      {isCameraFamily(family) && !change.undone ? <Plain>{w.choose.nobody}</Plain> : null}
-      {cameras.length > 1 && camera ? (
-        <Pick
-          label={w.next.camera}
-          value={camera}
-          options={cameras.map((x) => ({ value: x.key, label: x.name }))}
-          onChange={setPicked}
-        />
-      ) : null}
+    <ConnectorDone
+      testID="connection-done"
+      page={page}
+      title={change.undone ? w.undone : title}
+      came={change.undone ? null : came}
+      line={cameras && !change.undone ? w.choose.nobody : null}
+      doors={start.kind === 'add' && !change.undone ? doors : null}
+      close={close}
+    >
       <ChangeOutcome
         change={{ ...change, confirm: g.guide.confirm, undo: g.guide.undo }}
         problem={problem}
         saved={w.changed}
         o={o}
       />
-      {goes.map((x, i) => (
+      {isPlayerFamily(family) && !change.undone ? (
         <Button
-          key={x.label}
-          label={x.label}
-          variant={i === 0 ? 'primary' : 'secondary'}
-          disabled={x.wait}
-          onPress={x.run}
+          label={w.next.player}
+          onPress={() =>
+            navigation.navigate({ name: 'HomeBox', params: { box: here.box }, merge: true } as never)
+          }
         />
-      ))}
-      <Button variant="secondary" label={w.next.done} onPress={close} />
-    </>
+      ) : null}
+    </ConnectorDone>
   );
 }

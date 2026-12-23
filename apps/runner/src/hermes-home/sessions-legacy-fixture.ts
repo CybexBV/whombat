@@ -220,6 +220,8 @@ export function hermesStore(
   const shape = options.shape ?? 'current';
   const path = join(profile, 'state.db');
   const db = new DatabaseSync(path);
+  // Test data, made anew each time: waiting for the disk after each table took seconds on a busy build server.
+  db.exec('PRAGMA synchronous = OFF');
   db.exec(shape === 'current' ? CURRENT : OLD);
   db.prepare('INSERT INTO schema_version (version) VALUES (?)').run(
     options.version ?? (shape === 'current' ? 35 : 20),

@@ -154,6 +154,16 @@ export interface OutboundPolicy {
    */
   dialAddress?: (address: string) => string;
   /**
+   * Require the socket to connect to this exact resolved address (after DNS resolution and every destination check
+   * confirm the host resolves to it; for an IP literal URL, the literal itself must equal it). Refuses with
+   * `destination` otherwise.
+   */
+  requireAddress?: string;
+  /**
+   * Tests only (refused outside `NODE_ENV=test`): extra trusted CA certificate(s) for verifying TLS without a pin.
+   */
+  ca?: string | Buffer;
+  /**
    * Home-network addresses only: accept exactly the leaf certificate with this SHA-256 fingerprint (hex, colons and
    * case ignored) instead of verifying its chain and host name. A different certificate fails `certificate`.
    */
@@ -206,6 +216,10 @@ export interface OutboundResponse {
   body: Buffer;
   /** `truncateAt` cut the answer short. */
   truncated?: boolean;
+  /** With a pin or `requireAddress`: the checked IP address this request connected to (before any test dial map). */
+  peerAddress?: string;
+  /** With those, over https: the SHA-256 (upper case, colons) of the certificate on the very socket this answer came over. */
+  peerCertSha256?: string;
 }
 
 const DEFAULT_MAX_BYTES = 1024 * 1024;
@@ -230,6 +244,17 @@ export function checkOutboundUrl(raw: string, policy: OutboundPolicy = {}): URL 
   const host = url.hostname.replace(/^\[|\]$/g, '');
   if (policy.pinnedCertSha256 !== undefined && !normalisedPin(policy.pinnedCertSha256))
     throw new OutboundError('bad_url', 'A pinned certificate is a SHA-256 fingerprint (32 bytes in hex).');
+  if (policy.ca !== undefined && process.env.NODE_ENV !== 'test')
+    throw new OutboundError('bad_url', 'Custom certificate authorities are only allowed in tests.');
+  if (policy.requireAddress !== undefined) {
+    if (isIP(policy.requireAddress) === 0)
+      throw new OutboundError('bad_url', 'The required address must be an IP address.');
+    if (isIP(host) && host !== policy.requireAddress)
+      throw new OutboundError(
+        'destination',
+        `${host} does not match the required address ${policy.requireAddress}.`,
+      );
+  }
   if (homeNetworkOnly(policy)) {
     if (url.protocol !== 'https:')
       throw new OutboundError('scheme', 'A pinned certificate needs an https address.');
@@ -258,6 +283,7 @@ export function checkOutboundUrl(raw: string, policy: OutboundPolicy = {}): URL 
 export function safeLookup(
   policy: OutboundPolicy,
   onResolved?: (addresses: readonly string[]) => void,
+  onChosen?: (address: string) => void,
 ): LookupFunction {
   const resolve =
     policy.resolve ?? ((hostname: string) => dnsLookup(hostname, { all: true, verbatim: true }));
@@ -289,12 +315,22 @@ export function safeLookup(
         }
         onResolved?.(addresses.map((a) => a.address));
         const wanted = options.family === 4 || options.family === 6 ? options.family : 0;
+        let filtered = wanted ? addresses.filter((a) => a.family === wanted) : addresses;
+        if (policy.requireAddress !== undefined) {
+          filtered = filtered.filter((a) => a.address === policy.requireAddress);
+          if (filtered.length === 0)
+            throw new OutboundError(
+              'destination',
+              `${hostname} does not resolve to ${policy.requireAddress}.`,
+            );
+        }
         const dial = policy.dialAddress;
-        const usable = (wanted ? addresses.filter((a) => a.family === wanted) : addresses).map((a) =>
+        const usable = filtered.map((a) =>
           dial ? { address: dial(a.address), family: isIP(dial(a.address)) || a.family } : a,
         );
         if (usable.length === 0)
           throw new OutboundError('network', `${hostname} has no IPv${wanted} address.`);
+        onChosen?.(filtered[0]?.address ?? '');
         if (options.all) callback(null, usable);
         else callback(null, usable[0]?.address ?? '', usable[0]?.family ?? 4);
       })
@@ -310,11 +346,27 @@ export function normalisedPin(pin: string): string | null {
   return /^[0-9A-F]{64}$/.test(hex) ? hex : null;
 }
 
+/** Formats a 64-hex SHA-256 fingerprint as upper-case colon pairs (`AB:CD:…`). */
+function colonFingerprint(hex: string): string {
+  return hex.match(/../g)?.join(':') ?? hex;
+}
+
 /**
- * An agent whose TLS sockets are handed to the request only after the server's leaf certificate matched `pin`: the
- * handshake skips chain and host-name verification (a self-signed certificate) and the fingerprint decides alone.
+ * A fresh single-request HTTPS agent that never pools sockets or resumes TLS sessions.
+ * - With `pin`: accepts only a server whose leaf SHA-256 matches `pin` (skipping chain and host checks for self-signed
+ *   home-network services) before handing the socket back, so credentials never leave on a mismatched certificate.
+ * - Without `pin`: verifies the certificate chain and hostname/SNI normally (`rejectUnauthorized: true`).
+ * Always reports the connected TLS socket and its verified leaf SHA-256 fingerprint to `onHandshake`.
+ *
+ * The request gets its socket only after the handshake, so its own timeout can't end one that never finishes:
+ * `timeoutMs` does.
  */
-function pinnedAgent(pin: string): https.Agent {
+function freshHttpsAgent(
+  pin: string | null,
+  timeoutMs: number,
+  ca?: string | Buffer,
+  onHandshake?: (socket: tls.TLSSocket, certSha256: string) => void,
+): https.Agent {
   const agent = new https.Agent({ keepAlive: false, maxCachedSessions: 0 });
   type Done = (err: Error | null, socket?: Socket) => void;
   (
@@ -326,20 +378,46 @@ function pinnedAgent(pin: string): https.Agent {
       called = true;
       callback(err, socket);
     };
-    const socket = tls.connect({
-      ...options,
-      rejectUnauthorized: false,
-      checkServerIdentity: () => undefined,
-      session: undefined,
-    });
+    const tlsOptions: tls.ConnectionOptions = pin
+      ? {
+          ...options,
+          rejectUnauthorized: false,
+          checkServerIdentity: () => undefined,
+          session: undefined,
+        }
+      : {
+          ...options,
+          rejectUnauthorized: true,
+          ...(ca !== undefined ? { ca } : {}),
+          session: undefined,
+        };
+    const socket = tls.connect(tlsOptions);
+    const tooSlow = () => {
+      socket.destroy();
+      done(new OutboundError('timeout', `No secure connection within ${timeoutMs} ms.`));
+    };
+    socket.setTimeout(timeoutMs, tooSlow);
     socket.once('secureConnect', () => {
+      // Only the handshake was ours to end. From here on the request's own limit counts, in its own words.
+      socket.setTimeout(0, tooSlow);
+      if (socket.isSessionReused()) {
+        socket.destroy();
+        done(new OutboundError('certificate', 'Refused a resumed TLS session.'));
+        return;
+      }
       const cert = socket.getPeerCertificate();
-      const seen = cert?.fingerprint256 ? normalisedPin(cert.fingerprint256) : null;
-      if (seen !== pin) {
+      const hex = cert?.fingerprint256 ? normalisedPin(cert.fingerprint256) : null;
+      if (!hex) {
+        socket.destroy();
+        done(new OutboundError('certificate', 'The server presented no certificate.'));
+        return;
+      }
+      if (pin && hex !== pin) {
         socket.destroy();
         done(new OutboundError('certificate', 'The server’s certificate isn’t the pinned one.'));
         return;
       }
+      onHandshake?.(socket, colonFingerprint(hex));
       socket.removeListener('error', onError);
       done(null, socket);
     });
@@ -362,7 +440,8 @@ export function outboundConnectOptions(
 ): { url: URL; lookup: LookupFunction; agent?: https.Agent } {
   const url = checkOutboundUrl(raw, policy);
   const pin = policy.pinnedCertSha256 !== undefined ? normalisedPin(policy.pinnedCertSha256) : null;
-  return { url, lookup: safeLookup(policy), ...(pin ? { agent: pinnedAgent(pin) } : {}) };
+  const timeoutMs = policy.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  return { url, lookup: safeLookup(policy), ...(pin ? { agent: freshHttpsAgent(pin, timeoutMs) } : {}) };
 }
 
 /** Sends one request under the policy. Resolves with any status (3xx included); throws `OutboundError`. */
@@ -387,8 +466,22 @@ export function outboundRequest(
         new OutboundError('too_large', `The request body is larger than ${policy.maxRequestBytes} bytes.`),
       );
   }
-  const transport = url.protocol === 'https:' ? https : http;
+  const host = url.hostname.replace(/^\[|\]$/g, '');
+  const isHttps = url.protocol === 'https:';
+  const transport = isHttps ? https : http;
   const pin = policy.pinnedCertSha256 !== undefined ? normalisedPin(policy.pinnedCertSha256) : null;
+  let chosenAddress: string | undefined = isIP(host) ? host : undefined;
+  let handshakeSocket: tls.TLSSocket | null = null;
+  let handshakeCertSha256: string | null = null;
+  // Only who has to know which machine answered pays for it. Every other request connects as Node does it.
+  const known = pin !== null || policy.requireAddress !== undefined;
+  const proven = isHttps && known;
+  const agent = proven
+    ? freshHttpsAgent(pin, timeoutMs, policy.ca, (socket, certSha256) => {
+        handshakeSocket = socket;
+        handshakeCertSha256 = certSha256;
+      })
+    : false;
   return new Promise<OutboundResponse>((resolve, reject) => {
     let settled = false;
     let deadline: NodeJS.Timeout | null = null;
@@ -407,10 +500,17 @@ export function outboundRequest(
       {
         method: init.method,
         headers: init.headers,
-        lookup: safeLookup(policy),
-        agent: pin ? pinnedAgent(pin) : false,
+        lookup: safeLookup(policy, undefined, (addr) => {
+          chosenAddress = addr;
+        }),
+        agent,
       },
       (res) => {
+        if (proven && (res.socket !== handshakeSocket || !handshakeCertSha256)) {
+          req.destroy();
+          fail(new OutboundError('certificate', 'The TLS socket did not match the verified handshake.'));
+          return;
+        }
         const chunks: Buffer[] = [];
         let size = 0;
         const finish = (truncated: boolean) => {
@@ -422,6 +522,8 @@ export function outboundRequest(
             headers: res.headers,
             body: Buffer.concat(chunks),
             ...(truncated ? { truncated } : {}),
+            ...(known && chosenAddress ? { peerAddress: chosenAddress } : {}),
+            ...(handshakeCertSha256 ? { peerCertSha256: handshakeCertSha256 } : {}),
           });
         };
         res.on('data', (chunk: Buffer) => {

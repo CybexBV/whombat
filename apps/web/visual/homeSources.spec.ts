@@ -8,12 +8,13 @@ import type { Page } from '@playwright/test';
 import { homePriceValue, homeRuleEditorWords } from '@whombat/client/home-box';
 import {
   connectionsWords,
-  connectorDirectoryWords,
+  connectorPageWords,
   eventsSetupWords,
   homeBoxPath,
   weatherWords,
 } from '@whombat/client/home-box-app';
 import { FAKE_CALENDARS, FAKE_HOME_BOX } from '@whombat/client/home-box-app/fake';
+import { connector, fillAddress } from './support/connect';
 import { expect, OUT, openApp, settle, THEMES, type Theme, test } from './support/harness';
 
 const HOME = homeBoxPath(FAKE_HOME_BOX.key);
@@ -33,7 +34,7 @@ for (const lang of ['en', 'nl'] as const)
   for (const theme of THEMES)
     for (const width of [1440, 390]) {
       const w = connectionsWords(lang);
-      const d = connectorDirectoryWords(lang);
+      const p = connectorPageWords(lang);
       const e = eventsSetupWords(lang);
       const weather = weatherWords(lang);
       const name = `${lang}-${theme}-${width}`;
@@ -56,31 +57,33 @@ for (const lang of ['en', 'nl'] as const)
       };
       const press = (page: Page, label: string) =>
         page.getByRole('button', { name: label, exact: true }).last().click();
-      const family = async (page: Page, title: string) => {
-        await press(page, d.inventory.addConnector);
-        await page.getByRole('searchbox').fill(title);
-        await page.locator('[data-home-connector-list="browse"] button', { hasText: title }).first().click();
-        await press(page, w.add);
-      };
       const GUIDE = '[data-home-connection-guide]';
+      /** The page of a connector, and the way from its first field into the setup. */
+      const start = async (page: Page, id: string, address: string) => {
+        // A cold development server compiles the page on its first visit.
+        await page.locator('[data-connect-card]').waitFor({ timeout: 40_000 });
+        await fillAddress(page, address);
+        await page.locator(GUIDE).waitFor();
+        expect(new URL(page.url()).searchParams.get('connector')).toBe(id);
+        expect(page.url(), 'an address stays out of the page’s own').not.toContain(address);
+      };
+      const DONE = '[data-connect-card="done"]';
 
       test.describe(`Home sources (${name})`, () => {
         test('cameras, step by step', async ({ page }) => {
-          await open(page, '/connectors', null, theme, lang, width);
-          await family(page, 'UniFi Protect');
-          await page.locator('[data-home-connection-found]').waitFor();
-          await shot(page, '1-where', GUIDE);
-          await page.getByLabel(w.where.address).fill('192.168.4.2');
-          await press(page, w.where.look);
+          await open(page, connector('c-unifi-protect'), null, theme, lang, width);
+          await start(page, 'c-unifi-protect', '192.168.4.2');
           await press(page, w.identity.show);
           await shot(page, '2-identity', GUIDE);
           await press(page, w.identity.yes);
-          await page.getByLabel(w.login.apiKey, { exact: true }).fill('not the right key');
-          await press(page, w.login.send);
-          await page.getByLabel(w.login.apiKey, { exact: true }).fill('made-up-key-for-examples');
+          const key = page.locator(`${GUIDE} input[type="password"]`);
+          await key.fill('not the right key');
+          await press(page, p.found.go);
+          await expect(page.locator('[data-connect-note="guide-problem"]')).toBeVisible();
+          await key.fill('made-up-key-for-examples');
           await shot(page, '3-sign-in', GUIDE);
           expect(await page.locator('body').innerText()).not.toContain('made-up-key');
-          await press(page, w.login.send);
+          await press(page, p.found.go);
           await page.locator('[data-home-connection-item] input').first().check();
           await page.locator('[data-home-connection-item] button[aria-expanded]').first().click();
           await shot(page, '4-choose', GUIDE);
@@ -91,23 +94,22 @@ for (const lang of ['en', 'nl'] as const)
             .waitFor();
           await shot(page, '5-check', GUIDE);
           await press(page, w.save);
-          await page.locator(`${GUIDE}[data-step="done"]`).waitFor();
-          await shot(page, '6-done', GUIDE);
-          await press(page, w.next.access);
+          await shot(page, '6-done', DONE);
+          await page.locator('[data-connect-door="pictures"]').click();
           await page.locator('[data-household-sheet="camera-grant"] input:checked').waitFor();
           await shot(page, '6b-access', '[data-household-sheet="camera-grant"]');
         });
 
         test('a broker without encryption, and a receiver', async ({ page }) => {
-          await open(page, '/connectors', null, theme, lang, width);
-          await family(page, 'MQTT');
-          await page.getByLabel(w.where.address).fill('192.168.4.5');
+          await open(page, connector('mqtt'), null, theme, lang, width);
+          await page.locator('[data-connect-another]').click();
+          await start(page, 'mqtt', '192.168.4.5');
           await page.locator('[data-home-tick="tls"] input').uncheck();
           await shot(page, '7-broker-where', GUIDE);
-          await press(page, w.where.look);
+          await fillAddress(page, '192.168.4.5');
           await page.getByLabel(w.login.username).fill('home');
-          await page.getByLabel(w.login.password, { exact: true }).fill('made-up-password');
-          await press(page, w.login.send);
+          await page.locator(`${GUIDE} input[type="password"]`).fill('made-up-password');
+          await press(page, p.found.go);
           await press(page, w.check.review);
           await page.locator('[data-home-tick="understood"] input').check();
           await page
@@ -118,36 +120,25 @@ for (const lang of ['en', 'nl'] as const)
         });
 
         test('a receiver’s options', async ({ page }) => {
-          await open(page, '/connectors', null, theme, lang, width);
-          await family(page, 'AV receiver');
-          await page.getByLabel(w.where.address).fill('192.168.4.31');
-          await press(page, w.where.look);
+          await open(page, connector('c-av-receiver'), null, theme, lang, width);
+          await start(page, 'c-av-receiver', '192.168.4.31');
           await page.locator('[data-home-connection-item] input').first().check();
           await page.locator('[data-home-connection-item] button[aria-expanded]').first().click();
           await shot(page, '9-players', GUIDE);
         });
 
         test('saved connections', async ({ page }) => {
-          await open(page, '/connectors', 'seeded', theme, lang, width);
-          await press(page, d.inventory.addConnector);
-          await page.getByRole('button', { name: d.category.media, exact: true }).click();
-          await shot(page, '10-directory', '[data-home-connectors]');
-          await page
-            .locator('[data-home-connector-row="connection"]', { hasText: 'Holiday' })
-            .getByRole('button')
-            .last()
-            .click();
+          await open(page, connector('c-unifi-protect'), 'seeded', theme, lang, width);
+          const holiday = page.locator('[data-connect-row="connected"]', { hasText: 'Holiday' });
+          await holiday.waitFor({ timeout: 40_000 });
+          await shot(page, '10-connector', '[data-connector]');
+          await holiday.getByRole('button').first().click();
           await shot(page, '11-changed', '[data-home-connection]');
           await press(page, w.page.check);
           await page.locator('[data-home-identity="old"]').waitFor();
           await shot(page, '11b-changed-look', GUIDE);
           await press(page, w.identity.no);
-          await page.locator('[data-home-connector-back]').click();
-          await page
-            .locator('[data-home-connector-row="connection"]', { hasText: 'Holiday' })
-            .getByRole('button')
-            .last()
-            .click();
+          await page.locator('[data-home-connection]').waitFor();
           await press(page, w.page.remove);
           await page.locator('[data-home-connection-preview]').waitFor();
           await shot(page, '12-remove', '[data-home-connection]');

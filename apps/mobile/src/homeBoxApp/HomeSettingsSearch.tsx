@@ -5,6 +5,10 @@ import { useTheme } from '../theme/theme';
 import { textMetrics } from '../theme/type';
 import { Search, X } from '../ui/icons';
 import { Touchable } from '../ui/Touchable';
+import { textWidth, useTextRoom } from '../ui/textRoom';
+
+/** The page's sides, the field's own, and the glass with its gap. */
+const BESIDE = 32 + 2 + 18 + 29;
 
 /** In-memory filters shared by Home Settings and Connectors. */
 export function HomeSettingsSearch({
@@ -18,6 +22,9 @@ export function HomeSettingsSearch({
 }) {
   const { t } = useMobileT();
   const theme = useTheme();
+  const room = useTextRoom();
+  // A field doesn't wrap its placeholder. Its full name stays what a screen reader says.
+  const fits = textWidth(label, 16) * room.scale <= room.width - BESIDE;
   const field = textMetrics({ size: 16, family: 'sans', lineHeight: 1.3 });
   return (
     <View
@@ -38,7 +45,7 @@ export function HomeSettingsSearch({
         value={query}
         onChangeText={setQuery}
         accessibilityLabel={label}
-        placeholder={label}
+        placeholder={fits ? label : t('homeConnect.search')}
         placeholderTextColor={theme.colors.placeholder}
         autoCapitalize="none"
         autoCorrect={false}

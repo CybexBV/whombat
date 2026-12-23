@@ -619,6 +619,8 @@ export function toolEntry(name: McpToolName, hidden: readonly string[] = [], noC
  * or, when the app listed several controls, a routine of steps; never both.
  */
 export function homeProposalTool(topic: 'rule' | 'control' | HomeConnectorRequest): Tool {
+  if (typeof topic === 'object' && topic.intent === 'help')
+    throw new Error('Connector help questions do not offer a card.');
   const shape = MCP_TOOLS.post_card.input.shape;
   const base = {
     conversationId: shape.conversationId,
@@ -654,23 +656,29 @@ export function homeProposalTool(topic: 'rule' | 'control' | HomeConnectorReques
       topic === 'rule'
         ? 'Suggest one automation for review in this private Chat: homeProposal for the one selected control, or homeRoutine when the question lists several controls (c1, c2, …). This cannot operate Home.'
         : typeof topic === 'object'
-          ? 'Offer only the requested connector step in Home. For place, suggest names and rooms by their positions in the preview. Nothing runs or changes here.'
+          ? 'Offer only the requested connector step in Home. Always write at least one plain sentence in text answering what the person asked (never a card alone). For place, suggest names and rooms by their positions in the preview. Nothing runs or changes here.'
           : 'Suggest one change for review in this private Chat. This cannot operate Home.',
     inputSchema: leanJsonSchema(z.toJSONSchema(unwrapZodSchema(input))) as Tool['inputSchema'],
   };
 }
+
+/** Only card-backed connector intents may be offered from ordinary private Chat; `help` is words only. */
+const HomeConnectorCardChatIntent = z.strictObject({
+  intent: z.enum(['compatibility', 'find', 'start', 'resume', 'place']),
+  query: HomeConnectorChatIntent.shape.query,
+});
 
 /** In the owner's ordinary Chat the assistant may open the picker, with no facts or target from Home. */
 export function withHomeConnectorIntent(tool: Tool): Tool {
   if (tool.name !== 'post_card') return tool;
   return {
     ...tool,
-    description: `${tool.description} Only when asked about Whombat Home connectors, offer Open in Home in this thread. Use the neutral Whombat Home pill with homeConnector and an optional public product search. Never access or operate Home.`,
+    description: `${tool.description} Only when asked about Whombat Home connectors, offer Open in Home in this thread. Always include at least one plain sentence in text answering the person (never a card alone). Use the neutral Whombat Home pill with homeConnector and an optional public product search. Never access or operate Home.`,
     inputSchema: {
       ...tool.inputSchema,
       properties: {
         ...tool.inputSchema.properties,
-        homeConnector: leanJsonSchema(z.toJSONSchema(unwrapZodSchema(HomeConnectorChatIntent))),
+        homeConnector: leanJsonSchema(z.toJSONSchema(unwrapZodSchema(HomeConnectorCardChatIntent))),
       },
     },
   };

@@ -496,17 +496,8 @@ test('Add a Matter device: the guide under the code, opening by itself for a Blu
     await page.locator('[data-home-matter-code]').press('Enter');
     await expect(guide).toHaveAttribute('data-home-everyday-matter', 'open', { timeout: 20_000 });
     await settle(page);
-    const where = `Matter dialog at ${label(view)}`;
-    expectClean(await inspect(page, '[data-home-everyday-matter]', view.width < 720), `${where}, the guide`);
-    // The dialog around it is the app's shared Modal and Button (its × and the small “Add device” button
-    // are under 44px on phones everywhere they appear): it must fit and read, and its targets are reported.
-    const dialog = await inspect(page, '[role="dialog"]', view.width < 720);
-    expectClean({ ...dialog, small: [] }, where);
-    if (dialog.small.length)
-      test.info().annotations.push({
-        type: 'shared dialog targets under 44px',
-        description: `${where}: ${dialog.small.join(', ')}`,
-      });
+    const where = `Adding a Matter device at ${label(view)}`;
+    expectClean(await inspect(page, '[data-home-connectors]', view.width < 720), where);
     await shot(page, `app-matter-owner-${label(view)}`);
   }
 });

@@ -867,7 +867,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     if (isCameraCall(call))
       return { ok: true, output: cameras.answer(call, input, who, person.person, who.route) };
     if (isDemoSetupCall(call))
-      return setup(call, input, person, who.route, workshop, minor, who.setupSession);
+      return setup(call, input, person, who.route, workshop, minor, who.setupSession, home.key);
     switch (call) {
       case 'assistant.host':
         return {

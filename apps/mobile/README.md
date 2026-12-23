@@ -142,6 +142,11 @@ For a first-use rehearsal, also set `EXPO_PUBLIC_WHOMBAT_HOME=new`. Choose **Set
 and open **Birch Row**. The demo phone claims this empty home with rooms and can find a lamp, a door sensor and a plug
 there. Restarting the app resets the rehearsal. **Linden Lane** stays in the same list and on Home's first screen.
 
+To see connecting devices, set `EXPO_PUBLIC_WHOMBAT_HOME` to `full` (many makers around Linden Lane, and connectors the
+box fetches itself), `older` (the same on a box from before 2.62) or `empty` (nothing connected yet). They are under
+**Settings → Connectors**. The addresses that answer are `FAKE_ADDRESSES` in `packages/client/src/homeBoxApp/fakeConnectorAddress.ts`
+for connectors the box fetches; any other home address, such as `192.168.4.2`, answers for those with a login.
+
 ## A Whombat (cloud sign-in, end-to-end sessions)
 
 The app (AP-27…AP-32): sign-in by magic link (the link opens the app), the appliance list, claim (scan or type the card), the recovery kit,

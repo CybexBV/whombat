@@ -18,6 +18,7 @@ import {
 import { connectorDirectoryWords } from './connectorDirectorySearch';
 import { type ConnectorDirectoryFamily, connectorDirectoryView } from './connectorDirectoryView';
 import type { ConnectorQuestionFacts, ConnectorQuestionStart } from './connectorQuestion';
+import { connectorStory } from './connectorStories';
 import type { HomeConnectorDraft } from './homeQuestion';
 import {
   checkHomeQuestion as check,
@@ -63,21 +64,25 @@ const requirements: Partial<Record<ConnectorFamily['requires'][number], Requirem
   setup_code: 'code',
 };
 
-// An installed connector's title can be a name someone gave it at home. Send only public labels.
-const publicNames = {
-  hue: 'Philips Hue',
-  knx: 'KNX',
-  shelly: 'Shelly',
-  homewizard: 'HomeWizard',
-  p1: 'P1',
-  matter: 'Matter',
-  zigbee: 'Zigbee',
-  victron: 'Victron GX',
-  charger: 'Victron EVCS',
-  menerga: 'Menerga',
-  mqtt: 'MQTT',
-  esphome: 'ESPHome',
-};
+/**
+ * What the assistant hears it called. Only public names: one built for this home has a name somebody gave it there, and
+ * keeps a general one. Always the same, whatever language the page is in.
+ */
+export function connectorPublicName(
+  family: Pick<ConnectorDirectoryFamily, 'id' | 'origin' | 'family'>,
+  locale?: string | null,
+): string {
+  const general = connectorDirectoryWords(locale).origin[family.origin];
+  if (family.origin === 'this_home') return general;
+  const title = connectorStory(family.id)?.name ?? family.family?.title ?? '';
+  // A label takes no “/” and no four digits, which could be a code. A title may have both: “KNX / IP”, “Altherma 2026”.
+  const plain = title
+    .replace(/[^\p{L}\p{M}\p{N} ’'(),–-]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const names = [plain, plain.replace(/\s*\S*\d{4}\S*/g, '').trim()];
+  return names.find((n) => HomeConnectorLabel.safeParse(n).success && safeConnectorQuestion(n)) ?? general;
+}
 
 /** These are entry points for the assistant consent form. The assistant choice can narrow them further. */
 export function connectorDirectoryIntents(family: ConnectorDirectoryFamily): ConnectorDirectoryIntent[] {
@@ -86,16 +91,10 @@ export function connectorDirectoryIntents(family: ConnectorDirectoryFamily): Con
   if (family.family.setup.some((call) => call !== 'push.setup' && call !== 'sources.set'))
     intents.push('find');
   if (family.evidence !== 'family' && family.evidence !== 'hardware') return intents;
-  const manual = family.actions.some(
-    (action) =>
-      action.kind === 'hue' ||
-      action.kind === 'knx' ||
-      action.kind === 'device' ||
-      action.kind === 'push' ||
-      action.kind === 'sources' ||
-      (action.kind === 'discovery' && action.maker),
-  );
-  if (manual || family.found.some((f) => f.action && f.action.kind !== 'teach')) intents.push('start');
+  // An address, a button, a code, a cable: whatever its start is, the assistant may point at it.
+  const { how, action, look } = family.start;
+  if ((action && how !== 'manage' && how !== 'link') || look || family.found.some((f) => f.action))
+    intents.push('start');
   if (family.pending.length) intents.push('resume');
   return intents;
 }
@@ -107,8 +106,7 @@ function scope(
   locale?: string | null,
 ): ConnectorQuestionFacts {
   const who = homeIdentity(session);
-  const w = connectorDirectoryWords(locale);
-  const label = family.maker === 'connector' ? w.origin[family.origin] : publicNames[family.maker];
+  const label = connectorPublicName(family, locale);
   const evidence =
     family.evidence === 'simulated'
       ? 'unverified'
@@ -120,10 +118,10 @@ function scope(
     const need = requirements[key];
     if (need) requires.add(need);
   }
-  const eligible = family.found.filter((f) => f.action && f.action.kind !== 'teach');
-  // Home doesn't expose which signed connector matches a ready discovery. No count is known.
+  const eligible = family.found.filter((f) => f.action);
+  // Nothing says which found devices one built for this home would match. No count is known.
   const equipment =
-    intent === 'compatibility' || family.maker === 'connector'
+    intent === 'compatibility' || family.origin === 'this_home'
       ? undefined
       : intent === 'resume'
         ? family.pending.map((p) => ({ id: p.setup, name: `${p.name} · ${p.address}` }))
@@ -266,7 +264,7 @@ export async function validateConnectorDirectoryDraft(
       return { ...destination, action: pending.action };
     }
     const candidate = family.found.find((f) => f.item.id === pick.id);
-    check(candidate?.action && candidate.action.kind !== 'teach');
+    check(candidate?.action);
     return { ...destination, discovery: pick.id, action: intent === 'start' ? candidate.action : null };
   } catch {
     return null;

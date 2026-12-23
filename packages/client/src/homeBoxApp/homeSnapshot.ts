@@ -18,6 +18,7 @@ import {
   homeEnergyStep,
   homeEnergyWords,
 } from './energy';
+import { helpQuestionMayGo } from './helpQuestion';
 import {
   homeDeviceDecisions,
   homeDeviceDiagnostics,
@@ -293,6 +294,8 @@ export interface HomeSnapshot {
   /** The targets are a routine's list, `c1` first: the question may name none of them in particular. */
   routine?: boolean;
   connector?: ConnectorSnapshot;
+  /** Reads it once more right before it goes, where that isn't the connector question's own read (help on a page). */
+  again?: (session: HomeAppSession) => Promise<HomeSnapshot>;
 }
 export async function homeSnapshot(
   session: HomeAppSession,
@@ -379,9 +382,12 @@ export function homeQuestionText(
   target?: HomeTarget,
   locale?: string | null,
 ) {
-  if (!safeHomeQuestion(question)) return null;
+  // Help on a connector's page is about keys, logins and ports, so what counts there is what a question holds.
+  const help = snapshot.connector?.request.intent === 'help';
+  if (help ? !helpQuestionMayGo(question) : !safeHomeQuestion(question)) return null;
   if (snapshot.connector) {
-    if (topic !== 'device' || target || snapshot.routine || !safeConnectorQuestion(question)) return null;
+    if (topic !== 'device' || target || snapshot.routine || !(help || safeConnectorQuestion(question)))
+      return null;
     return [question.trim(), extra ? snapshot.extra : snapshot.info].join('\n\n');
   }
   const w = homeQuestionWords(locale);

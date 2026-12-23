@@ -47,6 +47,7 @@ export const ERROR_EXAMPLES = {
   not_confirmed: ERRORS_1.not_confirmed,
   migration: { code: 'migration', problem: 'control_first' },
   remote_help: REMOTE_HELP_ERRORS.linkOff,
+  bring: { code: 'bring', problem: 'expired' },
   matter: DEVICE_SETUP_ERRORS.matter,
   connector: CONNECTOR_ERRORS.connector,
   conflict: DASHBOARD_ERRORS.conflict,

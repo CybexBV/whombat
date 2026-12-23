@@ -45,15 +45,30 @@ const BRAND_LABELS: Readonly<Record<string, string>> = {
   onvif: 'ONVIF',
   pjlink: 'PJLink',
   mqtt: 'MQTT',
+  frigate: 'Frigate',
+  unifi: 'UniFi',
+  ubiquiti: 'UniFi',
+  'victron-gx': 'Victron GX',
+  solaredge: 'SolarEdge',
+  nibe: 'NIBE',
+  orcon: 'Orcon',
+  'motion-blinds': 'Motion Blinds',
+  wled: 'WLED',
+  'androidtv-remote': 'Android TV',
+  'apple-tv': 'Apple TV',
+  cast: 'Google Cast',
+  homekit: 'HomeKit',
 };
 
-/** Human-readable vendor name for a brand slug (with legacy maker fallback). */
-export function homeBrandLabel(brand?: string | null, maker?: Maker | null): string {
+/** A maker's name for its slug (with legacy maker fallback). What is no name comes in the person's language. */
+export function homeBrandLabel(brand?: string | null, maker?: Maker | null, locale?: string | null): string {
   const slug = (brand ?? (maker ? defaultBrandForMaker(maker) : '')).trim().toLowerCase();
   if (!slug) return '';
   if (Object.hasOwn(BRAND_LABELS, slug)) return BRAND_LABELS[slug] as string;
+  const said: Readonly<Record<string, string>> = homeDiscoveryWords(locale).brand;
+  if (Object.hasOwn(said, slug)) return said[slug] as string;
   return slug
-    .split('-')
+    .split(/[-_]/)
     .filter(Boolean)
     .map((part) => (part[0] ? part[0].toUpperCase() + part.slice(1) : part))
     .join(' ');

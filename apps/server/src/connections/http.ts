@@ -45,6 +45,8 @@ export interface ConnectionFetchOptions {
   idempotent?: boolean;
   /** A self-signed home-network certificate's SHA-256 fingerprint (Proxmox, CX-60), from the connection's fields. */
   pinnedCertSha256?: string;
+  /** Require the socket to connect to this exact resolved IP address. */
+  requireAddress?: string;
 }
 
 const DEFAULT_DEADLINE_MS = 15_000;
@@ -62,6 +64,7 @@ export async function connectionFetch(
     async () => {
       const policy = await connectionPolicy(services, url, {
         ...(options.pinnedCertSha256 ? { pinnedCertSha256: options.pinnedCertSha256 } : {}),
+        ...(options.requireAddress ? { requireAddress: options.requireAddress } : {}),
       });
       const hasUa = Object.keys(init.headers ?? {}).some((k) => k.toLowerCase() === 'user-agent');
       return outboundRequest(

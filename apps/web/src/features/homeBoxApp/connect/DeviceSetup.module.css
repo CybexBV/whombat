@@ -1,0 +1,32 @@
+/* How far a Matter device is on its way in. */
+
+.progress {
+  display: grid;
+  gap: 10px;
+  list-style: none;
+}
+
+.progress li {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  color: var(--mut);
+}
+
+.progress li[data-state="done"] {
+  color: var(--ink2);
+}
+
+.progress li[data-state="done"] svg {
+  color: var(--ok-text);
+}
+
+.progress li[data-state="now"] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.progress li[data-state="failed"] {
+  color: var(--warn-text);
+  font-weight: 600;
+}

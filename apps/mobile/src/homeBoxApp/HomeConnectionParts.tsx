@@ -12,14 +12,15 @@ import {
 } from '@whombat/client/home-box-app';
 import type { LoginFieldsHook } from '@whombat/client/home-box-app/react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, AppState, findNodeHandle, View } from 'react-native';
+import { ActivityIndicator, AppState, View } from 'react-native';
 import { HomeCard, HomeCardHead } from '../screens/homeBox/parts';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { FormField } from '../ui/formField';
-import { Check } from '../ui/icons';
+import { Check, Eye, EyeOff } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Touchable } from '../ui/Touchable';
+import { QuietButton } from './connectorLook';
 import { Choices, FieldLabel, SelectField } from './parts';
 import { Note } from './setupNote';
 
@@ -80,6 +81,20 @@ export function Plain({ children, bold = false }: { children: string; bold?: boo
     <Text size={14.5} lh={1.5} weight={bold ? 600 : 400}>
       {children}
     </Text>
+  );
+}
+
+/** What Home is doing now. */
+export function Working({ children, hint }: { children: string; hint?: string | null }) {
+  const theme = useTheme();
+  return (
+    <View testID="step-busy" style={{ flexDirection: 'row', gap: 12 }}>
+      <ActivityIndicator color={theme.colors.brand} />
+      <View style={{ flex: 1, gap: 4 }} accessibilityLiveRegion="polite">
+        <Plain bold>{children}</Plain>
+        {hint ? <Quiet>{hint}</Quiet> : null}
+      </View>
+    </View>
   );
 }
 
@@ -300,8 +315,8 @@ export function SecretInput({
         // `secret` masks it; shown, it stays as private for the keyboard and autofill.
         {...(login.shown ? { ...localInput, textContentType: 'none' as const } : { secret: true })}
       />
-      <Button
-        variant="secondary"
+      <QuietButton
+        icon={login.shown ? EyeOff : Eye}
         label={login.shown ? w.login.hide : w.login.show}
         accessibilityLabel={`${login.shown ? w.login.hide : w.login.show} · ${label}`}
         onPress={() => login.show(!login.shown)}
@@ -418,8 +433,8 @@ export function Identities({
       ))}
       {sides.some((x) => x.identity.kind === 'certificate') ? (
         <>
-          <Button
-            variant="secondary"
+          <QuietButton
+            icon={shown ? EyeOff : Eye}
             label={shown ? w.identity.hide : w.identity.show}
             onPress={() => show(!shown)}
           />
@@ -428,19 +443,4 @@ export function Identities({
       ) : null}
     </>
   );
-}
-
-/** A screen reader starts a step at its title, never at a button that saves. */
-export function useStepFocus(step: string) {
-  const start = useRef<View>(null);
-  const before = useRef(step);
-  useEffect(() => {
-    if (before.current === step) return;
-    before.current = step;
-    void AccessibilityInfo.isScreenReaderEnabled().then((on) => {
-      const node = on && start.current ? findNodeHandle(start.current) : null;
-      if (node) AccessibilityInfo.setAccessibilityFocus(node);
-    });
-  }, [step]);
-  return start;
 }

@@ -11,6 +11,22 @@ export const MANAGED = splitPairs({
     'A device signed in to your Whombat with your passkey. If it wasn’t you, remove it in Settings.',
     'Een apparaat is met je passkey ingelogd op je Whombat. Was jij het niet? Verwijder het dan in Instellingen.',
   ],
+  'managed.security.passkeyRegistered.title': [
+    'A new passkey was added',
+    'Er is een nieuwe passkey toegevoegd',
+  ],
+  'managed.security.passkeyRegistered.body': [
+    'A passkey was added to your Whombat. If it wasn’t you, remove it in Settings.',
+    'Er is een passkey toegevoegd aan je Whombat. Was jij het niet? Verwijder hem dan in Instellingen.',
+  ],
+  'managed.security.connectionsShared.title': [
+    'Connections shared with Home',
+    'Koppelingen gedeeld met Home',
+  ],
+  'managed.security.connectionsShared.body': [
+    'Your Whombat gave Whombat Home the login of one or more connections. If it wasn’t you, look in the audit log.',
+    'Je Whombat gaf Whombat Home de inlog van een of meer koppelingen. Was jij het niet? Kijk dan in het logboek.',
+  ],
   'managed.security.screenEnrolled.title': [
     'A device signed in at the screen',
     'Een apparaat is ingelogd via het scherm',

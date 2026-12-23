@@ -9,6 +9,11 @@ import type { HomeBoxHere } from '../../homeBoxApp/here';
 import { renderOnPhone } from '../../test/render';
 import { AddDeviceFlow } from './HomeAddDevice';
 
+const nav = vi.hoisted(() => ({ dispatch: vi.fn(), navigate: vi.fn() }));
+vi.mock('../../navigation/appNavigation', () => ({ useAppNavigation: () => nav }));
+vi.mock('@react-navigation/native', () => ({
+  StackActions: { push: (name: string, params: unknown) => ({ name, params }) },
+}));
 vi.mock('../../ui/haptics', () => ({ haptic: vi.fn() }));
 
 const camera = vi.hoisted(() => ({ read: null as null | ((text: string) => string | null) }));
@@ -26,13 +31,15 @@ const here = {
   api: { call: () => new Promise(() => {}) },
   app: { call: () => new Promise(() => {}) },
   connection: { onLive: () => () => {} },
+  state: { phase: 'connecting' },
+  powers: { setUp: true, decide: true },
 } as unknown as HomeBoxHere;
 
 describe('adding a Matter device on the phone', () => {
   it('names the pairing code field by its label alone', async () => {
     const w = homeDeviceSetupWords('en').matter;
     const screen = await renderOnPhone(
-      <AddDeviceFlow here={here} o={o} flow={{ kind: 'matter' }} onBack={() => {}} />,
+      <AddDeviceFlow here={here} o={o} flow={{ kind: 'matter' }} close={() => {}} />,
     );
     const code = screen.all('TextInput').find((n) => n.props.accessibilityLabel === w.code);
     expect(code).toBeDefined();
@@ -57,7 +64,7 @@ describe('adding a Matter device on the phone', () => {
     const state = here.state;
     const home = { ...here, app: { call }, connection: { ...here.connection, state: () => state } };
     const screen = await renderOnPhone(
-      <AddDeviceFlow here={home} o={o} flow={{ kind: 'matter' }} onBack={() => {}} />,
+      <AddDeviceFlow here={home} o={o} flow={{ kind: 'matter' }} close={() => {}} />,
     );
     const field = () => screen.all('TextInput').find((n) => n.props.accessibilityLabel === w.code);
     const button = (label: string) => screen.buttons().find((b) => b.label === label);

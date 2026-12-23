@@ -68,12 +68,14 @@ export class SocketSignInRefused extends Error {
 
 /**
  * The service didn't answer as the dialect expects. `missing`: there is no such socket there (ESPHome's older dashboard
- * sends no server info), so the entry's “too old” sentence applies.
+ * sends no server info), so the entry's “too old” sentence applies. `silent`: it opened and said nothing in time, which
+ * a service that hangs does too.
  */
 export class SocketProtocolError extends Error {
   constructor(
     message: string,
     readonly missing = false,
+    readonly silent = false,
   ) {
     super(message);
     this.name = 'SocketProtocolError';

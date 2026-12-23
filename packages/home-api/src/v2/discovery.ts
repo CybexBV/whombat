@@ -9,6 +9,7 @@
 import { z } from 'zod';
 import {
   BrandSlug,
+  ConnectorId,
   DeviceId,
   DeviceKind,
   FloorId,
@@ -196,6 +197,18 @@ export const DISCOVERY_SUPPORT = ['built_in', 'ready', 'can_learn', 'not_yet', '
 export const DiscoverySupport = z.enum(DISCOVERY_SUPPORT);
 export type DiscoverySupport = z.infer<typeof DiscoverySupport>;
 
+/** From 2.62: a family of `connectors.directory` (`ConnectorFamilyId`), written out here as that file needs this one. */
+const FoundFamilyId = z.union([ConnectorId, z.enum(['mqtt', 'esphome'])]);
+/**
+ * From 2.62, how sure Home is that the family reads this device. `is`: it said so itself. `maybe`: it is the maker's, and
+ * may have what the family needs (a UniFi gateway that may run no Protect), so an app asks, and never says it is one.
+ */
+export const DISCOVERY_FITS = ['is', 'maybe'] as const;
+export const DiscoveryFit = z.enum(DISCOVERY_FITS);
+export type DiscoveryFit = z.infer<typeof DiscoveryFit>;
+/** From 2.62: an IPv4 network of this box, as `10.0.0.0/24`. */
+export const HomeNetworkRange = z.string().regex(/^(?:\d{1,3}\.){3}\d{1,3}\/(?:[89]|[12]\d|3[0-2])$/);
+
 /** A device, gateway, Home Assistant instance, or unsupported smart-home device spotted on the home network. */
 export const DiscoveredDevice = z.object({
   id: DiscoveryId,
@@ -220,6 +233,13 @@ export const DiscoveredDevice = z.object({
   existingDevice: DeviceId.nullable(),
   /** From 2.9: what Home can do with it. Absent below 2.9. */
   support: DiscoverySupport.optional(),
+  /**
+   * From 2.62: the connector that reads it, on this box or ready to download. An app goes by this, never by `brand`, and
+   * offers that connector whatever `support` says: Home never learns what it already reads. Absent: none does.
+   */
+  family: FoundFamilyId.optional(),
+  /** From 2.62, with `family`. */
+  fit: DiscoveryFit.optional(),
 });
 export type DiscoveredDevice = z.infer<typeof DiscoveredDevice>;
 
@@ -231,6 +251,8 @@ export const DiscoveryList = z.object({
   items: z.array(DiscoveredDevice).max(DISCOVERY_MAX),
   /** From 2.9: more items follow; ask `discovery` again with `after` set to this. Null on the last page. */
   next: DiscoveryId.nullable().optional(),
+  /** From 2.62: the networks Home hears. A device on another one is never found, only reached by its address. */
+  networks: z.array(HomeNetworkRange).max(4).optional(),
 });
 export type DiscoveryList = z.infer<typeof DiscoveryList>;
 
@@ -247,6 +269,11 @@ export type DiscoveryInput = z.infer<typeof DiscoveryInput>;
 
 export const DiscoveryScanInput = z.object({
   timeoutMs: z.number().int().min(500).max(10_000).default(4000),
+  /**
+   * From 2.62: look for what this family reads. Home then also asks that maker's own question, once, and asks the devices it
+   * already knows of that maker what they are. It sends no login and tries no other address.
+   */
+  family: FoundFamilyId.optional(),
 });
 export type DiscoveryScanInput = z.infer<typeof DiscoveryScanInput>;
 
@@ -287,6 +314,8 @@ export const ManualProbeProblem = z.enum([
   'wrong_device',
   /* From 2.8: HomeWizard device reached, but its local API is turned off in the HomeWizard app. */
   'local_api_disabled',
+  /* From 2.62, only with `onlyNew`: Home has one of these already, which is `device`, and left it as it is. */
+  'already_added',
 ]);
 export type ManualProbeProblem = z.infer<typeof ManualProbeProblem>;
 
@@ -303,6 +332,11 @@ export const DiscoveryAddManualInput = z.strictObject({
   password: LocalDevicePassword.optional(),
   /** When true, only run a gentle read-only check on this single IP without saving the device yet. */
   testOnly: z.boolean().default(false),
+  /**
+   * From 2.62: never replace. Home keeps one Victron GX, one charger, one heat recovery unit; adding another takes the place of
+   * the first. With this it doesn't, however many ask at once.
+   */
+  onlyNew: z.literal(true).optional(),
 });
 export type DiscoveryAddManualInput = z.infer<typeof DiscoveryAddManualInput>;
 

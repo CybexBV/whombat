@@ -9,6 +9,7 @@ import { FINANCE_PAYMENTS_NL } from './messages/financePayments';
 import { FINANCE_TODO_NL } from './messages/financeTodo';
 import { HOME_APP_NL } from './messages/homeApp';
 import { HOME_BOX_APP_NL } from './messages/homeBoxApp';
+import { HOME_CONNECT_NL } from './messages/homeConnect';
 import { HOME_ENTRY_NL } from './messages/homeEntry';
 import { HOME_INBOX_NL } from './messages/homeInbox';
 import { HOME_LINK_NL } from './messages/homeLink';
@@ -31,6 +32,7 @@ export const NL = {
   ...FINANCE_PAYMENTS_NL,
   ...FINANCE_INVOICES_NL,
   ...HOME_BOX_APP_NL,
+  ...HOME_CONNECT_NL,
   ...PHONE_PLACES_NL,
   ...HOME_APP_NL,
   ...HOME_WIDGET_NL,

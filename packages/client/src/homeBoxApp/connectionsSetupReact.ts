@@ -157,17 +157,6 @@ export function useConnectionCameras(here: SourcesHere | null, connection: strin
   };
 }
 
-/** What Home already heard of this family. It starts no scan. */
-export function useConnectionsFound(here: SourcesHere | null, family: ConnectionFamily, enabled: boolean) {
-  const app = here?.app ?? null;
-  return useQuery({
-    queryKey: homeAppQueryKey('connections.setup', { action: 'find', family }),
-    enabled: enabled && !!app && family !== 'home_screen',
-    retry,
-    queryFn: async () => (await ask(app as HomeAppApi, { action: 'find', family }, 'found')).devices,
-  });
-}
-
 export function useBrokerTopics(here: SourcesHere | null, connection: string, enabled: boolean) {
   const app = here?.app ?? null;
   return useQuery({

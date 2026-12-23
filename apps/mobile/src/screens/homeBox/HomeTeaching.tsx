@@ -39,9 +39,10 @@ import { Button } from '../../ui/primitives';
 import { Sheet, SheetScrollView } from '../../ui/sheet';
 import { switchColors } from '../../ui/switchColors';
 import { Touchable } from '../../ui/Touchable';
-import { RoomChoice } from './HomeAddDevice';
+
 import { HomeBrandMark } from './HomeBrandMark';
 import { HomeCard, HomeCardHead, HomeIconTile, HomeRow, HomeSmallButton } from './parts';
+import { RoomChoice } from './RoomChoice';
 
 function LearningRow({ teaching }: { teaching: HomeTeaching }) {
   const theme = useTheme();

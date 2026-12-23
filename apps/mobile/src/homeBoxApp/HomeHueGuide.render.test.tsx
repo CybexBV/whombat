@@ -1,10 +1,9 @@
-/** A phone over the shared guide, with scripted Home replies and a stand-in browser. */
+/** A phone over the shared guide, with scripted Home replies. */
 import {
   type ConnectorDirectoryAction,
   type ConnectorDirectoryFamily,
   HUE_ASK_EVERY_MS,
-  homeHandoffWords,
-  homeQuestionWords,
+  homeAddressProblemText,
   hueGuideWords,
 } from '@whombat/client/home-box-app';
 import type { ReactNode } from 'react';
@@ -15,8 +14,12 @@ import { renderOnPhone } from '../test/render';
 import { ThemeProvider } from '../theme/theme';
 import { HomeHueGuide } from './HomeHueGuide';
 import { type HomeBoxHere, HomeBoxHereProvider } from './here';
-import { HomeWebHostProvider } from './questionHost';
 
+const nav = vi.hoisted(() => ({ dispatch: vi.fn(), navigate: vi.fn() }));
+vi.mock('../navigation/appNavigation', () => ({ useAppNavigation: () => nav }));
+vi.mock('@react-navigation/native', () => ({
+  StackActions: { push: (name: string, params: unknown) => ({ name, params }) },
+}));
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
 vi.mock('../ui/place', () => ({ PlaceState: () => null }));
 vi.mock('../ui/WhombatLogo', () => ({ WhombatLogo: () => null }));
@@ -65,6 +68,7 @@ const reconnect = { ...manual, target: { connection } };
 const resume = { kind: 'resume', label: 'Hue', setup } as const;
 const bridges = {
   id: family,
+  title: 'Philips Hue',
   found: [first, target].map(({ name, address, bridgeId }, i) => ({
     item: {
       id: i ? discover.target.discovery : 'hue:upstairs',
@@ -148,19 +152,11 @@ async function phone(
   };
   const here = { box, connection, name: 'Linden Lane', role: you.role, state } as unknown as HomeBoxHere;
   const close = vi.fn();
-  const browser = vi.fn(async (_url: string) => ({ type: 'cancel' }));
   const theme = memoryStore({ [STORAGE_KEYS.theme]: locale === 'nl' ? 'dark' : 'light' });
   const page = (home: HomeBoxHere) => (
     <ThemeProvider store={theme}>
       <HomeBoxHereProvider value={home}>
-        <HomeWebHostProvider
-          value={{
-            origin: 'https://app.example.com',
-            opener: { platform: 'ios', browser, system: vi.fn(), watch: vi.fn() },
-          }}
-        >
-          <HomeHueGuide here={home} action={action} family={bridges} close={close} />
-        </HomeWebHostProvider>
+        <HomeHueGuide here={home} action={action} family={bridges} close={close} />
       </HomeBoxHereProvider>
     </ThemeProvider>
   );
@@ -180,13 +176,13 @@ async function phone(
     });
   };
   const revoke = () => screen.rerender(page({ ...here, role: 'member' }));
-  return { w, screen, guide, call, close, browser, find, press, enter, revoke };
+  return { w, screen, guide, call, close, find, press, enter, revoke };
 }
 
 it('checks only the chosen bridge, then waits for approval and keeps Cancel during the check', async () => {
   const { screen, w, guide, call, press, close } = await phone(manual);
   expect(call.mock.calls.map(([name]) => name)).toEqual(['connectors']);
-  expect(screen.texts()).toEqual(expect.arrayContaining([w.another, first.address, target.address]));
+  expect(screen.texts()).toEqual(expect.arrayContaining([first.address, target.address]));
   const check = `${w.start} · ${target.name} · ${target.address}`;
   guide.mockResolvedValueOnce(confirm).mockResolvedValueOnce(button);
   await press(check);
@@ -249,7 +245,7 @@ it('checks a manual address locally and sends nothing again after a lost start',
   const { w, screen, guide, press, enter, close } = await phone(manual);
   await enter(w.address, 'invalid');
   await press(w.start);
-  expect(screen.texts()).toContain(w.notice.invalid_address);
+  expect(screen.texts()).toContain(homeAddressProblemText('name', 'en'));
   expect(guide).not.toHaveBeenCalled();
   await enter(w.address, target.address);
   guide.mockRejectedValueOnce(new Error('offline'));
@@ -260,52 +256,43 @@ it('checks a manual address locally and sends nothing again after a lost start',
   expect(guide.mock.calls).toEqual([[{ action: 'start', family, target: { address: target.address } }]]);
 });
 
-it.each(['en', 'nl'])(
-  'resumes saved devices, offers a private handoff and saves only reviewed edits (%s)',
-  async (locale) => {
-    const { w, screen, guide, browser, press, find, enter } = await phone(resume, { locale });
-    const ask = homeQuestionWords(locale).ask;
-    expect(guide).not.toHaveBeenCalled();
-    expect(screen.texts()).not.toContain(first.address);
-    guide.mockResolvedValueOnce(connected).mockResolvedValueOnce(done);
-    await press(`${w.resume} · ${target.name} · ${target.address}`);
-    expect(guide).toHaveBeenCalledWith({ action: 'resume', setup });
-    expect(screen.texts()).toContain(w.connected);
-    expect(screen.texts().indexOf(w.connected)).toBeLessThan(screen.texts().indexOf(w.review));
-    expect(screen.texts()).toContain(w.saved);
-    expect(screen.all('TextInput').map((field) => field.props.value)).toEqual(['Hall lamp', 'Desk lamp']);
-    expect(find(w.finish)?.disabled).toBe(true);
-    await press(ask);
-    expect(browser).not.toHaveBeenCalled();
-    await press(homeHandoffWords(locale).open);
-    expect(browser.mock.calls).toEqual([[`https://app.example.com/homebox/${box}/connectors`]]);
-    const room = 'Study · Upstairs';
-    expect(find(`Desk lamp · ${w.room} · ${room}`)).toBeDefined();
-    await press(`Hall lamp · ${w.room} · ${w.noRoom}`);
-    const choice = screen
-      .all('Pressable')
-      .find((p) => p.props.accessibilityRole === 'radio' && p.props.accessibilityLabel === room);
-    expect(choice).toBeDefined();
-    await act(async () => {
-      choice?.props.onPress();
-    });
-    expect(find(ask)).toBeUndefined();
-    expect(find(`Hall lamp · ${w.room} · ${room}`)).toBeDefined();
-    await enter(`Hall lamp · ${w.name}`, '');
-    expect(find(w.finish)?.disabled).toBe(true);
-    expect(screen.texts()).toContain(w.notice.invalid_placement);
-    await enter(`Hall lamp · ${w.name}`, 'Ceiling');
-    expect(guide).toHaveBeenCalledTimes(1);
-    await press(w.finish);
-    expect(guide).toHaveBeenLastCalledWith({
-      action: 'finish',
-      setup,
-      revision: 3,
-      changes: [{ device: 'hall', name: 'Ceiling', room: 'study' }],
-    });
-    expect(screen.texts()).toContain(w.done);
-  },
-);
+it.each(['en', 'nl'])('resumes saved devices and saves only reviewed edits (%s)', async (locale) => {
+  const { w, screen, guide, press, find, enter } = await phone(resume, { locale });
+  expect(guide).not.toHaveBeenCalled();
+  expect(screen.texts()).not.toContain(first.address);
+  guide.mockResolvedValueOnce(connected).mockResolvedValueOnce(done);
+  await press(`${w.resume} · ${target.name} · ${target.address}`);
+  expect(guide).toHaveBeenCalledWith({ action: 'resume', setup });
+  expect(screen.texts()).toContain(w.connected);
+  expect(screen.texts().indexOf(w.connected)).toBeLessThan(screen.texts().indexOf(w.review));
+  expect(screen.texts()).toContain(w.saved);
+  expect(screen.all('TextInput').map((field) => field.props.value)).toEqual(['Hall lamp', 'Desk lamp']);
+  expect(find(w.finish)?.disabled).toBe(true);
+  const room = 'Study · Upstairs';
+  expect(find(`Desk lamp · ${w.room} · ${room}`)).toBeDefined();
+  await press(`Hall lamp · ${w.room} · ${w.noRoom}`);
+  const choice = screen
+    .all('Pressable')
+    .find((p) => p.props.accessibilityRole === 'radio' && p.props.accessibilityLabel === room);
+  expect(choice).toBeDefined();
+  await act(async () => {
+    choice?.props.onPress();
+  });
+  expect(find(`Hall lamp · ${w.room} · ${room}`)).toBeDefined();
+  await enter(`Hall lamp · ${w.name}`, '');
+  expect(find(w.finish)?.disabled).toBe(true);
+  expect(screen.texts()).toContain(w.notice.invalid_placement);
+  await enter(`Hall lamp · ${w.name}`, 'Ceiling');
+  expect(guide).toHaveBeenCalledTimes(1);
+  await press(w.finish);
+  expect(guide).toHaveBeenLastCalledWith({
+    action: 'finish',
+    setup,
+    revision: 3,
+    changes: [{ device: 'hall', name: 'Ceiling', room: 'study' }],
+  });
+  expect(screen.texts()).toContain(locale === 'nl' ? 'Philips Hue is verbonden' : 'Philips Hue is connected');
+});
 
 it('offers Refresh in Dutch while the connected bridge has no lights to review', async () => {
   const { w, screen, guide, press, find } = await phone(resume, { locale: 'nl' });
@@ -342,7 +329,7 @@ it('reconnects the identified row, retries a failed review and skips unsaved edi
   await enter(`Desk lamp · ${w.name}`, 'New name');
   await press(w.skip);
   expect(guide).toHaveBeenLastCalledWith({ action: 'finish', setup, revision: 3 });
-  expect(screen.texts()).toContain(w.done);
+  expect(screen.texts()).toContain('Philips Hue is connected');
 });
 
 it('offers a fresh confirmation after timeout and clears the guide on loss of rights', async () => {

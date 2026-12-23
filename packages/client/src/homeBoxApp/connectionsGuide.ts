@@ -129,8 +129,10 @@ export function createConnectionGuide(
   });
   let turn = 0;
   let closed = false;
-  /** Choices of an earlier draft by the thing's name at its source, for when the box has to be asked again. */
+  /** How each thing was set, by its name at the source, for when the box has to be asked again. Also what is unticked now. */
   let kept = new Map(options.keepsake?.choices);
+  /** Which of those were ticked when the last answer went. */
+  let ticked: ReadonlySet<string> = new Set(options.keepsake?.choices.keys());
   let keptName = options.keepsake?.name ?? null;
   let state: ConnectionGuideState = {
     step: 'where',
@@ -203,10 +205,14 @@ export function createConnectionGuide(
   function keep() {
     if (!state.settings) return;
     keptName = state.settings.name;
+    // Without what was found it was kept before: only that says what each is called at the source.
+    if (!state.found.length) return;
     const names = new Map(
       state.found.flatMap((f) => (f.kind === 'devices' ? [] : [[f.item, f.name] as const])),
     );
-    for (const item of state.settings.items) kept.set(names.get(item.item) ?? item.name, item);
+    const now = state.settings.items.map((item) => [names.get(item.item) ?? item.name, item] as const);
+    for (const [name, item] of now) kept.set(name, item);
+    ticked = new Set(now.map(([name]) => name));
   }
   function startOver(problem: ConnectionGuideProblem | null) {
     keep();
@@ -275,11 +281,14 @@ export function createConnectionGuide(
 
   /** What a new or repeated sign-in starts from: the owner's own choices first, then the box's suggestion. */
   function choose(draft: ConnectionDraft, found: readonly FoundItem[]): ConnectionSettings {
+    // A second sign-in on one draft starts from what is ticked now.
+    keep();
     const suggested = draft.suggested ?? BLANK;
     const before = state.settings;
     const items = found.flatMap((f): ItemChoice[] => {
       if (f.kind === 'devices') return [];
-      const mine = before?.items.find((i) => i.item === f.item) ?? kept.get(f.name);
+      const mine =
+        before?.items.find((i) => i.item === f.item) ?? (ticked.has(f.name) ? kept.get(f.name) : undefined);
       return mine && mine.kind === f.kind ? [{ ...mine, item: f.item } as ItemChoice] : [];
     });
     const only = found[0];
@@ -411,7 +420,11 @@ export function createConnectionGuide(
     /** For the next guide of this family, when this one is cut off by its session. */
     keepsake(): ConnectionKeepsake {
       keep();
-      return { where: state.where, name: keptName, choices: new Map(kept) };
+      return {
+        where: state.where,
+        name: keptName,
+        choices: new Map([...kept].filter(([n]) => ticked.has(n))),
+      };
     },
     close() {
       if (closed) return;

@@ -46,8 +46,6 @@ export const HOME_BOX_APP_EN = {
   'homeSettings.roomsFind': 'repair replacement handover',
   'homeSettings.connectorsFind':
     'add device setup find discovery network learning devices teach Home sources bridges lights hue philips phillips knx zigbee matter shelly mqtt esphome homewizard p1 victron menerga',
-  'homeSettings.connectorTools': 'Setup tools',
-  'homeSettings.discoveryTools': 'Network discovery and ignored devices',
   'homeSettings.noDevices': 'Open Devices for the full list.',
   'homeSettings.sourceLead': 'Choose what Home reads and how often. These settings apply to the whole home.',
   'homeSettings.sourceChanged': 'These settings changed. Close this form and open it again.',
@@ -136,8 +134,6 @@ export const HOME_BOX_APP_NL: Record<keyof typeof HOME_BOX_APP_EN, MessageValue>
   'homeSettings.roomsFind': 'reparatie vervanging overdracht',
   'homeSettings.connectorsFind':
     'apparaat toevoegen apparaat instellen zoeken vinden netwerk ontdekken leren apparaten koppelingen bronnen bridges lampen hue philips phillips knx zigbee matter shelly mqtt esphome homewizard p1 victron menerga',
-  'homeSettings.connectorTools': 'Instellen',
-  'homeSettings.discoveryTools': 'Netwerk doorzoeken en genegeerde apparaten bekijken',
   'homeSettings.noDevices': 'Open Apparaten voor de volledige lijst.',
   'homeSettings.sourceLead':
     'Kies wat Home uitleest en hoe vaak. Deze instellingen gelden voor het hele huis.',

@@ -55,7 +55,7 @@ import ds from './HomeDiscovery.module.css';
 import hs from './HomeSection.module.css';
 import { TeachingEntry } from './HomeTeaching';
 
-const SHELLY_KINDS: readonly PlainDeviceKind[] = [
+export const SHELLY_KINDS: readonly PlainDeviceKind[] = [
   'power',
   'light',
   'sensor',
@@ -102,7 +102,8 @@ function sameDevice(a: DiscoveredDevice, b: DiscoveredDevice) {
   );
 }
 
-function useAddReview(here: HomeBoxHere) {
+/** Whether these are still what the person saw: true, why not in words, or null once they left the page. */
+export function useAddReview(here: HomeBoxHere) {
   const { t } = useWebI18n();
   const active = useRef(false);
   useEffect(() => {

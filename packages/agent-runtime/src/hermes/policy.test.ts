@@ -113,6 +113,58 @@ describe('Home questions on either engine', () => {
       expect(turnPrompt(ctx).includes('homeConnector')).toBe(evidence === 'verified');
     }
   });
+  it('blocks every tool including post_card and reply_in_thread on a connector help thread', () => {
+    const b = turn({ can: ['web.browse', 'browser.use'] });
+    const root = {
+      ...b.trigger,
+      card: {
+        kind: 'pill',
+        text: 'Whombat Home',
+        tone: 'neutral',
+        homeQuestion: 'device',
+        homeConnectorRequest: {
+          intent: 'help',
+          family: 'UniFi Protect',
+          evidence: 'family',
+          requires: [],
+          allowed: false,
+          help: {
+            step: 'sign_in',
+            guide: ['Open Integrations in Protect.'],
+            found: 'none',
+            problem: 'login_refused',
+          },
+        },
+      },
+    };
+    for (const trigger of ['dm', 'retry', 'expand'] as const) {
+      const ctx = DispatchContext.parse({
+        ...b,
+        conversation: { ...b.conversation, kind: 'dm' },
+        dispatch: { ...b.dispatch, trigger, threadRootId: root.id },
+        thread: { root, replies: [] },
+      });
+      const policy = hermesPolicy(ctx, { pod: { browser: true, vault: [] } });
+      expect(policy.default).toBe('block');
+      expect(policy.review).toBe(false);
+      for (const tool of [
+        'mcp__whombat__post_card',
+        'mcp__whombat__reply_in_thread',
+        'mcp__whombat__connection_call',
+        'mcp__vault_unifi__read',
+        'terminal',
+        'execute_code',
+        'memory',
+        'session_search',
+        'skills_list',
+        'web_search',
+        'browser_navigate',
+        'delegate_task',
+      ]) {
+        expect(decide(policy, tool).action).toBe('block');
+      }
+    }
+  });
   it('keeps built-in tools off even on a retry and allows only a requested suggestion', () => {
     const b = turn({ can: ['web.browse', 'browser.use'] });
     for (const homeQuestion of ['energy', 'device', 'control', 'rule']) {

@@ -28,7 +28,7 @@ import { phoneHomeAgentLinks } from './agentLinks';
 import { useHomeDevice } from './device';
 import { HomeWebHandoffSheet } from './HomeQuestionHandoff';
 import { type HomeBoxHere, useHomeBoxScope } from './here';
-import { useHomeWebHandoff } from './questionHost';
+import { type HomeWebHandoffState, useHomeWebHandoff } from './questionHost';
 
 export { HomeSuggestion };
 
@@ -52,13 +52,13 @@ function useWho(here: HomeBoxHere | null): HomeAgentLinkKey | null {
   return here && last.current?.home === here.box ? last.current : null;
 }
 
-/** Home → the website's page of the same home, where the person asks their own Whombat in private Chat. */
-export function HomeAsk({ start }: { start: HomeAskStart }) {
+/** The way to the website's page of the same home, or null while this person's choice of assistant offers none. */
+export function useHomeAsk(start: HomeAskStart | null): { label: string; web: HomeWebHandoffState } | null {
   const { rawLocale } = useI18n();
   const here = useHomeBoxScope();
   const device = useHomeDevice();
   const w = homeQuestionWords(rawLocale);
-  const label = start.kind === 'rule' ? w.newRule : w.ask;
+  const label = start?.kind === 'rule' ? w.newRule : w.ask;
   const who = useWho(here);
   // The choice alone: the phone holds no session with a Whombat, so none is read.
   const { link } = useHomeAgentLink({
@@ -69,19 +69,25 @@ export function HomeAsk({ start }: { start: HomeAskStart }) {
     subscribe: NO_SUBSCRIBE,
     locale: rawLocale,
   });
-  const offered = homeAskOffered(link, start);
   // Only the directory crosses to the browser. Choose equipment and preview what to share there.
   const web = useHomeWebHandoff({
     box: here?.box ?? '',
     home: here?.name ?? '',
-    page: start.kind === 'connector' ? { kind: 'connector' } : start,
+    page: !start || start.kind === 'connector' ? { kind: 'connector' } : start,
     ask: label,
   });
-  if (here?.state.phase !== 'open' || !homeMayAsk(here.role) || !web.handoff || !offered.length) return null;
+  if (!start || here?.state.phase !== 'open' || !homeMayAsk(here.role) || !web.handoff) return null;
+  return homeAskOffered(link, start).length ? { label, web } : null;
+}
+
+/** Home → the website's page of the same home, where the person asks their own Whombat in private Chat. */
+export function HomeAsk({ start }: { start: HomeAskStart }) {
+  const ask = useHomeAsk(start);
+  if (!ask) return null;
   return (
     <>
-      <Button label={label} variant="secondary" onPress={web.start} />
-      <HomeWebHandoffSheet web={web} />
+      <Button label={ask.label} variant="secondary" onPress={ask.web.start} />
+      <HomeWebHandoffSheet web={ask.web} />
     </>
   );
 }

@@ -567,6 +567,7 @@ export function createDemoChannelSetup(
   // A new subscription needs a report of its own. Advance the simulated encrypted handshake
   // and first live report separately, on the box clock, without replaying commands.
   const connecting = new Map<string, number>();
+  const away = new Set<string>();
   const reports = new Map<string, number>();
   function status(e: PushEndpointRow, state: PushEndpointRow['status'], at?: string) {
     e.status = state;
@@ -713,11 +714,20 @@ export function createDemoChannelSetup(
       case 'keys':
         return { status: action, ...pushPages.read(input, revision, 'keys', keys) };
       case 'nodes':
-        return { status: action, ...pushPages.read(input, revision, 'nodes', nodes) };
+        return {
+          status: action,
+          ...pushPages.read(
+            input,
+            revision,
+            'nodes',
+            nodes.filter((n) => !away.has(n.node)),
+          ),
+        };
       case 'candidates': {
         const matches = candidates
           .filter(
             (c) =>
+              !(c.node && away.has(c.node)) &&
               (!input.family || c.family === input.family) &&
               (!input.node || c.node === input.node) &&
               (!input.connection || c.connection === input.connection) &&
@@ -800,5 +810,52 @@ export function createDemoChannelSetup(
       }
     }
   }
-  return { channels, push };
+  /** A node the owner connected in the app, with what it can do. It is there a moment after its connection is. */
+  function addNode(name: string, ready: number): string {
+    const node = `pn_${ref()}`;
+    const [plug, reading] = PUSH_EXAMPLES.candidates.output.candidates;
+    const since = now();
+    nodes.push(
+      PushNode.parse({
+        node,
+        name,
+        state: 'connected',
+        key: { key: `pk_${ref()}`, name, state: 'current' },
+        since,
+        capacity: { node, entities: 0, max: PUSH_EXAMPLES.nodes.output.nodes[0].capacity.max },
+        candidates: ready,
+      }),
+    );
+    for (let i = 0; i < ready; i++)
+      candidates.push(
+        PushCandidate.parse({
+          ...(i === 0 ? plug : reading),
+          family: 'esphome',
+          connection: null,
+          node,
+          candidate: `pd_${ref()}`,
+          name: i === 0 ? name : `${name} ${i + 1}`,
+          status: 'ready',
+          unsupported: [],
+          unsupportedMore: 0,
+          endpoint: null,
+          seen: since,
+          fresh: { availability: 'available', at: since },
+        }),
+      );
+    changed(true);
+    return node;
+  }
+  /** What the home has of a node. It stays, switched off, when only the node's connection goes. */
+  const ofNode = (node: string) =>
+    endpoints.filter((e) => e.node === node).map(({ device, name }) => ({ id: device, name }));
+  /** The connection of a node the owner connected went, or came back with an undo. */
+  function nodeThere(node: string, there: boolean) {
+    if (there !== away.has(node)) return;
+    if (there) away.delete(node);
+    else away.add(node);
+    for (const e of endpoints) if (e.node === node) status(e, there ? 'waiting' : 'removed');
+    changed(true);
+  }
+  return { channels, push, addNode, ofNode, nodeThere };
 }

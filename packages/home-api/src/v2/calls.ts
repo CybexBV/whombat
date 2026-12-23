@@ -80,6 +80,7 @@ import { AppSensorsInput, AppSensorsOutput, HOME_APP_SENSORS_MINOR } from './app
 import { HOME_PASSKEY_RP_IDS, PasskeyRegistration } from './app-session.js';
 import { ASSISTANT_CHOICE_CALL_SPECS } from './assistant-choice.js';
 import { ASSISTANT_HOST_CALL_SPECS } from './assistant-host.js';
+import { BRING_CALL_SPECS } from './bring-along.js';
 import { BUTTON_CALL_SPECS } from './buttons.js';
 import { type HomeCallSpec, read, whombat } from './call-spec.js';
 import { CAMERA_LIVE_CALL_SPECS } from './camera-live.js';
@@ -1421,6 +1422,8 @@ const callsFrom231 = {
   ...CONNECTIONS_SETUP_CALL_SPECS,
   /* From 2.61, a device of a ready-made connector added by its address (`connector-address.ts`). */
   ...CONNECTOR_ADDRESS_CALL_SPECS,
+  /* From 2.62, a Whombat's own for its owner: what it is connected to that Home can use too (`bring-along.ts`). */
+  ...BRING_CALL_SPECS,
   ...WEATHER_SETUP_CALL_SPECS,
   ...EVENTS_SETUP_CALL_SPECS,
   ...CONNECTOR_SETUP_CALL_SPECS,

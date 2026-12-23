@@ -1,0 +1,876 @@
+/*
+ * The connector pages (docs/design-handoff/home-connect in the Home repository): one connector with its next step beside
+ * what you get, the steps of every setup in that same card, and “Add a device”. Tokens only; the maker's own colour comes
+ * from its logo as `--maker` and is only ever a soft tint. The page measures its own width, beside a sidebar or without.
+ */
+
+.page {
+  container: connect / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  color: var(--ink);
+  font: var(--type-list);
+  line-height: 1.5;
+  /* Never inside a word that has room on a line of its own. */
+  overflow-wrap: break-word;
+}
+
+.page :where(h1, h2, h3, p, ul, ol, dl, dd) {
+  margin: 0;
+  padding: 0;
+}
+
+.page :where(h1, h2, h3):focus {
+  outline: 0;
+}
+
+.page svg {
+  flex: none;
+}
+
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Words ------------------------------------------------------------------------------------------------------- */
+
+.page h1 {
+  font: var(--type-page-title);
+  line-height: 1.1;
+  letter-spacing: var(--type-page-title-tracking);
+}
+
+.page .hero h1,
+.page .big h1 {
+  font: var(--type-heading-28);
+  line-height: 1.1;
+  letter-spacing: var(--type-heading-28-tracking);
+}
+
+.h2 {
+  font: var(--type-card-title);
+  line-height: 1.25;
+  letter-spacing: var(--type-card-title-tracking);
+}
+
+.h3 {
+  font: var(--type-name);
+  line-height: 1.3;
+}
+
+.mut {
+  color: var(--mut);
+}
+
+.small {
+  font: var(--type-small);
+  line-height: 1.45;
+}
+
+.soft {
+  color: var(--ink2);
+}
+
+.warn {
+  color: var(--warn-text);
+}
+
+.bad {
+  color: var(--bad);
+  font: var(--type-small);
+  line-height: 1.45;
+}
+
+/* Buttons ----------------------------------------------------------------------------------------------------- */
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-width: 100%;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 9px 15px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: none;
+  color: var(--ink);
+  font: var(--type-name);
+  line-height: 1.25;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.button:hover {
+  background: var(--sel);
+}
+
+.button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.primary {
+  border-color: transparent;
+  background: var(--btn);
+  color: var(--btnfg);
+}
+
+.primary:hover {
+  background: var(--ink2);
+  color: var(--bg);
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mut);
+  font: var(--type-small);
+  line-height: 1.3;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.link:hover:not(:disabled) {
+  color: var(--ink);
+}
+
+.link:disabled {
+  cursor: default;
+}
+
+.page :is(button, a, summary, input, select, textarea):focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+/* The top ----------------------------------------------------------------------------------------------------- */
+
+.hero {
+  --tint: 24%;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 18px;
+  padding: 22px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card-large);
+  background: linear-gradient(
+    105deg,
+    color-mix(in srgb, var(--maker, var(--brand)) var(--tint), var(--sf)),
+    var(--sf) 78%
+  );
+  background-origin: border-box;
+}
+
+:global([data-theme="dark"]) .hero {
+  --tint: 32%;
+}
+
+.heroWords {
+  min-width: 0;
+}
+
+/* The logo stands beside the words and the chips together. */
+.heroLogo {
+  grid-row: 1 / span 2;
+}
+
+.line {
+  margin-top: 5px;
+  color: var(--ink2);
+  font: var(--type-body);
+  line-height: 1.4;
+}
+
+.chips {
+  display: flex;
+  grid-column: 2;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 11px;
+  list-style: none;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 10px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--sf) 62%, transparent);
+  color: var(--ink2);
+  font: var(--type-meta-small);
+  line-height: 1.2;
+}
+
+.chipNew {
+  color: var(--warn-text);
+  background: color-mix(in srgb, var(--sf) 86%, transparent);
+}
+
+/* The two cards ----------------------------------------------------------------------------------------------- */
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+}
+
+.card {
+  /* A household card in here (KNX, a download's permissions) is a part of this one, without a box of its own. */
+  --household-card-padding: 0;
+  --household-card-line: 0;
+  --household-card-background: transparent;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+}
+
+.card section + section,
+.part + .part {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.part {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+}
+
+/* Steps ------------------------------------------------------------------------------------------------------- */
+
+.steps {
+  display: flex;
+  gap: 6px;
+  list-style: none;
+}
+
+.steps li {
+  flex: 1;
+  min-width: 0;
+  padding-top: 8px;
+  border-top: 3px solid var(--line2);
+  color: var(--mut);
+  font: var(--type-meta-small);
+  line-height: 1.25;
+}
+
+.steps li[data-at="done"] {
+  border-color: var(--ok);
+  color: var(--ink2);
+}
+
+.steps li[data-at="now"] {
+  border-color: var(--btn);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* Rows -------------------------------------------------------------------------------------------------------- */
+
+.rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  min-width: 0;
+}
+
+.box {
+  padding: 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button-large);
+  background: var(--sel);
+}
+
+/* As wide as its longest word at least, so a button beside it goes under it before a word breaks. */
+.words {
+  flex: 1 1 min-content;
+  min-width: 0;
+}
+
+.words::before {
+  content: "";
+  display: block;
+  width: 130px;
+  height: 0;
+}
+
+.words small {
+  display: block;
+  color: var(--mut);
+  font: var(--type-small);
+  line-height: 1.4;
+}
+
+.words small.warn {
+  color: var(--warn-text);
+}
+
+.lines {
+  list-style: none;
+}
+
+.lines > * {
+  padding-block: 12px;
+}
+
+.lines > :first-child {
+  padding-top: 0;
+}
+
+.lines > :last-child {
+  padding-bottom: 0;
+}
+
+.lines > * + * {
+  border-top: 1px solid var(--line);
+}
+
+.note {
+  display: flex;
+  gap: 11px;
+  color: var(--ink2);
+}
+
+.note > svg {
+  margin-top: 2px;
+  color: var(--mut);
+}
+
+.note > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.note[data-tone="warn"] > svg {
+  color: var(--warn-text);
+}
+
+.note[data-tone="ok"] > svg {
+  color: var(--ok-text);
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ok-text);
+  font: var(--type-meta-small);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* A field ----------------------------------------------------------------------------------------------------- */
+
+.field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  min-width: 0;
+}
+
+.field > label,
+.label {
+  font: var(--type-small);
+  font-weight: 600;
+}
+
+.entry {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.entry > :first-child {
+  flex: 1 1 170px;
+  width: auto;
+  min-width: 0;
+}
+
+.page :is(.field, .entry) :is(input, select) {
+  min-height: 44px;
+  font-size: 16px;
+}
+
+/* What you get ------------------------------------------------------------------------------------------------ */
+
+.get {
+  display: flex;
+  gap: 13px;
+}
+
+.icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-button);
+  background: var(--sel);
+  color: var(--brand);
+}
+
+.get p,
+.get dl {
+  margin-top: 2px;
+  color: var(--mut);
+  font: var(--type-small);
+  line-height: 1.45;
+}
+
+.get .example {
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+  margin-top: 7px;
+}
+
+.example > div {
+  padding: 6px 10px;
+  border-radius: var(--radius-small);
+  background: var(--sel);
+  color: var(--ink2);
+}
+
+.example :is(dt, dd) {
+  display: inline;
+}
+
+.example dt {
+  margin-inline-end: 6px;
+  color: var(--mut);
+}
+
+.know {
+  display: grid;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  color: var(--ink2);
+  font: var(--type-small);
+  line-height: 1.45;
+}
+
+.fold > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  color: var(--mut);
+  font: var(--type-small);
+  list-style: none;
+  cursor: pointer;
+}
+
+.fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.fold > summary:hover {
+  color: var(--ink);
+}
+
+.fold[open] > summary > svg:last-child {
+  transform: rotate(180deg);
+}
+
+.facts {
+  display: grid;
+  gap: 8px;
+  font: var(--type-small);
+  line-height: 1.4;
+}
+
+.facts > div {
+  display: grid;
+  gap: 1px;
+}
+
+.facts dt {
+  color: var(--mut);
+}
+
+.facts dd {
+  color: var(--ink2);
+}
+
+/* How to make a login ----------------------------------------------------------------------------------------- */
+
+.how {
+  display: grid;
+  gap: 16px;
+  list-style: none;
+}
+
+.how > li {
+  display: flex;
+  gap: 12px;
+}
+
+.number {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--sel);
+  font: var(--type-meta-small);
+  font-weight: 700;
+}
+
+.how > li > div {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.how > li > div > :is(form, .wide) {
+  justify-self: stretch;
+}
+
+.copy {
+  font: 500 0.875rem / 1.4 var(--font-mono);
+}
+
+.code {
+  display: block;
+  justify-self: stretch;
+  padding: 10px 12px;
+  overflow-x: auto;
+  border-radius: var(--radius-button);
+  background: var(--sel);
+  font: 400 0.84rem / 1.5 var(--font-mono);
+  white-space: pre;
+}
+
+/* Connected --------------------------------------------------------------------------------------------------- */
+
+.big {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 26px 12px 18px;
+  text-align: center;
+}
+
+.big h1 {
+  margin-top: 10px;
+}
+
+.big p {
+  max-width: 52ch;
+}
+
+/* A note keeps its words beside its icon. */
+.big [role="status"] {
+  text-align: start;
+}
+
+.next {
+  display: grid;
+  gap: 12px;
+  list-style: none;
+}
+
+.next > li {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+@container connect (min-width: 660px) {
+  .columns:not([data-wide], [data-one]) {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  }
+}
+
+@container connect (min-width: 860px) {
+  .columns:not([data-one]) {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .columns[data-wide]:not([data-one]) {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  }
+
+  .card {
+    padding: 22px;
+  }
+}
+
+@container connect (max-width: 520px) {
+  .page h1,
+  h1.title {
+    font: var(--type-heading-28);
+    line-height: 1.1;
+  }
+
+  .hero {
+    column-gap: 14px;
+    padding: 18px 16px;
+  }
+
+  .heroLogo {
+    grid-row: 1;
+    align-self: start;
+  }
+
+  /* Under the logo as well, so each says its words on one line. */
+  .chips {
+    grid-column: 1 / -1;
+    margin-top: 14px;
+  }
+
+  /* Three names side by side would break inside a word: a bar for each step, and the words of the one you are at. */
+  .steps {
+    display: grid;
+    grid-template-columns: repeat(var(--steps), minmax(0, 1fr));
+    row-gap: 8px;
+  }
+
+  .steps li {
+    display: contents;
+  }
+
+  .steps li::before {
+    content: "";
+    grid-row: 1;
+    border-top: 3px solid var(--line2);
+    border-color: inherit;
+  }
+
+  .steps li span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .steps li[data-at="now"] span {
+    position: static;
+    grid-row: 2;
+    grid-column: 1 / -1;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+
+  .page .hero h1,
+  .page .big h1 {
+    font: var(--type-heading-24);
+    line-height: 1.15;
+  }
+
+  .card {
+    padding: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pop {
+    animation: pop 0.2s ease-out;
+  }
+
+  .spin {
+    animation: spin 0.9s linear infinite;
+  }
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* One device under its connection ------------------------------------------------------------------------------ */
+
+.inline {
+  display: inline;
+  vertical-align: -2px;
+}
+
+.words small.good {
+  color: var(--ok-text);
+}
+
+.links {
+  gap: 0 22px;
+}
+
+.devices {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.device {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 40px;
+  color: var(--ink2);
+  font: var(--type-small);
+  text-decoration: none;
+}
+
+.device:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.device svg {
+  color: var(--mut);
+}
+
+.renew {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+
+.below {
+  display: grid;
+  flex-basis: 100%;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding-inline-start: 52px;
+}
+
+@media (max-width: 639px), (pointer: coarse) {
+  .device {
+    min-height: 44px;
+  }
+}
+
+.names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+}
+
+.names li {
+  padding: 6px 11px;
+  border-radius: var(--radius-small);
+  background: var(--sel);
+  color: var(--ink2);
+  font: var(--type-small);
+}
+
+.came {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  margin-top: -18px;
+  text-align: center;
+}
+
+.came > * {
+  max-width: 100%;
+}
+
+.up {
+  transform: rotate(180deg);
+}
+
+.pair {
+  display: grid;
+  align-items: start;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 14px;
+}
+
+/* What a device says right now, to hold beside its own display. */
+.readings {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5rem), 1fr));
+  gap: 8px;
+}
+
+.readings > div {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: var(--radius-button);
+  background: var(--sel);
+}
+
+.readings dt {
+  color: var(--mut);
+  font: var(--type-meta-small);
+}
+
+.readings dd {
+  font: var(--type-name);
+  font-variant-numeric: tabular-nums;
+}
+
+/* While Home answers ------------------------------------------------------------------------------------------ */
+
+.skeleton {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.skeleton > span {
+  height: 76px;
+  border-radius: var(--radius-panel);
+  background: var(--sel);
+}
+
+@container connect (max-width: 520px) {
+  .below {
+    padding-inline-start: 0;
+  }
+}

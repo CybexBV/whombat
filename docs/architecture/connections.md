@@ -202,6 +202,31 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   address and credentials (`callTarget`), a service the entity's domain or features don't offer is refused, and a
   lock or alarm that needs a code is left to Home Assistant. Smart home triggers follow its entities on one live
   socket per connection (automations.md).
+- **Bringing connections to Whombat Home** (`apps/server/src/home-bring/`): the owner's app asks the Whombat through
+  `homeBox.call` (`bring.candidates`, `bring.begin`, `bring.handOver`, Home API 2.62). Only the Whombat's owner gets an
+  answer, never a member, an admin or the assistant, and the Whombat and the Home box never talk to each other.
+  - `bring.candidates` tries the six kinds Home can use, all at once within 8 seconds: `unifi_protect`, `unifi_network`
+    (when no `unifi_protect` entry covers that console and Protect itself accepts its key), `frigate`, `esphome`,
+    `victron` and `victron_evcs`. It keeps to the ports Home dials (UniFi 443, Frigate 8971, Modbus 502, ESPHome 6053),
+    turns names into home-network IPv4 addresses, and names no other connection. The owner's own app could tell from the
+    time it takes that a `unifi_network` console was tried.
+  - `bring.begin` gives a ticket for this session, account, endpoint, Home box and these connections. It lasts 5 minutes,
+    in memory. It needs a passkey that works here and that this Whombat has known for 24 hours, or that was added in the
+    account's first 24 hours here (`passkey_required`, `passkey_new`; what needs no login comes along all the same).
+  - The first `bring.handOver` checks one touch over `passkeyBringChallenge`. Removing that passkey ends the ticket.
+    For each connection the Whombat checks the lock (signed by the key inside `box`, not ended, the right family, a sound
+    X25519 key) and asks the service at the lock's own address over a new TLS connection (`asking.ts`; `lib/outbound.ts`
+    `requireAddress`, `peerCertSha256`). It has to show the certificate the Home box saw. Where the Whombat keeps no
+    certificate it also asks the bare address, as the Home box will, because one certificate may stand for several names.
+    Right before sealing (HPKE base mode, `SEALED_LOGIN_INFO`, the lock's text as additional data) the stored connection
+    still has to be the one that was checked.
+  - What Home gets: UniFi's stored key (`shared`), ESPHome's key for each device (`own`), nothing for Victron (`none`),
+    and at Frigate a user of its own that can only look (`made`, `frigate.ts`). That user's name holds a tag for the
+    connection and the Home box, so it is found again and never made twice. Its password follows from the master key and
+    the whole name, so a user made anew has another password. The Whombat signs in as it and reads its role before the
+    login leaves. Removing the connection in Home leaves that user in Frigate.
+  - Each login that leaves is a signed `connection.handed_over` event in the burrow, and each ticket tells the owner's
+    devices once (as adding a passkey does), in fixed words. No secret, ticket or sealed login is stored or logged.
 - **Link Gateway** (`link_gateway`) connects one phone through the box's USB port. The owner taps
   **Pair over USB** on the Pixel, then connects within two minutes. The server receives the credential
   encrypted to its one-use public key. A sealed code field is available for manual setup.
