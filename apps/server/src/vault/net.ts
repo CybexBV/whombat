@@ -54,6 +54,8 @@ export interface VaultNet {
   closeGraceMs?: number;
   /** Tests only: a shorter answer deadline for Modbus devices than `DEVICE_TIMEOUT_MS` (TS-S10). */
   deviceTimeoutMs?: number;
+  /** Tests only: extra trusted CA certificate for TLS verification without a stored pin. */
+  ca?: string | Buffer;
 }
 
 const systemNet: VaultNet = {
@@ -160,6 +162,8 @@ export interface VaultFetchOptions {
   maxRequestBytes?: number;
   /** Default `VAULT_CALL_DEADLINE_MS`; a caller with its own deadline passes what is left of it. */
   deadlineMs?: number;
+  /** Require the socket to connect to this exact resolved IP address. */
+  requireAddress?: string;
 }
 
 /**
@@ -190,6 +194,8 @@ export async function vaultDestinationPolicy(
     },
     resolve: net.resolve,
     ...(net.dialAddress ? { dialAddress: net.dialAddress } : {}),
+    ...(net.ca !== undefined ? { ca: net.ca } : {}),
+    ...(options.requireAddress !== undefined ? { requireAddress: options.requireAddress } : {}),
     deadlineMs,
     timeoutMs: deadlineMs,
     maxRequestBytes: options.maxRequestBytes ?? VAULT_REQUEST_BODY_MAX,
