@@ -1,0 +1,1917 @@
+{
+  "note": "The shape of what a Home box at Home API 2.61 answers, one or two of each kind, with invented names, addresses and hardware ids. Boxes that have not updated keep answering like this, and it names brands otherwise than the made-up home once did: test what an app draws against it.",
+  "api": {
+    "major": 2,
+    "minor": 61
+  },
+  "families": [
+    {
+      "id": "c-knx",
+      "maker": "knx",
+      "title": "KNX",
+      "brand": "knx",
+      "origin": "built_in",
+      "installed": true,
+      "local": true,
+      "protocols": [
+        "KNXnet/IP"
+      ],
+      "aliases": [
+        "KNX/IP",
+        "EIB"
+      ],
+      "models": [],
+      "reads": [
+        "on",
+        "level",
+        "brightness",
+        "position",
+        "closed",
+        "heating",
+        "move",
+        "set-to",
+        "mode",
+        "heat-cool",
+        "controller-mode",
+        "color-temp",
+        "color-temp-pct",
+        "color",
+        "temperature",
+        "humidity",
+        "open",
+        "presence",
+        "lux",
+        "power",
+        "energy",
+        "wind",
+        "rain",
+        "battery",
+        "state"
+      ],
+      "controls": [
+        "power_on",
+        "brightness",
+        "position",
+        "valve",
+        "move",
+        "stop",
+        "setpoint",
+        "hvac_mode",
+        "heat_cool",
+        "controller_mode",
+        "color_temp",
+        "color_temp_percent",
+        "colour"
+      ],
+      "setup": [
+        "discovery.add",
+        "discovery.addManual",
+        "sources.set",
+        "knx.mapping"
+      ],
+      "requires": [
+        "knx_interface",
+        "free_tunnel",
+        "group_addresses"
+      ],
+      "limits": [
+        "mapping_required"
+      ]
+    },
+    {
+      "id": "c-shelly",
+      "maker": "shelly",
+      "title": "Shelly",
+      "brand": "shelly",
+      "origin": "built_in",
+      "installed": true,
+      "local": true,
+      "protocols": [
+        "HTTP",
+        "RPC",
+        "CoIoT",
+        "WebSocket"
+      ],
+      "aliases": [
+        "Shelly Plus",
+        "Shelly Pro"
+      ],
+      "models": [
+        {
+          "model": "SHSW-25",
+          "evidence": "simulated"
+        }
+      ],
+      "reads": [
+        "on",
+        "level",
+        "color-temp",
+        "color",
+        "position",
+        "state",
+        "move",
+        "power",
+        "power-l1",
+        "power-l2",
+        "power-l3",
+        "total",
+        "energy-import",
+        "energy-import-l1",
+        "energy-import-l2",
+        "energy-import-l3",
+        "energy-export",
+        "energy-export-l1",
+        "energy-export-l2",
+        "energy-export-l3",
+        "voltage",
+        "voltage-l1",
+        "voltage-l2",
+        "voltage-l3",
+        "current",
+        "current-l1",
+        "current-l2",
+        "current-l3",
+        "temperature",
+        "humidity",
+        "battery",
+        "open",
+        "wet",
+        "light"
+      ],
+      "controls": [
+        "power_on",
+        "brightness",
+        "color_temp",
+        "colour",
+        "position",
+        "move",
+        "stop"
+      ],
+      "setup": [
+        "discovery.add",
+        "discovery.addManual",
+        "sources.set"
+      ],
+      "requires": [
+        "network_ready"
+      ],
+      "limits": [
+        "sleeping_push",
+        "model_dependent"
+      ]
+    },
+    {
+      "id": "c-victron",
+      "maker": "victron",
+      "title": "Victron GX",
+      "brand": "victron",
+      "origin": "built_in",
+      "installed": true,
+      "local": true,
+      "protocols": [
+        "Modbus TCP"
+      ],
+      "aliases": [
+        "Victron Energy",
+        "GX",
+        "ESS"
+      ],
+      "models": [],
+      "reads": [
+        "battery",
+        "battery-voltage",
+        "battery-current",
+        "battery-power",
+        "battery-state",
+        "inverter",
+        "grid-l1",
+        "grid-l2",
+        "grid-l3",
+        "sun",
+        "using",
+        "min-soc",
+        "grid-setpoint",
+        "max-discharge",
+        "max-feed-in",
+        "inverter-mode",
+        "ess-mode"
+      ],
+      "controls": [
+        "min_soc",
+        "grid_setpoint",
+        "max_discharge",
+        "max_feed_in",
+        "inverter_mode",
+        "ess_mode"
+      ],
+      "setup": [
+        "discovery.add",
+        "discovery.addManual",
+        "sources.set"
+      ],
+      "requires": [
+        "modbus_tcp"
+      ],
+      "limits": [
+        "equipment_profile"
+      ]
+    },
+    {
+      "id": "c-menerga",
+      "maker": "menerga",
+      "title": "Menerga",
+      "brand": "menerga",
+      "origin": "built_in",
+      "installed": true,
+      "local": true,
+      "protocols": [
+        "Modbus TCP"
+      ],
+      "aliases": [
+        "Menerga HRV"
+      ],
+      "models": [],
+      "reads": [
+        "room-air",
+        "air-out",
+        "humidity-out",
+        "outside",
+        "target",
+        "running",
+        "fault",
+        "frost-protection",
+        "supply-filter",
+        "exhaust-filter",
+        "alarm-a",
+        "alarm-b",
+        "smoke-1",
+        "smoke-2",
+        "damper-1",
+        "damper-2"
+      ],
+      "controls": [
+        "target"
+      ],
+      "setup": [
+        "discovery.add",
+        "discovery.addManual",
+        "sources.set"
+      ],
+      "requires": [
+        "modbus_tcp"
+      ],
+      "limits": [
+        "equipment_profile"
+      ]
+    },
+    {
+      "id": "c-victron-charger",
+      "maker": "charger",
+      "title": "Car charger",
+      "brand": "victron",
+      "origin": "built_in",
+      "installed": true,
+      "local": true,
+      "protocols": [
+        "Modbus TCP"
+      ],
+      "aliases": [
+        "Victron EV Charging Station",
+        "EVCS"
+      ],
+      "models": [
+        {
+          "model": "EVCS 32A V2",
+          "evidence": "simulated"
+        }
+      ],
+      "reads": [
+        "state",
+        "power",
+        "last-charge",
+        "current",
+        "actual-current",
+        "total",
+        "charging",
+        "mode"
+      ],
+      "controls": [
+        "charging",
+        "current"
+      ],
+      "setup": [
+        "discovery.add",
+        "discovery.addManual",
+        "sources.set"
+      ],
+      "requires": [
+        "modbus_tcp"
+      ],
+      "limits": [
+        "equipment_profile"
+      ]
+    },
+    {
+      "id": "c-zigbee",
+      "maker": "zigbee",
+      "title": "Zigbee",
+      "brand": "zigbee",
+      "origin": "built_in",
+      "installed": true,
+      "local": true,
+      "protocols": [
+        "Zigbee",
+        "USB"
+      ],
+      "aliases": [
+        "Ember",
+        "Z-Stack",
+        "deCONZ"
+      ],
+      "models": [
+        {
+          "model": "LCA006",
+          "evidence": "simulated"
+        }
+      ],
+      "reads": [
+        "on",
+        "brightness",
+        "color-temp",
+        "color",
+        "position",
+        "move",
+        "set-to",
+        "mode",
+        "valve",
+        "temperature",
+        "humidity",
+        "illuminance",
+        "open",
+        "presence",
+        "water-leak",
+        "smoke",
+        "action",
+        "power",
+        "energy",
+        "voltage",
+        "current",
+        "battery",
+        "link-quality"
+      ],
+      "controls": [
+        "power_on",
+        "brightness",
+        "color_temp",
+        "colour",
+        "position",
+        "move",
+        "stop",
+        "setpoint",
+        "valve",
+        "thermostat_mode"
+      ],
+      "setup": [
+        "discovery.add",
+        "sources.set",
+        "zigbee.permitJoin"
+      ],
+      "requires": [
+        "zigbee_coordinator"
+      ],
+      "limits": [
+        "supported_clusters"
+      ]
+    },
+    {
+      "id": "c-philips-hue",
+      "maker": "hue",
+      "title": "Philips Hue",
+      "brand": "philips-hue",
+      "origin": "built_in",
+      "installed": true,
+      "local": true,
+      "protocols": [
+        "CLIP v2",
+        "HTTPS",
+        "SSE"
+      ],
+      "aliases": [
+        "Hue",
+        "Phillips Hue"
+      ],
+      "models": [
+        {
+          "model": "BSB002",
+          "evidence": "simulated"
+        },
+        {
+          "model": "LCA006",
+          "evidence": "simulated"
+        }
+      ],
+      "reads": [
+        "on",
+        "brightness",
+        "color-temp",
+        "color",
+        "motion",
+        "temperature",
+        "light-level",
+        "open",
+        "button",
+        "battery"
+      ],
+      "controls": [
+        "power_on",
+        "brightness",
+        "color_temp",
+        "colour"
+      ],
+      "setup": [
+        "connectors.guide"
+      ],
+      "requires": [
+        "hue_bridge",
+        "link_button"
+      ],
+      "limits": [
+        "bridge_v2",
+        "eight_bridges",
+        "no_bluetooth"
+      ]
+    },
+    {
+      "id": "c-matter",
+      "maker": "matter",
+      "title": "Matter",
+      "brand": "matter",
+      "origin": "built_in",
+      "installed": true,
+      "local": true,
+      "protocols": [
+        "Matter"
+      ],
+      "aliases": [],
+      "models": [],
+      "reads": [
+        "on",
+        "brightness",
+        "color-temp",
+        "color",
+        "position",
+        "move",
+        "temperature",
+        "set-to",
+        "cool-set-to",
+        "mode",
+        "humidity",
+        "illuminance",
+        "occupancy",
+        "contact",
+        "battery",
+        "power",
+        "voltage",
+        "current",
+        "energy",
+        "energy-exported"
+      ],
+      "controls": [
+        "power_on",
+        "brightness",
+        "color_temp",
+        "colour",
+        "position",
+        "move",
+        "stop",
+        "setpoint",
+        "thermostat_mode"
+      ],
+      "setup": [
+        "matter.commission"
+      ],
+      "requires": [
+        "network_ready",
+        "setup_code"
+      ],
+      "limits": [
+        "supported_clusters"
+      ]
+    },
+    {
+      "id": "c-homewizard",
+      "maker": "homewizard",
+      "title": "HomeWizard",
+      "brand": "homewizard",
+      "origin": "built_in",
+      "installed": true,
+      "local": true,
+      "protocols": [
+        "HTTP"
+      ],
+      "aliases": [
+        "HomeWizard Energy",
+        "P1 Meter",
+        "Energy Socket"
+      ],
+      "models": [
+        {
+          "model": "HWE-P1",
+          "evidence": "simulated"
+        },
+        {
+          "model": "HWE-SKT",
+          "evidence": "simulated"
+        }
+      ],
+      "reads": [
+        "grid",
+        "grid-import",
+        "grid-export",
+        "gas",
+        "grid-import-t1",
+        "grid-import-t2",
+        "grid-export-t1",
+        "grid-export-t2",
+        "grid-l1",
+        "grid-l2",
+        "grid-l3",
+        "voltage-l1",
+        "voltage-l2",
+        "voltage-l3",
+        "current-l1",
+        "current-l2",
+        "current-l3",
+        "tariff",
+        "power-average",
+        "power-peak",
+        "on",
+        "power",
+        "energy-import",
+        "energy-export",
+        "voltage",
+        "current",
+        "power-l1",
+        "power-l2",
+        "power-l3"
+      ],
+      "controls": [
+        "power_on"
+      ],
+      "setup": [
+        "discovery.add",
+        "discovery.addManual",
+        "sources.set"
+      ],
+      "requires": [
+        "local_api"
+      ],
+      "limits": [
+        "local_api_v1",
+        "model_dependent"
+      ]
+    },
+    {
+      "id": "c-p1",
+      "maker": "p1",
+      "title": "P1 smart meter",
+      "brand": "p1",
+      "origin": "built_in",
+      "installed": true,
+      "local": true,
+      "protocols": [
+        "DSMR 4",
+        "DSMR 5",
+        "e-MUCS",
+        "USB"
+      ],
+      "aliases": [
+        "P1",
+        "DSMR",
+        "e-MUCS"
+      ],
+      "models": [],
+      "reads": [
+        "grid",
+        "grid-import",
+        "grid-export",
+        "gas",
+        "grid-import-t1",
+        "grid-import-t2",
+        "grid-export-t1",
+        "grid-export-t2",
+        "grid-l1",
+        "grid-l2",
+        "grid-l3",
+        "voltage-l1",
+        "voltage-l2",
+        "voltage-l3",
+        "current-l1",
+        "current-l2",
+        "current-l3",
+        "tariff",
+        "power-average",
+        "power-peak"
+      ],
+      "controls": [],
+      "setup": [
+        "discovery.add",
+        "sources.set"
+      ],
+      "requires": [
+        "p1_cable"
+      ],
+      "limits": [
+        "read_only"
+      ]
+    },
+    {
+      "id": "mqtt",
+      "maker": "mqtt",
+      "title": "MQTT",
+      "brand": "mqtt",
+      "origin": "built_in",
+      "installed": true,
+      "local": true,
+      "protocols": [
+        "MQTT discovery"
+      ],
+      "aliases": [],
+      "models": [],
+      "reads": [
+        "on",
+        "brightness",
+        "open",
+        "value"
+      ],
+      "controls": [
+        "switch",
+        "brightness"
+      ],
+      "setup": [
+        "connections.setup",
+        "push.setup"
+      ],
+      "requires": [
+        "owner",
+        "mqtt_broker"
+      ],
+      "limits": [
+        "fresh_reports",
+        "action_permissions"
+      ]
+    },
+    {
+      "id": "esphome",
+      "maker": "esphome",
+      "title": "ESPHome",
+      "brand": "esphome",
+      "origin": "built_in",
+      "installed": true,
+      "local": true,
+      "protocols": [
+        "ESPHome Native API"
+      ],
+      "aliases": [],
+      "models": [],
+      "reads": [
+        "on",
+        "brightness",
+        "open",
+        "value"
+      ],
+      "controls": [
+        "switch",
+        "brightness"
+      ],
+      "setup": [
+        "connections.setup",
+        "push.setup"
+      ],
+      "requires": [
+        "owner",
+        "esphome_key"
+      ],
+      "limits": [
+        "fresh_reports",
+        "action_permissions"
+      ]
+    },
+    {
+      "id": "c-unifi-protect",
+      "maker": "connector",
+      "title": "UniFi Protect",
+      "brand": "ubiquiti",
+      "origin": "built_in",
+      "installed": true,
+      "local": true,
+      "protocols": [
+        "HTTPS",
+        "WebSocket"
+      ],
+      "aliases": [
+        "UniFi",
+        "Ubiquiti"
+      ],
+      "models": [],
+      "reads": [
+        "motion",
+        "person",
+        "vehicle",
+        "animal",
+        "package",
+        "doorbell"
+      ],
+      "controls": [],
+      "setup": [
+        "connections.setup"
+      ],
+      "requires": [
+        "owner",
+        "local_api_key"
+      ],
+      "limits": [
+        "model_dependent"
+      ]
+    },
+    {
+      "id": "c-frigate",
+      "maker": "connector",
+      "title": "Frigate",
+      "brand": "frigate",
+      "origin": "built_in",
+      "installed": true,
+      "local": true,
+      "protocols": [
+        "HTTPS",
+        "MQTT"
+      ],
+      "aliases": [
+        "NVR"
+      ],
+      "models": [],
+      "reads": [
+        "motion",
+        "person",
+        "vehicle",
+        "animal"
+      ],
+      "controls": [],
+      "setup": [
+        "connections.setup"
+      ],
+      "requires": [
+        "owner",
+        "local_account",
+        "mqtt_broker"
+      ],
+      "limits": [
+        "model_dependent"
+      ]
+    },
+    {
+      "id": "c-heos",
+      "maker": "connector",
+      "title": "HEOS",
+      "brand": "heos",
+      "origin": "built_in",
+      "installed": true,
+      "local": true,
+      "protocols": [
+        "HEOS CLI"
+      ],
+      "aliases": [
+        "Denon",
+        "Marantz"
+      ],
+      "models": [],
+      "reads": [
+        "volume",
+        "mute",
+        "source",
+        "playback"
+      ],
+      "controls": [
+        "volume",
+        "mute",
+        "source",
+        "playback",
+        "group"
+      ],
+      "setup": [
+        "connections.setup"
+      ],
+      "requires": [
+        "owner",
+        "network_ready"
+      ],
+      "limits": [
+        "model_dependent"
+      ]
+    },
+    {
+      "id": "c-av-receiver",
+      "maker": "connector",
+      "title": "AV receiver",
+      "brand": "av-receiver",
+      "origin": "built_in",
+      "installed": true,
+      "local": true,
+      "protocols": [
+        "Telnet"
+      ],
+      "aliases": [
+        "Denon",
+        "Marantz"
+      ],
+      "models": [],
+      "reads": [
+        "power",
+        "volume",
+        "mute",
+        "source"
+      ],
+      "controls": [
+        "power",
+        "volume",
+        "mute",
+        "source"
+      ],
+      "setup": [
+        "connections.setup"
+      ],
+      "requires": [
+        "owner",
+        "network_ready"
+      ],
+      "limits": [
+        "one_app_at_a_time",
+        "readable_on_network",
+        "model_dependent"
+      ]
+    },
+    {
+      "id": "c-pjlink",
+      "maker": "connector",
+      "title": "Projector",
+      "brand": "pjlink",
+      "origin": "built_in",
+      "installed": true,
+      "local": true,
+      "protocols": [
+        "PJLink"
+      ],
+      "aliases": [
+        "PJLink",
+        "Beamer"
+      ],
+      "models": [],
+      "reads": [
+        "power",
+        "source"
+      ],
+      "controls": [
+        "power",
+        "source"
+      ],
+      "setup": [
+        "connections.setup"
+      ],
+      "requires": [
+        "owner",
+        "network_ready"
+      ],
+      "limits": [
+        "one_app_at_a_time",
+        "readable_on_network",
+        "model_dependent"
+      ]
+    },
+    {
+      "id": "c-home-screen",
+      "maker": "connector",
+      "title": "Screen or TV on a switch",
+      "brand": "home-screen",
+      "origin": "built_in",
+      "installed": true,
+      "local": true,
+      "protocols": [],
+      "aliases": [
+        "Projection screen"
+      ],
+      "models": [],
+      "reads": [
+        "position",
+        "power"
+      ],
+      "controls": [
+        "position",
+        "power"
+      ],
+      "setup": [
+        "connections.setup"
+      ],
+      "requires": [
+        "owner",
+        "matching_device"
+      ],
+      "limits": [
+        "action_permissions"
+      ]
+    },
+    {
+      "id": "c-nibe-s-series",
+      "maker": "connector",
+      "title": "NIBE S-series",
+      "brand": "nibe",
+      "origin": "catalog",
+      "installed": false,
+      "local": true,
+      "protocols": [
+        "Modbus TCP"
+      ],
+      "aliases": [
+        "Heat pump",
+        "Warmtepomp",
+        "S1155",
+        "S1255",
+        "S320",
+        "S735",
+        "SMO S40",
+        "myUplink"
+      ],
+      "models": [],
+      "reads": [
+        "state",
+        "outside",
+        "room-air",
+        "supply",
+        "return",
+        "hot-water-top",
+        "hot-water-bottom",
+        "compressor",
+        "power",
+        "hot-water-boost",
+        "legionella-program",
+        "heating-offset",
+        "cooling-offset",
+        "fault"
+      ],
+      "controls": [
+        "heating_offset",
+        "cooling_offset",
+        "hot_water_boost"
+      ],
+      "setup": [
+        "connectors.install",
+        "connectors.address"
+      ],
+      "requires": [
+        "own_link",
+        "modbus_tcp",
+        "home_address"
+      ],
+      "limits": [
+        "action_permissions",
+        "model_dependent"
+      ],
+      "byAddress": {
+        "state": "download",
+        "port": {
+          "tries": [
+            502
+          ],
+          "fixed": false
+        },
+        "unit": {
+          "tries": [
+            1
+          ]
+        }
+      }
+    },
+    {
+      "id": "c-nibe-modbus-40",
+      "maker": "connector",
+      "title": "NIBE with MODBUS 40",
+      "brand": "nibe",
+      "origin": "catalog",
+      "installed": false,
+      "local": true,
+      "protocols": [
+        "Modbus RTU",
+        "Modbus TCP"
+      ],
+      "aliases": [
+        "Heat pump",
+        "Warmtepomp",
+        "F-series",
+        "F1145",
+        "F1245",
+        "F1155",
+        "F1255",
+        "F1345"
+      ],
+      "models": [],
+      "reads": [
+        "state",
+        "outside",
+        "room-air",
+        "supply",
+        "return",
+        "hot-water-top",
+        "hot-water-bottom",
+        "compressor",
+        "hot-water-boost",
+        "legionella-program",
+        "heating-offset",
+        "cooling-offset",
+        "fault"
+      ],
+      "controls": [
+        "heating_offset",
+        "cooling_offset",
+        "hot_water_boost"
+      ],
+      "setup": [
+        "connectors.install",
+        "connectors.address"
+      ],
+      "requires": [
+        "own_link",
+        "network_gateway",
+        "home_address"
+      ],
+      "limits": [
+        "action_permissions",
+        "model_dependent"
+      ],
+      "byAddress": {
+        "state": "download",
+        "port": {
+          "tries": [
+            502
+          ],
+          "fixed": false
+        },
+        "unit": {
+          "tries": [
+            1
+          ]
+        }
+      }
+    },
+    {
+      "id": "c-solaredge",
+      "maker": "connector",
+      "title": "SolarEdge inverter",
+      "brand": "solaredge",
+      "origin": "catalog",
+      "installed": false,
+      "local": true,
+      "protocols": [
+        "Modbus TCP",
+        "SunSpec"
+      ],
+      "aliases": [
+        "Solar panels",
+        "Zonnepanelen",
+        "Omvormer",
+        "SunSpec",
+        "StorEdge"
+      ],
+      "models": [],
+      "reads": [
+        "inverter-power",
+        "solar-power",
+        "solar-energy",
+        "state",
+        "production-limit",
+        "rated-power",
+        "grid-power",
+        "grid-l1",
+        "grid-l2",
+        "grid-l3",
+        "battery",
+        "battery-power",
+        "battery-capacity",
+        "voltage-l1",
+        "voltage-l2",
+        "voltage-l3",
+        "current-l1",
+        "current-l2",
+        "current-l3",
+        "temperature"
+      ],
+      "controls": [
+        "production_limit"
+      ],
+      "setup": [
+        "connectors.install",
+        "connectors.address"
+      ],
+      "requires": [
+        "own_link",
+        "modbus_tcp",
+        "home_address"
+      ],
+      "limits": [
+        "one_app_at_a_time",
+        "action_permissions",
+        "model_dependent"
+      ],
+      "byAddress": {
+        "state": "download",
+        "port": {
+          "tries": [
+            1502,
+            502
+          ],
+          "fixed": false
+        },
+        "unit": {
+          "tries": [
+            1,
+            2,
+            3
+          ]
+        }
+      }
+    },
+    {
+      "id": "c-orcon",
+      "maker": "connector",
+      "title": "Orcon ventilation",
+      "brand": "orcon",
+      "origin": "catalog",
+      "installed": false,
+      "local": true,
+      "protocols": [
+        "Modbus TCP"
+      ],
+      "aliases": [
+        "Ventilation",
+        "Ventilatie",
+        "WTW",
+        "HRC",
+        "Airios",
+        "BRDG-02EM23"
+      ],
+      "models": [],
+      "reads": [
+        "ventilation-level",
+        "room-air",
+        "outside",
+        "air-blown-out",
+        "air-in",
+        "humidity-out",
+        "fan-supply",
+        "fan-exhaust",
+        "bypass",
+        "filter",
+        "filter-left",
+        "fault"
+      ],
+      "controls": [
+        "ventilation_level"
+      ],
+      "setup": [
+        "connectors.install",
+        "connectors.address"
+      ],
+      "requires": [
+        "own_link",
+        "network_gateway",
+        "home_address"
+      ],
+      "limits": [
+        "action_permissions",
+        "model_dependent"
+      ],
+      "byAddress": {
+        "state": "download",
+        "port": {
+          "tries": [
+            502
+          ],
+          "fixed": false
+        },
+        "unit": {
+          "tries": [
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ]
+        }
+      }
+    },
+    {
+      "id": "c-motion-blinds",
+      "maker": "connector",
+      "title": "Motion Blinds",
+      "brand": "motion-blinds",
+      "origin": "catalog",
+      "installed": false,
+      "local": true,
+      "protocols": [
+        "UDP"
+      ],
+      "aliases": [
+        "Blinds",
+        "Raamdecoratie",
+        "Rolgordijnen",
+        "Coulisse",
+        "Brel"
+      ],
+      "models": [],
+      "reads": [
+        "position",
+        "tilt",
+        "move",
+        "battery",
+        "signal"
+      ],
+      "controls": [
+        "position",
+        "tilt",
+        "move",
+        "stop"
+      ],
+      "setup": [
+        "connectors.install",
+        "connectors.address"
+      ],
+      "requires": [
+        "own_link",
+        "network_gateway",
+        "home_address"
+      ],
+      "limits": [
+        "action_permissions",
+        "model_dependent"
+      ],
+      "byAddress": {
+        "state": "download",
+        "port": {
+          "tries": [
+            32100
+          ],
+          "fixed": true
+        },
+        "unit": null
+      }
+    }
+  ],
+  "discovery": {
+    "scanning": false,
+    "lastScanAt": "2026-12-23T07:57:54+01:00",
+    "shellyPushUrl": null,
+    "items": [
+      {
+        "id": "homewizard:02005e000001",
+        "category": "device",
+        "maker": "homewizard",
+        "brand": "homewizard",
+        "name": "Homewizard 1",
+        "model": "SDM230-wifi",
+        "address": "10.100.20.10",
+        "port": 80,
+        "via": "mdns",
+        "hardwareId": "02005e000001",
+        "state": "new",
+        "deviceKind": "energy",
+        "needs": null,
+        "sleeps": false,
+        "generation": null,
+        "seenAt": "2026-12-23T07:57:54+01:00",
+        "existingDevice": null,
+        "support": "built_in"
+      },
+      {
+        "id": "homewizard:02005e000002",
+        "category": "device",
+        "maker": "homewizard",
+        "brand": "homewizard",
+        "name": "Homewizard 2",
+        "model": "SDM230-wifi",
+        "address": "10.100.20.11",
+        "port": 80,
+        "via": "mdns",
+        "hardwareId": "02005e000002",
+        "state": "new",
+        "deviceKind": "energy",
+        "needs": null,
+        "sleeps": false,
+        "generation": null,
+        "seenAt": "2026-12-23T07:57:54+01:00",
+        "existingDevice": null,
+        "support": "built_in"
+      },
+      {
+        "id": "matter:02005e000006",
+        "category": "device",
+        "maker": "matter",
+        "brand": "matter",
+        "name": "Matter 1",
+        "model": "Matter",
+        "address": "10.100.20.15",
+        "port": 5540,
+        "via": "mdns",
+        "hardwareId": "02005e000006",
+        "state": "new",
+        "deviceKind": null,
+        "needs": null,
+        "sleeps": false,
+        "generation": null,
+        "seenAt": "2026-12-23T07:57:54+01:00",
+        "existingDevice": null,
+        "support": "built_in"
+      },
+      {
+        "id": "androidtv-remote:02005e000007",
+        "category": "unsupported",
+        "maker": null,
+        "brand": "androidtv-remote",
+        "name": "Androidtv Remote 1",
+        "model": null,
+        "address": "10.100.20.16",
+        "port": 6466,
+        "via": "mdns",
+        "hardwareId": "02005e000007",
+        "state": "new",
+        "deviceKind": null,
+        "needs": null,
+        "sleeps": false,
+        "generation": null,
+        "seenAt": "2026-12-23T07:57:54+01:00",
+        "existingDevice": null,
+        "support": "can_learn"
+      },
+      {
+        "id": "apple-tv:02005e000009",
+        "category": "unsupported",
+        "maker": null,
+        "brand": "apple-tv",
+        "name": "Apple Tv 1",
+        "model": null,
+        "address": "10.100.20.18",
+        "port": 7000,
+        "via": "mdns",
+        "hardwareId": null,
+        "state": "new",
+        "deviceKind": null,
+        "needs": null,
+        "sleeps": false,
+        "generation": null,
+        "seenAt": "2026-12-23T07:57:54+01:00",
+        "existingDevice": null,
+        "support": "can_learn"
+      },
+      {
+        "id": "apple-tv:02005e00000a",
+        "category": "unsupported",
+        "maker": null,
+        "brand": "apple-tv",
+        "name": "Apple Tv 2",
+        "model": null,
+        "address": "10.100.20.19",
+        "port": 7000,
+        "via": "mdns",
+        "hardwareId": null,
+        "state": "new",
+        "deviceKind": null,
+        "needs": null,
+        "sleeps": false,
+        "generation": null,
+        "seenAt": "2026-12-23T07:57:54+01:00",
+        "existingDevice": null,
+        "support": "can_learn"
+      },
+      {
+        "id": "apple-tv:02005e00000b",
+        "category": "unsupported",
+        "maker": null,
+        "brand": "apple-tv",
+        "name": "Apple Tv 3",
+        "model": null,
+        "address": "10.100.20.20",
+        "port": 7000,
+        "via": "mdns",
+        "hardwareId": null,
+        "state": "new",
+        "deviceKind": null,
+        "needs": null,
+        "sleeps": false,
+        "generation": null,
+        "seenAt": "2026-12-23T07:57:54+01:00",
+        "existingDevice": null,
+        "support": "can_learn"
+      },
+      {
+        "id": "cast:02005e00001e",
+        "category": "unsupported",
+        "maker": null,
+        "brand": "cast",
+        "name": "Cast 1",
+        "model": null,
+        "address": "10.100.20.16",
+        "port": 8009,
+        "via": "mdns",
+        "hardwareId": "02005e00001e",
+        "state": "new",
+        "deviceKind": null,
+        "needs": null,
+        "sleeps": false,
+        "generation": null,
+        "seenAt": "2026-12-23T07:57:54+01:00",
+        "existingDevice": null,
+        "support": "can_learn"
+      },
+      {
+        "id": "denonavr:02005e000020",
+        "category": "unsupported",
+        "maker": null,
+        "brand": "denonavr",
+        "name": "Denonavr 1",
+        "model": "Marantz AV8805",
+        "address": "10.100.20.29",
+        "port": 60006,
+        "via": "ssdp",
+        "hardwareId": "02005e000020",
+        "state": "new",
+        "deviceKind": null,
+        "needs": null,
+        "sleeps": false,
+        "generation": null,
+        "seenAt": "2026-12-23T07:57:54+01:00",
+        "existingDevice": null,
+        "support": "can_learn"
+      },
+      {
+        "id": "homekit:02005e000021",
+        "category": "unsupported",
+        "maker": null,
+        "brand": "homekit",
+        "name": "Homekit 1",
+        "model": null,
+        "address": "10.100.20.30",
+        "port": 5001,
+        "via": "mdns",
+        "hardwareId": "02005e000021",
+        "state": "new",
+        "deviceKind": null,
+        "needs": null,
+        "sleeps": false,
+        "generation": null,
+        "seenAt": "2026-12-23T07:57:54+01:00",
+        "existingDevice": null,
+        "support": "can_learn"
+      },
+      {
+        "id": "roomba:02005e000027",
+        "category": "unsupported",
+        "maker": null,
+        "brand": "roomba",
+        "name": "Roomba 1",
+        "model": "iRobot Roomba and Braava",
+        "address": "10.100.20.36",
+        "port": 443,
+        "via": "mdns",
+        "hardwareId": null,
+        "state": "new",
+        "deviceKind": null,
+        "needs": null,
+        "sleeps": false,
+        "generation": null,
+        "seenAt": "2026-12-23T07:57:54+01:00",
+        "existingDevice": null,
+        "support": "can_learn"
+      },
+      {
+        "id": "sonos:02005e000028",
+        "category": "unsupported",
+        "maker": null,
+        "brand": "sonos",
+        "name": "Sonos 1",
+        "model": "Sonos Port",
+        "address": "10.100.20.37",
+        "port": 1400,
+        "via": "ssdp",
+        "hardwareId": "02005e000028",
+        "state": "new",
+        "deviceKind": null,
+        "needs": null,
+        "sleeps": false,
+        "generation": null,
+        "seenAt": "2026-12-23T07:57:54+01:00",
+        "existingDevice": null,
+        "support": "can_learn"
+      },
+      {
+        "id": "sonos:02005e000029",
+        "category": "unsupported",
+        "maker": null,
+        "brand": "sonos",
+        "name": "Sonos 2",
+        "model": "Sonos Port",
+        "address": "10.100.20.38",
+        "port": 1400,
+        "via": "ssdp",
+        "hardwareId": "02005e000029",
+        "state": "new",
+        "deviceKind": null,
+        "needs": null,
+        "sleeps": false,
+        "generation": null,
+        "seenAt": "2026-12-23T07:57:54+01:00",
+        "existingDevice": null,
+        "support": "can_learn"
+      },
+      {
+        "id": "unsupported:02005e00002f",
+        "category": "unsupported",
+        "maker": null,
+        "brand": "esphome",
+        "name": "Esphome 1",
+        "model": null,
+        "address": "10.100.20.44",
+        "port": 6053,
+        "via": "mdns",
+        "hardwareId": "02005e00002f",
+        "state": "new",
+        "deviceKind": null,
+        "needs": null,
+        "sleeps": false,
+        "generation": null,
+        "seenAt": "2026-12-23T07:57:54+01:00",
+        "existingDevice": null,
+        "support": "can_learn"
+      },
+      {
+        "id": "unsupported:02005e000030",
+        "category": "unsupported",
+        "maker": null,
+        "brand": "esphome",
+        "name": "Esphome 2",
+        "model": null,
+        "address": "10.100.20.45",
+        "port": 6053,
+        "via": "mdns",
+        "hardwareId": "02005e000030",
+        "state": "new",
+        "deviceKind": null,
+        "needs": null,
+        "sleeps": false,
+        "generation": null,
+        "seenAt": "2026-12-23T07:57:54+01:00",
+        "existingDevice": null,
+        "support": "can_learn"
+      },
+      {
+        "id": "unsupported:02005e000031",
+        "category": "unsupported",
+        "maker": null,
+        "brand": "esphome",
+        "name": "Esphome 3",
+        "model": null,
+        "address": "10.100.20.46",
+        "port": 6053,
+        "via": "mdns",
+        "hardwareId": "02005e000031",
+        "state": "new",
+        "deviceKind": null,
+        "needs": null,
+        "sleeps": false,
+        "generation": null,
+        "seenAt": "2026-12-23T07:57:54+01:00",
+        "existingDevice": null,
+        "support": "can_learn"
+      },
+      {
+        "id": "victron-gx:02005e000036",
+        "category": "unsupported",
+        "maker": null,
+        "brand": "victron-gx",
+        "name": "Victron Gx 1",
+        "model": "Cerbo GX",
+        "address": "10.100.20.51",
+        "port": 59980,
+        "via": "ssdp",
+        "hardwareId": "02005e000036",
+        "state": "new",
+        "deviceKind": null,
+        "needs": null,
+        "sleeps": false,
+        "generation": null,
+        "seenAt": "2026-12-23T07:57:54+01:00",
+        "existingDevice": null,
+        "support": "can_learn"
+      },
+      {
+        "id": "twinkly:02005e000037",
+        "category": "unsupported",
+        "maker": null,
+        "brand": "twinkly",
+        "name": "Twinkly 1",
+        "model": null,
+        "address": "10.100.20.52",
+        "port": null,
+        "via": "dhcp",
+        "hardwareId": "02005e000037",
+        "state": "new",
+        "deviceKind": null,
+        "needs": null,
+        "sleeps": false,
+        "generation": null,
+        "seenAt": "2026-12-23T07:57:54+01:00",
+        "existingDevice": null,
+        "support": "can_learn"
+      },
+      {
+        "id": "home-connect:02005e000038",
+        "category": "unsupported",
+        "maker": null,
+        "brand": "home-connect",
+        "name": "Home Connect 1",
+        "model": null,
+        "address": "10.100.20.53",
+        "port": 443,
+        "via": "mdns",
+        "hardwareId": "02005e000038",
+        "state": "new",
+        "deviceKind": null,
+        "needs": null,
+        "sleeps": false,
+        "generation": null,
+        "seenAt": "2026-12-23T07:57:54+01:00",
+        "existingDevice": null,
+        "support": "not_yet"
+      },
+      {
+        "id": "miele:02005e000039",
+        "category": "unsupported",
+        "maker": null,
+        "brand": "miele",
+        "name": "Miele 1",
+        "model": "Miele",
+        "address": "10.100.20.54",
+        "port": 80,
+        "via": "mdns",
+        "hardwareId": null,
+        "state": "new",
+        "deviceKind": null,
+        "needs": null,
+        "sleeps": false,
+        "generation": null,
+        "seenAt": "2026-12-23T07:57:54+01:00",
+        "existingDevice": null,
+        "support": "not_yet"
+      },
+      {
+        "id": "withings:02005e00003b",
+        "category": "unsupported",
+        "maker": null,
+        "brand": "withings",
+        "name": "Withings 1",
+        "model": null,
+        "address": "10.100.20.56",
+        "port": null,
+        "via": "dhcp",
+        "hardwareId": "02005e00003b",
+        "state": "new",
+        "deviceKind": null,
+        "needs": null,
+        "sleeps": false,
+        "generation": null,
+        "seenAt": "2026-12-23T07:57:54+01:00",
+        "existingDevice": null,
+        "support": "not_yet"
+      },
+      {
+        "id": "hp-printer:02005e00003c",
+        "category": "unsupported",
+        "maker": null,
+        "brand": "hp-printer",
+        "name": "Hp Printer 1",
+        "model": null,
+        "address": "10.100.20.57",
+        "port": 631,
+        "via": "mdns",
+        "hardwareId": "02005e00003c",
+        "state": "new",
+        "deviceKind": null,
+        "needs": null,
+        "sleeps": false,
+        "generation": null,
+        "seenAt": "2026-12-23T07:57:54+01:00",
+        "existingDevice": null,
+        "support": "none"
+      },
+      {
+        "id": "network:02005e00003e",
+        "category": "unsupported",
+        "maker": null,
+        "brand": "network",
+        "name": "Ubiquiti Inc 2",
+        "model": "Ubiquiti Inc",
+        "address": "10.100.20.59",
+        "port": null,
+        "via": "dhcp",
+        "hardwareId": "02005e00003e",
+        "state": "new",
+        "deviceKind": null,
+        "needs": null,
+        "sleeps": false,
+        "generation": null,
+        "seenAt": "2026-12-23T07:57:54+01:00",
+        "existingDevice": null,
+        "support": "none"
+      },
+      {
+        "id": "thread:02005e00003f",
+        "category": "unsupported",
+        "maker": null,
+        "brand": "thread",
+        "name": "Thread 1",
+        "model": null,
+        "address": "10.100.20.20",
+        "port": 49153,
+        "via": "mdns",
+        "hardwareId": null,
+        "state": "new",
+        "deviceKind": null,
+        "needs": null,
+        "sleeps": false,
+        "generation": null,
+        "seenAt": "2026-12-23T07:57:54+01:00",
+        "existingDevice": null,
+        "support": "none"
+      },
+      {
+        "id": "network:02005e000045",
+        "category": "unsupported",
+        "maker": null,
+        "brand": "network",
+        "name": "Espressif Inc. 3",
+        "model": "Espressif Inc.",
+        "address": "10.100.20.60",
+        "port": null,
+        "via": "dhcp",
+        "hardwareId": "02005e000045",
+        "state": "new",
+        "deviceKind": null,
+        "needs": null,
+        "sleeps": false,
+        "generation": null,
+        "seenAt": "2026-12-23T07:57:54+01:00",
+        "existingDevice": null,
+        "support": "none"
+      },
+      {
+        "id": "network:02005e00004a",
+        "category": "unsupported",
+        "maker": null,
+        "brand": "network",
+        "name": "SolarEdge Technologies 8",
+        "model": "SolarEdge Technologies",
+        "address": "10.100.20.65",
+        "port": null,
+        "via": "dhcp",
+        "hardwareId": "02005e00004a",
+        "state": "new",
+        "deviceKind": null,
+        "needs": null,
+        "sleeps": false,
+        "generation": null,
+        "seenAt": "2026-12-23T07:57:54+01:00",
+        "existingDevice": null,
+        "support": "none"
+      },
+      {
+        "id": "hue:02005e00004d",
+        "category": "gateway",
+        "maker": "hue",
+        "brand": "philips-hue",
+        "name": "Philips Hue 1",
+        "model": "BSB002",
+        "address": "10.100.20.68",
+        "port": 443,
+        "via": "mdns",
+        "hardwareId": "02005e00004d",
+        "state": "needs_step",
+        "deviceKind": "interface",
+        "needs": "press_link_button",
+        "sleeps": false,
+        "generation": null,
+        "seenAt": "2026-12-23T07:57:54+01:00",
+        "existingDevice": null,
+        "support": "built_in"
+      },
+      {
+        "id": "hue:02005e00004e",
+        "category": "gateway",
+        "maker": "hue",
+        "brand": "philips-hue",
+        "name": "Philips Hue 2",
+        "model": "BSB002",
+        "address": "10.100.20.69",
+        "port": 443,
+        "via": "mdns",
+        "hardwareId": "02005e00004e",
+        "state": "needs_step",
+        "deviceKind": "interface",
+        "needs": "press_link_button",
+        "sleeps": false,
+        "generation": null,
+        "seenAt": "2026-12-23T07:57:54+01:00",
+        "existingDevice": null,
+        "support": "built_in"
+      },
+      {
+        "id": "knx:02005e000052",
+        "category": "gateway",
+        "maker": "knx",
+        "brand": "knx",
+        "name": "Knx 1",
+        "model": "KNX/IP",
+        "address": "10.100.20.73",
+        "port": 3671,
+        "via": "knx_search",
+        "hardwareId": "02005e000052",
+        "state": "added",
+        "deviceKind": "interface",
+        "needs": "knx_project_or_ha",
+        "sleeps": false,
+        "generation": null,
+        "seenAt": "2026-12-23T07:57:54+01:00",
+        "existingDevice": "device-82",
+        "support": "built_in"
+      },
+      {
+        "id": "shelly:02005e000053",
+        "category": "device",
+        "maker": "shelly",
+        "brand": "shelly",
+        "name": "Shelly 1",
+        "model": "WallDisplay",
+        "address": "10.100.20.15",
+        "port": 80,
+        "via": "mdns",
+        "hardwareId": "02005e000053",
+        "state": "added",
+        "deviceKind": "power",
+        "needs": null,
+        "sleeps": false,
+        "generation": 2,
+        "seenAt": "2026-12-23T07:57:54+01:00",
+        "existingDevice": "device-83",
+        "support": "built_in"
+      },
+      {
+        "id": "shelly:02005e000054",
+        "category": "device",
+        "maker": "shelly",
+        "brand": "shelly",
+        "name": "Shelly 2",
+        "model": "shelly-plug-s",
+        "address": "10.100.20.74",
+        "port": 80,
+        "via": "mdns",
+        "hardwareId": "02005e000054",
+        "state": "added",
+        "deviceKind": "power",
+        "needs": null,
+        "sleeps": false,
+        "generation": 1,
+        "seenAt": "2026-12-23T07:57:54+01:00",
+        "existingDevice": "device-84",
+        "support": "built_in"
+      },
+      {
+        "id": "victron-evcs:02005e000045",
+        "category": "device",
+        "maker": "charger",
+        "brand": "victron-evcs",
+        "name": "Victron Evcs 1",
+        "model": "EV Charging Station",
+        "address": "10.100.20.60",
+        "port": 502,
+        "via": "mdns",
+        "hardwareId": "02005e000045",
+        "state": "added",
+        "deviceKind": "charger",
+        "needs": "enable_modbus",
+        "sleeps": false,
+        "generation": null,
+        "seenAt": "2026-12-23T07:57:54+01:00",
+        "existingDevice": "device-88",
+        "support": "built_in"
+      }
+    ],
+    "next": null
+  }
+}
