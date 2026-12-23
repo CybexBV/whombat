@@ -20,6 +20,7 @@
  */
 import {
   type DispatchContext,
+  JOB_REPORT_AGAIN,
   JOB_REPORT_LINES,
   JOB_REPORT_MARK,
   JOB_REPORT_MAX,
@@ -766,6 +767,9 @@ export async function t3CallArgs(
       if (!had) message = withFinishBrief(message as string, finishLine, turn.dispatch);
       else if (had !== finishLine) message = withFinishLineUpdate(message as string, finishLine);
     }
+    // What it writes at the end goes in the person's chat again, and the first message may be long ago.
+    if (!launches && !given && reportsToPerson(turn.dispatch))
+      message = `${String(message).trimEnd()}\n\n${JOB_REPORT_AGAIN}`;
     // Once per turn and thread, like the person's words: an answer about a finding doesn't repeat them.
     const told =
       threadId !== null && wordsGiven.get(turn.dispatch.id)?.has(commitRulesKey(threadId)) === true;

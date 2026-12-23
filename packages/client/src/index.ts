@@ -42,6 +42,7 @@ export * from './i18n';
 export { type SettingsAssistantWords, settingsAssistantWords } from './i18n/messages/settingsAssistant';
 export * from './imap';
 export * from './job';
+export * from './jobChart';
 export * from './jobResult';
 export * from './keptSites';
 export * from './localModel';

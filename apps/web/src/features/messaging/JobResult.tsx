@@ -1,11 +1,9 @@
 /**
- * A job's result (job-result mockup, scene C): T3 Code's own report as a message in the thread it was handed over from.
- * Dusty says what came of it in its own message after it, so the report folds to its one line of facts and “Show report”
- * (`jobReportFolds`), which opens it in place: laid out from its parts (`jobResultView`, `@whombat/client`) with
- * everything open except the technical detail — the outcome, what changed by area, what T3 Code decided, what its
- * council decided, what is left for the person with its choices, then the facts. Opened stays opened for the session,
- * wherever the message shows (the reply-fold store). The person marks a choice or writes words on the points left for
- * them and sends them together; while T3 Code works on them the report stays open and the points say what was chosen.
+ * A job's result (docs/app/decisions/job-result.md): what came of work T3 Code did, open in the thread. The assistant's
+ * words stand over it (`told`), then what is easier seen than read: the numbers as a chart, what changed in a few short
+ * lines and the points left for the person with their choices, then the facts (`jobShown`, `@whombat/client`). “More
+ * detail” unfolds the rest of T3 Code's report in place and stays open for the session, wherever the message shows (the
+ * reply-fold store). The person marks a choice or writes words on the points left for them and sends them together.
  * Every word is `JOB_RESULT_WORDS`; a part the report wrote in its own shape is drawn from its markdown, never dropped.
  */
 import { useQueryClient } from '@tanstack/react-query';
@@ -18,16 +16,16 @@ import {
   type JobResultPoint,
   type JobResultView,
   jobAnswersOf,
-  jobReportFolds,
   jobResultView,
   jobSendBar,
+  jobShown,
   setReplyOpen,
   subscribeReplyFold,
 } from '@whombat/client';
 import { upsertMessageEverywhere } from '@whombat/client/query';
 import { useJobAnswers } from '@whombat/client/react';
 import { formatClock, type Message } from '@whombat/core';
-import { AlertCircle, Check, ChevronDown, ChevronRight, Circle } from 'lucide-react';
+import { AlertCircle, Check, ChevronRight, Circle } from 'lucide-react';
 import { type ReactNode, useId, useMemo, useState, useSyncExternalStore } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -35,6 +33,7 @@ import { useToast } from '../../components/Toast';
 import { JOB_RESULT_WORDS } from '../../i18n/clientWords';
 import { outcomeText, refusalText } from '../conversations/refusal';
 import { CouncilFaces } from './CouncilFaces';
+import { JobChart } from './JobChart';
 import styles from './JobResult.module.css';
 import { RichText } from './RichText';
 import { useTicker } from './useRoom';
@@ -83,17 +82,20 @@ export function JobResultBody({
   burrow,
   message,
   timeZone,
+  told = false,
 }: {
   burrow: string;
   message: Pick<Message, 'id' | 'text' | 'jobResult' | 'deletedAt'>;
   timeZone: string;
+  /** The assistant's own words on this job stand right over it. */
+  told?: boolean;
 }) {
   const view = useMemo(
     () => jobResultView({ text: message.text, jobResult: message.jobResult, deletedAt: message.deletedAt }),
     [message.text, message.jobResult, message.deletedAt],
   );
   if (!view) return null;
-  return <Report burrow={burrow} messageId={message.id} view={view} timeZone={timeZone} />;
+  return <Report burrow={burrow} messageId={message.id} view={view} timeZone={timeZone} told={told} />;
 }
 
 function Report({
@@ -101,28 +103,23 @@ function Report({
   messageId,
   view,
   timeZone,
+  told,
 }: {
   burrow: string;
   messageId: string;
   view: JobResultView;
   timeZone: string;
+  told: boolean;
 }) {
   const { report } = view;
+  const shown = useMemo(() => jobShown(view, told), [view, told]);
   const sig = report.points.map((p) => `${p.n}\u0000${p.title}\u0000${p.choices.join('|')}`).join('\n');
   const [marks, setMarks] = useMarks(messageId, sig);
-  const [detailOpen, setDetailOpen] = useState(false);
-  const detailId = useId();
-  const reportId = useId();
-  const folds = jobReportFolds(view);
+  const moreId = useId();
   const opened = useSyncExternalStore(subscribeReplyFold, () => isReplyOpen(messageId));
   const send = useJobAnswers(burrow);
   const qc = useQueryClient();
   const toast = useToast();
-  // The send bar goes under the last part with points to answer.
-  let lastLeft = -1;
-  report.sections.forEach((s, i) => {
-    if (s.kind === 'left' && s.points.length > 0) lastLeft = i;
-  });
   const count = view.points.filter((p) => !p.answer && marked(marks[p.n])).length;
 
   const mark = (n: number, next: JobPointMark | null) =>
@@ -147,85 +144,79 @@ function Report({
     }
   };
 
-  const folded = folds && !opened;
-  const facts = (
-    <Facts
-      facts={view.facts}
-      url={view.url}
-      // Folded, the technical detail is part of the report it hides.
-      detail={folded ? null : report.detail}
-      detailOpen={detailOpen}
-      detailId={detailId}
-      onDetail={() => setDetailOpen((o) => !o)}
-    />
+  const { more } = shown;
+  const section = (s: JobReportSection, i: number, bar: ReactNode = null) => (
+    <Section key={i} section={s} view={view} timeZone={timeZone} marks={marks} onMark={mark} bar={bar} />
   );
 
   return (
-    <div className={styles.result} data-job-result="" data-folded={folded ? '' : undefined}>
-      <div id={reportId} className={styles.report}>
-        {folded ? (
-          facts
-        ) : (
-          <>
-            {report.outcome && <RichText text={report.outcome} className={styles.outcome} />}
-            {report.sections.map((s, i) => (
-              <Section
-                // biome-ignore lint/suspicious/noArrayIndexKey: a report's sections never reorder
-                key={i}
-                section={s}
-                view={view}
-                timeZone={timeZone}
-                marks={marks}
-                onMark={mark}
-                bar={
-                  i === lastLeft ? (
-                    <SendBar
-                      view={view}
-                      count={count}
-                      sending={send.isPending}
-                      onSend={() => void sendAll()}
-                      timeZone={timeZone}
-                    />
-                  ) : null
-                }
-              />
+    <div className={styles.result} data-job-result="" data-told={told ? '' : undefined}>
+      {shown.outcome && <RichText text={shown.outcome} className={styles.outcome} />}
+      {shown.charts.map((s, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a report's charts never reorder
+        <JobChart key={i} section={s} />
+      ))}
+      {shown.changes.length > 0 && (
+        <section className={styles.part} data-part="changes">
+          <h3 className={styles.partTitle}>{W.changed}</h3>
+          <ul className={styles.changes} data-labelled={shown.changes.some((c) => c.label) ? '' : undefined}>
+            {shown.changes.map((c, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: the report's order
+              <li key={i}>
+                {c.label && <span className={styles.changeLabel}>{c.label}</span>}
+                <Md text={c.label ? upperFirst(c.text) : c.text} />
+              </li>
             ))}
-            {view.cut && (
-              <p className={styles.cut}>
-                {view.url ? (
-                  <a href={view.url} target="_blank" rel="noopener noreferrer" className={styles.link}>
-                    {W.facts.rest}
-                  </a>
-                ) : (
-                  W.facts.rest
-                )}
-              </p>
-            )}
-            {facts}
-            {report.detail && detailOpen && (
-              <div id={detailId} className={styles.detail} data-job-detail="">
-                <RichText text={report.detail} className={styles.prose} />
-              </div>
-            )}
-          </>
-        )}
-      </div>
-      {folds && (
-        <button
-          type="button"
-          className={styles.fold}
-          aria-expanded={opened}
-          aria-controls={reportId}
-          onClick={() => setReplyOpen(messageId, !opened)}
-          data-job-report-fold=""
-        >
-          <Icon
-            icon={ChevronDown}
-            size={14}
-            className={cx(styles.foldChevron, opened && styles.foldChevronOpen)}
-          />
-          {opened ? W.report.hide : W.report.show}
-        </button>
+          </ul>
+        </section>
+      )}
+      {shown.left.map((s, i) =>
+        // The send bar goes under the last part with points to answer.
+        section(
+          s,
+          i,
+          i === shown.left.length - 1 ? (
+            <SendBar
+              view={view}
+              count={count}
+              sending={send.isPending}
+              onSend={() => void sendAll()}
+              timeZone={timeZone}
+            />
+          ) : null,
+        ),
+      )}
+      <Facts
+        facts={view.facts}
+        url={view.url}
+        more={!!more}
+        moreOpen={opened}
+        moreId={moreId}
+        onMore={() => setReplyOpen(messageId, !opened)}
+      />
+      {more && opened && (
+        <div id={moreId} className={styles.more} data-job-more-detail="">
+          {more.outcome && <RichText text={more.outcome} className={styles.prose} />}
+          {more.sections.map((s, i) => section(s, i))}
+          {more.detail && (
+            <section className={styles.section} data-part="detail">
+              <h3 className={styles.heading}>{W.facts.technical}</h3>
+              <RichText text={more.detail} className={styles.prose} />
+            </section>
+          )}
+          {view.program && <p className={styles.program}>{view.program}</p>}
+          {view.cut && (
+            <p className={styles.cut}>
+              {view.url ? (
+                <a href={view.url} target="_blank" rel="noopener noreferrer" className={styles.link}>
+                  {W.facts.rest}
+                </a>
+              ) : (
+                W.facts.rest
+              )}
+            </p>
+          )}
+        </div>
       )}
     </div>
   );
@@ -550,19 +541,19 @@ function SendBar({
 function Facts({
   facts,
   url,
-  detail,
-  detailOpen,
-  detailId,
-  onDetail,
+  more,
+  moreOpen,
+  moreId,
+  onMore,
 }: {
   facts: readonly JobResultFact[];
   url: string | null;
-  detail: string | null;
-  detailOpen: boolean;
-  detailId: string;
-  onDetail: () => void;
+  more: boolean;
+  moreOpen: boolean;
+  moreId: string;
+  onMore: () => void;
 }) {
-  if (!facts.length && !detail && !url) return null;
+  if (!facts.length && !more && !url) return null;
   return (
     <div className={styles.facts} data-job-facts="">
       {facts.length > 0 && (
@@ -582,18 +573,19 @@ function Facts({
           ))}
         </span>
       )}
-      {(detail || url) && (
+      {(more || url) && (
         <span className={styles.factGroup}>
-          {detail && (
+          {more && (
             <span className={styles.fact}>
               <button
                 type="button"
                 className={styles.detailToggle}
-                aria-expanded={detailOpen}
-                aria-controls={detailId}
-                onClick={onDetail}
+                aria-expanded={moreOpen}
+                aria-controls={moreId}
+                onClick={onMore}
+                data-job-more-toggle=""
               >
-                {W.facts.detail}
+                {moreOpen ? W.facts.hideDetail : W.facts.detail}
                 <Icon icon={ChevronRight} size={13} className={styles.chevron} />
               </button>
             </span>

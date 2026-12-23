@@ -46,8 +46,8 @@ export function codeLines(ctx: Connections): string[] {
   const brief = ctx.t3PersonWords
     ? 'Whombat adds what the person wrote in this turn to your message, word for word, so don’t retell it: write only what they couldn’t know or didn’t say here (which project, what earlier messages settled, what done means).'
     : 'Your message says what to do and what done means.';
-  // In the person's own turns Whombat wakes the agent here when the thread ends, with its report (shown folded in the
-  // chat), and the agent tells what came of it; a turn that waits for its thread itself reports the result in its reply.
+  // In the person's own turns Whombat wakes the agent here when the thread ends, with its report (its
+  // chart, changes and choices show under the agent's words), and the agent tells what came of it; a turn that waits for its thread itself reports the result in its reply.
   const onIt =
     ctx.outside || ctx.dispatch?.trigger === 'automation'
       ? 'Say in a line that T3 Code is on it (the thread by its title), and wait with t3_thread_wait.'

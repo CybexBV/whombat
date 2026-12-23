@@ -301,9 +301,9 @@ function t3ThreadEventLines(
     ];
   }
   const answer = t.answer?.trim();
-  // Whombat put the thread's report in the chat itself, folded: the person reads the agent's words, not the report.
+  // Whombat put the thread's report in the chat itself: the agent's words show over its chart, changes and choices.
   const posted = t.reported
-    ? ' Whombat put its report in the chat, folded under its facts: the person sees only that it ended until they open it.'
+    ? ' Whombat put its report in the chat: right under your words the person sees its “Before and after” numbers as a chart, its “What changed” lines and its “Left for you” questions with buttons for the choices. The rest is under “More detail”.'
     : '';
   return [
     `${head} ${T3_END_WORDS[t.status] ?? `ended (${t.status})`}.${posted}${answer ? ' Its last answer:' : t.reported ? '' : ' Whombat read no answer: read it with t3_thread_read.'}`,
@@ -363,8 +363,18 @@ export function t3ThreadTurnLines(ctx: DispatchContext, noReply: string): string
       (t) => (t.event === 'finished' && !t.plan && !endedBadly(t.status)) || t.event === 'finish',
     )
       ? [
-          'When the requested work is complete, give one summary in one to three plain sentences, in your own words and the person’s language. Lead with what improved for them or what you found on the original task, even after a follow-up fix or deployment. Include the most useful measured gains with their scope (for example, memory when idle). Never invent numbers or imply a test measured everyday use. End with where it’s available or the decision they need to make.',
-          'Use the earlier results in this conversation too. Read more with t3_thread_read if needed. Leave technical details, checks and review history in the report. When they need to choose, give your advice and end with a short question and 2 or 3 concrete `REPLIES: … | …` options.',
+          'When the requested work is complete, give one summary in one to three plain sentences, in your own words and the person’s language. Lead with what improved for them or what you found on the original task, even after a follow-up fix or deployment. Say plainly what improved least or missed the goal they gave. Never invent numbers or imply a test measured everyday use. End with where it’s available or the decision they need to make.',
+          ...(threads.some((t) => t.reported)
+            ? [
+                'Your words stand over the report’s chart, changes and choices as one message, so don’t repeat those: say what they add up to, with at most one number. Questions under “Left for you” already have their buttons: name what you advise in a few words when it matters, without listing the choices or adding a `REPLIES:` line for them.',
+              ]
+            : []),
+          ...(threads.some((t) => !t.reported)
+            ? [
+                'For work without a report under your words, include the most useful measured gains with their scope (for example, memory when idle). Numbers with a before and after or a trend that this conversation didn’t show yet are easier seen: put them in a small chart (a ```html block) under your words.',
+              ]
+            : []),
+          'Use the earlier results in this conversation too. Read more with t3_thread_read if needed. Leave technical details, checks and review history in the report. When a thread’s last words only say it waits for something, it isn’t finished: read it, and unless it is stuck there is nothing to tell. When they need to choose something the report doesn’t ask, give your advice and end with a short question and 2 or 3 concrete `REPLIES: … | …` options.',
           'If the request needs more work, take the next step now within the permission given. Quietly fix what you can. Never repeat a result already told or announce a handoff while you’re still working.',
         ]
       : []),

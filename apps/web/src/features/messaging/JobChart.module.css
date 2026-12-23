@@ -1,0 +1,238 @@
+/*
+ * A job's numbers, drawn (docs/app/decisions/job-result.md): a wide quiet bar for how it was and a slim one over it for
+ * how it is now, so a value that grew still shows both. Narrow, the label and the values go over their bar.
+ */
+.chart {
+  container: job-chart / inline-size;
+  margin-top: 16px;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin-bottom: 12px;
+}
+
+.title {
+  margin: 0;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
+.key span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.key i {
+  flex: none;
+  width: 14px;
+}
+
+.keyBefore {
+  height: 12px;
+  border-radius: 2px;
+  background: var(--line2);
+}
+
+.keyNow {
+  height: 6px;
+  border-radius: 2px;
+  background: var(--brand);
+}
+
+.key .keyGoal {
+  width: 2px;
+  height: 14px;
+  background: var(--ink);
+}
+
+.rows {
+  display: grid;
+  /* One set of columns for all rows, so every bar has the same length to fill. */
+  grid-template-columns: minmax(120px, 30%) minmax(0, 1fr) max-content;
+  gap: 12px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  position: relative;
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  row-gap: 2px;
+  align-items: center;
+  color: var(--ink);
+  font-size: 14.5px;
+  line-height: 1.35;
+}
+
+.label {
+  overflow-wrap: anywhere;
+}
+
+.bars {
+  position: relative;
+  height: 14px;
+}
+
+.before,
+.now {
+  position: absolute;
+  left: 0;
+  border-radius: 0 3px 3px 0;
+}
+
+.before {
+  top: 0;
+  bottom: 0;
+  background: var(--line2);
+}
+
+/* A value close to nothing still shows. */
+.now {
+  top: 4px;
+  bottom: 4px;
+  min-width: 3px;
+  background: var(--brand);
+}
+
+.goal {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--ink);
+}
+
+.values {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.was {
+  color: var(--mut);
+}
+
+.row[data-change="worse"] .now {
+  background: var(--bad);
+}
+
+.worse {
+  grid-column: 3;
+  color: var(--bad);
+  font-size: 12.5px;
+  text-align: right;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.note {
+  margin-top: 12px;
+  color: var(--mut);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.line svg {
+  display: block;
+  width: 100%;
+  height: 120px;
+}
+
+.axis {
+  stroke: var(--line);
+  vector-effect: non-scaling-stroke;
+}
+
+.path,
+.end {
+  fill: none;
+  stroke: var(--brand);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.end {
+  stroke-width: 8;
+}
+
+.hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 12;
+  pointer-events: stroke;
+  vector-effect: non-scaling-stroke;
+}
+
+.ends {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 6px;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.ends b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+@container job-chart (max-width: 440px) {
+  .rows {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .row {
+    grid-template-columns: minmax(0, 1fr) max-content;
+    gap: 5px 12px;
+  }
+
+  .label {
+    grid-row: 1;
+  }
+
+  .values {
+    grid-row: 1;
+    grid-column: 2;
+  }
+
+  .bars {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .worse {
+    grid-row: 3;
+    grid-column: 1 / -1;
+    text-align: left;
+  }
+}

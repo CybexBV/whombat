@@ -647,7 +647,9 @@ decision gets a row in the section it belongs to.
 | T3-68 | A T3 Code thread is settled only when the job it was started for is finished. (`t3code.md`) |
 | T3-69, T3-70 | T3 Code's question is answered in one place, never by a message the thread would hold. (`t3code.md`) | `docs/decisions/t3code.md` |
 | T3-71 | A finished job with a result message is listed without what that message says. (`t3code.md`) |
-| T3-72 | The assistant tells what came of a job and takes the next step; T3 Code's report shows folded and notifies nobody. (`t3code.md`) |
+| T3-72 | The assistant tells what came of a job and takes the next step; T3 Code's report notifies nobody. (`t3code.md`) |
+| T3-82, AP-9368…AP-9399 | A job's result is one short, open message: the assistant's words, a chart Whombat draws, what changed and the choices. (`t3code.md`, `job-result.md`) |
+| T3-83, T3-84 | An end that only waits is held back, and a deploy shows on the job's result as Live. (`t3code.md`) |
 | T3-73 | Whombat signs in to T3 Code as a link, which stays while used; without Linked environments it lasts 30 days, as before. (`t3code.md`) |
 | T3-74 | T3 Code's thread lists are read 20 threads a page, so no answer passes what a connection's answer holds. (`t3code.md`) |
 | T3-75…T3-77 | Open threads refresh T3 Code jobs every 2.5 s with helpers, edited files, queue and live controls (stop, queue, model switch, attachments, activity). (`t3code.md`) |

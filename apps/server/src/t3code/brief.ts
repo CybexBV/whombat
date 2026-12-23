@@ -7,9 +7,10 @@
  *   either the big-job plan stop + the council-only-when-asked rule, the go-on rule in its place when the person gave
  *   their go-ahead in advance, or (in an automation's turn) the scheduled-run rule.
  * - `isPlanWait` / `stripPlanWait` detect and strip `PLAN_WAIT_MARKER` as the last non-empty line of a thread's answer.
+ * - `onlyWaits` / `stripWaits` recognize an answer that only says what the thread still waits for (`JOB_WAITS_MARKER`).
  * - `PERSONS_TURN` and `goAheadTargetThread` back the guard that keeps non-person turns from sending a waiting plan on.
  */
-import { T3FinishLine } from '@whombat/core';
+import { JOB_WAITS_MARKER, T3FinishLine } from '@whombat/core';
 
 /** The line a thread's brief carries once it was given its finish-line rules: never appended twice. */
 export const FINISH_BRIEF_MARK = 'Finish line and rules:';
@@ -122,29 +123,56 @@ export function withFinishLineUpdate(message: string, finishLine: T3FinishLine):
  * Whether a line is the marker. Coding agents often dress a last line up in Markdown (backticks, bold, quotes) despite
  * being asked not to; that still counts.
  */
-const isMarkerLine = (line: string) =>
-  line.trim().replace(/^[`*_"'“”>\s]+|[`*_"'“”\s]+$/g, '') === PLAN_WAIT_MARKER;
+const isMarkerLine = (line: string, marker: string) =>
+  line.trim().replace(/^[`*_"'“”>\s]+|[`*_"'“”\s]+$/g, '') === marker;
 
-/** Whether a thread's last answer stopped with a plan waiting for the person's go-ahead. */
-export function isPlanWait(answer: string | null | undefined): boolean {
+function endsWith(answer: string | null | undefined, marker: string): boolean {
   if (!answer) return false;
   const lines = answer.split(/\r?\n/);
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i] as string;
-    if (line.trim()) return isMarkerLine(line);
+    if (line.trim()) return isMarkerLine(line, marker);
   }
   return false;
 }
 
-/** Removes `PLAN_WAIT_MARKER` when it is the last non-empty line, keeping everything before it clean. */
-export function stripPlanWait(answer: string | null | undefined): string | null {
+function without(answer: string | null | undefined, marker: string): string | null {
   if (answer == null) return null;
   const lines = answer.split(/\r?\n/);
   let last = lines.length - 1;
   while (last >= 0 && !(lines[last] as string).trim()) last--;
-  if (last < 0 || !isMarkerLine(lines[last] as string)) return answer;
+  if (last < 0 || !isMarkerLine(lines[last] as string, marker)) return answer;
   return lines.slice(0, last).join('\n').trimEnd();
 }
+
+/** Whether a thread's last answer stopped with a plan waiting for the person's go-ahead. */
+export const isPlanWait = (answer: string | null | undefined): boolean => endsWith(answer, PLAN_WAIT_MARKER);
+
+/** Removes `PLAN_WAIT_MARKER` when it is the last non-empty line, keeping everything before it clean. */
+export const stripPlanWait = (answer: string | null | undefined): string | null =>
+  without(answer, PLAN_WAIT_MARKER);
+
+/** The longest answer that is read for what it waits for: a report is longer, or has headings. */
+const WAITS_MAX = 400;
+
+/**
+ * Whether a thread's last answer only says what it still waits for (“Waiting for the tests to finish.”): it ends with
+ * the marker, or a short one says so, as coding agents forget the marker. Waiting for the person is an end.
+ */
+export function onlyWaits(answer: string | null | undefined): boolean {
+  if (!answer || isPlanWait(answer)) return false;
+  if (endsWith(answer, JOB_WAITS_MARKER)) return true;
+  const said = answer.trim();
+  if (said.length > WAITS_MAX || /^#{1,4}\s/m.test(said)) return false;
+  return (
+    /^(?:still |now )?waiting (?:for|on) (?!you\b|your\b)/i.test(said) ||
+    /\bwaiting (?:for|on) (?!you\b|your\b)[^\n]*\bto (?:finish|complete|end|land|pass)\b/i.test(said)
+  );
+}
+
+/** Removes `JOB_WAITS_MARKER` when it is the last non-empty line. */
+export const stripWaits = (answer: string | null | undefined): string | null =>
+  without(answer, JOB_WAITS_MARKER);
 
 /**
  * The thread a T3 Code call would send on (`t3_thread_send`, or answering a pending question or permission through

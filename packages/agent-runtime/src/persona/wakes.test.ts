@@ -323,11 +323,11 @@ describe('t3ThreadTurnLines (Whombat t3code.md)', () => {
     expect(text).not.toContain('what it wants to do');
   });
 
-  it('tells what came of a report Whombat folded in the chat, and carries on without being asked', () => {
+  it('tells what came of a report that shows under its words, and carries on without being asked', () => {
     const text = t3ThreadTurnLines(woken([moved({ reported: true })]), 'NO_REPLY').join('\n');
-    // The answer is there to read, the report is folded: the agent tells the person and takes the next step.
+    // The answer is there to read and the person sees its chart and choices: the agent tells the person and takes the next step.
     expect(text).toContain('Pull request #12');
-    expect(text).toContain('folded');
+    expect(text).toContain('Before and after');
     expect(text).toContain('one to three plain sentences');
     expect(text).toContain('take the next step now');
     expect(text).not.toContain('NO_REPLY');
@@ -343,7 +343,8 @@ describe('t3ThreadTurnLines (Whombat t3code.md)', () => {
     // Not posted: told as before.
     const told = t3ThreadTurnLines(woken([moved({ reported: false })]), 'NO_REPLY').join('\n');
     expect(told).toContain('plain sentences, in your own words');
-    expect(told).not.toContain('folded');
+    expect(told).not.toContain('Before and after');
+    expect(told).toContain('```html');
   });
 
   it('leads with the original gains even when the last event only confirms Beta', () => {

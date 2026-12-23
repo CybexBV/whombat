@@ -37,6 +37,7 @@ const SAME_IN_DUTCH = new Set([
   'open',
   '{pr} open',
   'live',
+  'Live',
   'Checks',
   'PROMPTS',
   'Prompts',

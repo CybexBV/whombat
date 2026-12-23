@@ -1,12 +1,15 @@
+import { JOB_WAITS_MARKER } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
   FINISH_BRIEF_MARK,
   finishBriefLines,
   goAheadTargetThread,
   isPlanWait,
+  onlyWaits,
   PERSONS_TURN,
   PLAN_WAIT_MARKER,
   stripPlanWait,
+  stripWaits,
   takeFinishLine,
   withFinishBrief,
   withFinishLineUpdate,
@@ -102,6 +105,30 @@ describe('finishBriefLines and withFinishBrief', () => {
     expect(changed).not.toContain(FINISH_BRIEF_MARK);
     expect(changed).toContain('Beta');
     expect(changed).toContain('`land`');
+  });
+});
+
+describe('an answer that only says what it waits for', () => {
+  it('is one with the marker, or a short one that says so', () => {
+    for (const said of [
+      `The tests still run.\n\n${JOB_WAITS_MARKER}`,
+      'Waiting for the J1M waterfall and J6 info diagnostic trace to finish.',
+      'Gemini finished its review; waiting for Opus to finish so both are addressed together.',
+    ])
+      expect(onlyWaits(said)).toBe(true);
+    expect(stripWaits(`The tests still run.\n\n${JOB_WAITS_MARKER}`)).toBe('The tests still run.');
+  });
+
+  it('is never a report, a plan, or one that waits for the person', () => {
+    for (const said of [
+      null,
+      'The login works again.',
+      'The pull request is ready and waiting for you to merge.',
+      'Waiting for your go-ahead.',
+      `Waiting for the first step to finish.\n\n${PLAN_WAIT_MARKER}`,
+      `Faster.\n\n## What changed\n- Waiting for the server to finish takes less time.`,
+    ])
+      expect(onlyWaits(said)).toBe(false);
   });
 });
 

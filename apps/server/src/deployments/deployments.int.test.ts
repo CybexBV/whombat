@@ -5,6 +5,7 @@
  * board, with the card's place, in reads and frames alike.
  */
 import { api, buildPath, DeployEnvironmentsResponse, type Deployment, DeploymentsPage } from '@whombat/core';
+import { jobResultFixture } from '@whombat/fixtures';
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { AgentAuth } from '../auth/agent-tokens';
@@ -210,5 +211,59 @@ describe('Work · Deploys reads', () => {
       ids.first,
     ]);
     expect(apiRow?.current?.conversationId).toBe(IDS.billing);
+  });
+});
+
+// Last: the reads above count what was deployed before.
+describe('a deploy of a job whose result is in the thread', () => {
+  it('shows on the results of that job, and posts no line of its own', async () => {
+    const root = await t.commit(IDS.mara, sendMessage, {
+      conversationId: IDS.billing,
+      text: 'Make it faster',
+    });
+    if (root.status !== 'ok') throw new Error('no root');
+    const result = (id: string, handoffId: string, at: string) => ({
+      id,
+      burrowId: t.burrowId,
+      conversationId: IDS.billing,
+      threadRootId: root.result.id,
+      authorId: IDS.dusty,
+      text: 'Faster.',
+      createdAt: new Date(at),
+      jobResult: jobResultFixture(at, { handoffId }),
+    });
+    await t.services.db
+      .insert(messages)
+      .values([
+        result('msg_other-job', 'thread:other', '2026-12-23T01:00:00.000Z'),
+        result('msg_faster', 'thread:faster', '2026-12-23T02:00:00.000Z'),
+        result('msg_shipped', 'thread:faster', '2026-12-23T03:00:00.000Z'),
+      ]);
+    const { dispatchId } = await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.billing, {
+      onBehalfOfAccountId: mara,
+      threadRootId: root.result.id,
+    });
+    const res = await callTool(
+      t.services,
+      { dispatchId, agentId: IDS.dusty, burrowId: t.burrowId },
+      'record_deploy',
+      {
+        ...base,
+        environment: 'production',
+        service: 'map',
+        status: 'succeeded',
+        url: 'https://map.example.com',
+      },
+    );
+    expect(res.structuredContent).toMatchObject({ status: 'ok', messageId: null });
+    const rows = await t.services.db
+      .select({ id: messages.id, card: messages.card, jobResult: messages.jobResult })
+      .from(messages)
+      .where(eq(messages.threadRootId, root.result.id));
+    expect(rows.filter((r) => r.card)).toEqual([]);
+    const live = (id: string) => rows.find((r) => r.id === id)?.jobResult?.live;
+    expect(live('msg_faster')).toMatchObject({ environment: 'production', url: 'https://map.example.com' });
+    expect(live('msg_shipped')).toMatchObject({ environment: 'production' });
+    expect(live('msg_other-job')).toBeUndefined();
   });
 });

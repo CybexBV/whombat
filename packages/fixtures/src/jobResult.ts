@@ -9,6 +9,15 @@ export const JOB_RESULT_REPORT = `The cleanup is done and running on development
 
 There was less to remove than the size of the repository suggested. The council settled 4 of the 7 points I wasn’t sure about; 3 are your call.
 
+## Before and after: what the server needs
+Goal: 30% less
+- Memory when idle: 410 MB -> 236 MB
+- Time to start: 9.8 s -> 6.1 s
+- Size of an update: 184 MB -> 171 MB
+- Time to build: 2.4 min -> 2.6 min
+
+Measured on the development server, three times each.
+
 ## What changed
 - **Backend:**
   - About 15 functions only passed calls on under a second name. They’re gone; callers use the real one.

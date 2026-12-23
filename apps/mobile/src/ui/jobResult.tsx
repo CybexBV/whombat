@@ -1,11 +1,10 @@
 /**
- * A job's result as a message (docs/app/decisions/job-result.md): T3 Code's own report under its name. Dusty says what
- * came of it in its own message after it, so the report folds to its facts and “Show report” (`jobReportFolds`), opened
- * for the session wherever it shows (the reply-fold store). Opened, it is laid out by its parts (`@whombat/client`
- * `jobResultView`) — the outcome, what changed, what it decided, what its council decided, what is left for the person
- * with the choices to mark and one Send for them all — then the facts in one line, the technical detail folded, and the
- * way to T3 Code. Every word is `JOB_RESULT_WORDS` or the report's; a part without rows is its markdown, so nothing T3
- * Code wrote is dropped.
+ * A job's result (docs/app/decisions/job-result.md): what came of work T3 Code did, open in the thread. The assistant's
+ * words stand over it (`told`), then the numbers as a chart (`jobChart.tsx`), what changed in a few short lines and what
+ * is left for the person with the choices to mark and one Send for them all, then the facts (`jobShown`,
+ * `@whombat/client`). “More detail” unfolds the rest of T3 Code's report in place, for the session wherever it shows
+ * (the reply-fold store). Every word is `JOB_RESULT_WORDS` or the report's; a part without rows is its markdown, so
+ * nothing T3 Code wrote is dropped.
  */
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -15,15 +14,24 @@ import {
   type JobResultPoint,
   type JobResultView,
   jobAnswersOf,
-  jobReportFolds,
   jobResultWords,
   jobSendBar,
+  jobShown,
   setReplyOpen,
   subscribeReplyFold,
 } from '@whombat/client';
 import { upsertMessageEverywhere } from '@whombat/client/query';
 import { useJobAnswers } from '@whombat/client/react';
-import { memo, type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  memo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { type AccessibilityActionEvent, AccessibilityInfo, Platform, View } from 'react-native';
 import { useBurrowBase, useNowLabel } from '../data/BurrowProvider';
 import {
@@ -47,11 +55,11 @@ import { showFailure, showNotThrough } from '../screens/feedback';
 import { Text } from '../theme/Text';
 import { TextInput } from '../theme/TextInput';
 import { useTheme } from '../theme/theme';
-import { CardDisclosure } from './cardFrame';
 import { AuthorLine } from './chat';
 import { CouncilFaces } from './councilFaces';
 import { T3Tile } from './handoff';
 import { Check, ChevronDown, ChevronRight, Circle, ExternalLink, X } from './icons';
+import { JobChart } from './jobChart';
 import { useRevealInList } from './revealInList';
 import { RichText } from './rich';
 import { Touchable } from './Touchable';
@@ -96,6 +104,8 @@ function useAnnounce(text: string | null) {
 export interface JobResultMessageProps {
   messageId: string;
   view: JobResultView;
+  /** The assistant's own words on this job stand right over it. */
+  told: boolean;
   /** The message's time, as the author line of every message says it. */
   time: string;
   /** The message's own actions for screen readers (its menu, Copy, a link), on its author line. */
@@ -106,6 +116,7 @@ export interface JobResultMessageProps {
 export const JobResultMessage = memo(function JobResultMessage({
   messageId,
   view,
+  told,
   time,
   accessibilityActions,
   onAccessibilityAction,
@@ -118,11 +129,11 @@ export const JobResultMessage = memo(function JobResultMessage({
   const [marks, setMarks] = useJobMarks(messageId, pointsKey(view.points));
   const send = useJobAnswers(slug);
   const qc = useQueryClient();
-  const { lead, rest } = outcomeParts(view.report.outcome);
+  const shown = useMemo(() => jobShown(view, told), [view, told]);
+  const { more } = shown;
+  const { lead, rest } = outcomeParts(shown.outcome ?? '');
   const url = view.url;
-  const folds = jobReportFolds(view);
   const opened = useSyncExternalStore(subscribeReplyFold, () => isReplyOpen(messageId));
-  const folded = folds && !opened;
 
   const submit = async () => {
     const answers = jobAnswersOf(view.points, marks.marks);
@@ -145,57 +156,146 @@ export const JobResultMessage = memo(function JobResultMessage({
     }
   };
 
-  const hasLeft = view.report.sections.some((s) => s.kind === 'left');
+  const hasLeft = shown.left.length > 0;
   const pendingLine = view.pending ? <SentLine pending={view.pending} open={view.open} /> : null;
   const done = !view.pending && view.done ? doneLine(view.done, timeZone, rawLocale) : null;
 
   return (
     <View style={{ gap: 8 }} testID="job-result">
-      <View
-        accessible
-        accessibilityLabel={`${jobResultWordsHere.author}, ${time}`}
-        accessibilityActions={accessibilityActions}
-        onAccessibilityAction={onAccessibilityAction}
-      >
-        <AuthorLine avatar={<T3Tile size={24} />} name={jobResultWordsHere.author} time={time} />
-      </View>
-      {folded ? <Facts view={view} folded /> : null}
-      {folded ? null : (
-        <>
-          <View style={{ gap: 10, marginTop: 2 }}>
-            {lead ? (
-              <RichText
-                text={lead}
-                color={theme.colors.ink}
-                accentColor={theme.colors.brand}
-                codeBackground={theme.colors.sf2}
-                size={17}
-                lh={wholeLines(17)}
-                selectable
-              />
-            ) : null}
-            {rest ? <Body text={rest} size={15.5} color={theme.colors.ink} /> : null}
-          </View>
-          {view.report.sections.map((section, i) => (
+      {told ? null : (
+        <View
+          accessible
+          accessibilityLabel={`${jobResultWordsHere.author}, ${time}`}
+          accessibilityActions={accessibilityActions}
+          onAccessibilityAction={onAccessibilityAction}
+        >
+          <AuthorLine avatar={<T3Tile size={24} />} name={jobResultWordsHere.author} time={time} />
+        </View>
+      )}
+      {lead || rest ? (
+        <View style={{ gap: 10, marginTop: 2 }}>
+          {lead ? (
+            <RichText
+              text={lead}
+              color={theme.colors.ink}
+              accentColor={theme.colors.brand}
+              codeBackground={theme.colors.sf2}
+              size={17}
+              lh={wholeLines(17)}
+              selectable
+            />
+          ) : null}
+          {rest ? <Body text={rest} size={15.5} color={theme.colors.ink} /> : null}
+        </View>
+      ) : null}
+      {shown.charts.map((s, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a report's charts are positional
+        <JobChart key={i} section={s} />
+      ))}
+      {shown.changes.length ? (
+        <View style={{ gap: 8, marginTop: 8 }} testID="job-result-changes">
+          <Text size={15} weight={600} lh={1.35} accessibilityRole="header">
+            {jobResultWordsHere.changed}
+          </Text>
+          {shown.changes.map((c, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: the report's changes are positional
+            <View key={i}>
+              {c.label ? (
+                <Text size={15} weight={600} lh={1.4}>
+                  {c.label}
+                </Text>
+              ) : null}
+              <Body text={c.label ? c.text.charAt(0).toUpperCase() + c.text.slice(1) : c.text} />
+            </View>
+          ))}
+        </View>
+      ) : null}
+      {shown.left.map((section, i) => (
+        <View
+          // biome-ignore lint/suspicious/noArrayIndexKey: the report's sections are positional
+          key={i}
+          style={{
+            marginTop: 8,
+            padding: 14,
+            borderRadius: 12,
+            backgroundColor: theme.colors.sf2,
+          }}
+        >
+          <LeftSection
+            section={section}
+            view={view}
+            marks={marks}
+            setMarks={setMarks}
+            sending={send.isPending}
+            onSend={() => void submit()}
+            after={pendingLine}
+          />
+        </View>
+      ))}
+      {/* Answers sent while the report has no “Left for you” of its own: the line still says T3 Code has them. */}
+      {!hasLeft && pendingLine ? <View style={{ marginTop: 6 }}>{pendingLine}</View> : null}
+      {done ? (
+        <View
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 6 }}
+          accessibilityLiveRegion="polite"
+          accessible
+          accessibilityLabel={done.text}
+        >
+          {done.tone === 'ok' ? <Check size={14} color={theme.colors.okText} strokeWidth={2.25} /> : null}
+          <Text
+            size={14}
+            color={
+              done.tone === 'ok'
+                ? theme.colors.okText
+                : done.tone === 'bad'
+                  ? theme.colors.bad
+                  : theme.colors.mut
+            }
+            style={{ flexShrink: 1 }}
+          >
+            {done.text}
+          </Text>
+        </View>
+      ) : null}
+      <Facts
+        view={view}
+        more={!!more}
+        open={opened}
+        onMore={() => setReplyOpen(messageId, !opened)}
+        // Under the assistant's words there is no author line to carry the message's own actions.
+        actions={told ? { accessibilityActions, onAccessibilityAction } : null}
+      />
+      {more && opened ? (
+        <View
+          style={{
+            gap: 8,
+            paddingVertical: 14,
+            paddingHorizontal: 14,
+            borderRadius: 12,
+            borderWidth: 1,
+            borderColor: theme.colors.line,
+            backgroundColor: theme.colors.sf,
+          }}
+          testID="job-result-detail"
+        >
+          {more.outcome ? <Body text={more.outcome} /> : null}
+          {more.sections.map((section, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: the report's sections are positional
-            <Section key={i}>
-              {section.kind === 'left' ? (
-                <LeftSection
-                  section={section}
-                  view={view}
-                  marks={marks}
-                  setMarks={setMarks}
-                  sending={send.isPending}
-                  onSend={() => void submit()}
-                  after={pendingLine}
-                />
-              ) : (
-                <ReportSection section={section} />
-              )}
+            <Section key={i} first={i === 0 && !more.outcome}>
+              <ReportSection section={section} />
             </Section>
           ))}
-          {/* Answers sent while the report has no “Left for you” of its own: the line still says T3 Code has them. */}
-          {!hasLeft && pendingLine ? <View style={{ marginTop: 6 }}>{pendingLine}</View> : null}
+          {more.detail ? (
+            <Section first={!more.outcome && !more.sections.length}>
+              <SectionTitle title={jobResultWordsHere.facts.technical} />
+              <Body text={more.detail} size={14} />
+            </Section>
+          ) : null}
+          {view.program ? (
+            <Text size={12} mono color={theme.colors.mut}>
+              {view.program}
+            </Text>
+          ) : null}
           {view.cut ? (
             url ? (
               <LinkText label={jobResultWordsHere.facts.rest} onPress={() => openUrl(url)} brand />
@@ -205,50 +305,21 @@ export const JobResultMessage = memo(function JobResultMessage({
               </Text>
             )
           ) : null}
-          {done ? (
-            <View
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 6 }}
-              accessibilityLiveRegion="polite"
-              accessible
-              accessibilityLabel={done.text}
-            >
-              {done.tone === 'ok' ? <Check size={14} color={theme.colors.okText} strokeWidth={2.25} /> : null}
-              <Text
-                size={14}
-                color={
-                  done.tone === 'ok'
-                    ? theme.colors.okText
-                    : done.tone === 'bad'
-                      ? theme.colors.bad
-                      : theme.colors.mut
-                }
-                style={{ flexShrink: 1 }}
-              >
-                {done.text}
-              </Text>
-            </View>
-          ) : null}
-          <Facts view={view} />
-        </>
-      )}
-      {folds ? (
-        <View testID="job-result-fold">
-          <CardDisclosure
-            label={opened ? jobResultWordsHere.report.hide : jobResultWordsHere.report.show}
-            open={opened}
-            onPress={() => setReplyOpen(messageId, !opened)}
-          />
         </View>
       ) : null}
     </View>
   );
 });
 
-/** One part of the report, a hairline above it. */
-function Section({ children }: { children: ReactNode }) {
+/** One part of the report's detail, a hairline above it unless it is the first. */
+function Section({ children, first = false }: { children: ReactNode; first?: boolean }) {
   const theme = useTheme();
   return (
-    <View style={{ marginTop: 8, paddingTop: 16, borderTopWidth: 1, borderTopColor: theme.colors.line }}>
+    <View
+      style={
+        first ? null : { marginTop: 8, paddingTop: 16, borderTopWidth: 1, borderTopColor: theme.colors.line }
+      }
+    >
       {children}
     </View>
   );
@@ -308,8 +379,8 @@ function Bullet({ text }: { text: string }) {
   );
 }
 
-/** Every part but “Left for you”: its rows where the report gave them, else its markdown. */
-function ReportSection({ section }: { section: Exclude<JobReportSection, { kind: 'left' }> }) {
+/** A part of the report's detail: its rows where the report gave them, else its markdown. */
+function ReportSection({ section }: { section: JobReportSection }) {
   const theme = useTheme();
   const intro = section.intro ? <Body text={section.intro} /> : null;
   const outro = section.outro ? <Body text={section.outro} /> : null;
@@ -425,7 +496,8 @@ function LeftSection({
   const marked = markedCount(view.points, marks);
   const bar = jobSendBar(view, marked, rawLocale);
   // Only the last “Left for you” carries the bar, under all the points it sends.
-  const last = view.report.sections.filter((s) => s.kind === 'left').at(-1) === section;
+  const last =
+    view.report.sections.filter((s) => s.kind === 'left' && s.points.length > 0).at(-1) === section;
   const locked = !!view.pending || sending;
   useAnnounce(bar && last ? bar.hint : null);
   return (
@@ -583,7 +655,7 @@ function PointView({
                 paddingVertical: 10,
                 paddingHorizontal: 12,
                 borderRadius: 12,
-                backgroundColor: theme.colors.sf2,
+                backgroundColor: theme.colors.bg,
               }}
             >
               {/* Ringed in the page's colour, as on the web, so the three faces stand out on the tint. */}
@@ -593,7 +665,7 @@ function PointView({
                   text={`**${point.council ? jobResultWordsHere.council : jobResultWordsHere.advice}** ${point.advice}`}
                   color={theme.colors.ink2}
                   accentColor={theme.colors.brand}
-                  codeBackground={theme.colors.bg}
+                  codeBackground={theme.colors.sf2}
                   size={14.5}
                   lh={1.5}
                 />
@@ -798,27 +870,32 @@ function FactText({ fact }: { fact: JobResultFact }) {
 }
 
 /**
- * The facts in one group that wraps between whole facts (no `·` to start a line), then Technical detail, which unfolds
- * in place, and Open in T3 Code.
+ * The facts in one group that wraps between whole facts (no `·` to start a line), then More detail, which unfolds under
+ * them, and Open in T3 Code.
  */
-function Facts({ view, folded = false }: { view: JobResultView; folded?: boolean }) {
+function Facts({
+  view,
+  more,
+  open,
+  onMore,
+  actions,
+}: {
+  view: JobResultView;
+  more: boolean;
+  open: boolean;
+  onMore: () => void;
+  actions: Pick<JobResultMessageProps, 'accessibilityActions' | 'onAccessibilityAction'> | null;
+}) {
   const { rawLocale } = useI18n();
   const jobResultWordsHere = jobResultWords(rawLocale);
   const theme = useTheme();
   const openUrl = useOpenUrl();
-  const [open, setOpen] = useState(false);
-  // Folded, the technical detail is part of the report it hides, and the facts stand right under T3 Code's name.
-  const detail = folded ? null : view.report.detail;
   const url = view.url;
   const plain = view.facts.filter((f) => !f.url);
-  if (folded && !view.facts.length && !url) return null;
+  if (!view.facts.length && !url && !more) return null;
   return (
     <View
-      style={
-        folded
-          ? { marginTop: 2 }
-          : { marginTop: 8, paddingTop: 12, borderTopWidth: 1, borderTopColor: theme.colors.line }
-      }
+      style={{ marginTop: 8, paddingTop: 12, borderTopWidth: 1, borderTopColor: theme.colors.line }}
       testID="job-result-facts"
     >
       {view.facts.length ? (
@@ -829,6 +906,7 @@ function Facts({ view, folded = false }: { view: JobResultView; folded?: boolean
           <View
             accessible
             accessibilityLabel={plain.map((f) => f.text).join(', ')}
+            {...actions}
             style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 14, rowGap: 2 }}
           >
             {plain.map((f) => (
@@ -843,9 +921,9 @@ function Facts({ view, folded = false }: { view: JobResultView; folded?: boolean
         </View>
       ) : null}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 18 }}>
-        {detail ? (
+        {more ? (
           <Touchable
-            onPress={() => setOpen((o) => !o)}
+            onPress={onMore}
             feedback="fade"
             accessibilityRole="button"
             accessibilityLabel={jobResultWordsHere.facts.detail}
@@ -883,22 +961,6 @@ function Facts({ view, folded = false }: { view: JobResultView; folded?: boolean
           </Touchable>
         ) : null}
       </View>
-      {detail && open ? (
-        <View
-          style={{
-            marginTop: 4,
-            paddingVertical: 12,
-            paddingHorizontal: 14,
-            borderRadius: 12,
-            borderWidth: 1,
-            borderColor: theme.colors.line,
-            backgroundColor: theme.colors.sf,
-          }}
-          testID="job-result-detail"
-        >
-          <Body text={detail} size={14} />
-        </View>
-      ) : null}
     </View>
   );
 }

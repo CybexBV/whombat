@@ -153,7 +153,8 @@ export const threadCollapseLabel = () => liveT('messages.threadCollapse');
  * the thread is where the whole report is read (docs/decisions/report-rows.md RR-07).
  */
 interface ThreadMessageRowProps {
-  jobGroup: 'report' | 'conclusion' | undefined;
+  /** The assistant's words on a job (`words`), or the job's report shown under them (`report`): one message to read. */
+  jobGroup: 'report' | 'words' | undefined;
   message: Message;
   isRoot: boolean;
   skip: boolean;
@@ -290,7 +291,7 @@ const ThreadMessageRow = memo(
           <div className={styles.avatar}>
             {deleted ? (
               <DeletedAvatar size={32} />
-            ) : result ? (
+            ) : jobGroup === 'report' ? null : result ? (
               <span role="img" aria-label={JOB_RESULT_WORDS.author} className={styles.markFace}>
                 <T3Mark size={32} />
               </span>
@@ -303,18 +304,32 @@ const ThreadMessageRow = memo(
               <DeletedText />
             ) : (
               <>
-                <div className={styles.meta} data-message-meta="">
-                  {!self && <span className={styles.name}>{name}</span>}
-                  <time className={styles.time} dateTime={m.createdAt} title={ranOnTitle(m)}>
-                    {clock}
-                  </time>
-                  <RanOnMark message={m} changed={ranOnChanged} />
-                  {m.editedAt && <EditedLabel at={m.editedAt} timeZone={timeZone} />}
-                  {m.pinnedAt && <PinnedMarker by={pinnedBy} />}
-                </div>
+                {jobGroup === 'report' ? (
+                  // The words over it say who and when.
+                  m.pinnedAt && (
+                    <div className={styles.meta} data-message-meta="">
+                      <PinnedMarker by={pinnedBy} />
+                    </div>
+                  )
+                ) : (
+                  <div className={styles.meta} data-message-meta="">
+                    {!self && <span className={styles.name}>{name}</span>}
+                    <time className={styles.time} dateTime={m.createdAt} title={ranOnTitle(m)}>
+                      {clock}
+                    </time>
+                    <RanOnMark message={m} changed={ranOnChanged} />
+                    {m.editedAt && <EditedLabel at={m.editedAt} timeZone={timeZone} />}
+                    {m.pinnedAt && <PinnedMarker by={pinnedBy} />}
+                  </div>
+                )}
                 {editor ??
                   (result ? (
-                    <JobResultBody burrow={burrow ?? ''} message={m} timeZone={timeZone} />
+                    <JobResultBody
+                      burrow={burrow ?? ''}
+                      message={m}
+                      timeZone={timeZone}
+                      told={jobGroup === 'report'}
+                    />
                   ) : (
                     m.text &&
                     !(cardShown && textFoldsIntoCard(m.text, m.card)) && (
@@ -838,18 +853,7 @@ export function ThreadView({
         <div ref={listRef} className={styles.list} onScroll={scroll.onScroll} data-thread-scroll="">
           <div ref={contentRef} data-thread-content="" style={CONTENT_STYLE}>
             {status ??
-              messages.map((m, i) => {
-                // What a run did shows inside the run, not as a reply of its own.
-                if (folded.hidden.has(m.id)) return null;
-                const author = lookup(m.authorId);
-                const key = m.clientId ? `c-${m.clientId}` : m.id;
-                const line =
-                  i === 0 && repliesLine && replies > 0 ? (
-                    <div key="replies-line" className={styles.repliesLine} data-replies-line="">
-                      {formatReplies(replies, currentLocale())}
-                    </div>
-                  ) : null;
-                const change = switches.get(m.id);
+              messages.flatMap((_, at) => {
                 // Never draw through a day, unread or model divider.
                 const pairs = (index: number) => {
                   const next = messages[index];
@@ -862,45 +866,66 @@ export function ThreadView({
                     followsJobReport(messages[index - 1], next)
                   );
                 };
-                const needsCard = showsCard(m, i, rootCard);
-                // Always the same fragment around the row: a divider or line coming or going beside it would otherwise
-                // build the row again, and its card, pictures and previews start over at their first size.
-                return (
-                  <Fragment key={key}>
-                    {dayStarts.has(m.id) && <DayDivider label={dayStarts.get(m.id) as string} />}
-                    {m.id === newAt && <NewLine />}
-                    {change && <RanOnDivider change={change} />}
-                    <ThreadMessageRow
-                      jobGroup={pairs(i) ? 'conclusion' : pairs(i + 1) ? 'report' : undefined}
-                      message={m}
-                      isRoot={i === 0}
-                      skip={skipRows}
-                      burrow={burrow}
-                      author={author}
-                      pinnedBy={m.pinnedById ? lookup(m.pinnedById) : undefined}
-                      lookup={lookup}
-                      timeZone={timeZone}
-                      localeTag={tag}
-                      viewerId={viewerId}
-                      plainOwn={plainOwn}
-                      rootCard={rootCard}
-                      thinking={m.id === thinkingFace}
-                      ranOnChanged={switches.has(m.id)}
-                      menuOpen={menuOpenId === m.id}
-                      pickerOpen={pickerOpenId === m.id}
-                      inside={folded.inside.get(m.id)}
-                      editor={renderEditor?.(m) ?? null}
-                      after={renderAfter?.(m) ?? null}
-                      showMore={mayAskMore && !!burrow && canAskForMore(m, author, viewer)}
-                      onMenu={rowMenu}
-                      onReact={rowReact}
-                      onFollow={onFollow}
-                      renderCard={needsCard ? renderCard : undefined}
-                    />
-                    {i === 0 && line}
-                    {i === 0 && earlier}
-                  </Fragment>
-                );
+                // What the assistant says of a job reads first, the job's report under it: one message to read, though
+                // the report came first. Its dividers stay over the two.
+                if (pairs(at)) return [];
+                const first = messages[at] as Message;
+                return pairs(at + 1) ? [rowAt(at + 1, first), rowAt(at)] : [rowAt(at, first)];
+                function rowAt(i: number, opens?: Message) {
+                  const m = messages[i] as Message;
+                  // What a run did shows inside the run, not as a reply of its own.
+                  if (folded.hidden.has(m.id)) return null;
+                  const author = lookup(m.authorId);
+                  const key = m.clientId ? `c-${m.clientId}` : m.id;
+                  const line =
+                    i === 0 && repliesLine && replies > 0 ? (
+                      <div key="replies-line" className={styles.repliesLine} data-replies-line="">
+                        {formatReplies(replies, currentLocale())}
+                      </div>
+                    ) : null;
+                  const change = opens && switches.get(opens.id);
+                  const needsCard = showsCard(m, i, rootCard);
+                  // Always the same fragment around the row: a divider or line coming or going beside it would otherwise
+                  // build the row again, and its card, pictures and previews start over at their first size.
+                  return (
+                    <Fragment key={key}>
+                      {opens && dayStarts.has(opens.id) && (
+                        <DayDivider label={dayStarts.get(opens.id) as string} />
+                      )}
+                      {opens && opens.id === newAt && <NewLine />}
+                      {change && <RanOnDivider change={change} />}
+                      <ThreadMessageRow
+                        jobGroup={pairs(i) ? 'words' : pairs(i + 1) ? 'report' : undefined}
+                        message={m}
+                        isRoot={i === 0}
+                        skip={skipRows}
+                        burrow={burrow}
+                        author={author}
+                        pinnedBy={m.pinnedById ? lookup(m.pinnedById) : undefined}
+                        lookup={lookup}
+                        timeZone={timeZone}
+                        localeTag={tag}
+                        viewerId={viewerId}
+                        plainOwn={plainOwn}
+                        rootCard={rootCard}
+                        thinking={m.id === thinkingFace}
+                        ranOnChanged={switches.has(m.id)}
+                        menuOpen={menuOpenId === m.id}
+                        pickerOpen={pickerOpenId === m.id}
+                        inside={folded.inside.get(m.id)}
+                        editor={renderEditor?.(m) ?? null}
+                        after={renderAfter?.(m) ?? null}
+                        showMore={mayAskMore && !!burrow && canAskForMore(m, author, viewer)}
+                        onMenu={rowMenu}
+                        onReact={rowReact}
+                        onFollow={onFollow}
+                        renderCard={needsCard ? renderCard : undefined}
+                      />
+                      {i === 0 && line}
+                      {i === 0 && earlier}
+                    </Fragment>
+                  );
+                }
               })}
             {handoffs && <div className={styles.handoffs}>{handoffs}</div>}
             {renderTyping

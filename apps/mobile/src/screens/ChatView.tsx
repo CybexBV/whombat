@@ -968,7 +968,8 @@ export function ChatView({
   // Follow the newest message only while the reader is at the end (MX-01): new content, the thinking row and the list
   // shrinking for the keyboard keep them there; someone reading further up stays put, and a new message below shows
   // the “New messages ↓” pill. Their own send takes them to the end (`jumpToEnd`).
-  const last = items.at(-1)?.id ?? '';
+  // A job's report shows under the words that came after it: the newest message is the words.
+  const last = items.at(items.at(-1)?.jobGroup === 'report' ? -2 : -1)?.id ?? '';
   const lastRef = useRef(last);
   lastRef.current = last;
   const seen = useRef('');

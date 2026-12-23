@@ -130,7 +130,9 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   nobody is told; the end of the run that follows is the one told. When a hand-over's end is told, the same commit puts T3 Code's last answer in the
   person's thread as the job's result (`t3code/result.ts`): a message in the assistant's name whose text is the report
   as T3 Code wrote it and whose `jobResult` carries the facts (tests, changes, pull request, time, AI) and the person's
-  answers. The apps show it folded to its facts line, with “Show report” to open it; it notifies nobody. The wake says
+  answers. The apps show its numbers as a chart, its changes and its choices under the agent's words, and the rest under
+  “More detail”; it notifies nobody. An end that only says what the thread waits for (`onlyWaits`) is held back too, for at
+  most an hour. A deploy the agent records in the thread marks the result live. The wake says
   it was reported, and the agent tells the person in a few sentences of its own what came of it and what is theirs to
   decide, and takes the next step their request needs without being asked; only when nobody could be woken does the
   report itself notify. A report is never lost to a later run:

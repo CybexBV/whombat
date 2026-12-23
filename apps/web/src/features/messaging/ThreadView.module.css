@@ -93,28 +93,9 @@
   gap: 12px;
 }
 
-/* Both messages keep their own focus and menu. One rule connects them across the normal row gap. */
-.jobGroup {
-  position: relative;
-}
-
-.jobGroup::before {
-  position: absolute;
-  top: 10px;
-  bottom: 0;
-  left: 0;
-  width: 2px;
-  background: var(--line);
-  content: "";
-}
-
-.jobGroup[data-job-group="conclusion"] {
-  margin-top: -22px;
-}
-
-.jobGroup[data-job-group="conclusion"]::before {
-  top: 0;
-  bottom: 10px;
+/* A job's report right under the assistant's words on it, as one message: each keeps its own focus and menu. */
+.jobGroup[data-job-group="report"] {
+  margin-top: -18px;
 }
 
 .avatar {
