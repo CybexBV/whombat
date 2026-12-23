@@ -448,8 +448,10 @@ function financePrivateTools(options: HermesPolicyOptions): NonNullable<HermesPo
 export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions = {}): HermesPolicy {
   const card = ctx.thread?.root.card;
   if (ctx.conversation.kind === 'dm' && card?.kind === 'pill' && card.homeQuestion) {
+    const help = card.homeQuestion === 'device' && card.homeConnectorRequest?.intent === 'help';
     const propose =
       !options.replyOnly &&
+      !help &&
       (card.homeQuestion === 'control' ||
         card.homeQuestion === 'rule' ||
         (card.homeQuestion === 'device' &&
@@ -460,7 +462,13 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
       review: false,
       rules: [
         ...(propose ? [{ tools: whombatToolPatterns(['post_card']), action: 'allow' as const }] : []),
-        { tools: ['*'], action: 'block', message: 'Use only the Home details shared in this thread.' },
+        {
+          tools: ['*'],
+          action: 'block',
+          message: help
+            ? 'Answer in words from the connector details shared in this thread. Do not use any tools or post a card.'
+            : 'Use only the Home details shared in this thread.',
+        },
       ],
     };
   }
