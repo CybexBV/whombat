@@ -23,7 +23,7 @@ export function LogoTile({
 }) {
   return (
     <span
-      className={cx(s.tile, done && s.done, className)}
+      className={cx(s.tile, className)}
       style={{ width: size, height: size, borderRadius: size * 0.25 }}
       aria-hidden="true"
       data-connect-logo={logo.mark ?? logo.icon}
