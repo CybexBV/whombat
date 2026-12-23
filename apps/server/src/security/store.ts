@@ -1,7 +1,7 @@
 /**
  * What the box keeps of the public lists (docs/decisions/security-watch.md): files of its own in
  * `$WHOMBAT_HOME/security`, not the database. They are public, the same for everyone and can be read again at any
- * time, so they belong in no backup of the person's data.
+ * time, so they belong in no backup of the person's data (`CACHEDIR.TAG` keeps the box's backups out).
  *
  * - `known.json.gz`: every record that names software Whombat knows, kept as long as it lasts (a few a day);
  * - `scores.json.gz`: how bad each other recent problem is, by id, for the CVEs Debian's advisories name;
@@ -10,11 +10,15 @@
  *
  * Without a home folder (tests, a development box without one) everything stays in memory.
  */
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { gunzip, gzip } from 'node:zlib';
 import type { Advisory, ReadRecord } from './records';
+
+/** What tells a backup that a folder can be made again (the Cache Directory Tagging Specification). */
+const CACHE_TAG =
+  'Signature: 8a477f597d28d172789f06886806bc55\n# Public lists of security problems, read again by Whombat when gone.\n';
 
 const zip = promisify(gzip);
 const unzip = promisify(gunzip);
@@ -47,6 +51,7 @@ export class FeedStore {
   state: FeedState = { ...EMPTY, days: [], etags: {} };
   #loaded: Promise<void> | null = null;
   #dirty = false;
+  #tagged = false;
 
   /** `folder`: null keeps everything in memory. */
   constructor(private readonly folder: string | null) {}
@@ -84,7 +89,11 @@ export class FeedStore {
       this.#texts.set(name, text);
       return;
     }
-    await mkdir(this.folder, { recursive: true, mode: 0o700 });
+    if (!this.#tagged) {
+      await mkdir(this.folder, { recursive: true, mode: 0o700 });
+      await writeFile(join(this.folder, 'CACHEDIR.TAG'), CACHE_TAG, { mode: 0o600 });
+      this.#tagged = true;
+    }
     const path = join(this.folder, name);
     const part = `${path}.part`;
     await writeFile(part, packed ? await zip(text) : text, { mode: 0o600 });
@@ -139,10 +148,5 @@ export class FeedStore {
       this.#dirty = false;
     }
     await this.#write('state.json', JSON.stringify(this.state), false);
-  }
-
-  /** Tests: removes the folder. */
-  async remove(): Promise<void> {
-    if (this.folder) await rm(this.folder, { recursive: true, force: true });
   }
 }

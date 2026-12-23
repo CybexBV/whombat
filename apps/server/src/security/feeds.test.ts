@@ -1,4 +1,7 @@
 /** The hourly read of the public lists, against answers like the real ones: the first weeks, then only what is new. */
+import { mkdtemp, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { strToU8, zipSync } from 'fflate';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { type OpenDataAnswer, useOpenDataForTests } from '../lib/open-data';
@@ -111,6 +114,20 @@ describe('the hourly read', () => {
     answers['Z.zip'] = () => ({ status: 302, headers: { location: 'https://files.example.com/list.zip' } });
     expect((await readFeeds(services, store, NOW)).failed).toEqual(['cve']);
     expect(asked.some((u) => u.includes('files.example.com'))).toBe(false);
+  });
+
+  it('finds its files again after a restart, in a folder backups leave out', async () => {
+    const folder = join(await mkdtemp(join(tmpdir(), 'security-')), 'security');
+    await readAll(new FeedStore(folder));
+    asked = [];
+    const again = new FeedStore(folder);
+    await readFeeds(services, again, NOW);
+    expect(asked.some((u) => u.endsWith('.zip'))).toBe(false);
+    expect([...again.known.keys()].sort()).toEqual(['CVE-2026-1000', 'CVE-2026-2000']);
+    expect(again.scoreOf('CVE-2026-1000')?.score).toBe(9.8);
+    expect(await readFile(join(folder, 'CACHEDIR.TAG'), 'utf8')).toMatch(
+      /^Signature: 8a477f597d28d172789f06886806bc55/,
+    );
   });
 
   it('knows which days are left', () => {

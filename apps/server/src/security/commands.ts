@@ -49,7 +49,7 @@ import { insertLookResearch } from '../looks/reads';
 import { findingPushText, planMessageText } from '../looks/research';
 import { loadConversationRow } from '../read/conversations';
 import { loadPrincipalRow, type PrincipalRow } from '../read/principals';
-import { coverOf, passChange, planPlace, planSteps } from './findings';
+import { coverOf, goesAlong, passChange, planPlace, planSteps } from './findings';
 import type { Match } from './match';
 
 /** The longest a check's turn may take before Whombat stops waiting for it. */
@@ -265,11 +265,13 @@ async function tell(
   who: { agent: PrincipalRow; person: PrincipalRow },
   words: { title: string; summary: string },
   locale: string,
+  /** Findings that affect the same servers and wait for nothing: their updates join the plan. */
+  along: readonly SecurityFindingRow[] = [],
 ): Promise<void> {
   const conversationId = await ensurePersonalDm(ctx, who.agent, who.person);
   const conversation = await loadConversationRow(ctx.tx, conversationId);
   if (!conversation) throw notFound('Chat');
-  const steps = planSteps(rows, locale);
+  const steps = planSteps([...rows, ...along], locale);
   const researchId = steps.length ? newId('lookResearch') : null;
   const things = [...new Set(rows.flatMap((r) => r.targets.map((t) => t.thing)))];
   const first = rows[0]?.targets[0];
@@ -323,7 +325,7 @@ async function tell(
     .where(
       inArray(
         securityFindings.id,
-        rows.map((r) => r.id),
+        [...rows, ...(steps.length ? along : [])].map((r) => r.id),
       ),
     );
   const text =
@@ -394,7 +396,18 @@ export const reportSecurity = defineCommand({
       const agent = await loadPrincipalRow(tx, ctx.actor.id);
       const person = await personOfTurn(tx, ctx.burrow.id, dispatch.onBehalfOfAccountId);
       if (!agent || !person) throw notFound('Chat');
-      await tell(ctx, urgent, { agent, person }, { title, summary }, input.locale);
+      const affects = rows.filter((r) => {
+        const i = given.get(r.ref ?? '');
+        return i?.verdict === 'affects' && !i.urgent;
+      });
+      await tell(
+        ctx,
+        urgent,
+        { agent, person },
+        { title, summary },
+        input.locale,
+        goesAlong(urgent, affects),
+      );
     }
     await ctx.emit({
       type: 'security.judged',

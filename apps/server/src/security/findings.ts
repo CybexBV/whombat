@@ -219,6 +219,23 @@ export function planSteps(
   return [...packages, ...containers].slice(0, LOOK_PLAN_STEPS_MAX);
 }
 
+/**
+ * What goes along with an urgent plan: other findings that affect the person on the same servers, only where the plan
+ * is already. One Go ahead for a server, instead of a second one for the hole next to it.
+ */
+export function goesAlong<T extends Pick<FindingFacts, 'targets'>>(
+  urgent: readonly T[],
+  affects: readonly T[],
+): T[] {
+  const servers = new Set(
+    urgent.flatMap((f) => f.targets.filter((t) => t.canUpdate && t.how === 'package').map((t) => t.thing)),
+  );
+  return affects.flatMap((f) => {
+    const targets = f.targets.filter((t) => t.canUpdate && t.how === 'package' && servers.has(t.thing));
+    return targets.length ? [{ ...f, targets }] : [];
+  });
+}
+
 /** Whom a plan is about, for “Here’s what I’ll do on …”: the one place, or “your servers”. */
 export function planPlace(findings: readonly Pick<FindingFacts, 'targets'>[], locale: string): string {
   const names = new Set(findings.flatMap((f) => f.targets.filter((t) => t.canUpdate).map((t) => t.name)));

@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { SecurityFindingRow, SecurityTargetRow } from '../db/schema/index';
-import { coverOf, ignoreHolds, passChange, planPlace, planSteps, toJudge, verdictHolds } from './findings';
+import {
+  coverOf,
+  goesAlong,
+  ignoreHolds,
+  passChange,
+  planPlace,
+  planSteps,
+  toJudge,
+  verdictHolds,
+} from './findings';
 import type { Match } from './match';
 
 const target = (name: string, over: Partial<SecurityTargetRow> = {}): SecurityTargetRow => ({
@@ -134,6 +143,20 @@ describe('the update plan', () => {
       expect(s.text.length).toBeLessThanOrEqual(120);
       expect(s.step.length).toBeLessThanOrEqual(300);
     }
+  });
+
+  it('takes other holes on the same server along, and leaves other places alone', () => {
+    const urgent = [{ targets: [target('pve-01')] }];
+    const other = {
+      targets: [
+        target('pve-01', { packages: ['vncterm'] }),
+        target('pve-02'),
+        target('pve-01', { how: 'container' }),
+      ],
+    };
+    expect(goesAlong(urgent, [other, { targets: [target('nas-01')] }])).toMatchObject([
+      { targets: [{ thing: 'server:pve-01', packages: ['vncterm'] }] },
+    ]);
   });
 
   it('names the one place, or says there are several', () => {
