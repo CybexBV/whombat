@@ -49,6 +49,7 @@ import {
   connectorTopic,
   freshConnectorSnapshot,
 } from './connectorQuestion';
+import { helpQuestionMayGo } from './helpQuestion';
 import {
   homeRoutineFits,
   homeRoutineForm,
@@ -462,7 +463,7 @@ export async function replyFromHome(
 ) {
   const { connection, who, destination, root, question, facts } = share;
   const text = [question.trim(), facts].filter(Boolean).join('\n\n');
-  check(safeConnectorQuestion(question) && share.consent?.local);
+  check(helpQuestionMayGo(question) && share.consent?.local);
   const [{ client, chat }, session] = await Promise.all([
     homePrivateChat(destination.session),
     currentHome(connection, who),

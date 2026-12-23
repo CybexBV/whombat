@@ -23,8 +23,8 @@ import {
   helpGoesAlong,
   helpQuestionProblem,
   helpsOnPage,
-  helpWords,
 } from './connectorHelp';
+import { helpWords } from './helpQuestion';
 import { type HomeChatSource, type HomeDestination, homeDestinations } from './homeQuestion';
 import { type HomeAskAgent, homeAskGateWords } from './homeQuestionReact';
 import { homeMayAsk } from './homeSnapshot';
@@ -271,10 +271,10 @@ export function useConnectorHelp<A = unknown>(props: ConnectorHelpProps<A>) {
     write,
     /** Why it can't go as it is, kindly; the words stay. */
     problem:
-      problem === 'safe'
-        ? fillWords(w.safe, { assistant: name })
-        : problem === 'long'
-          ? w.long
+      problem === 'long'
+        ? w.long
+        : problem
+          ? fillWords(w.safe[problem], { assistant: name })
           : lost
             ? fillWords(w.none.away, { name: names.name || name })
             : null,

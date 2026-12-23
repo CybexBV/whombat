@@ -174,6 +174,7 @@ export * from './groupActions';
 export * from './groups';
 export * from './handover';
 export * from './heldReview';
+export * from './helpQuestion';
 export * from './homeAddressFrom';
 export * from './homeMove';
 export * from './homeMoveCard';

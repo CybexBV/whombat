@@ -14,12 +14,13 @@ import {
   connectorHelpWords,
   helpFamilyName,
   helpGoesAlong,
+  helpLines,
   helpQuestionProblem,
   helpRequest,
   turnSeen,
 } from './connectorHelp';
 import { useConnectorHelp } from './connectorHelpReact';
-import { type ConnectorStory, connectorStory, connectorStoryGuide } from './connectorStories';
+import { type ConnectorStory, connectorStory } from './connectorStories';
 import { createFakeHomeApp } from './fake';
 import { createFakeHelpChat } from './fakeConnectorHelp';
 import { createFakeHomeWhombat, type FakeHomeWhombatOptions } from './fakeHomeWhombat';
@@ -116,7 +117,7 @@ describe('what goes along', () => {
       allowed: false,
       help: {
         step: 'sign_in',
-        guide: connectorStoryGuide(story, 'sign_in'),
+        guide: helpLines(story, 'sign_in'),
         found: 'none',
         problem: 'login_refused',
       },
@@ -125,7 +126,7 @@ describe('what goes along', () => {
     expect(said).toMatch(/^Where do I look\?\n\nUniFi Protect in Whombat Home · signing in\n/);
     expect(said).toContain(story.login?.steps[0]?.text);
     // In the person's own language, as the page shows it.
-    const dutch = connectorStoryGuide(connectorStory('c-unifi-protect', 'nl') as ConnectorStory, 'sign_in');
+    const dutch = helpLines(connectorStory('c-unifi-protect', 'nl') as ConnectorStory, 'sign_in');
     expect(helpRequest(page, connectorHelpWords('nl'), 'nl').help?.guide).toEqual(dutch);
   });
 
@@ -166,15 +167,35 @@ describe('what goes along', () => {
     expect(name('Key 12345678')).toBe(w.family);
   });
 
-  it('keeps back what looks like a key, a code or an address, and the person keeps their words', async () => {
+  it('keeps back a password, a code or an address, says which, and the person keeps their words', async () => {
     const s = setup();
-    for (const typed of ['My password is hunter2', 'It is at 192.168.1.20', 'The pin is 4711']) {
+    for (const [typed, what] of [
+      ['My password is hunter2', w.safe.secret],
+      ['It is at 192.168.1.20', w.safe.address],
+      ['It says 3497-011-2332', w.safe.code],
+    ] as const) {
       await s.ask(typed);
       expect(s.get()).toMatchObject({ question: typed, canSend: false, log: [] });
-      expect(s.get().problem).toBe(w.safe.replace('{assistant}', 'Office'));
+      expect(s.get().problem).toBe(what.replace('{assistant}', 'Office'));
     }
     expect(helpQuestionProblem('a '.repeat(400))).toBe('long');
     expect(s.chat.threads()).toEqual([]);
+  });
+
+  it('lets people ask about keys, logins and ports, first and in the same thread', async () => {
+    const s = setup();
+    const asked = ['Where do I make the key?', 'My password isn’t accepted on port 5000', 'Which login?'];
+    for (const [i, question] of asked.entries()) {
+      await s.ask(question);
+      await written(s);
+      s.finish({ text: `Answer ${i}.` });
+      await waitFor(() => expect(last(s)).toMatchObject({ text: `Answer ${i}.`, status: null }));
+    }
+    const [thread] = s.chat.threads();
+    expect(thread?.root.text.split('\n')[0]).toBe(asked[0]);
+    expect(thread?.replies.filter((r) => r.authorId === 'prn_mara').map((r) => r.text)).toEqual(
+      asked.slice(1),
+    );
   });
 });
 

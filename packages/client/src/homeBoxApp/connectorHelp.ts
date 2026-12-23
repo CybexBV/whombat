@@ -7,8 +7,8 @@
  *   failed in fixed words, and Home's own story of that step, which is the same in every home. The page can't add a line to
  *   it (`helpRequest`), so no address, key, name of something in the home or stranger's text comes in that way.
  * - **How it goes.** Through the same checks as every other question from Home (`askFromHome`): the choice of assistant is
- *   read again right before, and nothing is sent when it changed. A question that looks like it holds a key, a code or an
- *   address isn't sent, and the person keeps their text.
+ *   read again right before, and nothing is sent when it changed. A question that holds a key, a code or an address
+ *   (`helpQuestion.ts`) isn't sent, and the person keeps their text.
  * - **One thread a step.** The next question at the same step is a reply in it. Another step starts another thread, as the
  *   assistant gets that step's facts with its first message; the panel keeps showing the whole visit.
  * - **It never leads away.** It opens nothing and returns no screen to go to, only the address of the thread for who wants it.
@@ -36,7 +36,8 @@ import { createSessionRealtime } from '../session/realtime';
 import type { HomeAgentRefusal } from './agentChoice';
 import type { HomeConnection } from './connection';
 import { connectionsWords } from './connectionsSetup';
-import { connectorStory, connectorStoryGuide } from './connectorStories';
+import { type ConnectorStory, connectorStory, connectorStoryGuide } from './connectorStories';
+import { HELP_QUESTION_MAX, type HelpHolds, helpQuestionHolds, helpWords } from './helpQuestion';
 import {
   askFromHome,
   type HomeAskConsent,
@@ -45,7 +46,7 @@ import {
   type HomeDestination,
   replyFromHome,
 } from './homeQuestion';
-import { type HomeSnapshot, homeIdentity, homeQuestionText, safeConnectorQuestion } from './homeSnapshot';
+import { type HomeSnapshot, homeIdentity, homeQuestionText } from './homeSnapshot';
 import { fillWords } from './words';
 
 export const connectorHelpWords = (locale?: string | null) => clientTree(locale, HOME_CONNECTOR_HELP_WORDS);
@@ -95,6 +96,14 @@ function problemWords(problem: string | null, locale?: string | null): string | 
   return problem && Object.hasOwn(known, problem) ? (known[problem] ?? null) : null;
 }
 
+/** An example of an address in a story. It is nobody's, and an assistant could take it for this home's. */
+const EXAMPLE = /(?:https?:\/\/)?\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?/g;
+/** What Home's own page of a connector says at a step, as an assistant may read it. */
+export const helpLines = (story: ConnectorStory, step: HomeConnectorStep): string[] =>
+  connectorStoryGuide(story, step)
+    .map((line) => line.replace(EXAMPLE, '…'))
+    .slice(0, HOME_CONNECTOR_GUIDE_MAX);
+
 /** The facts that go along with a question, all of them in Home's own words. `locale`: the language of the page. */
 export function helpRequest(
   page: ConnectorHelpPage,
@@ -111,7 +120,7 @@ export function helpRequest(
     allowed: false,
     help: {
       step: page.step,
-      guide: story ? connectorStoryGuide(story, page.step).slice(0, HOME_CONNECTOR_GUIDE_MAX) : [],
+      guide: story ? helpLines(story, page.step) : [],
       found: page.found,
       problem: problemWords(page.problem, locale) ? page.problem : null,
     },
@@ -185,14 +194,10 @@ export async function connectorHelpSnapshot(
   };
 }
 
-export const HELP_QUESTION_MAX = 400;
-/** The words as they go: one line, as every question from Home. */
-export const helpWords = (question: string) => question.replace(/\s+/g, ' ').trim();
-/** Whether these words may go: `long`, or `safe` where they look like they hold a key, a code or an address. */
-export function helpQuestionProblem(question: string): 'long' | 'safe' | null {
+/** Why these words can't go as they are: too `long`, or what they hold that stays at home. Null: they may. */
+export function helpQuestionProblem(question: string): 'long' | HelpHolds | null {
   const text = helpWords(question);
-  if (text.length > HELP_QUESTION_MAX) return 'long';
-  return text && !safeConnectorQuestion(text) ? 'safe' : null;
+  return text.length > HELP_QUESTION_MAX ? 'long' : helpQuestionHolds(text);
 }
 
 /** Whether this Whombat answers help on a page: new enough, with an assistant that may hear about connectors. */
