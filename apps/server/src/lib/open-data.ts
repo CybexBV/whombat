@@ -2,7 +2,7 @@
  * Requests to the open services this Whombat reads for itself (docs/decisions/weather-news.md): MET Norway's forecast,
  * OpenStreetMap's Nominatim, the news sources the person turned on, and what adding one asks (the site, YouTube's channel
  * page, Apple's podcast look-up). Each goes through `outboundRequest` (https only, public addresses, no redirects,
- * 1 MiB or the first part of a longer feed, 10 s) and names Whombat the way those services ask: the product, its version
+ * 1 MiB or the first part of a longer feed, 10 s; the public security lists are larger) and names Whombat the way those services ask: the product, its version
  * and its website, never the person or their address (`whombatUserAgent`). Tests answer them without the network
  * (`useOpenDataForTests`).
  */
@@ -40,6 +40,8 @@ export interface OpenDataOptions {
    */
   timeoutMs?: number;
   deadlineMs?: number;
+  /** A larger answer than `OPEN_DATA_MAX_BYTES`, for a public list read whole. */
+  maxBytes?: number;
 }
 
 /** One GET with these headers (the User-Agent already among them). */
@@ -58,7 +60,7 @@ const systemRequest: OpenDataRequest = async (url, headers, options = {}) => {
     url,
     { method: 'GET', headers },
     {
-      maxBytes: OPEN_DATA_MAX_BYTES,
+      maxBytes: options.maxBytes ?? OPEN_DATA_MAX_BYTES,
       ...(options.keepFirst !== undefined && { truncateAt: options.keepFirst }),
       timeoutMs: options.timeoutMs ?? 10_000,
       deadlineMs: options.deadlineMs ?? OPEN_DATA_DEADLINE_MS,

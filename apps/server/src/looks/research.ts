@@ -342,6 +342,8 @@ export async function researchesSince(
         isNull(lookResearches.askedById),
         // A new server's care plan isn't a look: it never counts against the day's.
         notLike(lookResearches.lookKey, 'care:%'),
+        // Nor is a plan of security updates (security-watch.md).
+        notLike(lookResearches.lookKey, 'security:%'),
       ),
     );
   const out = new Map<string, number>();

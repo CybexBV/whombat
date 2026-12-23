@@ -2,7 +2,7 @@
  * Published `look_researches` reads and transactional writes owned by `looks` for other server domains
  * (care, chats, home done-today, incidents and thing pages).
  */
-import { and, desc, eq, gte, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, isNull, like } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { type LookResearchRow, lookResearches } from '../db/schema/index';
 
@@ -79,6 +79,43 @@ export async function researchFindingsPushedSince(
   const out = new Map<string, number>();
   for (const r of rows) if (r.at) out.set(r.key, Math.max(out.get(r.key) ?? 0, r.at.getTime()));
   return out;
+}
+
+/** Whether one of these researches' plans was carried out since `since` (an update plan's next comparison follows it). */
+export async function plansDoneSince(
+  db: Db | Tx,
+  researchIds: readonly string[],
+  since: Date,
+): Promise<boolean> {
+  if (!researchIds.length) return false;
+  const [row] = await db
+    .select({ id: lookResearches.id })
+    .from(lookResearches)
+    .where(
+      and(
+        inArray(lookResearches.id, [...researchIds]),
+        eq(lookResearches.state, 'fixed'),
+        gte(lookResearches.stateAt, since),
+      ),
+    )
+    .limit(1);
+  return !!row;
+}
+
+/** The plans of security updates that wait for the person's yes (security-watch.md), by research id. */
+export async function waitingSecurityPlans(db: Db | Tx, burrowId: string): Promise<string[]> {
+  const rows = await db
+    .select({ id: lookResearches.id })
+    .from(lookResearches)
+    .where(
+      and(
+        eq(lookResearches.burrowId, burrowId),
+        like(lookResearches.lookKey, 'security:%'),
+        eq(lookResearches.state, 'found'),
+        isNull(lookResearches.goneAt),
+      ),
+    );
+  return rows.map((r) => r.id);
 }
 
 /** Latest live (`goneAt is null`) look research row for `thingId`, or null. */

@@ -1,0 +1,359 @@
+/**
+ * Known security problems (docs/decisions/security-watch.md), end to end against the fake hosts service: an old
+ * Proxmox package matches the public record; the assistant's quiet turn is told what it is and where, may only judge,
+ * and what can't wait becomes one message with one update plan and one push; Go ahead wakes the turn that carries it
+ * out; once the fixed version runs, the finding and its plan go. What doesn't affect the person is told nobody; a
+ * server that doesn't answer keeps its findings; Ignore holds until a new serious problem; without an AI Whombat tells
+ * only what is critical. Postgres because every step is a signed commit, a queued turn and a read of the page.
+ */
+import type { SecurityDispatchContext } from '@whombat/core';
+import { and, eq, isNull } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { issueDispatchToken } from '../auth/agent-tokens';
+import {
+  dispatches,
+  events,
+  lookResearches,
+  messages,
+  notifications,
+  securityFindings,
+  securityPasses,
+} from '../db/schema/index';
+import { startHosts } from '../hosts/index';
+import { hostsFor } from '../hosts/service';
+import { FakeHostsService } from '../hosts/testing/fake';
+import { buildDispatchContext } from '../runtime/context';
+import { IDS, TEST_BURROW_ID } from '../seed/test-world';
+import { useTestServer } from '../test/harness';
+import { mcpClient } from '../test/mcp';
+import { addPersonalAgent } from '../test/personal';
+import { sessionFor } from '../test/tokens';
+import { CHECKING_MAX_MS } from './commands';
+import { readCveRecord } from './records';
+import { SECURITY_WATCH_MS, type SecurityWatcher, useSecurityWatcherForTests } from './watch';
+
+const fake = new FakeHostsService();
+const t = useTestServer({
+  seed: true,
+  listen: true,
+  env: { WHOMBAT_HOSTS_SOCKET: fake.socket, WHOMBAT_HOSTS_TOKEN_FILE: fake.tokenFile },
+});
+let cookie = '';
+let ready = true;
+let now = new Date('2026-12-22T08:00:00Z');
+let day = 0;
+let realClock: () => Date;
+let watcher: SecurityWatcher;
+
+/** A Proxmox server of the fixture world. */
+const PVE = 'shale';
+
+const record = (id: string, pkg: string, fixed: string, score: number, text: string) => ({
+  cveMetadata: { cveId: id, state: 'PUBLISHED', datePublished: '2026-12-22T14:07:03.513Z' },
+  containers: {
+    cna: {
+      title: `Proxmox VE ${pkg} before ${fixed}`,
+      descriptions: [{ lang: 'en', value: text }],
+      affected: [
+        {
+          vendor: 'Proxmox Server Solutions GmbH',
+          product: pkg,
+          packageURL: `pkg:deb/proxmox/${pkg}`,
+          versions: [{ version: '0', status: 'affected', lessThan: fixed }],
+        },
+      ],
+      metrics: [{ cvssV4_0: { baseScore: score, vectorString: 'CVSS:4.0/AV:N/AC:L/PR:L' } }],
+    },
+  },
+});
+
+function publish(...records: object[]): void {
+  for (const r of records) {
+    const read = readCveRecord(r);
+    if (read) watcher.store.put(read, now);
+  }
+}
+
+const installed = (name: string, version: string) => ({ name, version, vendor: 'proxmox.com' });
+
+/** The next pass an hour later, so it compares again. */
+async function pass(later = 60 * 60_000): Promise<void> {
+  now = new Date(now.getTime() + later);
+  hostsFor(t.services).forget('fleet');
+  await watcher.pass();
+}
+
+/** The findings still there, without the fixture servers' own waiting updates (`updates:<server>`). */
+const live = async () =>
+  (
+    await t.services.db
+      .select()
+      .from(securityFindings)
+      .where(and(eq(securityFindings.burrowId, TEST_BURROW_ID), isNull(securityFindings.goneAt)))
+  ).filter((f) => !f.key.startsWith('updates:'));
+const checks = () =>
+  t.services.db
+    .select()
+    .from(dispatches)
+    .where(and(eq(dispatches.burrowId, TEST_BURROW_ID), eq(dispatches.trigger, 'security')));
+/** A page's findings without the fixture servers' own waiting updates. */
+const ours = (view: { findings: Record<string, unknown>[]; places: Record<string, unknown>[] }) => ({
+  ...view,
+  findings: view.findings.filter((f) => (f.advisories as unknown[]).length > 0),
+});
+const page = async () => {
+  const res = await t.api.inject({
+    method: 'GET',
+    url: `/api/v1/burrows/burrow-hq/security`,
+    headers: { cookie },
+  });
+  expect(res.statusCode).toBe(200);
+  return ours(res.json());
+};
+
+/** What each check's turn was told, by its id. */
+const told: Record<string, SecurityDispatchContext | null> = {};
+
+/** The newest check's tools. */
+async function inCheck<T>(
+  work: (mcp: Awaited<ReturnType<typeof mcpClient>>, id: string) => Promise<T>,
+): Promise<T> {
+  const turn = (await checks()).filter((d) => d.state === 'queued').at(-1);
+  if (!turn) throw new Error('no check is queued');
+  told[turn.id] = (await buildDispatchContext(t.services, turn)).security ?? null;
+  const token = await issueDispatchToken(t.services, turn.id);
+  const mcp = await mcpClient(t.baseUrl, token.token);
+  try {
+    return await work(mcp, turn.id);
+  } finally {
+    await mcp.close();
+    await t.services.db.update(dispatches).set({ state: 'done' }).where(eq(dispatches.id, turn.id));
+  }
+}
+
+beforeAll(async () => {
+  realClock = t.services.clock;
+  t.services.clock = () => now;
+  await fake.start();
+  startHosts(t.services);
+  cookie = (await sessionFor(t.services, IDS.mara)).cookie;
+  await addPersonalAgent(t.services, TEST_BURROW_ID, IDS.mara);
+});
+
+afterAll(async () => {
+  t.services.clock = realClock;
+  await fake.stop();
+});
+
+beforeEach(async () => {
+  await t.services.db.delete(securityFindings);
+  await t.services.db.delete(securityPasses);
+  await t.services.db.delete(dispatches).where(eq(dispatches.trigger, 'security'));
+  await t.services.db.delete(lookResearches);
+  await t.services.db.delete(notifications).where(eq(notifications.kind, 'needs_you'));
+  ready = true;
+  // Every test begins in the morning, days after the last: nothing is judged at night.
+  day += 3;
+  now = new Date(Date.parse('2026-12-22T08:00:00Z') + day * 86_400_000);
+  watcher = useSecurityWatcherForTests(t.services, { ready: async () => ready, offline: true });
+  fake.packages.installed.set(PVE, [installed('spiceterm', '3.4.2'), installed('vncterm', '1.9.2')]);
+  publish(
+    record(
+      'CVE-2026-157312',
+      'spiceterm',
+      '3.4.3',
+      9.4,
+      'Users with VM.Console permission run commands as root.',
+    ),
+  );
+});
+
+const REPORT = {
+  items: [
+    {
+      ref: 's1',
+      verdict: 'affects',
+      urgent: true,
+      why: 'Someone who may open a console could take over the whole server.',
+    },
+  ],
+  title: 'Shale can be taken over through a console',
+  summary: 'Someone with console access to one machine could take over the server. The update closes it.',
+};
+
+describe('a known security problem', () => {
+  it('is judged in a quiet turn that only judges, told once with its update, and goes once fixed', async () => {
+    await pass();
+    expect(await live()).toMatchObject([
+      { key: 'proxmox:spiceterm', severity: 'critical', state: 'checking', fixed: '3.4.3', ref: 's1' },
+    ]);
+    // The next pass doesn't ask twice.
+    await pass(SECURITY_WATCH_MS);
+    expect(await checks()).toHaveLength(1);
+
+    await inCheck(async (mcp, id) => {
+      expect(told[id]?.items).toMatchObject([
+        {
+          ref: 's1',
+          software: 'spiceterm',
+          fixed: '3.4.3',
+          advisories: [{ id: 'CVE-2026-157312', score: 9.4 }],
+          targets: [{ installed: '3.4.2' }],
+        },
+      ]);
+      expect((await mcp.client.listTools()).tools.map((x) => x.name)).toEqual(['security_report']);
+      expect((await mcp.call('security_check', {})).isError).toBe(true);
+      // Every item needs its verdict, and something urgent its message.
+      expect(
+        (await mcp.call('security_report', { items: [{ ...REPORT.items[0], ref: 's2' }] })).isError,
+      ).toBe(true);
+      expect((await mcp.call('security_report', { items: REPORT.items })).isError).toBe(true);
+      expect(await mcp.call('security_report', REPORT)).toMatchObject({
+        isError: false,
+        body: { told: true },
+      });
+      expect((await mcp.call('security_report', REPORT)).isError).toBe(true);
+    });
+
+    const [finding] = await live();
+    expect(finding).toMatchObject({ state: 'judged', verdict: 'affects', urgent: true });
+    const [plan] = await t.services.db.select().from(lookResearches);
+    expect(plan).toMatchObject({ state: 'found', title: REPORT.title, id: finding?.researchId });
+    expect(plan?.plan).toHaveLength(1);
+    expect(plan?.plan?.[0]?.text).toContain('spiceterm');
+    const [message] = await t.services.db
+      .select()
+      .from(messages)
+      .where(eq(messages.id, plan?.threadRootId ?? ''));
+    expect(message).toMatchObject({ card: { kind: 'look_plan', researchId: plan?.id } });
+    const pushes = await t.services.db
+      .select()
+      .from(notifications)
+      .where(eq(notifications.kind, 'needs_you'));
+    expect(pushes).toHaveLength(1);
+    const shown = await page();
+    expect(shown.findings).toMatchObject([
+      {
+        group: 'now',
+        title: 'spiceterm',
+        words: REPORT.items[0]?.why,
+        thread: { threadRootId: message?.id },
+      },
+    ]);
+    // The signed log says that something matched, not what runs where.
+    const signed = await t.services.db.select().from(events).where(eq(events.type, 'security.compared'));
+    expect(JSON.stringify(signed.map((e) => e.payload))).not.toMatch(/spiceterm|shale/i);
+
+    // Go ahead: the person's yes to exactly that plan.
+    const go = await t.api.inject({
+      method: 'POST',
+      url: `/api/v1/burrows/burrow-hq/looks/fix`,
+      headers: { cookie },
+      payload: { key: plan?.lookKey },
+    });
+    expect(go.statusCode).toBe(200);
+    const fixes = await t.services.db.select().from(dispatches).where(eq(dispatches.trigger, 'look_fix'));
+    expect(fixes).toHaveLength(1);
+
+    // It ran: the next comparison finds nothing, and the plan is over.
+    fake.packages.installed.set(PVE, [installed('spiceterm', '3.4.3')]);
+    await t.services.db
+      .update(lookResearches)
+      .set({ state: 'found' })
+      .where(eq(lookResearches.id, plan?.id ?? ''));
+    await pass();
+    expect(await live()).toEqual([]);
+    const [after] = await t.services.db.select().from(lookResearches);
+    expect(after?.goneAt).not.toBeNull();
+    expect((await page()).findings).toEqual([]);
+  });
+
+  it('is told nobody when it doesn’t affect them', async () => {
+    await pass();
+    await inCheck((mcp) =>
+      mcp.call('security_report', {
+        items: [
+          { ref: 's1', verdict: 'not_affected', urgent: false, why: 'Only you can open a console there.' },
+        ],
+      }),
+    );
+    expect((await page()).findings).toMatchObject([{ group: 'fine' }]);
+    expect(await t.services.db.select().from(lookResearches)).toEqual([]);
+    expect(
+      await t.services.db.select().from(notifications).where(eq(notifications.kind, 'needs_you')),
+    ).toEqual([]);
+    // Judged stays judged, until a new serious problem in it.
+    await pass();
+    expect((await checks()).filter((d) => d.state === 'queued')).toEqual([]);
+    publish(record('CVE-2026-157313', 'spiceterm', '3.4.4', 8.8, 'Another one.'));
+    await pass();
+    expect((await checks()).filter((d) => d.state === 'queued')).toHaveLength(1);
+    expect(await live()).toMatchObject([{ state: 'checking', fixed: '3.4.4' }]);
+  });
+
+  it('stays known while its server can’t be read, and an older helper is said to be updating', async () => {
+    await pass();
+    fake.packages.installed.delete(PVE);
+    await pass();
+    expect(await live()).toMatchObject([{ key: 'proxmox:spiceterm' }]);
+    const { places } = await page();
+    expect(places.find((p) => p.thing === `server:${PVE}`)).toMatchObject({ state: 'partly' });
+  });
+
+  it('can be ignored until a new serious one, and only by the person', async () => {
+    await pass();
+    await inCheck((mcp) =>
+      mcp.call('security_report', {
+        items: [
+          { ref: 's1', verdict: 'unsure', urgent: false, why: 'It depends on who may open a console.' },
+        ],
+      }),
+    );
+    const [finding] = await live();
+    const ignore = (ignored: boolean) =>
+      t.api.inject({
+        method: 'POST',
+        url: `/api/v1/burrows/burrow-hq/security/${finding?.id}/ignore`,
+        headers: { cookie },
+        payload: { ignored },
+      });
+    expect(ours((await ignore(true)).json())).toMatchObject({ findings: [{ group: 'ignored' }] });
+    await pass();
+    expect((await page()).findings).toMatchObject([{ group: 'ignored' }]);
+    expect(ours((await ignore(false)).json())).toMatchObject({ findings: [{ group: 'later' }] });
+    await ignore(true);
+    publish(record('CVE-2026-157314', 'spiceterm', '3.4.5', 9.1, 'Worse.'));
+    await pass();
+    expect(await live()).toMatchObject([{ ignoredAt: null, state: 'checking' }]);
+  });
+
+  it('without an AI, only what is critical is told, after a day, in Whombat’s own words', async () => {
+    ready = false;
+    publish(record('CVE-2026-157310', 'vncterm', '1.9.3', 7.5, 'A smaller one.'));
+    await pass();
+    expect(await live()).toHaveLength(2);
+    expect(await checks()).toEqual([]);
+    await pass(25 * 60 * 60_000);
+    const rows = await live();
+    expect(rows.find((r) => r.name === 'spiceterm')).toMatchObject({
+      state: 'judged',
+      urgent: true,
+      why: null,
+    });
+    expect(rows.find((r) => r.name === 'vncterm')).toMatchObject({ state: 'open', toldAt: null });
+    expect(await t.services.db.select().from(lookResearches)).toHaveLength(1);
+  });
+
+  it('tries a check that ended without a verdict once more', async () => {
+    await pass();
+    await t.services.db.update(dispatches).set({ state: 'failed' }).where(eq(dispatches.trigger, 'security'));
+    await pass(SECURITY_WATCH_MS);
+    expect(await live()).toMatchObject([{ state: 'open', tries: 1 }]);
+    await pass(SECURITY_WATCH_MS);
+    expect(await checks()).toHaveLength(2);
+    // No runner took this one: Whombat stops waiting and says it itself.
+    await pass(CHECKING_MAX_MS);
+    expect(await live()).toMatchObject([{ state: 'judged', urgent: true }]);
+    expect((await checks()).map((d) => d.state).sort()).toEqual(['cancelled', 'failed']);
+  });
+});

@@ -63,6 +63,7 @@ export * from './quiet';
 export * from './quiet-windows';
 export * from './restore-tests';
 export * from './schedules';
+export * from './security';
 export * from './server-asks';
 export * from './server-cares';
 export * from './server-names';

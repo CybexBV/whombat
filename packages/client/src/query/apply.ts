@@ -772,6 +772,8 @@ const handlers: Handlers = {
       void ctx.qc.invalidateQueries({ queryKey: queryKeys.scope('looks.get') });
       // An outage opened or ended: an open “What happened” stops saying “still going”.
       void ctx.qc.invalidateQueries({ queryKey: queryKeys.scope('things.history') });
+      // A known security problem was found, judged or fixed (security-watch.md).
+      void ctx.qc.invalidateQueries({ queryKey: queryKeys.scope('things.security') });
     }
     if (e.parts.includes('widgets'))
       void ctx.qc.invalidateQueries({ queryKey: queryKeys.scope('widgets.list') });

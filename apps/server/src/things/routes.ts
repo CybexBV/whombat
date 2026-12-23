@@ -14,6 +14,8 @@ import { cancelThingWatch } from '../incidents/thing-watch';
 import { badRequest, forbidden } from '../lib/errors';
 import { commitAs } from '../routes/burrows';
 import { type RouteDef, route } from '../routes/define';
+import { ignoreSecurity } from '../security/commands';
+import { securityView } from '../security/view';
 import { runThingAction } from './actions';
 import { thingPage } from './page';
 import { quietThingNotice, setThingWatch, thingWatch } from './quiet/service';
@@ -90,6 +92,15 @@ export const thingRoutes: RouteDef[] = [
   route(api.things.exposure, async (ctx) => {
     if (ctx.access.principal.kind !== 'person') throw forbidden('Only you can see pages here.');
     return exposureView(ctx.services, await viewerOf(ctx), ctx.access.burrow.timeZone);
+  }),
+  // Known security problems in what the person runs (security-watch.md).
+  route(api.things.security, async (ctx) => {
+    if (ctx.access.principal.kind !== 'person') throw forbidden('Only you can see pages here.');
+    return securityView(ctx.services, ctx.access.burrow.id);
+  }),
+  route(api.things.ignoreSecurity, async (ctx) => {
+    await commitAs(ctx, ignoreSecurity, { findingId: ctx.params.finding, ignored: ctx.body.ignored });
+    return securityView(ctx.services, ctx.access.burrow.id);
   }),
   // A service's settings copy for Download (outside-changes.md).
   route(api.things.settingsCopy, async (ctx) => {

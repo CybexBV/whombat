@@ -58,6 +58,7 @@ import {
   FINANCE_ACCOUNTANT_READ_TOOL_NAMES,
   FINANCE_READ_TOOL_NAMES,
   homeConnectorCanOffer,
+  SECURITY_REPORT_TOOL_NAMES,
   THREAD_TITLE_TOOL_NAMES,
   UPDATE_NOTE_TOOL_NAMES,
 } from '@whombat/core/domain';
@@ -391,6 +392,11 @@ const AHEAD_TOOL_PATTERNS = whombatToolPatterns(AHEAD_TOOL_NAMES.filter((t) => t
 export const UPDATE_NOTE_REFUSED = 'While writing the update note you only write it: end with update_note.';
 const UPDATE_NOTE_PATTERNS = whombatToolPatterns(UPDATE_NOTE_TOOL_NAMES);
 
+/** A check of known security problems (Whombat security-watch.md) reads strangers' words: it only judges, with one tool. */
+export const SECURITY_REFUSED =
+  'While judging security problems you only judge what Whombat gave you: end with security_report.';
+const SECURITY_PATTERNS = whombatToolPatterns(SECURITY_REPORT_TOOL_NAMES);
+
 /** A thread's title (Whombat thread-titles.md) only names it: its one tool is `thread_title`, and nothing of Hermes's. */
 export const THREAD_TITLE_REFUSED = 'While naming the thread you only name it: end with thread_title.';
 const THREAD_TITLE_PATTERNS = whombatToolPatterns(THREAD_TITLE_TOOL_NAMES);
@@ -510,6 +516,15 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
       rules: [
         { tools: UPDATE_NOTE_PATTERNS, action: 'allow' },
         { tools: ['*'], action: 'block', message: UPDATE_NOTE_REFUSED },
+      ],
+    };
+  if (ctx.dispatch.trigger === 'security')
+    return {
+      default: 'block',
+      review: false,
+      rules: [
+        { tools: SECURITY_PATTERNS, action: 'allow' },
+        { tools: ['*'], action: 'block', message: SECURITY_REFUSED },
       ],
     };
   if (ctx.dispatch.trigger === 'ahead' && !options.replyOnly) {

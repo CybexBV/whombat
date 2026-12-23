@@ -38,6 +38,7 @@ import { setAgentNotes } from '../memory/notes';
 import { PROMPT_COMMANDS } from '../prompts/commands';
 import { PARTS_COMMANDS } from '../prompts/parts';
 import { authorizeGit } from '../runtime/git';
+import { SECURITY_COMMANDS } from '../security/commands';
 import { SETTINGS_COMMANDS } from '../settings/command';
 import { TYPED_SETTING_COMMANDS } from '../settings/typed';
 import { SHARE_COMMANDS } from '../shares/commands';
@@ -243,6 +244,8 @@ export const COMMANDS: CommandDef[] = [
   ...INCIDENT_COMMANDS,
   // The note about an update the box installed — update-notes.md.
   ...UPDATE_NOTE_COMMANDS,
+  // Known security problems in what the person runs — security-watch.md.
+  ...SECURITY_COMMANDS,
   // Threads' titles — thread-titles.md.
   ...THREAD_TITLE_COMMANDS,
   // Where the people the person ticked were, 30 days — findmy-timeline.md.

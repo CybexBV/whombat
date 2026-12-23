@@ -581,6 +581,7 @@ describe('a turn a member who may only ask started (members-channels.md)', () =>
     'watch_status',
     'watch_history',
     'internet_exposure',
+    'security_check',
     'what_changed',
     'whats_protected',
     'whombat_whats_new',

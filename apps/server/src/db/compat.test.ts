@@ -364,6 +364,20 @@ describe('the target schema and its floors (MD-12): what a rollback after migrat
       access: 'read-write',
     });
   });
+
+  it('the shipped 0150_security_findings is expand-only so 0149_schedule_checks keeps read-write access', () => {
+    const prev = shippedUpTo('0149_schedule_checks');
+    const next = shippedUpTo('0150_security_findings');
+    expect(evaluateSchema(stateOf(prev), next)).toMatchObject({
+      verdict: 'migration_required',
+      pending: ['0150_security_findings'],
+      needsCheckpoint: [],
+    });
+    expect(evaluateSchema(stateOf(next), prev)).toMatchObject({
+      verdict: 'newer_compatible',
+      access: 'read-write',
+    });
+  });
 });
 
 describe('a database from before the baseline (one-agent.md OA-S83)', () => {
