@@ -43,7 +43,7 @@ With Merge off, changes wait on a branch. With Merge on, T3 Code stops at a
 pull request. Only the matching launch with the merge instructions arms `t3_watches.merge`. After a successful
 end, including one the assistant saw directly, `t3code/merge.ts` checks the watched repository, current default
 branch, pull request head, draft, reviews and checks on GitHub. It merges at that head. For a completed job,
-the folded report is available immediately. The watch keeps `merge.summaryPending` until the merge check
+the report is available immediately. The watch keeps `merge.summaryPending` until the merge check
 finishes, then queues one private wake with the report and the merge outcome together. If no assistant can
 receive the outcome, the merge check posts its own line. A job waiting on evidence gets a later check time
 so others get a turn. A new job on the same thread

@@ -5,10 +5,10 @@ import {
   JOB_RESULT_WORDS,
   jobAnswersOf,
   jobReport,
-  jobReportFolds,
   jobResultFacts,
   jobResultView,
   jobSendBar,
+  jobShown,
 } from './jobResult';
 
 const REPORT = `The cleanup is done and running on development. Nothing works differently, and all the tests passed.
@@ -85,7 +85,7 @@ describe('a report and its conclusion', () => {
     expect(followsJobReport(report, report)).toBe(false);
     expect(followsJobReport(report, { ...reply, threadRootId: 'msg_elsewhere' })).toBe(false);
     expect(followsJobReport(report, { ...reply, authorId: 'prn_mara' })).toBe(false);
-    expect(followsJobReport(report, { ...reply, createdAt: '2026-11-16T22:32:32.001Z' })).toBe(false);
+    expect(followsJobReport(report, { ...reply, createdAt: '2026-11-16T22:36:32.001Z' })).toBe(false);
     expect(followsJobReport({ ...report, deletedAt: reply.createdAt }, reply)).toBe(false);
     expect(followsJobReport(null, reply)).toBe(false);
   });
@@ -176,7 +176,7 @@ describe('jobReport', () => {
 
   it('reads the shape T3 Code is asked for', () => {
     const asked = jobReport(JOB_REPORT_LINES.join('\n'));
-    expect(asked.sections.map((s) => s.kind)).toEqual(['changed', 'decided', 'council', 'left']);
+    expect(asked.sections.map((s) => s.kind)).toEqual(['other', 'changed', 'left']);
     expect(asked.points[0]?.choices).toHaveLength(2);
     expect(asked.detail).not.toBeNull();
   });
@@ -185,7 +185,7 @@ describe('jobReport', () => {
 describe('jobResultView', () => {
   it('is null for an ordinary message, and gives a result’s facts in one line’s order', () => {
     expect(jobResultView({ text: REPORT, jobResult: null })).toBeNull();
-    expect(jobResultFacts(result()).map((f) => f.key)).toEqual(['tests', 'files', 'lines', 'time', 'model']);
+    expect(jobResultFacts(result()).map((f) => f.key)).toEqual(['tests', 'files', 'lines', 'time']);
     expect(jobResultFacts(result()).find((f) => f.key === 'lines')?.text).toBe('1,160 lines fewer');
     expect(jobResultFacts(result({ outcome: 'failed', tests: null, changes: null }))[0]).toMatchObject({
       key: 'problem',
@@ -224,30 +224,58 @@ describe('jobResultView', () => {
   });
 });
 
-describe('jobReportFolds', () => {
+describe('what shows directly', () => {
   const view = (text: string, over: Partial<JobResult> = {}) =>
     jobResultView({ text, jobResult: result(over) }) as NonNullable<ReturnType<typeof jobResultView>>;
 
-  it('folds a report with parts, and one long enough to read, never a short outcome', () => {
-    expect(jobReportFolds(view(REPORT))).toBe(true);
-    expect(jobReportFolds(view('Done.\n\n## Technical detail\n- passed'))).toBe(true);
-    expect(jobReportFolds(view('First paragraph.\n\nSecond paragraph.'))).toBe(true);
-    expect(jobReportFolds(view('Done.', { cut: true }))).toBe(true);
-    // A short outcome shows as it is.
-    expect(jobReportFolds(view('T3 Code ran into a problem before it wrote a report.'))).toBe(false);
-    expect(jobReportFolds(view(''))).toBe(false);
+  it('shows changes and choices, and keeps what others decided and the technical detail under More detail', () => {
+    const shown = jobShown(view(REPORT), true);
+    expect(shown.outcome).toBeNull();
+    expect(shown.changes.length).toBeGreaterThan(0);
+    expect(shown.changes.length).toBeLessThanOrEqual(5);
+    expect(shown.left.flatMap((s) => s.points)).toHaveLength(3);
+    expect(shown.more?.outcome).toBeTruthy();
+    expect(shown.more?.sections.map((s) => s.kind)).toContain('council');
+    expect(shown.more?.detail).toBeTruthy();
   });
 
-  it('stays open while T3 Code works on the person’s answers', () => {
-    const sends = [
-      {
-        at: '2026-11-16T22:40:00.000Z',
-        answers: [{ point: 1, title: 'Keep?', choice: 'Remove', words: null }],
-        doneAt: null,
-        outcome: null,
-      },
-    ];
-    expect(jobReportFolds(view(REPORT, { sends }))).toBe(false);
+  it('says T3 Code’s own first words while nobody else tells it, and a short outcome has nothing more', () => {
+    const words = 'T3 Code ran into a problem before it wrote a report.';
+    expect(jobShown(view(words), false)).toMatchObject({ outcome: words, more: null });
+    expect(jobShown(view(REPORT), false).outcome).toBeTruthy();
+  });
+
+  it('cuts long changes to one short line each and at most five, whole under More detail', () => {
+    const line = (n: number) =>
+      `- **Area ${n}:** The first sentence ${n}. The second one goes on about how it was done.`;
+    const shown = jobShown(
+      view(`Done.\n\n## What changed\n${[1, 2, 3, 4, 5, 6].map(line).join('\n')}`),
+      true,
+    );
+    expect(shown.changes).toHaveLength(5);
+    expect(shown.changes[0]).toEqual({ label: 'Area 1', text: 'The first sentence 1.' });
+    expect(shown.more?.sections[0]?.body).toContain('second one');
+    const long = jobShown(view(`Done.\n\n## What changed\n- **A:** ${'word '.repeat(80)}`), true);
+    expect(long.changes[0]?.text.length).toBeLessThanOrEqual(181);
+    expect(long.changes[0]?.text.endsWith('…')).toBe(true);
+  });
+
+  it('draws the report’s numbers and keeps numbers in another shape as text', () => {
+    const shown = jobShown(
+      view('Faster.\n\n## Before and after: how long you wait\n- Search: 1.3 s -> 0.2 s\n'),
+      true,
+    );
+    expect(shown.charts[0]).toMatchObject({ kind: 'measured', caption: 'How long you wait' });
+    const other = jobShown(view('Faster.\n\n## Before and after\nIt is a lot faster.'), true);
+    expect(other.charts).toEqual([]);
+    expect(other.more?.sections[0]?.body).toBe('It is a lot faster.');
+  });
+
+  it('says where the work is live once it is', () => {
+    const live = (environment: string) =>
+      jobResultFacts(result({ live: { environment, url: null, at: '2026-12-23T06:00:00.000Z' } }))[0];
+    expect(live('production')).toMatchObject({ key: 'live', text: JOB_RESULT_WORDS.facts.live, tone: 'ok' });
+    expect(live('staging')?.text).toContain('staging');
   });
 });
 

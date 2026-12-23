@@ -132,7 +132,7 @@ export function replyLengthLines(ctx: DispatchContext): string[] {
   }
   if (trigger === 't3_thread' && ctx.t3Threads?.some((t) => t.event === 'finished' || t.event === 'finish')) {
     return [
-      `For completed work, lead with the improvements, then the verified status. Keep it under 60 words unless ${person} asked for detail. Use up to four short bullets for distinct results if easier to scan. Leave technical details in the report. Only interrupt unfinished work for a real blocker or decision.${langReminder}`,
+      `For completed work, lead with the improvements, then the verified status. Keep it under 60 words unless ${person} asked for detail. Use up to four short bullets for distinct results if easier to scan. A chart you show comes on top of these words. Leave technical details in the report. Only interrupt unfinished work for a real blocker or decision.${langReminder}`,
     ];
   }
   return [

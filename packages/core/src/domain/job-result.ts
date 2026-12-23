@@ -7,6 +7,7 @@
  */
 import { z } from 'zod';
 import { Count, Timestamp } from './common.js';
+import { DeployEnvironmentName, DeployUrl } from './deployment.js';
 import { HandoffOutcome, HandoffPullRequest } from './handoff.js';
 
 /** The longest report a result message keeps (the rest is in T3 Code): well inside a message's own limit. */
@@ -60,6 +61,15 @@ export const JobResult = z.object({
   durationMs: Count.nullable(),
   /** The AI program and model it ran on (“Claude · claude-opus-5-5”). */
   program: z.string().max(80).nullable(),
+  /** Where its work was put live after it ended, once the agent recorded that deploy; absent before. */
+  live: z
+    .object({
+      environment: DeployEnvironmentName,
+      url: DeployUrl.nullable(),
+      at: Timestamp,
+    })
+    .nullable()
+    .optional(),
   /** The thread's page in T3 Code. */
   url: z.string().max(2000).nullable(),
   /** The report was longer than `JOB_REPORT_MAX`: the message keeps its start. */
@@ -79,23 +89,27 @@ export type JobAnswersBody = z.infer<typeof JobAnswersBody>;
 export const JOB_REPORT_MARK = 'How to write your last message';
 
 /**
- * What a T3 Code thread started from a person's chat is told about its last message: it is shown to the person as it
- * is, so it is written for them, in a shape the apps lay out (`jobReport`, `@whombat/client`). Every heading is
- * optional; a short answer has none.
+ * The exact last line T3 Code writes when it ends a turn only to wait for work that still runs. Whombat then holds that
+ * end back: the job isn't over, and the line is nothing for the person's chat.
+ */
+export const JOB_WAITS_MARKER = '[whombat: still at work]';
+
+/**
+ * What a T3 Code thread started from a person's chat is told about its last message: it is written for the person, in a
+ * shape the apps lay out (`jobReport`, `@whombat/client`), short enough to show without anything to open. The numbers
+ * become a chart Whombat draws. Every heading is optional; a short answer has none.
  */
 export const JOB_REPORT_LINES: readonly string[] = [
-  `${JOB_REPORT_MARK}: when all the work is done, your last message is shown to the person in their chat exactly as you write it, as the result of this job. Write it for them, not for another agent, in plain words someone who doesn’t read code understands: no file paths, function names or commands outside “Technical detail”. A short answer needs no headings. For a job that changed things use this shape, leaving out any section with nothing in it:`,
+  `${JOB_REPORT_MARK}: when all the work is done, your last message is shown to the person in their chat as the result of this job. Write it for them, not for another agent, in plain words someone who doesn’t read code understands, and keep it short: no file paths, function names, commit ids or commands outside “Technical detail”. A short answer needs no headings. For a job that changed things use this shape, leaving out any section with nothing in it:`,
   '',
-  '<Start with what improved for the person, in plain words. Include the most useful measured gains and what they measure, such as memory when idle. Say where the change is available or what blocks it. Keep this to two short sentences. Even after a fix or deployment, cover the original task. Keep build and test details below.>',
+  '<Start with what improved for the person, in plain words, and say honestly what improved least or missed their goal. Say where the change is available or what blocks it. At most two short sentences. Even after a fix or deployment, cover the original task.>',
+  '',
+  '## Before and after: <what it measures, such as How long you wait>',
+  'Goal: <only when the person gave one, such as 80% less>',
+  '- <what the person notices, in a few words>: <before> -> <after>',
   '',
   '## What changed',
-  '- **<Area>:** <what changed there>',
-  '',
-  '## What I decided',
-  '- <a choice you made yourself that the person should know of, and why>',
-  '',
-  '## What the council decided',
-  '- **<Removed, Fixed, Kept or another word>: <the point in a few words>.** <the reason in one sentence>',
+  '- **<Area>:** <what is different for the person now, in one short sentence>',
   '',
   '## Left for you',
   '1. **<The question in a few words?>** <what it is about, in one or two sentences>',
@@ -103,10 +117,15 @@ export const JOB_REPORT_LINES: readonly string[] = [
   '   - Choices: <the first choice> | <the second choice>',
   '',
   '## Technical detail',
-  '<files, commands, checks and whatever else only a developer needs>',
+  '<what you and the council decided and why, how you measured, files, commands, checks and whatever else only a developer needs>',
   '',
-  'Don’t write the report before the work is over: when you end a turn to wait for tests, a deploy or other work that still runs, say in one line what you wait for, and write the report in the message that ends the job. When the person answers what you left for them, carry it out and write the whole report again, updated.',
+  'Whombat draws “Before and after” as a chart, so use it for everything you measured before and after: speed, memory, size, cost, counts. At most six lines, what the person notices most first, always with what got worse or hardly moved. Each line has one number with its unit on both sides, like `- Find a flight number: 1.3 s -> 0.02 s`; add (higher is better) where that is so. Only numbers you measured; how you measured goes in one short sentence under the lines. Numbers followed over time go under “## Over time: <what>”, one `- <day or moment>: <number and unit>` per line, oldest first. Keep “What changed” to five lines. Put a choice of yours that the person may want to undo under “Left for you”.',
+  '',
+  `Don’t write the report before the work is over: when you end a turn to wait for tests, a deploy or other work that still runs, say in one line what you wait for, with ${JOB_WAITS_MARKER} alone as the very last line, and write the report in the message that ends the job. When the person answers what you left for them, carry it out and write the whole report again, updated.`,
 ];
+
+/** What a later message to such a thread repeats: its brief may be long ago, and this report is for the person too. */
+export const JOB_REPORT_AGAIN = `Your last message goes to the person in their chat again: write it for them as you were asked at the start of this thread (at most two plain sentences on what it means for them, then only the sections with something new). Commit ids, paths, addresses, commands and checks go under “## Technical detail”. When you end a turn only to wait for something, say so in one line with ${JOB_WAITS_MARKER} alone as the last line.`;
 
 /**
  * The message T3 Code gets when the person sends their answers: each point by its number and title with what they

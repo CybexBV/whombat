@@ -4,7 +4,8 @@
  *
  * - `deploy.record` — an agent's `record_deploy`: no key (recording isn't deploying: the deploy itself went by its own
  *   keys), for the turn it is called in (the MCP adapter passes its dispatch). The run is the one named (the agent's
- *   own), else the turn's run. The `deploy` card goes in the turn's thread when the agent may post there.
+ *   own), else the turn's run. The `deploy` card goes in the turn's thread when the agent may post there. In a thread with
+ *   the result of a job handed to T3 Code, a deploy that succeeded shows on that result instead (`markResultsLive`).
  * - `deploy.record_job` — the GitHub Actions deploy executor's outcome (`github/deploy.ts`), once per approval: by the
  *   person whose yes ran the job (the requester when nobody had to say yes), its card posted by the requester where the
  *   approval card is.
@@ -40,6 +41,7 @@ import { postMessage } from '../domain/messages';
 import { forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
 import { dispatchRun } from '../runtime/dispatch-scope';
+import { markResultsLive } from '../t3code/result';
 import { type DeploymentRow, lastSucceeded, toDeployment } from './store';
 
 /** How a GitHub Actions run ended, after “The deploy run on GitHub Actions”. */
@@ -102,7 +104,16 @@ async function record(ctx: ApplyContext, facts: DeployFacts): Promise<Recorded> 
   };
   // The card: where the turn (or the approval) is, in the burrow. Quiet: it wakes nobody.
   let place: { conversationId: string; messageId: string } | null = null;
-  if (facts.card) {
+  // The work of a job whose result is in this thread went live: its result says so, and no line of its own is posted.
+  const onResult =
+    facts.status === 'succeeded' &&
+    !!facts.card?.threadRootId &&
+    (await markResultsLive(
+      ctx,
+      { conversationId: facts.card.conversationId, threadRootId: facts.card.threadRootId },
+      { environment: facts.environment, url: facts.url, at: ctx.now.toISOString() },
+    ));
+  if (facts.card && !onResult) {
     const conversation = await loadConversationRow(ctx.tx, facts.card.conversationId);
     if (conversation && conversation.burrowId === ctx.burrow.id) {
       const posted = await postMessage(ctx, {

@@ -10,7 +10,8 @@
  *
  * A run whose thread still waits for work it delegated or a command it waits for (`t3_thread_wait`'s
  * `untilDelegatedWorkSettled` doesn't settle) hasn't truly ended: its end is held back, nobody told, and the end of the
- * run that follows is the one told. When the agent is told of a hand-over's end, Whombat posts T3 Code's report in the
+ * run that follows is the one told. So is an end whose last words only say what it waits for (`onlyWaits`), for at most
+ * `T3_WAITS_MS`. When the agent is told of a hand-over's end, Whombat posts T3 Code's report in the
  * person's thread itself as the job's result (`result.ts`).
  *
  * A thread Whombat started is settled in T3 Code once its job is finished, so the person's list there keeps what still
@@ -60,7 +61,7 @@ import {
 } from '../things/kinds/business/t3code';
 import { rec, str } from '../things/words';
 import { readLastAnswer } from './answer';
-import { stripPlanWait } from './brief';
+import { onlyWaits, stripPlanWait, stripWaits } from './brief';
 import { finishAtEnd, followFinishLines } from './finish';
 import { type T3Moved, t3ThreadMoved, waitsForTurn } from './follow';
 import { HANDOFF_RECEIPT_SHOWN_MS, handoffOf, mergeSteps, programOf, runEndedOf } from './handoff';
@@ -107,6 +108,8 @@ import {
   watchedPullRequestsOf,
 } from './threads';
 
+/** How long a run that ended on “waiting for …” is held back for the run that follows; then the agent is told. */
+export const T3_WAITS_MS = 60 * 60_000;
 /** How often the watched threads are read: the housekeeping tick. */
 export const T3_WATCH_EVERY_MS = 15_000;
 export { T3_ACTIVE_WATCH_EVERY_MS };
@@ -557,15 +560,7 @@ export class T3Watcher {
     });
     if (settled?.timedOut) {
       const key = endedKey(state.latestRunId ?? needs.runId);
-      if (key !== watch.seenKey && progress.held?.key !== key) {
-        const since = runEndedOf(body) ?? services.clock();
-        await dbWrite(db, (w) =>
-          w
-            .update(t3Watches)
-            .set({ progress: { ...progress, held: { key, since: since.toISOString() } } })
-            .where(and(pk, sameProgress(progress))),
-        );
-      }
+      if (key !== watch.seenKey) await this.#hold(watch, progress, key, runEndedOf(body) ?? services.clock());
       return;
     }
     if (settled?.runId && settled.runId !== state.latestRunId) {
@@ -587,6 +582,16 @@ export class T3Watcher {
         progress,
         await this.#lastAnswer(connection, watch.threadId, state.items, JOB_REPORT_READ_MAX),
       ));
+    // It only says what it waits for, and T3 Code doesn't know of it (a program that can't wait there): the job is still
+    // at work, so nobody is told. When nothing follows, the agent is told after all.
+    if (key !== watch.seenKey && watch.wakes && !watching.length && settlesWhenTold(state.status)) {
+      const since = progress.held?.key === key ? new Date(progress.held.since) : runEndedOf(body);
+      if (
+        services.clock().getTime() - (since ?? services.clock()).getTime() < T3_WAITS_MS &&
+        onlyWaits(await this.#lastAnswer(connection, watch.threadId, state.items))
+      )
+        return this.#hold(watch, progress, key, since ?? services.clock());
+    }
     // The agent saw the end itself in its turn, or the turn that handed it over is over: nothing to tell.
     if (key === watch.seenKey || !watch.wakes) {
       if (watching.length) return;
@@ -616,7 +621,7 @@ export class T3Watcher {
             'Required review is incomplete. Ask the person before continuing. ' +
             (stripPlanWait(answer) ?? '')
           ).slice(0, T3_ANSWER_MAX)
-        : ((plan ? stripPlanWait(answer) : answer)?.slice(0, T3_ANSWER_MAX) ?? null),
+        : (stripWaits(plan ? stripPlanWait(answer) : answer)?.slice(0, T3_ANSWER_MAX) ?? null),
       watching,
       personSaid: progress.personSaid,
       plan,
@@ -635,6 +640,23 @@ export class T3Watcher {
       );
     if ((!moved?.dispatchId && !moved?.summaryPending) || watching.length || plan) return;
     await this.#settleLater(watch, state.status);
+  }
+
+  /** Holds an end back: the job isn't over, shows as finishing, and nobody is told. */
+  async #hold(watch: T3WatchRow, progress: T3Progress, key: string, since: Date): Promise<void> {
+    if (progress.held?.key === key) return;
+    await dbWrite(this.services.db, (w) =>
+      w
+        .update(t3Watches)
+        .set({ progress: { ...progress, held: { key, since: since.toISOString() } } })
+        .where(
+          and(
+            eq(t3Watches.connectionId, watch.connectionId),
+            eq(t3Watches.threadId, watch.threadId),
+            sameProgress(progress),
+          ),
+        ),
+    );
   }
 
   /**

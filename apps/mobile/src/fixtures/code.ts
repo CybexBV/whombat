@@ -144,7 +144,7 @@ export function codeThreads(jobs = false): CodeThreadSeed[] {
       id: CODE_ROOTS.reviewing,
       at: 50,
       text: 'Tidy up the old sign-in code.',
-      replies: [['agent', 49, 'T3 Code is on it. Its report will appear here when it’s done.']],
+      replies: [['agent', 49, 'T3 Code is on it. I’ll tell you here what came of it.']],
       handoff: {
         title: 'Neo - Tidy up the old sign-in code',
         state: 'working',
@@ -164,7 +164,7 @@ export function codeThreads(jobs = false): CodeThreadSeed[] {
       at: 75,
       text: 'Remove needless complexity · shop',
       repo: DEMO_REPOS.shop,
-      replies: [['agent', 74, 'T3 Code is on it. Its report will appear here when it’s done.']],
+      replies: [['agent', 74, 'T3 Code is on it. I’ll tell you here what came of it.']],
       result: 21,
       handoff: {
         title: 'Neo - Remove needless complexity',

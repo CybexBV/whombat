@@ -25,7 +25,7 @@ const view = (over: Parameters<typeof jobResultFixture>[1] = {}) => {
   return v;
 };
 
-it('labels the assistant after T3 Code and keeps a New divider between separate rows', () => {
+it('shows the assistant’s words over the job’s report, and keeps a New divider between separate rows', () => {
   const base = PR482_MESSAGES[0];
   if (!base) throw new Error('no fixture message');
   const message = { ...base, authorId: dusty.id, threadRootId: 'msg_root', card: null };
@@ -45,8 +45,8 @@ it('labels the assistant after T3 Code and keeps a New divider between separate 
   const items = (readUpTo: string | null) =>
     chatItems([report, summary], worldContext(), { authors: true, threads: false, readUpTo });
   expect(items(null)).toMatchObject([
-    { jobGroup: 'report' },
-    { jobGroup: 'conclusion', showAuthor: true, continues: false },
+    { id: summary.id, jobGroup: 'words', showAuthor: true, continues: false, day: expect.anything() },
+    { id: report.id, jobGroup: 'report', day: null },
   ]);
   expect(items(report.id).map((item) => item.jobGroup)).toEqual([undefined, undefined]);
 });

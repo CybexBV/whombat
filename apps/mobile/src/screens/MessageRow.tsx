@@ -727,13 +727,8 @@ export const MessageRow = memo(function MessageRow({
       unstable_pressDelay={opensThread ? PRESS_DELAY_MS : undefined}
       style={({ pressed }) => [
         { gap: 8 },
-        item.jobGroup && {
-          marginLeft: -8,
-          paddingLeft: 6,
-          borderLeftWidth: 2,
-          borderLeftColor: theme.colors.line,
-        },
-        item.jobGroup === 'report' && { paddingBottom: 8, marginBottom: -CHAT_ROW_GAP },
+        // A job's report right under the assistant's words on it: one message to read.
+        item.jobGroup === 'words' && { marginBottom: 8 - CHAT_ROW_GAP },
         // The message a link opened at, highlighted for a moment (MX-03; the web's pins jump, `hi`); the one whose
         // thread shows in the right page, marked as a list marks what it opened (`sel`); in Chat and Feedback the one
         // under the finger, which opens its thread, as a list row shows its press.
@@ -753,6 +748,7 @@ export const MessageRow = memo(function MessageRow({
         <JobResultMessage
           messageId={message.id}
           view={result}
+          told={item.jobGroup === 'report'}
           time={item.edited ? `${time} ${tMobile('ui.edited')}` : time}
           accessibilityActions={a11yActions}
           onAccessibilityAction={onA11yAction}

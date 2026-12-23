@@ -1,8 +1,7 @@
 /*
- * A job's result (job-result mockup, scene C): folded, its facts and “Show report”; opened, the outcome a little larger,
- * then each part of the report under a thin rule, never in a box. The only tinted places are a point's advice and the
- * opened technical detail. Narrow (a phone, a narrow pane) the area labels stack over their lists and the buttons grow to
- * a finger's size.
+ * A job's result, open in the thread: the numbers as a chart, what changed, what is left for the person in a tinted
+ * block, the facts in one line, and under “More detail” the rest of the report. Narrow (a phone, a narrow pane) the
+ * labels stack over their lines and the buttons grow to a finger's size.
  */
 .result {
   container: job-result / inline-size;
@@ -37,22 +36,57 @@
   border-top: 1px solid var(--line);
 }
 
-.report {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
+/* What changed: one short line each, the area in a column of its own. */
+.part {
+  margin-top: 20px;
 }
 
-.report:empty {
-  display: none;
+.partTitle {
+  margin: 0 0 8px;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
 }
 
-/* Folded, the facts stand right under T3 Code's name: no rule above them. */
-.report > .section:first-child,
-.report > .facts:first-child {
-  margin-top: 0;
-  padding-top: 0;
+.changes {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  color: var(--ink2);
+  font-size: 15px;
+  line-height: 1.45;
+  list-style: none;
+}
+
+.changes[data-labelled] li {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr);
+  gap: 0 14px;
+}
+
+.changes[data-labelled] li > :only-child {
+  grid-column: 1 / -1;
+}
+
+.changeLabel {
+  color: var(--ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* What is left for the person stands out: the one part that waits for them. */
+.result > .section[data-part="left"] {
+  margin-top: 20px;
+  padding: 16px;
   border-top: 0;
+  border-radius: var(--radius-button-large);
+  background: var(--sf2);
+}
+
+.result > .section[data-part="left"] .advice {
+  background: var(--bg);
 }
 
 .heading {
@@ -531,63 +565,29 @@
   transform: rotate(90deg);
 }
 
-.detail {
+/* The rest of the report, unfolded in place. */
+.more {
   margin-top: 10px;
-  padding: 12px 14px;
+  padding: 14px 16px;
   border: 1px solid var(--line);
   border-radius: var(--radius-button-large);
   background: var(--sf);
 }
 
-.detail .prose {
-  font-size: 14px;
+.more .prose {
+  font-size: 14.5px;
 }
 
-/* Show report: the same quiet text button as a long reply's Show more (ReplyFold), under the facts. */
-.fold {
-  display: inline-flex;
-  align-items: center;
-  align-self: flex-start;
-  gap: 6px;
-  width: max-content;
-  min-height: 32px;
-  /* A little room for the focus ring; the chevron still lines up with the facts. */
-  margin: 4px -6px -6px;
-  padding: 0 6px;
-  border: none;
-  border-radius: var(--radius-button);
-  background: none;
-  color: var(--ink2);
-  font: 500 13px var(--font-sans);
-  cursor: pointer;
+.more > .section:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
 }
 
-.fold:hover {
-  color: var(--ink);
-}
-
-.fold:focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: 2px;
-}
-
-.foldChevron {
-  flex: none;
+.program {
+  margin: 14px 0 0;
   color: var(--mut);
-  transform: rotate(-90deg);
-  transition: transform var(--duration-toggle);
-}
-
-.foldChevronOpen {
-  transform: none;
-}
-
-/* A finger's size on a touch screen, as everywhere else in the report. */
-@media (pointer: coarse) {
-  .fold {
-    min-height: 44px;
-    margin: 0 -6px -10px;
-  }
+  font: var(--type-mono-meta);
 }
 
 .choice:focus-visible,
@@ -608,6 +608,10 @@
 
 /* Narrow: the labels go over their lists, the dots between the facts give way to gaps, and fingers get 44px. */
 @container job-result (max-width: 440px) {
+  .changes[data-labelled] li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .outcome > :first-child {
     font-size: 16.5px;
   }
@@ -648,11 +652,6 @@
     min-height: 44px;
   }
 
-  .fold {
-    min-height: 44px;
-    margin: 0 -6px -10px;
-  }
-
   .facts {
     gap: 2px 16px;
   }
@@ -671,8 +670,7 @@
     animation: none;
   }
 
-  .chevron,
-  .foldChevron {
+  .chevron {
     transition: none;
   }
 }

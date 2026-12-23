@@ -253,9 +253,11 @@ shows of it, making room only for what the keyboard still covers once iOS has li
 (`modules/whombat-sheet`, `ui/sheet.tsx`); Android keeps the app's sheets
 ([ios-message-menu.md](../app/decisions/ios-message-menu.md), [ios-native.md](../app/decisions/ios-native.md)).
 
-In a thread, the web and phone draw one line beside a T3 Code report and the assistant’s adjacent conclusion
-(`followsJobReport` in `packages/client/src/jobResult.ts`). Both messages keep their actions. “Show report” opens
-the evidence and choices in place ([chat-follow-through.md](../decisions/chat-follow-through.md)).
+In a thread, a T3 Code job's result is one message to read: the assistant’s words first, then the job's report right
+under them, though both stay messages with their own actions (`followsJobReport` in `packages/client/src/jobResult.ts`).
+`jobShown` picks what shows directly: the numbers as a chart the app draws (`jobChart.ts`, `JobChart` on both), what
+changed in a few short lines, and what is left for the person. “More detail” unfolds the rest
+([job-result.md](../app/decisions/job-result.md)).
 
 Both phones open the hosted UI's links and use its passkeys: Android through App Links and Credential Manager
 (`apps/web/public/.well-known/assetlinks.json`), the iPhone through Universal Links and AuthenticationServices

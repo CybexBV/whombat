@@ -381,6 +381,7 @@ describe('links to a place', () => {
       const home = await open(here, linked(here.box, path));
       await home.until(() => home.chosen('bar').length > 0);
       expect(home.chosen('bar'), path).toEqual([place]);
+      if (path === '/devices') await home.until(() => home.chosen('page').length > 0);
       if (path === '/devices') expect(home.chosen('page')).toEqual([W.tabs.devices]);
       await home.screen.unmount();
     }

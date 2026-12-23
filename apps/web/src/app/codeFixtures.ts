@@ -213,7 +213,7 @@ export function codeWorld({
       const ended = ago(minutes - 55);
       messages.push(
         ...thread(root, minutes, ask, [
-          [minutes - 1, 'T3 Code is on it. Its report will appear here when it’s done.'],
+          [minutes - 1, 'T3 Code is on it. I’ll tell you here what came of it.'],
         ]),
         message({
           id,
@@ -258,7 +258,7 @@ export function codeWorld({
             authorId: bot,
             createdAt: ago(minutes - 55.5),
             threadRootId: root as Message['id'],
-            text: 'The cleanup passed its tests. There are three choices for you in the report.',
+            text: 'The cleanup passed its tests. There are three choices for you below.',
           }),
         );
       }
@@ -279,7 +279,7 @@ export function codeWorld({
     // A job whose council looks at what T3 Code wasn't sure about: the council's faces on its line.
     messages.push(
       ...thread(CODE_RESULT_THREADS.council, 50, 'Remove needless complexity from the tracker.', [
-        [49, 'T3 Code is on it. Its report will appear here when it’s done.'],
+        [49, 'T3 Code is on it. I’ll tell you here what came of it.'],
       ]),
     );
     handoffs.push(

@@ -24,7 +24,7 @@ import { PERSON_WORDS_MARK } from './person-words';
 import { progressOf } from './progress';
 import { fillWatchRepos } from './project-repo';
 import { NO_REPORT_WORDS } from './result';
-import { T3_WATCH_PER_PASS, T3Watcher } from './watch';
+import { T3_WAITS_MS, T3_WATCH_PER_PASS, T3Watcher } from './watch';
 
 const t = useTestServer({ seed: true, listen: true });
 
@@ -516,16 +516,42 @@ describe('a thread that goes on after its run ended', () => {
     expect(await wakes()).toHaveLength(before + 1);
   });
 
+  it('holds back an end that only says what it waits for, and tells the agent when nothing follows', async () => {
+    for (const w of await wakes()) await done(w.id);
+    const before = (await wakes()).length;
+    const threadId = await launch('Speed up the search');
+    // T3 Code knows of nothing still going on, but the thread says it: no result, nobody told.
+    t3.finish(threadId, 'Waiting for the benchmark to finish.');
+    await pass();
+    expect(await wakes()).toHaveLength(before);
+    expect(await resultsOf(threadId)).toEqual([]);
+    expect(await handoffsOf(threadId)).toMatchObject({ state: 'finishing' });
+    // An hour later nothing came: the agent looks, and the person's chat still has no result.
+    await db()
+      .update(t3Watches)
+      .set({
+        progress: sql`jsonb_set(${t3Watches.progress}, '{held,since}', to_jsonb(${new Date(t.services.clock().getTime() - T3_WAITS_MS).toISOString()}::text))`,
+      })
+      .where(eq(t3Watches.threadId, threadId));
+    await pass();
+    expect(await wakes()).toHaveLength(before + 1);
+    expect(await toldOf(threadId)).toMatchObject({ event: 'finished', reported: false });
+    expect(await resultsOf(threadId)).toEqual([]);
+    for (const w of await wakes()) await done(w.id);
+  });
+
   it('keeps a thread that left a command running unsettled, and tells the run that command’s end starts', async () => {
     const before = (await wakes()).length;
     const threadId = await launch('Build the app');
     const thread = t3.threads.get(threadId);
     if (!thread) throw new Error('no thread');
     // Its run ends while a build it didn't wait for still runs: T3 Code calls the thread finished, so it is told.
-    t3.finish(threadId, 'Waiting for the Android build.');
+    t3.finish(threadId, 'The app is changed. Its Android build still runs.');
     await pass();
     expect(await wakes()).toHaveLength(before + 1);
-    expect((await resultsOf(threadId)).map((m) => m.text)).toEqual(['Waiting for the Android build.']);
+    expect((await resultsOf(threadId)).map((m) => m.text)).toEqual([
+      'The app is changed. Its Android build still runs.',
+    ]);
     expect((await watchOf(threadId))?.state).toBe('idle');
     // Settling would stop the build: the thread isn't settled before it has been quiet.
     await pass();
@@ -577,6 +603,7 @@ describe('the job’s result in the thread', () => {
     // The thread was told how to write its report.
     const brief = String(t3.calls.filter((c) => c.name === 't3_thread_launch').at(-1)?.args.message);
     expect(brief).toContain(JOB_REPORT_MARK);
+    expect(brief).toContain('## Before and after');
     t3.finish(threadId, REPORT);
     await pass();
     const [result, more] = await resultsOf(threadId);

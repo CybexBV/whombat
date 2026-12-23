@@ -405,7 +405,8 @@ export interface ChatItem {
    * (chat-polish.md AP-6144).
    */
   continues: boolean;
-  jobGroup?: 'report' | 'conclusion' | undefined;
+  /** The assistant's words on a job (`words`), or the job's report shown right under them (`report`). */
+  jobGroup?: 'report' | 'words' | undefined;
   /**
    * Its time as it reads once its first minute is over (`09:13`, `Yesterday`): the row says “just now” before that
    * (`sentLabel`), so the items don't change with the clock.
@@ -931,7 +932,9 @@ export function chatItems(
     const line = settledLine(m.card, ctx, m.authorId);
     return line ? { id: m.id, line, card: cardSummary(m.card ?? null, ctx) } : null;
   };
-  return messages.flatMap((m, index): ChatItem[] => (folds.hidden.has(m.id) ? [] : [item(m, index)]));
+  return wordsFirst(
+    messages.flatMap((m, index): ChatItem[] => (folds.hidden.has(m.id) ? [] : [item(m, index)])),
+  );
 
   function item(m: Message, index: number): ChatItem {
     const mark = marks(m, index);
@@ -939,8 +942,7 @@ export function chatItems(
     // Messages are flat rows, the viewer's own too (AP-706): the author line says who wrote it.
     // The same author's next message moments later runs on without it; after a pause it says who and when again.
     const next = messages[index + 1];
-    const isConclusion =
-      previous === messages[index - 1] && followsJobReport(previous, m) && !switches?.has(m.id);
+    const isWords = previous === messages[index - 1] && followsJobReport(previous, m) && !switches?.has(m.id);
     const isReport =
       next &&
       followsJobReport(m, next) &&
@@ -1030,7 +1032,7 @@ export function chatItems(
       authorName: ctx.people.name(m.authorId),
       showAuthor,
       continues,
-      jobGroup: isConclusion ? 'conclusion' : isReport ? 'report' : undefined,
+      jobGroup: isWords ? 'words' : isReport ? 'report' : undefined,
       time: labels.settled(m.createdAt),
       sentAt: m.createdAt,
       // The header the server posts a report with folds into its row or card (RR-04).
@@ -1068,6 +1070,22 @@ export function chatItems(
       ...mark,
     };
   }
+}
+
+/**
+ * What the assistant says of a job reads first, the job's report right under it, though the report came first: one
+ * message to read. The day or “New” line over the report goes over the two.
+ */
+function wordsFirst(items: ChatItem[]): ChatItem[] {
+  for (let i = 0; i + 1 < items.length; i++) {
+    const report = items[i] as ChatItem;
+    const words = items[i + 1] as ChatItem;
+    if (report.jobGroup !== 'report' || words.jobGroup !== 'words') continue;
+    items[i] = { ...words, day: report.day, unread: report.unread };
+    items[i + 1] = { ...report, day: null, unread: false };
+    i++;
+  }
+  return items;
 }
 
 /** How a message's card shows here: a report is whole in its thread (RR-07), a plan by its own rule. */

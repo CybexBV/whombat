@@ -1,10 +1,11 @@
 /**
- * A job's result message (Whombat t3code.md T3-55…T3-61; docs/app/decisions/job-result.md): T3 Code's report, which is
- * the message's text, read into the parts the web and the phone lay out alike — the outcome, what changed, what it
- * decided, what its council decided, what is left for the person with the choices to answer, and the technical detail
- * that stays folded — plus the one line of facts under it and the words for answering. The report is T3 Code's own
- * markdown: every part is found by its heading, and anything that doesn't fit a part is kept as text, never dropped.
- * Pure, no DOM and no React Native.
+ * A job's result message (docs/decisions/t3code.md; docs/app/decisions/job-result.md): T3 Code's report, which is the
+ * message's text, read into the parts the web and the phone lay out alike, plus the one line of facts under it and the
+ * words for answering. What the person wants to see shows directly (`jobShown`): the numbers as a chart, what changed in
+ * a few short lines, and what is left for them with the choices to answer. The assistant's own words stand over it, in
+ * the message right after it (`followsJobReport`). The rest (what it and its council decided, the technical detail,
+ * whatever was shortened) is under “More detail”. The report is T3 Code's own markdown: every part is found by its
+ * heading, and anything that doesn't fit a part is kept as text, never dropped. Pure, no DOM and no React Native.
  */
 import type { JobResult, JobResultAnswer, Message } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
@@ -12,6 +13,7 @@ import { handoffWords, T3_CODE_NAME } from './handoff';
 import { clientTree } from './i18n/catalog';
 import { WORK_AREA_WORDS } from './i18n/messages/chatWork/work';
 import { stageTime } from './job';
+import { type JobGoal, type JobMeasures, type JobTrend, jobMeasures, jobTrend } from './jobChart';
 
 /** A job result's words, in a locale (English when none). */
 export function jobResultWords(locale?: string | null) {
@@ -59,13 +61,28 @@ export function jobResultWords(locale?: string | null) {
       },
       problem: w.facts.problem,
       stopped: w.facts.stopped,
+      live: w.facts.live,
+      liveOn: (where: string) => interpolate(w.facts.liveOn, { where }),
       detail: w.facts.detail,
       hideDetail: w.facts.hideDetail,
+      technical: w.facts.technical,
       open: handoffWords(locale).openInT3Code,
       rest: interpolate(w.facts.rest, { t3 }),
     },
-    /** The button under the facts that opens the folded report in place, and folds it again. */
-    report: { show: w.report.show, hide: w.report.hide },
+    chart: {
+      /** The chart's title when the report gave it none. */
+      measures: w.chart.measures,
+      trend: w.chart.trend,
+      before: w.chart.before,
+      now: w.chart.now,
+      goal: (g: JobGoal) => interpolate(g.less ? w.chart.goalLess : w.chart.goalMore, { percent: g.percent }),
+      worse: w.chart.worse,
+      /** A row for a screen reader: `Find a flight number: 1.3 s before, 0.02 s now`. */
+      row: (r: { label: string; before: string; after: string }) =>
+        interpolate(w.chart.row, { label: r.label, before: r.before, after: r.after }),
+    },
+    /** Over the changes, whatever heading the report used. */
+    changed: w.changed,
   };
 }
 
@@ -122,6 +139,8 @@ export type JobReportSection =
   | (SectionBase & { kind: 'decided' })
   | (SectionBase & { kind: 'council'; decisions: JobReportDecision[] | null })
   | (SectionBase & { kind: 'left'; points: JobReportPoint[] })
+  | (SectionBase & { kind: 'measured'; caption: string | null; measures: JobMeasures })
+  | (SectionBase & { kind: 'trend'; caption: string | null; trend: JobTrend })
   | (SectionBase & { kind: 'other' });
 
 export interface JobReport {
@@ -148,6 +167,8 @@ function kindOf(title: string): JobReportSection['kind'] | 'detail' {
   if (/^technical details?$/.test(t)) return 'detail';
   if (/left for you|for you to (decide|review|check|choose)|needs you|your call|yours to decide/.test(t))
     return 'left';
+  if (/^before (and|\/|&) after\b|^before\/after\b/.test(t)) return 'measured';
+  if (/^over time\b/.test(t)) return 'trend';
   if (/council/.test(t)) return 'council';
   if (/^what (i |was |has )?changed$|^changes$/.test(t)) return 'changed';
   if (/^what i decided$|^decisions$|^my decisions$/.test(t)) return 'decided';
@@ -262,8 +283,23 @@ function groupOf(item: ListItem): JobReportGroup {
   return { label, items };
 }
 
+/** What a chart is of: “Before and after: how long you wait” is “How long you wait”. */
+function captionOf(title: string): string | null {
+  const said = /:\s*(.+)$/.exec(title)?.[1]?.trim();
+  return said ? said.charAt(0).toUpperCase() + said.slice(1) : null;
+}
+
 function sectionOf(title: string, body: string, firstPoint: number): JobReportSection {
   const kind = kindOf(title) as JobReportSection['kind'];
+  if (kind === 'measured' || kind === 'trend') {
+    const base = { title, body, intro: null, outro: null, caption: captionOf(title) };
+    const measures = kind === 'measured' ? jobMeasures(body) : null;
+    if (measures) return { ...base, kind: 'measured', measures };
+    const trend = kind === 'trend' ? jobTrend(body) : null;
+    if (trend) return { ...base, kind: 'trend', trend };
+    // Numbers in another shape: the text they are.
+    return { title, body, intro: null, outro: null, kind: 'other' };
+  }
   const list = kind === 'other' || kind === 'decided' ? null : listOf(body);
   const base = { title, body, intro: list?.intro || null, outro: list?.outro || null };
   if (kind === 'left')
@@ -320,7 +356,7 @@ export function jobReport(text: string): JobReport {
 /* The message ----------------------------------------------------------------------------------------------------------- */
 
 export interface JobResultFact {
-  key: 'problem' | 'tests' | 'files' | 'lines' | 'pullRequest' | 'time' | 'model';
+  key: 'problem' | 'live' | 'tests' | 'files' | 'lines' | 'pullRequest' | 'time';
   text: string;
   tone: 'ok' | 'bad' | null;
   url: string | null;
@@ -346,6 +382,8 @@ export interface JobResultView {
   /** The thread's page in T3 Code. */
   url: string | null;
   cut: boolean;
+  /** The AI it ran on, said under “More detail”. */
+  program: string | null;
 }
 
 /** Whether a message is a job's result: the apps lay it out with `jobResultView` under T3 Code's name. */
@@ -357,7 +395,13 @@ type JobMessage = Pick<
   'threadRootId' | 'authorId' | 'createdAt' | 'jobResult' | 'deletedAt' | 'card' | 'text'
 >;
 
-/** Group only adjacent report and conclusion rows. Keep both ids, menus and actions in chronological order. */
+/** How long after its report the assistant's words still belong to it: its turn starts at once but may take a while. */
+const TOLD_WITHIN_MS = 5 * 60_000;
+
+/**
+ * Whether `reply` is what the assistant says of the job whose report is right before it. The two show as one: the words
+ * first, the report's chart, changes and choices under them. Both keep their own id, menu and actions.
+ */
 export function followsJobReport(
   report: JobMessage | null | undefined,
   reply: JobMessage | undefined,
@@ -379,7 +423,7 @@ export function followsJobReport(
   )
     return false;
   const elapsed = Date.parse(reply.createdAt) - Date.parse(report.createdAt);
-  return elapsed >= 0 && elapsed <= 60_000;
+  return elapsed >= 0 && elapsed <= TOLD_WITHIN_MS;
 }
 
 export function jobResultFacts(r: JobResult, locale?: string | null): JobResultFact[] {
@@ -391,6 +435,13 @@ export function jobResultFacts(r: JobResult, locale?: string | null): JobResultF
       text: r.outcome === 'failed' ? W.problem : W.stopped,
       tone: r.outcome === 'failed' ? 'bad' : null,
       url: null,
+    });
+  if (r.live)
+    facts.push({
+      key: 'live',
+      text: /^(prod|production|live)$/i.test(r.live.environment) ? W.live : W.liveOn(r.live.environment),
+      tone: 'ok',
+      url: r.live.url,
     });
   if (r.tests)
     facts.push({
@@ -414,7 +465,6 @@ export function jobResultFacts(r: JobResult, locale?: string | null): JobResultF
     });
   if (r.durationMs !== null)
     facts.push({ key: 'time', text: stageTime(r.durationMs), tone: null, url: null });
-  if (r.program) facts.push({ key: 'model', text: r.program, tone: null, url: null });
   return facts;
 }
 
@@ -442,22 +492,97 @@ export function jobResultView(
     tone: r.outcome === 'failed' ? 'bad' : r.outcome === 'stopped' ? 'quiet' : 'ok',
     url: r.url,
     cut: r.cut,
+    program: r.program,
   };
 }
 
-/** A report this short reads as one line: folding it would hide no more than the button takes. */
-const SHORT_OUTCOME = 200;
+/** One line of “What changed” as it shows. */
+export interface JobChange {
+  label: string | null;
+  text: string;
+}
+
+/** What a result message shows, and what is under its “More detail”. */
+export interface JobShown {
+  /** T3 Code's own first words, while nobody else says what came of the job. */
+  outcome: string | null;
+  charts: Extract<JobReportSection, { kind: 'measured' | 'trend' }>[];
+  changes: JobChange[];
+  left: Extract<JobReportSection, { kind: 'left' }>[];
+  /** Null when everything shows already. */
+  more: { outcome: string | null; sections: JobReportSection[]; detail: string | null } | null;
+}
+
+/** At most this many changes show, each at most this long. */
+const CHANGES_MAX = 5;
+const CHANGE_MAX = 180;
+/** T3 Code's own words show up to about this long when nobody else tells it. */
+const OUTCOME_MAX = 500;
+
+/** The first sentence, cut at a word when it is still too long. */
+function shortened(text: string): string {
+  const line = text.replace(/\s+/g, ' ').trim();
+  const sentence = /^(.+?[.!?])(?=\s+[\p{Lu}\d“"(])/u.exec(line)?.[1] ?? line;
+  if (sentence.length <= CHANGE_MAX) return sentence;
+  const cut = sentence.slice(0, CHANGE_MAX);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), CHANGE_MAX / 2)).replace(/[\s,;:–—-]+$/, '')}…`;
+}
+
+function changesOf(s: JobReportSection): { changes: JobChange[]; whole: boolean } {
+  const groups = s.kind === 'changed' ? s.groups : null;
+  if (!groups) return { changes: [], whole: false };
+  // Areas show one line each; a plain list shows its items.
+  const lines = groups.flatMap((g): { label: string | null; said: string[] }[] =>
+    g.label ? [{ label: g.label, said: g.items }] : g.items.map((item) => ({ label: null, said: [item] })),
+  );
+  const changes = lines
+    .slice(0, CHANGES_MAX)
+    .map((l) => ({ label: l.label, text: shortened(l.said[0] ?? '') }));
+  const whole =
+    lines.length <= CHANGES_MAX &&
+    lines.every((l, i) => l.said.length === 1 && changes[i]?.text === l.said[0]?.replace(/\s+/g, ' ').trim());
+  return { changes, whole: whole && !s.intro && !s.outro };
+}
 
 /**
- * Whether the report folds under its facts. Dusty says what came of a job in its own message after the report, so the
- * report itself shows only its facts and “Show report”, unless the person's answers on it are being worked on (they
- * follow them there) or it is only a short outcome with nothing else to show.
+ * What the message shows directly and what is under “More detail”. The limits are Whombat's, not the report's, so a long
+ * report never fills the thread; what a limit shortened is whole under “More detail”. `told`: the assistant's own words
+ * stand over the report, so T3 Code's first words aren't said again.
  */
-export function jobReportFolds(view: Pick<JobResultView, 'report' | 'pending' | 'cut'>): boolean {
-  if (view.pending) return false;
-  const { outcome, sections, detail } = view.report;
-  if (sections.length > 0 || detail || view.cut) return true;
-  return outcome.length > SHORT_OUTCOME || /\n\s*\n/.test(outcome);
+export function jobShown(view: Pick<JobResultView, 'report' | 'cut' | 'program'>, told: boolean): JobShown {
+  const { sections, detail, outcome: said } = view.report;
+  const charts: JobShown['charts'] = [];
+  const left: JobShown['left'] = [];
+  const changes: JobChange[] = [];
+  const rest: JobReportSection[] = [];
+  for (const s of sections) {
+    if (s.kind === 'measured' || s.kind === 'trend') {
+      charts.push(s);
+      if (s.kind === 'measured' ? s.measures.partial : s.trend.partial) rest.push(s);
+    } else if (s.kind === 'left' && s.points.length) left.push(s);
+    else if (s.kind === 'changed' && s.groups && !changes.length) {
+      const c = changesOf(s);
+      changes.push(...c.changes);
+      if (!c.whole) rest.push(s);
+    } else rest.push(s);
+  }
+  let outcome: string | null = null;
+  let outcomeRest: string | null = null;
+  if (said && told) outcomeRest = said;
+  else if (said.length <= OUTCOME_MAX) outcome = said || null;
+  else {
+    const [first = '', ...others] = said.split(/\n[ \t]*\n/);
+    outcome = first;
+    outcomeRest = others.length ? others.join('\n\n') : null;
+  }
+  const more = rest.length > 0 || !!detail || !!outcomeRest || view.cut;
+  return {
+    outcome,
+    charts,
+    changes,
+    left,
+    more: more ? { outcome: outcomeRest, sections: rest, detail } : null,
+  };
 }
 
 /* Answering ------------------------------------------------------------------------------------------------------------- */

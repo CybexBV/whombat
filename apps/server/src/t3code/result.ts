@@ -1,8 +1,9 @@
 /**
  * A job's result as a message (docs/decisions/t3code.md): when a job handed to T3 Code from a person's thread truly
  * ends, Whombat puts T3 Code's last answer in that thread itself, in the assistant's name, marked `Message.jobResult`.
- * The apps show it folded: the agent, woken right after, tells the person what came of it in its own words, so the
- * report itself notifies nobody (`t3ThreadMoved` tells the person of it only when nobody was woken).
+ * The agent, woken right after, tells the person what came of it in its own words, which the apps show over the report's
+ * chart, changes and choices, so the report itself notifies nobody (`t3ThreadMoved` tells the person of it only when
+ * nobody was woken).
  *
  * A report is never lost to a later run's words. The next end of the same job takes the message's place only when it
  * goes on with the same work: the run that carried out the person's answers on it (T3 Code writes its whole report
@@ -11,7 +12,7 @@
  * or failed get a message of their own. Runs inside the wake's commit (`t3ThreadMoved`).
  */
 import { JOB_REPORT_MAX, type JobResult, type JobResultSend, messageTextFits, topics } from '@whombat/core';
-import { and, eq, gt, isNull, or } from 'drizzle-orm';
+import { and, desc, eq, gt, isNotNull, isNull, or } from 'drizzle-orm';
 import type { ApplyContext } from '../commit/types';
 import { messageColumns, messages, type T3WatchRow } from '../db/schema/index';
 import { unlinkLocalPaths } from '../domain/local-links';
@@ -20,7 +21,7 @@ import { postMessage } from '../domain/messages';
 import { indexMessage } from '../domain/search-index';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow, loadMessages, type MessageRow } from '../read/messages';
-import { stripPlanWait } from './brief';
+import { onlyWaits, stripPlanWait } from './brief';
 import { progressOf } from './progress';
 import { withoutReviewEvidence } from './review-evidence';
 
@@ -36,10 +37,13 @@ export const NO_REPORT_WORDS = {
   stopped: 'T3 Code was stopped before it wrote a report.',
 } as const;
 
-/** The report as a result message keeps it: its start, up to `JOB_REPORT_MAX`, without the plan-wait marker. */
+/**
+ * The report as a result message keeps it: its start, up to `JOB_REPORT_MAX`, without the plan-wait marker. An answer
+ * that only says what the thread waits for is no report.
+ */
 export function reportOf(answer: string | null): { text: string | null; cut: boolean } {
   const said = stripPlanWait(withoutReviewEvidence(answer))?.trim();
-  if (!said) return { text: null, cut: false };
+  if (!said || onlyWaits(said)) return { text: null, cut: false };
   if (said.length <= JOB_REPORT_MAX) return { text: said, cut: false };
   return { text: said.slice(0, JOB_REPORT_MAX).trimEnd(), cut: true };
 }
@@ -124,6 +128,48 @@ export async function postJobResult(
     jobResult: { ...report.jobResult, sends: [] },
   });
   return posted.id;
+}
+
+/**
+ * The job's results in this thread are live: a deploy the agent recorded there succeeded (`deployments/commands.ts`).
+ * The newest result and the earlier ones of the same T3 Code thread that weren't live yet say so. Returns whether one
+ * did, so the deploy needs no message of its own.
+ */
+export async function markResultsLive(
+  ctx: ApplyContext,
+  place: { conversationId: string; threadRootId: string },
+  live: NonNullable<JobResult['live']>,
+): Promise<boolean> {
+  const rows = await ctx.tx
+    .select(messageColumns)
+    .from(messages)
+    .where(
+      and(
+        eq(messages.burrowId, ctx.burrow.id),
+        eq(messages.conversationId, place.conversationId),
+        eq(messages.threadRootId, place.threadRootId),
+        isNotNull(messages.jobResult),
+        isNull(messages.deletedAt),
+      ),
+    )
+    .orderBy(desc(messages.ord));
+  const newest = rows[0]?.jobResult;
+  if (!newest) return false;
+  const same = rows.filter(
+    (r) =>
+      r.jobResult?.handoffId === newest.handoffId && r.jobResult.outcome === 'completed' && !r.jobResult.live,
+  );
+  for (const row of same) {
+    const [updated] = await ctx.tx
+      .update(messages)
+      .set({ jobResult: { ...(row.jobResult as JobResult), live } })
+      .where(eq(messages.id, row.id))
+      .returning(messageColumns);
+    if (!updated) continue;
+    for (const message of await loadMessages(ctx.tx, [updated], null))
+      ctx.publish(topics.conversation(message.conversationId), { type: 'message.updated', message });
+  }
+  return same.length > 0;
 }
 
 /**
