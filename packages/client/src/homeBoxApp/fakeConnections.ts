@@ -261,7 +261,12 @@ export function createFakeConnections(
     /** Where MQTT and ESPHome go on: refs `push.setup` knows. */
     push: { connection: string; node: string };
     /** A new ESPHome connection's own node there, with this many parts ready to use. Without it: `push.node`. */
-    node?: (name: string, ready: number) => string;
+    node?: {
+      add: (name: string, ready: number) => string;
+      /** The devices the home took from it. */
+      devices: (node: string) => readonly { id: string; name: string }[];
+      there: (node: string, there: boolean) => void;
+    };
   },
 ) {
   const start = options.start ?? 'empty';
@@ -272,6 +277,19 @@ export function createFakeConnections(
   /** By the box's PeerId, as each lock names it. */
   const locks = new Map<string, FakeLocks>();
   const items = new Map<string, FoundItem[]>();
+  /** What in the home rests on a connection, as a test says it. */
+  const rests = new Map<string, readonly ConnectionUse[]>();
+  const nodeOf = (row: ConnectionRow) => (row.via?.push === 'esphome' ? row.via.node : null);
+  const devicesOf = (row: ConnectionRow) => {
+    const node = nodeOf(row);
+    return (node && options.node?.devices(node)) || [];
+  };
+  /** The devices of an ESPHome node stop with its connection, and are there again when it comes back. */
+  function nodes() {
+    const there = new Set([...saved.values()].map((s) => nodeOf(s.row)));
+    for (const node of ownNodes) options.node?.there(node, there.has(node));
+  }
+  const ownNodes = new Set<string>();
 
   /** The same thing keeps its ref for as long as this home lives. */
   function found(address: string, host: Host): FoundItem[] {
@@ -358,13 +376,15 @@ export function createFakeConnections(
           : family === 'esphome'
             ? (before?.row.via ?? {
                 push: 'esphome',
-                node: options.node?.(settings.name, d.host.devices?.ready ?? 0) ?? options.push.node,
+                node: options.node?.add(settings.name, d.host.devices?.ready ?? 0) ?? options.push.node,
               })
             : null,
       takenOver: false,
     };
     const next = { row, settings, keys: before?.keys ?? new Map() };
     saved.set(ref, next);
+    const node = nodeOf(row);
+    if (node && node !== options.push.node) ownNodes.add(node);
     return next;
   }
 
@@ -376,6 +396,7 @@ export function createFakeConnections(
     const back = () => {
       saved.clear();
       for (const [k, v] of before) saved.set(k, { ...v, keys: keys.get(k) ?? new Map() });
+      nodes();
       emit({ kind: 'changed', what: ['connectors', 'devices'] });
     };
     let connection: ConnectionRow | null = null;
@@ -398,6 +419,7 @@ export function createFakeConnections(
         if (was) saved.set(ref, { ...was, row: { ...was.row, state: 'on', since: iso() } });
       }
     } else if (change.kind === 'remove') saved.delete(change.connection);
+    nodes();
     emit({ kind: 'changed', what: ['connectors', 'devices'] });
     return { body: { connection }, back };
   });
@@ -614,18 +636,21 @@ export function createFakeConnections(
     if (!was) return 'unknown_ref' as const;
     const { address, port, name, protection } = was.row;
     const closes = change.kind === 'remove' || !change.settings.on;
-    // Nothing rests yet on what was only just connected.
+    // A device of a node counts too: it stops when the connection goes.
+    const own = devicesOf(was.row).map(({ name }): ConnectionUse => ({ what: 'device', name }));
+    // What was connected days ago has a story here; for the rest a test says what uses it.
     const settled = Date.parse(was.row.login.set) < now().getTime() - DAY;
-    const uses: ConnectionUse[] =
-      closes && settled && was.settings.items.length
-        ? [
+    const uses: ConnectionUse[] = !closes
+      ? []
+      : rests.has(change.connection) || !settled || !was.settings.items.length
+        ? [...own, ...(rests.get(change.connection) ?? [])]
+        : [
             {
               what: 'routine',
               name: was.row.family === 'heos' ? 'Breakfast radio' : 'Porch light at the door',
             },
             ...(was.row.family === 'heos' ? [] : [{ what: 'picture_access' as const, name: 'Robin' }]),
-          ]
-        : [];
+          ];
     if (change.kind === 'remove' && was.row.family === 'mqtt')
       for (const s of saved.values()) if (s.settings.broker === change.connection) return 'in_use' as const;
     const reopens = change.kind === 'settings' && change.settings.on && was.row.state === 'off';
@@ -640,7 +665,8 @@ export function createFakeConnections(
         name,
         protection,
         network,
-        uses,
+        uses: uses.slice(0, 32),
+        usesMore: Math.max(0, uses.length - 32),
         items: { ...none, removed: was.settings.items.length },
       };
     return {
@@ -797,8 +823,13 @@ export function createFakeConnections(
       }
       return ConnectionsSetupOutput.parse(answer(asked, person, session, box));
     },
-    /** What became of one by itself: its login stopped working, or the home has rested on it for days. */
-    became(connection: string, now: Partial<Pick<ConnectionRow, 'state' | 'login'>>) {
+    /** What became of one by itself: its login stopped working, or by now something in the home uses it. */
+    became(
+      connection: string,
+      now: Partial<Pick<ConnectionRow, 'state' | 'login'>>,
+      uses?: readonly ConnectionUse[],
+    ) {
+      if (uses) rests.set(connection, uses);
       const s = saved.get(connection);
       if (s) saved.set(connection, { ...s, row: { ...s.row, ...now } });
       emit({ kind: 'changed', what: ['connectors'] });
@@ -828,8 +859,8 @@ export function createFakeConnections(
         problem:
           row.state === 'changed' || row.state === 'auth' || row.state === 'unreachable' ? row.state : null,
         lastAt: row.since,
-        devices: settings.items.length,
-        deviceIds: [],
+        devices: row.family === 'esphome' ? devicesOf(row).length : settings.items.length,
+        deviceIds: devicesOf(row).map((d) => d.id),
       })),
   };
 }

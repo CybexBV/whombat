@@ -16,7 +16,6 @@ import {
 import { BRING_VECTOR, HOME_BOX, KEYS, PEOPLE } from '@whombat/home-api/v2/examples';
 import { parsePeerId } from '@whombat/secure-channel';
 import { describe, expect, it } from 'vitest';
-import { HomeBoxV2Error, parseHomeV2Output } from '../homeBox/v2/whombat';
 import { type HomeAppApi, homeAppApi } from './api';
 import {
   BRING_PASSKEY_PAGE,
@@ -31,7 +30,6 @@ import {
   withHandled,
 } from './bringAlong';
 import { type BringStart, createBringRun } from './bringAlongRun';
-import { createFakeHomeApp, type FakeHomeAppOptions } from './fake';
 import {
   createFakeBring,
   createFakeTouch,
@@ -39,140 +37,14 @@ import {
   FAKE_BRING_CONNECTIONS as HAS,
   openFakeSeal,
 } from './fakeBringAlong';
+import { type BringLoss, type BringWorld, bringWorld } from './fakeBringWorld';
 import { fromBase64url } from './fakeWorldIdentity';
 
-type Lost = { side: 'home' | 'whombat'; call: string; action?: string; how: 'drop' | 'lose' };
 const secrets = Object.values(HAS).flatMap(({ logins }) =>
   Object.values(logins as Record<string, TypedLogin>).map((l) =>
     l.kind === 'account' ? l.password : 'key' in l ? l.key : '',
   ),
 );
-
-/** The home, the Whombat and as many tabs as a test opens, all on one clock that waiting moves on. */
-function world(
-  options: { has?: readonly FakeBringConnection[]; home?: FakeHomeAppOptions; passkeys?: string[] } = {},
-) {
-  let clock = Date.parse('2026-12-23T09:00:00Z');
-  const now = () => new Date(clock);
-  const box = createFakeHomeApp({ empty: true, now, ...options.home });
-  const bring = createFakeBring({
-    connections: options.has ?? [HAS.protect, HAS.esphome, HAS.victron],
-    endpoint: KEYS.maraBrowser,
-    now,
-    ...(options.passkeys && { passkeys: options.passkeys }),
-  });
-  const asked: { side: 'home' | 'whombat'; call: string; action?: string; input: unknown }[] = [];
-  let losses: Lost[] = [];
-  async function pass<T>(side: Lost['side'], call: string, input: unknown, go: () => Promise<T>): Promise<T> {
-    const action = (input as { action?: string }).action;
-    asked.push({ side, call, input, ...(action && { action }) });
-    const at = losses.findIndex((l) => l.side === side && l.call === call && l.action === action);
-    const lost = at < 0 ? null : losses[at];
-    if (at >= 0) losses.splice(at, 1);
-    const error = new HomeBoxV2Error({ code: 'unreachable', since: now().toISOString() });
-    if (lost?.how === 'drop') throw error;
-    const out = await go();
-    if (lost) throw error;
-    return out;
-  }
-  const direct = homeAppApi(() => box.session);
-  const app: Pick<HomeAppApi, 'call'> = {
-    call: (call, input) => pass('home', call, input, () => direct.call(call, input)),
-  };
-  const whombat: BringWhombat = {
-    device: 'dev_office',
-    name: 'Office',
-    appliance: KEYS.maraWhombat,
-    account: 'acc_mara',
-    endpoint: KEYS.maraBrowser,
-    api: {
-      call: (call, input) =>
-        pass('whombat', call, input, async () =>
-          parseHomeV2Output(call, (await bring.answer(call, input)) as never),
-        ) as never,
-    },
-  };
-  const touch = createFakeTouch();
-  function tab() {
-    const states: string[] = [];
-    const run = createBringRun({
-      box: HOME_BOX.key,
-      app: () => app,
-      person: () => PEOPLE.mara.person,
-      now: () => clock,
-      wait: async (ms) => {
-        clock += ms;
-      },
-    });
-    run.subscribe(() => states.push(JSON.stringify(run.state())));
-    run.use({ homeName: 'Linden Lane', passkeys: { platform: touch.platform } });
-    return { run, states };
-  }
-  const first = tab();
-  const read = async (handled: string[] = []) =>
-    matchBring(
-      bring.connections().map((c) => c.candidate),
-      await readBringHome(direct),
-      handled,
-    );
-  const rows = () =>
-    Object.fromEntries(first.run.state().rows.map((r) => [r.item.name, r.step ?? r.failed ?? r.is]));
-  return {
-    ...first,
-    tab,
-    box,
-    bring,
-    touch,
-    whombat,
-    asked,
-    direct,
-    read,
-    rows,
-    calls: (side: Lost['side']) =>
-      asked.filter((a) => a.side === side).map((a) => (a.action ? `${a.call}:${a.action}` : a.call)),
-    lose: (...next: Lost[]) => {
-      losses = next;
-    },
-    pass: (ms: number) => {
-      clock += ms;
-    },
-    passed: () => clock - Date.parse('2026-12-23T09:00:00Z'),
-    async start(more: Partial<BringStart> = {}) {
-      return first.run.start({ whombat, items: bringByDefault(await read()), ...more });
-    },
-    /** What the home has now, as its owner reads it. */
-    async has() {
-      const { connections, single } = await readBringHome(direct);
-      return [...connections.map((c) => c.name), ...single.map((s) => s.family)].sort();
-    },
-    async choose(bringNow?: { on: boolean; handled: string[] }) {
-      const pin = {
-        device: whombat.device,
-        appliance: whombat.appliance,
-        account: whombat.account,
-        assistant: 'prn_dusty',
-        name: 'Office',
-        assistantName: 'Dusty',
-      };
-      const held = await direct.call('assistant.choice', { action: 'read' });
-      await direct.call('assistant.choice', {
-        action: 'set',
-        revision: held.revision,
-        choice: {
-          kind: 'chosen',
-          pin,
-          rights: { read: true, suggest: true, control: false },
-          ...(bringNow && { bring: bringNow }),
-        },
-      });
-    },
-    async remembered() {
-      const { choice } = await direct.call('assistant.choice', { action: 'read' });
-      return choice.kind === 'chosen' ? choice.bring : null;
-    },
-  };
-}
-type World = ReturnType<typeof world>;
 
 describe('the made-up ends', () => {
   it('open and check the contract’s own lock and login', async () => {
@@ -193,7 +65,7 @@ describe('what can come', () => {
   const by = (items: BringItem[]) => Object.fromEntries(items.map((i) => [i.name, i.step ?? i.is]));
 
   it('takes each ESPHome device for itself and says what Home has', async () => {
-    const w = world({ has: Object.values(HAS), home: { sources: { connections: 'seeded' } } });
+    const w = bringWorld({ has: Object.values(HAS), home: { sources: { connections: 'seeded' } } });
     expect(by(await w.read())).toEqual({
       'UniFi Protect': 'here',
       Greenhouse: 'comes',
@@ -205,7 +77,7 @@ describe('what can come', () => {
       Frigate: 'comes',
     });
     // Without a broker Frigate's cameras would never report anything.
-    expect(by(await world({ has: [HAS.frigate] }).read())).toEqual({ Frigate: 'broker' });
+    expect(by(await bringWorld({ has: [HAS.frigate] }).read())).toEqual({ Frigate: 'broker' });
   });
 
   it('says what the person has to do at the Whombat first', async () => {
@@ -226,7 +98,7 @@ describe('what can come', () => {
 
   it('never puts a second GX in the place of the one Home has', async () => {
     const elsewhere = { ...HAS.victron, candidate: { ...HAS.victron.candidate, address: '10.100.20.113' } };
-    const w = world({ has: [elsewhere], home: { empty: false } });
+    const w = bringWorld({ has: [elsewhere], home: { empty: false } });
     const [gx] = await w.read();
     expect(gx).toMatchObject({ is: 'step', step: 'other_here' });
     await w.run.start({ whombat: w.whombat, items: [gx as BringItem] });
@@ -235,7 +107,7 @@ describe('what can come', () => {
   });
 
   it('neither ticks nor offers what was handled before', async () => {
-    const w = world();
+    const w = bringWorld();
     const items = await w.read(['con_unifi-protect', 'con_victron']);
     expect(bringByDefault(items).map((i) => i.name)).toEqual(['Greenhouse', 'Desk plug', 'Bathroom fan']);
     expect(bringOffers(items).map((i) => i.family)).toEqual(['esphome', 'esphome', 'esphome']);
@@ -252,7 +124,7 @@ describe('what can come', () => {
 
 describe('one yes', () => {
   it('brings everything, each with what Home would choose itself', async () => {
-    const w = world();
+    const w = bringWorld();
     await w.choose();
     expect(await w.start({ on: true })).toBe(true);
     expect(w.run.state()).toMatchObject({ phase: 'done', problem: null, prompt: false });
@@ -298,7 +170,7 @@ describe('one yes', () => {
   });
 
   it('holds no login, seal, lock or ticket where a screen, a cache or a log could find it', async () => {
-    const w = world({ has: Object.values(HAS), home: { sources: { connections: 'seeded' } } });
+    const w = bringWorld({ has: Object.values(HAS), home: { sources: { connections: 'seeded' } } });
     w.lose({ side: 'home', call: 'connections.setup', action: 'signIn', how: 'lose' });
     await w.start();
     const passed = w.asked.flatMap((a) => {
@@ -314,14 +186,14 @@ describe('one yes', () => {
   });
 
   it('asks nobody for a passkey when nothing takes a login', async () => {
-    const w = world({ has: [HAS.victron, HAS.charger] });
+    const w = bringWorld({ has: [HAS.victron, HAS.charger] });
     expect(await w.start()).toBe(true);
     expect(w.rows()).toEqual({ 'Victron Energy': 'came', 'Car charger': 'came' });
     expect(w.calls('whombat')).toEqual([]);
   });
 
   it('opens a dismissed prompt again with the same yes, and anew once that ended', async () => {
-    const w = world({ has: [HAS.protect] });
+    const w = bringWorld({ has: [HAS.protect] });
     w.touch.dismissNext(2);
     expect(await w.start()).toBe(false);
     expect(w.run.state()).toMatchObject({ phase: 'touch', prompt: false, problem: null });
@@ -334,7 +206,7 @@ describe('one yes', () => {
   });
 
   it('gives no login without a passkey, brings the rest, and goes on once there is one', async () => {
-    const w = world({ passkeys: [] });
+    const w = bringWorld({ passkeys: [] });
     await w.choose();
     expect(await w.start({ on: true })).toBe(true);
     expect(w.run.state()).toMatchObject({ phase: 'done', problem: null });
@@ -365,7 +237,7 @@ describe('one yes', () => {
   });
 
   it('signs nothing for another yes than this one', async () => {
-    const w = world({ has: [HAS.protect] });
+    const w = bringWorld({ has: [HAS.protect] });
     // Another device's key than the one this app has there.
     expect(await w.start({ whombat: { ...w.whombat, endpoint: KEYS.teoBrowser } })).toBe(false);
     expect(w.run.state()).toMatchObject({ phase: 'idle', problem: 'challenge', rows: [] });
@@ -376,14 +248,14 @@ describe('one yes', () => {
   });
 
   it('brings nothing when what had to come first didn’t', async () => {
-    const w = world();
+    const w = bringWorld();
     expect(await w.start({ first: async () => false })).toBe(false);
     expect(w.run.state()).toMatchObject({ phase: 'idle', problem: 'first', rows: [] });
     expect(await w.has()).toEqual([]);
   });
 
   it('stops asking when the yes ended, and keeps what came by then', async () => {
-    const w = world();
+    const w = bringWorld();
     await w.start({
       first: async () => {
         w.bring.endYes();
@@ -406,7 +278,7 @@ describe('what goes wrong', () => {
       ...HAS.protect,
       candidate: { ...HAS.protect.candidate, certificate: `${'BB:'.repeat(31)}BB` },
     };
-    const w = world({ has: [other, HAS.victron] });
+    const w = bringWorld({ has: [other, HAS.victron] });
     await w.start();
     expect(w.rows()).toEqual({ 'UniFi Protect': 'certificate', 'Victron Energy': 'came' });
     expect(w.calls('whombat')).toEqual(['bring.begin']);
@@ -416,7 +288,7 @@ describe('what goes wrong', () => {
 
   it('shows who answered when the Whombat pinned nothing', async () => {
     const open = { ...HAS.protect, candidate: { ...HAS.protect.candidate, certificate: null } };
-    const w = world({ has: [open] });
+    const w = bringWorld({ has: [open] });
     await w.start();
     expect(w.run.state().rows[0]).toMatchObject({
       is: 'came',
@@ -425,7 +297,7 @@ describe('what goes wrong', () => {
   });
 
   it('says why the Whombat gave nothing, and where the way goes on', async () => {
-    const w = world({ has: [HAS.protect, HAS.victron] });
+    const w = bringWorld({ has: [HAS.protect, HAS.victron] });
     const items = bringByDefault(await w.read());
     // It moved after the list was read.
     w.bring.set([{ ...HAS.protect, candidate: { ...HAS.protect.candidate, state: 'sign_in' } }, HAS.victron]);
@@ -451,7 +323,7 @@ describe('what goes wrong', () => {
         })),
       },
     };
-    const w = world({ has: [many] });
+    const w = bringWorld({ has: [many] });
     const items = bringByDefault(await w.read());
     await w.run.start({ whombat: w.whombat, items });
     expect(new Set(Object.values(w.rows()))).toEqual(new Set(['unreachable']));
@@ -461,7 +333,7 @@ describe('what goes wrong', () => {
     expect(w.passed()).toBeLessThan(120_000);
   });
 
-  const steps: [Lost['call'], string | undefined, Lost['side']][] = [
+  const steps: [BringLoss['call'], string | undefined, BringLoss['side']][] = [
     ['bring.handOver', undefined, 'whombat'],
     ['connections.setup', 'begin', 'home'],
     ['connections.setup', 'lock', 'home'],
@@ -486,7 +358,7 @@ describe('what goes wrong', () => {
       (['drop', 'lose'] as const).map((how) => ({ call, action, side, how })),
     ),
   )('goes on when the answer to $call $action is lost ($how)', async ({ call, action, side, how }) => {
-    const w = world();
+    const w = bringWorld();
     await w.choose();
     const items = bringByDefault(await w.read());
     w.lose({ side, call, how, ...(action && { action }) });
@@ -507,7 +379,7 @@ describe('what goes wrong', () => {
   });
 
   it('waits when the box is busy because of somebody else', async () => {
-    const w = world({ has: [HAS.protect] });
+    const w = bringWorld({ has: [HAS.protect] });
     const gone = { family: 'heos', address: '192.168.4.99' } as const;
     for (let i = 0; i < CONNECTION_REACHES_A_MINUTE - 1; i++)
       await w.direct.call('connections.setup', { action: 'begin', target: gone });
@@ -519,7 +391,7 @@ describe('what goes wrong', () => {
   });
 
   it('leaves a Whombat that stays away alone, and the others come', async () => {
-    const w = world();
+    const w = bringWorld();
     const items = bringByDefault(await w.read());
     const gone = { side: 'whombat', call: 'bring.handOver', how: 'drop' } as const;
     w.lose(gone, gone, gone, gone, gone, gone, gone, gone);
@@ -532,7 +404,7 @@ describe('what goes wrong', () => {
   });
 
   it('does each thing once when two tabs say yes at the same time', async () => {
-    const w = world();
+    const w = bringWorld();
     await w.choose();
     const other = w.tab();
     const items = bringByDefault(await w.read());
@@ -555,10 +427,10 @@ describe('what goes wrong', () => {
 });
 
 describe('taking it back', () => {
-  const undone = (w: World) => Object.values(w.rows()).filter((s) => s === 'undone').length;
+  const undone = (w: BringWorld) => Object.values(w.rows()).filter((s) => s === 'undone').length;
 
   it('undoes one, then all, though the box itself only takes the newest back', async () => {
-    const w = world();
+    const w = bringWorld();
     await w.choose();
     await w.start({ on: true });
     const before = await w.has();
@@ -577,7 +449,7 @@ describe('taking it back', () => {
   });
 
   it('leaves alone what the home rests on by now', async () => {
-    const w = world({ has: [HAS.protect, HAS.frigate], home: { sources: { connections: 'seeded' } } });
+    const w = bringWorld({ has: [HAS.protect, HAS.frigate], home: { sources: { connections: 'seeded' } } });
     // Protect is here already; Frigate comes, then something else changes, so only taking it away is left.
     await w.start();
     expect(w.rows()).toEqual({ Frigate: 'came' });
@@ -605,7 +477,7 @@ describe('taking it back', () => {
   });
 
   it('ends with the box’s own window', async () => {
-    const w = world({ has: [HAS.victron] });
+    const w = bringWorld({ has: [HAS.victron] });
     await w.start();
     w.pass(31 * 60_000);
     expect(await w.run.undo('con_victron')).toBe(false);
@@ -613,7 +485,7 @@ describe('taking it back', () => {
   });
 
   it.each(['drop', 'lose'] as const)('looks what became of an undo without an answer (%s)', async (how) => {
-    const w = world({ has: [HAS.protect] });
+    const w = bringWorld({ has: [HAS.protect] });
     await w.start();
     w.lose({ side: 'home', call: 'connections.setup', action: 'undo', how });
     expect(await w.run.undo('con_unifi-protect')).toBe(true);
@@ -625,7 +497,7 @@ describe('later', () => {
   const on = { on: true, handled: [] };
 
   it('brings what takes no login by itself and offers the rest, once a visit', async () => {
-    const w = world();
+    const w = bringWorld();
     await w.choose(on);
     await w.run.later(w.whombat);
     const { rows, offer } = w.run.state();
@@ -651,7 +523,7 @@ describe('later', () => {
   });
 
   it('stays away once the person removed it in Home, also when nobody noted that it came', async () => {
-    const w = world({ has: [HAS.victron] });
+    const w = bringWorld({ has: [HAS.victron] });
     await w.choose(on);
     await w.direct.call('discovery.addManual', {
       maker: 'victron',
@@ -668,17 +540,17 @@ describe('later', () => {
   });
 
   it.each([
-    ['it is switched off', async (w: World) => w.choose({ on: false, handled: [] })],
+    ['it is switched off', async (w: BringWorld) => w.choose({ on: false, handled: [] })],
     [
       'another Whombat is chosen',
-      async (w: World) => {
+      async (w: BringWorld) => {
         await w.choose(on);
         w.whombat.account = 'acc_other';
       },
     ],
     ['nothing is chosen', async () => {}],
   ])('is quiet when %s', async (_why, set) => {
-    const w = world();
+    const w = bringWorld();
     await set(w);
     await w.run.later(w.whombat);
     expect(w.run.state()).toMatchObject({ rows: [], offer: null, problem: null });
@@ -686,7 +558,7 @@ describe('later', () => {
   });
 
   it('asks again in the same visit when one of the two didn’t answer', async () => {
-    const w = world({ has: [HAS.victron] });
+    const w = bringWorld({ has: [HAS.victron] });
     await w.choose(on);
     w.lose({ side: 'whombat', call: 'bring.candidates', how: 'drop' });
     await w.run.later(w.whombat);
@@ -696,7 +568,7 @@ describe('later', () => {
   });
 
   it('keeps what another device remembered in the meantime', async () => {
-    const w = world({ has: [HAS.victron] });
+    const w = bringWorld({ has: [HAS.victron] });
     await w.choose({ on: true, handled: ['con_elsewhere'] });
     let once = true;
     const { call } = w.box.session;
@@ -729,7 +601,7 @@ describe('later', () => {
 
 describe('a login that stopped working', () => {
   it('is taken from the Whombat again, and nothing else of the connection changes', async () => {
-    const w = world({ has: [HAS.protect], home: { sources: { connections: 'seeded' } } });
+    const w = bringWorld({ has: [HAS.protect], home: { sources: { connections: 'seeded' } } });
     const before = await readBringHome(w.direct);
     const row = before.connections.find((c) => c.address === '192.168.4.2');
     if (!row) throw new Error('no recorder');

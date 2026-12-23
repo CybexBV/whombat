@@ -1,0 +1,133 @@
+/**
+ * Undo never takes more than what came: it knows first and takes away afterwards, for an ESPHome device with its parts, a
+ * GX or a charger, and whatever another tab, a routine or the clock did in between.
+ */
+import type { ConnectionsSetupInput, PushSetupInput } from '@whombat/home-api/v2';
+import { describe, expect, it } from 'vitest';
+import { HomeBoxV2Error } from '../homeBox/v2/whombat';
+import { FAKE_BRING_CONNECTIONS as HAS } from './fakeBringAlong';
+import { type BringBetween, type BringWorld, bringWorld } from './fakeBringWorld';
+
+const GREENHOUSE = 'con_esphome/bd_greenhouseaaaaaa';
+const away = () => new HomeBoxV2Error({ code: 'unreachable', since: '2026-12-23T09:00:00Z' });
+const row = (w: BringWorld, key: string) => w.run.state().rows.find((r) => r.item.key === key);
+/** One of the Whombat's ESPHome devices comes along, with its four parts. */
+async function greenhouse(options: Parameters<typeof bringWorld>[0] = {}) {
+  const w = bringWorld({ has: [HAS.esphome], ...options });
+  const items = (await w.read()).filter((i) => i.key === GREENHOUSE);
+  await w.run.start({ whombat: w.whombat, items });
+  expect(row(w, GREENHOUSE)).toMatchObject({ is: 'came', things: 4 });
+  const home = row(w, GREENHOUSE)?.home as string;
+  return { w, home };
+}
+async function parts(w: BringWorld) {
+  const out = await w.direct.call('push.setup', { action: 'endpoints', family: 'esphome', limit: 50 });
+  if (out.status !== 'endpoints') throw new Error('no endpoints');
+  return out.endpoints.filter((e) => /Greenhouse/.test(e.name));
+}
+
+describe('an ESPHome device', () => {
+  it('keeps its parts when the box says it is too late', async () => {
+    const { w } = await greenhouse({ boxAhead: 10 * 60_000 });
+    // This app waited less long than the box: only the box knows that its half hour is over.
+    w.box.session.call = (
+      (ask) => (name: string, input: ConnectionsSetupInput) =>
+        name === 'connections.setup' && input.action === 'undo'
+          ? Promise.resolve({ status: 'refused', why: 'expired', revision: 9 })
+          : ask(name as never, input as never)
+    )(w.box.session.call.bind(w.box.session)) as never;
+    expect(await w.run.undo(GREENHOUSE)).toBe(false);
+    expect(row(w, GREENHOUSE)).toMatchObject({ is: 'came', undo: { problem: 'expired' } });
+    expect(await parts(w)).toHaveLength(4);
+    expect(await w.has()).toEqual(['Greenhouse node']);
+  });
+
+  it('stays whole while a routine or scene uses one of its devices, and says which', async () => {
+    const { w, home } = await greenhouse();
+    w.box.connectionBecame(home, {}, [
+      { what: 'routine', name: 'Greenhouse heater' },
+      { what: 'scene', name: 'Night' },
+    ]);
+    expect(await w.run.undo(GREENHOUSE)).toBe(false);
+    expect(row(w, GREENHOUSE)).toMatchObject({
+      is: 'came',
+      undo: { problem: 'in_use', uses: ['Greenhouse heater', 'Night'] },
+    });
+    expect(await parts(w)).toHaveLength(4);
+    expect(await w.has()).toEqual(['Greenhouse node']);
+    w.box.connectionBecame(home, {}, []);
+    expect(await w.run.undo(GREENHOUSE)).toBe(true);
+    expect(await parts(w)).toEqual([]);
+    expect(await w.has()).toEqual([]);
+  });
+
+  it('stays when the person took more of it into the home since', async () => {
+    const { w } = await greenhouse();
+    // One part goes out by hand and in again: a device of the person's own choosing now.
+    const [one] = await parts(w);
+    const change = async (of: Extract<PushSetupInput, { action: 'preview' }>['change']) => {
+      const { status, ...at } = await w.direct.call('push.setup', { action: 'summary' });
+      if (status !== 'summary' || !('summary' in at)) throw new Error('no summary');
+      const { revision } = at.summary;
+      const shown = await w.direct.call('push.setup', { action: 'preview', revision, change: of });
+      if (shown.status !== 'preview' || !shown.confirm) throw new Error('no preview');
+      const { confirm } = shown;
+      await w.direct.call('push.setup', { action: 'confirm', confirm, request: `by-hand-${of.kind}-1234` });
+    };
+    await change({ kind: 'remove', endpoints: [one?.endpoint as string] });
+    const found = await w.direct.call('push.setup', {
+      action: 'candidates',
+      family: 'esphome',
+      status: 'ready',
+      limit: 50,
+    });
+    const again = found.status === 'candidates' && found.candidates.find((c) => c.name === one?.name);
+    if (!again) throw new Error('no candidate');
+    await change({ kind: 'add', candidates: [{ candidate: again.candidate, write: false }] });
+    expect(await w.run.undo(GREENHOUSE)).toBe(false);
+    expect(row(w, GREENHOUSE)?.undo).toMatchObject({ problem: 'in_use', uses: [one?.name] });
+    expect(await parts(w)).toHaveLength(4);
+  });
+
+  it('goes on with its parts when only their going got lost', async () => {
+    let on = false;
+    const between: BringBetween = async ({ call, action, input, go }) => {
+      if (on && call === 'push.setup' && action === 'preview') throw away();
+      expect(input).toBeDefined();
+      return go();
+    };
+    const { w } = await greenhouse({ between });
+    on = true;
+    expect(await w.run.undo(GREENHOUSE)).toBe(false);
+    expect(row(w, GREENHOUSE)?.undo?.problem).toBe('failed');
+    on = false;
+    expect(await w.run.undo(GREENHOUSE)).toBe(true);
+    expect(await parts(w)).toEqual([]);
+    expect(await w.has()).toEqual([]);
+  });
+
+  it('leaves everything when nobody could say what uses it', async () => {
+    let on = false;
+    const { w } = await greenhouse({
+      between: async ({ call, action, go }) => {
+        if (on && call === 'connections.setup' && action === 'preview') throw away();
+        return go();
+      },
+    });
+    on = true;
+    expect(await w.run.undo(GREENHOUSE)).toBe(false);
+    expect(row(w, GREENHOUSE)?.undo?.problem).toBe('failed');
+    expect(await parts(w)).toHaveLength(4);
+    expect(await w.has()).toEqual(['Greenhouse node']);
+  });
+});
+
+it('asks what uses a camera too, though nothing else changed since', async () => {
+  const w = bringWorld({ has: [HAS.protect] });
+  await w.start();
+  const home = row(w, 'con_unifi-protect')?.home as string;
+  w.box.connectionBecame(home, {}, [{ what: 'event_source', name: 'Porch bell' }]);
+  expect(await w.run.undo('con_unifi-protect')).toBe(false);
+  expect(row(w, 'con_unifi-protect')?.undo).toMatchObject({ problem: 'in_use', uses: ['Porch bell'] });
+  expect(await w.has()).toEqual(['Porch cameras']);
+});

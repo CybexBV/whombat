@@ -41,6 +41,7 @@ import {
   PUSH_PAGE_MAX,
   type PushCandidate,
   type PushChange,
+  type PushEndpointRow,
   type PushNodeRef,
   type SealedLogin,
 } from '@whombat/home-api/v2';
@@ -195,8 +196,19 @@ interface Yes {
   over: Extract<BringFailure, 'yes_ended' | 'passkey'> | null;
 }
 type Undoing =
-  | { kind: 'connection'; undo: string; connection: string; node: PushNodeRef | null }
+  | {
+      kind: 'connection';
+      undo: string;
+      connection: string;
+      /** An ESPHome device's node, with what was taken from it into the home. */
+      node: { ref: PushNodeRef; brought: Brought } | null;
+    }
   | { kind: 'device'; device: string };
+/** `parts`: the endpoints that came. Null until they were read; then only how many were asked for is known. */
+interface Brought {
+  parts: ReadonlySet<string> | null;
+  asked: number;
+}
 
 const STILL_GOING: ReadonlySet<BringRowIs> = new Set(['waiting', 'working', 'undoing']);
 const TURNED: ReadonlySet<BringRowIs> = new Set(['came', 'here', 'undone']);
@@ -604,7 +616,10 @@ export function createBringRun(options: BringRunOptions) {
               kind: 'connection',
               undo: done.undo.undo,
               connection: row.connection,
-              node: row.via?.push === 'esphome' ? row.via.node : null,
+              node:
+                row.via?.push === 'esphome'
+                  ? { ref: row.via.node, brought: { parts: new Set(), asked: 0 } }
+                  : null,
             };
       const until = done.undo?.until ?? null;
       came(
@@ -901,8 +916,19 @@ export function createBringRun(options: BringRunOptions) {
     const unclear = found.filter((c) => c.status === 'ambiguous').length;
     const ready = found.filter((c) => c.status === 'ready');
     if (!ready.length) return oneStep('devices');
-    for (let i = 0; i < ready.length; i += PUSH_CHANGE_MAX)
-      await inTurn(() => add(node, ready.slice(i, i + PUSH_CHANGE_MAX)));
+    const how = undoing.get(item.key);
+    const brought = how?.kind === 'connection' ? how.node?.brought : undefined;
+    for (let i = 0; i < ready.length; i += PUSH_CHANGE_MAX) {
+      const some = ready.slice(i, i + PUSH_CHANGE_MAX);
+      if (brought) Object.assign(brought, { parts: null, asked: brought.asked + some.length });
+      await inTurn(() => add(node, some));
+    }
+    // What is there now is what came. Whatever the person adds later is theirs, and an undo leaves it alone.
+    if (brought)
+      brought.parts = await endpointsOf(node).then(
+        (all) => new Set(all.map((e) => e.endpoint)),
+        () => null,
+      );
     edit(item.key, { is: 'came', at: null, things: ready.length, left: unclear });
     saved();
   }
@@ -939,8 +965,11 @@ export function createBringRun(options: BringRunOptions) {
       async () => (await candidates(node)).revision,
     );
 
-  /** One change of push devices, previewed and confirmed once. A request without an answer goes again as it was. */
-  async function push(change: PushChange, revisionNow: () => Promise<number>) {
+  /**
+   * One change of push devices, previewed and confirmed once. A request without an answer goes again as it was. It takes
+   * nothing away that a routine uses: then it says which, and changed nothing.
+   */
+  async function push(change: PushChange, revisionNow: () => Promise<number>): Promise<readonly string[]> {
     let revision = await revisionNow();
     for (let i = 0; i < SAVE_TRIES; i++) {
       const at = revision;
@@ -951,13 +980,14 @@ export function createBringRun(options: BringRunOptions) {
       }
       if (shown.status !== 'preview') return oneStep('devices');
       if (!shown.confirm) return oneStep('devices_full');
+      if (change.kind === 'remove' && shown.rules.length) return shown.rules.map((r) => r.name);
       const confirm = {
         action: 'confirm',
         confirm: shown.confirm,
         request: newControlRequest(),
       } as const;
       const out = await twice(() => home('push.setup', confirm));
-      if (out.status === 'saved') return;
+      if (out.status === 'saved') return [];
       if (out.status !== 'refused') break;
       ({ revision } = out);
     }
@@ -1008,60 +1038,94 @@ export function createBringRun(options: BringRunOptions) {
   }
 
   /**
-   * A saved connection. The box takes an undo only while nothing else changed since, so with several that came it holds for
-   * the last alone. The others are removed, which comes to the same for something that wasn't here before, and only while
-   * nothing in the home rests on it.
+   * A saved connection. First everything that can be known without changing anything: whether it is still there, whether more
+   * was taken from it since, and what in the home uses it. Then the box takes it back or says that it is too late, and only
+   * after that do the devices of an ESPHome node go, as they stay behind without their connection.
+   *
+   * The box takes an undo only while nothing else changed since, so with several that came it holds for the last alone. The
+   * others are removed, which comes to the same for something that wasn't here before.
    */
   async function back(how: Extract<Undoing, { kind: 'connection' }>): Promise<readonly string[] | null> {
-    const gone = async () => !(await savedNow()).some((r) => r.connection === how.connection);
-    if (how.node) await dropEndpoints(how.node);
-    let out: ConnectionsSetupOutput;
-    try {
-      out = await setup({ action: 'undo', undo: how.undo });
-    } catch (error) {
-      if (!(error instanceof BringLost)) throw error;
-      if (await gone()) return null;
-      out = await setup({ action: 'undo', undo: how.undo });
-    }
-    if (out.status === 'undone') return null;
-    if (out.status !== 'refused') return stop('failed');
-    if (await gone()) return null;
-    if (out.why === 'expired') return stop('gone');
-    let { revision } = out;
+    const parts = how.node ? await endpointsOf(how.node.ref) : [];
+    const { parts: came = null, asked = 0 } = how.node?.brought ?? {};
+    const later = came
+      ? parts.filter((p) => !came.has(p.endpoint))
+      : parts.length > asked
+        ? parts.slice(asked)
+        : [];
+    if (later.length) return later.map((p) => p.name);
     const change = { kind: 'remove', connection: how.connection } as const;
-    for (let i = 0; i < SAVE_TRIES; i++) {
-      const at = revision;
-      const shown: ConnectionsSetupOutput = await twice(() =>
-        setup({ action: 'preview', revision: at, change }),
-      );
-      if (shown.status === 'refused' && shown.why === 'stale') {
-        ({ revision } = shown);
+    for (let i = 0; ; i++) {
+      const { connections, revision } = await twice(() => readBringConnections({ call: home }));
+      // Gone: also when an earlier try took it and only its answer or its devices didn't follow.
+      if (!connections.some((r) => r.connection === how.connection)) break;
+      if (i >= SAVE_TRIES) return stop('failed');
+      const shown = await twice(() => setup({ action: 'preview', revision, change }));
+      if (shown.status === 'refused') {
+        if (shown.why === 'in_use') return [];
+        if (shown.why !== 'stale' && shown.why !== 'unknown_ref') return stop('failed');
         continue;
       }
       if (shown.status !== 'preview') return stop('failed');
-      if (shown.uses.length || shown.usesMore) return shown.uses.map((u) => u.name);
-      const confirm = {
-        action: 'confirm',
-        confirm: shown.confirm,
-        request: newControlRequest(),
-      } as const;
-      const done = await twice(() => setup(confirm));
-      if (done.status === 'saved' || (await gone())) return null;
-      if (done.status !== 'refused') break;
-      ({ revision } = done);
+      const uses = shown.uses.filter((u) => u.what !== 'device');
+      // The box names so many and counts the rest. Its own devices come first, so what is over is something else.
+      const unnamed = shown.usesMore - (parts.length - (shown.uses.length - uses.length));
+      if (uses.length || unnamed > 0) return uses.map((u) => u.name);
+      let out: ConnectionsSetupOutput;
+      try {
+        out = await setup({ action: 'undo', undo: how.undo });
+      } catch (error) {
+        if (!(error instanceof BringLost)) throw error;
+        await wait(NODE_WAIT_MS);
+        continue;
+      }
+      if (out.status === 'undone') break;
+      if (out.status !== 'refused') return stop('failed');
+      // The box forgets an undo that ended.
+      if (out.why === 'expired' || out.why === 'unknown_ref') return stop('gone');
+      if (out.why !== 'stale') return stop('failed');
+      const { confirm } = shown;
+      const done = await twice(() => setup({ action: 'confirm', confirm, request: newControlRequest() }));
+      if (done.status === 'saved') break;
+      if (done.status !== 'refused') return stop('failed');
+      await aside();
     }
-    return stop('failed');
+    return how.node ? dropEndpoints(parts.map((p) => p.endpoint)) : null;
   }
 
-  async function dropEndpoints(node: PushNodeRef) {
-    const out = await twice(() =>
-      home('push.setup', { action: 'endpoints', family: 'esphome', node, limit: PUSH_PAGE_MAX }),
-    );
-    if (out.status !== 'endpoints' || !out.endpoints.length) return;
-    const { revision } = out;
-    const endpoints = out.endpoints.map((e) => e.endpoint).slice(0, PUSH_CHANGE_MAX);
-    await push({ kind: 'remove', endpoints }, async () => revision);
-    if (out.next || out.endpoints.length > PUSH_CHANGE_MAX) await dropEndpoints(node);
+  async function endpointsOf(node: PushNodeRef): Promise<PushEndpointRow[]> {
+    const rows: PushEndpointRow[] = [];
+    let after: string | undefined;
+    for (let i = 0; i < BRING_PAGES; i++) {
+      const out = await twice(() =>
+        home('push.setup', {
+          action: 'endpoints',
+          family: 'esphome',
+          node,
+          limit: PUSH_PAGE_MAX,
+          ...(after && { after }),
+        }),
+      );
+      if (out.status !== 'endpoints') return stop('failed');
+      rows.push(...out.endpoints);
+      after = out.next ?? undefined;
+      if (!after) break;
+    }
+    return rows;
+  }
+
+  /** The devices of a node whose connection went. Null: gone. Else what uses one after all, since it was looked at. */
+  async function dropEndpoints(parts: readonly string[]): Promise<readonly string[] | null> {
+    const revisionNow = async () => {
+      const out = await twice(() => home('push.setup', { action: 'summary' }));
+      return out.status === 'summary' ? out.summary.revision : stop('failed');
+    };
+    for (let i = 0; i < parts.length; i += PUSH_CHANGE_MAX) {
+      const endpoints = parts.slice(i, i + PUSH_CHANGE_MAX);
+      const uses = await push({ kind: 'remove', endpoints }, revisionNow);
+      if (uses.length) return uses;
+    }
+    return null;
   }
 
   /**

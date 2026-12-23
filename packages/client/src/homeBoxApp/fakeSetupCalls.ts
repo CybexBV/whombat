@@ -99,7 +99,7 @@ export function createDemoSetup(
     valueName: (value) =>
       home.homeState?.devices.find((d) => value.startsWith(`${d.id}.`))?.name ?? value.split('.')[0] ?? value,
     push: { connection: PUSH_REFS.broker, node: PUSH_REFS.kitchenNode },
-    node: setup.addNode,
+    node: { add: setup.addNode, devices: setup.ofNode, there: setup.nodeThere },
   });
   const weather = createFakeWeatherSetup(clock, owned, options.sources?.weather);
   const events = createFakeEventsSetup(clock, owned, {
