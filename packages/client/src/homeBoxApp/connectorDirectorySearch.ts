@@ -3,6 +3,8 @@ import type { ConnectorFamily, ConnectorModel, ConnectorRow } from '@whombat/hom
 import { clientTree } from '../i18n/catalog';
 import { HOME_CONNECTOR_DIRECTORY_WORDS } from '../i18n/messages/homeConnectorDirectory';
 import { connectionFamilyOf } from './connectionsSetup';
+import { capabilityGroups, capabilityKey } from './connectorCapabilities';
+import { connectorStory } from './connectorStories';
 import { homeBrandLabel } from './discovery';
 
 export function connectorDirectoryWords(locale?: string | null) {
@@ -55,32 +57,36 @@ export function directoryEntry(
   return { id, title, brand, origin, maker, installed: family?.installed ?? true, family, row };
 }
 
-function capability(key: string, w: ConnectorDirectoryWords, fallback?: string) {
-  const phase = /-([lt][1-3])$/.exec(key);
-  const name = key
-    .slice(0, phase?.index ?? key.length)
-    .replaceAll('_', '-')
-    .replace(/^colour$/, 'color')
-    .replace(/^color-temp-percent$/, 'color-temp-pct');
-  if (!Object.hasOwn(w.capability, name)) return fallback ?? key.replace(/[-_]/g, ' ');
+/** Its words, or null: a key nobody gave words to is left out, never printed. */
+function capability(key: string, w: ConnectorDirectoryWords): string | null {
+  const name = capabilityKey(key);
+  if (!Object.hasOwn(w.capability, name)) return null;
   const label = w.capability[name as keyof typeof w.capability];
-  return phase?.[1] ? `${label} ${phase[1].toUpperCase()}` : label;
+  const phase = /-([lt][1-3])$/.exec(key)?.[1];
+  return phase ? `${label} ${phase.toUpperCase()}` : label;
+}
+const known = (label: string | null | undefined): label is string => !!label;
+
+/** What it is called. Only a connector built for this home keeps the name it was given there. */
+export function directoryTitle(entry: DirectoryEntry, locale?: string | null): string {
+  const story = entry.origin === 'this_home' ? null : connectorStory(entry.id, locale);
+  return story?.name ?? entry.title;
 }
 
-export function directoryDetails(entry: DirectoryEntry, w: ConnectorDirectoryWords) {
-  const { family, row, maker, origin, installed } = entry;
-  const title =
-    origin === 'built_in' && (maker === 'charger' || maker === 'p1') ? w.titleByMaker[maker] : entry.title;
+export function directoryDetails(entry: DirectoryEntry, w: ConnectorDirectoryWords, locale?: string | null) {
+  const { family, row, origin, installed } = entry;
   return {
-    title,
+    title: directoryTitle(entry, locale),
     originLabel: w.origin[origin],
     operation: !family ? null : !family.local ? w.noLocal : installed ? w.local : w.localAfterInstall,
     protocols: family?.protocols ?? [],
     models: family?.models ?? [],
-    reads: family?.reads?.map((key) => capability(key, w)) ?? null,
+    reads: family?.reads?.map((key) => capability(key, w)).filter(known) ?? null,
     controls:
-      family?.controls?.map((key) => capability(key, w, row?.actions.find((a) => a.action === key)?.label)) ??
-      (row?.actions.length ? row.actions.map((a) => a.label) : null),
+      family?.controls
+        // A connector built for this home names its own actions.
+        ?.map((key) => capability(key, w) ?? row?.actions.find((a) => a.action === key)?.label)
+        .filter(known) ?? (row?.actions.length ? row.actions.map((a) => a.label) : null),
     // From 2.60 the owner connects these in the app. On an older box they must be there already.
     requires:
       family?.requires.map((key) => {
@@ -134,18 +140,33 @@ const categories: Record<Exclude<Maker, 'connector'>, Category[]> = {
   esphome: ['lighting', 'switches', 'sensors'],
 };
 
+/** Downloads Home knows. A box that hasn't fetched one can't say what it reads yet. */
+const byFamily: Readonly<Record<string, Category[]>> = {
+  'c-nibe-s-series': ['climate'],
+  'c-nibe-modbus-40': ['climate'],
+  'c-orcon': ['climate'],
+  'c-solaredge': ['energy'],
+  'c-motion-blinds': ['covers'],
+  'c-wled': ['lighting'],
+};
+
 export function directoryCategories(entry: DirectoryEntry): Category[] {
   if (entry.maker !== 'connector') return [...categories[entry.maker]];
   // MQTT and ESPHome have makers of their own, so what is left here are cameras, players and screens.
   if (connectionFamilyOf(entry.id)) return ['media'];
-  const keys = new Set([...(entry.family?.reads ?? []), ...(entry.family?.controls ?? [])]);
+  if (Object.hasOwn(byFamily, entry.id)) return [...(byFamily[entry.id] as Category[])];
+  const groups = new Set(
+    capabilityGroups([...(entry.family?.reads ?? []), ...(entry.family?.controls ?? [])]),
+  );
+  const has = (...any: Parameters<typeof groups.has>[0][]) => any.some((group) => groups.has(group));
   const result: Category[] = [];
-  if (keys.has('brightness') || keys.has('color')) result.push('lighting');
-  if (keys.has('power') || keys.has('energy')) result.push('energy');
-  if (keys.has('switch') || keys.has('power_on')) result.push('switches');
-  if (keys.has('setpoint') || keys.has('heating')) result.push('climate');
-  if (keys.has('position')) result.push('covers');
-  if (keys.has('temperature') || keys.has('humidity') || keys.has('motion')) result.push('sensors');
+  if (has('lights')) result.push('lighting');
+  if (has('power', 'energy', 'solar', 'charging', 'gas')) result.push('energy');
+  if (has('switches')) result.push('switches');
+  if (has('heating', 'hotWater', 'air', 'filter')) result.push('climate');
+  if (has('covers')) result.push('covers');
+  if (has('temperature', 'humidity', 'movement', 'openings', 'safety', 'lightLevel')) result.push('sensors');
+  if (has('cameras', 'sound', 'playback')) result.push('media');
   return result.length ? result : ['other'];
 }
 
@@ -197,7 +218,7 @@ export function directoryMatch(entry: DirectoryEntry, query: string, groups: Cat
   const terms = [...names, makerTasks[maker], ...groups.map((g) => tasks[g]), ...(family?.protocols ?? [])];
   for (const language of ['en', 'nl']) {
     const w = connectorDirectoryWords(language);
-    const info = directoryDetails(entry, w);
+    const info = directoryDetails(entry, w, language);
     terms.push(
       info.title,
       ...groups.map((g) => w.category[g]),
