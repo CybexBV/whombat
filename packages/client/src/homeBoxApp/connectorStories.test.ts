@@ -164,6 +164,19 @@ describe('what goes with a story', () => {
     ).toEqual([0, 0, 1, 2, 3]);
   });
 
+  it('lets a screen that knows its step name it, and goes by what is asked where the story has no such step', () => {
+    const at = (family: string, ...keys: string[]) => {
+      const story = connectorStory(family);
+      if (!story) throw new Error('No story');
+      return storyStepAt(story, 'check', keys);
+    };
+    expect(at('c-homewizard')).toBe(1);
+    expect(at('c-homewizard', 'name')).toBe(2);
+    expect(at('c-motion-blinds', 'check', 'find')).toBe(0);
+    expect(at('c-nibe-s-series', 'check', 'find')).toBe(2);
+    expect(at('c-victron', 'name')).toBe(1);
+  });
+
   it('gives the assistant the page’s own words, within what the request may hold', () => {
     for (const family of STORY_FAMILIES)
       for (const step of HOME_CONNECTOR_STEPS) {

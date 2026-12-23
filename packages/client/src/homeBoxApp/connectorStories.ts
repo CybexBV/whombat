@@ -98,6 +98,8 @@ export interface StoryGet {
   example: { when: string; does: string } | null;
 }
 export interface StoryStep {
+  /** The story's own name for it, the same in every language. */
+  key: string;
   /** Where the person is, as the assistant hears it. */
   step: HomeConnectorStep;
   label: string;
@@ -474,7 +476,7 @@ const SHAPES: { readonly [F in StoryFamily]: Shape<F> } = {
   },
   'c-av-receiver': {
     gets: { loud: 'Volume2', start: 'Clapperboard', private: 'Users' },
-    steps: { find: 'find', check: 'check', inputs: 'choose' },
+    steps: { find: 'find', inputs: 'choose', check: 'check' },
     questions: {
       page: ['works', 'standby', 'remote'],
       find: ['works', '~where', '~unseen', '~oneApp'],
@@ -585,7 +587,7 @@ export function connectorStory(family: string, locale?: string | null): Connecto
       const { title, text, when, does } = w.gets[key] as Words['gets'][string];
       return { icon, title, text: text ?? null, example: when && does ? { when, does } : null };
     }),
-    steps: Object.entries(shape.steps).map(([key, step]) => ({ step, label: w.steps[key] as string })),
+    steps: Object.entries(shape.steps).map(([key, step]) => ({ key, step, label: w.steps[key] as string })),
     before: w.before ?? null,
     where: w.where ?? null,
     login:
@@ -629,8 +631,20 @@ export function storyLink(link: StoryLink | null, address: string | null | undef
     : null;
 }
 
-/** Which of the story's steps the person is at: the last one that starts at or before `step`. */
-export function storyStepAt(story: ConnectorStory, step: HomeConnectorStep): number {
+/**
+ * Which of the story's steps the person is at: the last one that starts at or before `step`. A screen that knows which it
+ * is names it in `keys`, and the first one the story has counts: “Give it a name” is its last step, though what the person
+ * is asked there is the same as at the one before.
+ */
+export function storyStepAt(
+  story: ConnectorStory,
+  step: HomeConnectorStep,
+  keys: readonly string[] = [],
+): number {
+  for (const key of keys) {
+    const named = story.steps.findIndex((s) => s.key === key);
+    if (named >= 0) return named;
+  }
   const at = STEPS.indexOf(step);
   if (step === 'done') return story.steps.length;
   let current = 0;
