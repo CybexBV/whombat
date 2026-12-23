@@ -89,10 +89,10 @@ it in their chats, and Whombat watches it and gives it a page.
   are checks that start off.
 - Connections Whombat Home can use too (UniFi Protect — or UniFi Network when Protect on that console accepts its key —
   Frigate, ESPHome, Victron GX and Victron EV Charging Station) can come along when the owner sets up Whombat Home.
-  The owner’s app asks the Whombat directly with one passkey touch (or a confirmation when they have no passkey on this
-  Whombat), and each login is sealed so only that Home box can read it: UniFi shares its key, Frigate (with an admin
-  login on port 8971) gets a new read-only viewer account named after the home, ESPHome shares each encrypted device’s
-  key, and Victron needs no login. Nothing else connected to the Whombat is named, and the Whombat’s audit log records
+  The owner’s app asks the Whombat directly with one passkey touch — logins never leave without a passkey that works
+  where the person is (connections that need no login, like Victron, still come along without one) — and each login is
+  sealed so only that Home box can read it: UniFi shares its key, Frigate (with an admin login on port 8971) gets a new
+  read-only viewer account named after the home, ESPHome shares each encrypted device’s key, and Victron needs no login. Nothing else connected to the Whombat is named, and the Whombat’s audit log records
   which connection was given to which home without storing any login or key.
 - Picnic (marked Beta, using Picnic’s unofficial app API in the Netherlands, Germany and France) signs in once with
   email, password and an SMS code; Whombat keeps only the sign-in token and drops the password. Through

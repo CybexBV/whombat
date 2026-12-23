@@ -211,8 +211,10 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   Modbus 502, ESPHome nodes 6053), resolving host names to home-network IPv4 addresses, reporting each connection's
   pinned certificate (`fields.fingerprint`) and service model (`about`), and leaving every other connection unnamed.
   `bring.begin` issues a 5-minute in-memory ticket bound to the session, owner account, endpoint, Home box and approved
-  connections; when the owner has a passkey under that relying party, the first `bring.handOver` checks one WebAuthn
-  touch over `passkeyBringChallenge` (and refuses a silent downgrade from a browser page). Before sealing each login,
+  connections, and requires a passkey that works for this session (`passkey_required` with no ticket when the owner has
+  none here, connects over plain HTTP, uses an unrecognized browser origin, or only holds a passkey under another
+  relying party; connections that need no login still come along). The first `bring.handOver` verifies one WebAuthn
+  touch over `passkeyBringChallenge`. Before sealing each login,
   Whombat verifies the draft lock's Ed25519 signature by the key inside `box`, its expiry, family, live address and
   certificate, then seals the login with HPKE base mode (`X25519`, `HKDF-SHA256`, `AES-128-GCM`, `SEALED_LOGIN_INFO`,
   lock text as additional data): UniFi hands over its stored key (`shared`), Frigate with an admin login on 8971
