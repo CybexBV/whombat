@@ -25,6 +25,7 @@ import {
 } from 'node:http';
 import { createServer as createHttpsServer, type Server as HttpsServer } from 'node:https';
 import { type AddressInfo, createServer as createTcpServer, type Server as TcpServer } from 'node:net';
+import type { TLSSocket } from 'node:tls';
 import { catalogEntry, vaultSecretForms } from '@whombat/core';
 import { deriveKeyPair } from '@whombat/core/feedback/drop';
 import {
@@ -253,6 +254,8 @@ async function startFakeUnifiTls(expectedKey: string, shortname: string) {
  */
 async function startFakeUnpinnedUnifiPair(expectedKey: string) {
   let evilRequests = 0;
+  /** Who asked for Protect without a key: the host they named, and the name in their TLS hello. */
+  const askedWithoutKey: Array<{ host: string | undefined; name: string | false | null }> = [];
   const real: HttpsServer = createHttpsServer(
     { cert: SELF_SIGNED_CERT_A, key: SELF_SIGNED_KEY_A },
     (req, res) => {
@@ -262,6 +265,8 @@ async function startFakeUnpinnedUnifiPair(expectedKey: string) {
       }
       if (req.method === 'GET' && req.url === '/proxy/protect/integration/v1/meta/info') {
         if (req.headers['x-api-key'] !== expectedKey) {
+          const { servername } = req.socket as TLSSocket;
+          askedWithoutKey.push({ host: req.headers.host, name: servername ?? null });
           writeJson(res, 401, { error: 'unauthorized' });
           return;
         }
@@ -282,6 +287,7 @@ async function startFakeUnpinnedUnifiPair(expectedKey: string) {
 
   return {
     port,
+    askedWithoutKey,
     get evilRequests() {
       return evilRequests;
     },
@@ -1739,6 +1745,8 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
     // P1: untrusted peer at `10.100.20.66` failed TLS BEFORE the API key was sent; forged cert on `.12` returned `moved`.
     expect(out.items[0]).toEqual({ status: 'problem', problem: 'unreachable' });
     expect(unpinnedUnifiStub.evilRequests).toBe(0);
+    // Before the key left, the console was asked the way the Home box will: by its bare address, without a name.
+    expect(unpinnedUnifiStub.askedWithoutKey).toEqual([{ host: '10.100.20.12', name: false }]);
     expect(out.items[1]).toEqual({ status: 'problem', problem: 'moved' });
     expect(out.items[2]).toEqual({ status: 'problem', problem: 'moved' });
     // One `connectionsShared` push for the entire multi-item sealing call (not 4 pushes).
@@ -1774,15 +1782,14 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
     const openedFrigate = await openSealedLogin(frigateLock.lock, sFrigate.login, frigateLock.lockPrivateKey);
     expect(openedFrigate.kind).toBe('account');
     if (openedFrigate.kind !== 'account') throw new Error('expected frigate account');
-    expect(openedFrigate.username).toBe('whombat_home_linden_lane');
+    expect(openedFrigate.username).toMatch(/^whombat_linden_lane_[a-z2-7]{10}$/);
     expect(openedFrigate.password).not.toBe(FRIGATE_ADMIN_PW);
     expect(openedFrigate.password.length).toBeGreaterThanOrEqual(32);
     expect(frigateTlsStub.created).toEqual([
-      { username: 'whombat_home_linden_lane', password: openedFrigate.password, role: 'viewer' },
+      { username: openedFrigate.username, password: openedFrigate.password, role: 'viewer' },
     ]);
 
-    // P4 over real TLS + custody HMAC: a brand-new ticket for the same Home box reuses the existing viewer user
-    // without creating a second Frigate user.
+    // Another yes for the same Home box finds that user again over real TLS, and makes no second one.
     const reuseScope: SessionScope = { claimBegin: null };
     const begunReuseRes = await answerHomeBring(
       m.t.services,
@@ -1863,7 +1870,7 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
       5_000,
     );
     expect(JSON.parse(viewerProfile.body.toString('utf8'))).toEqual({
-      username: 'whombat_home_linden_lane',
+      username: openedFrigate.username,
       role: 'viewer',
     });
     const viewerCreateAttempt = await defaultUnsignedFetch(

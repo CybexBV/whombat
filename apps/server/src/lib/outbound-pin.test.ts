@@ -4,7 +4,7 @@
  * and holds only for non-public addresses over https.
  */
 import { X509Certificate } from 'node:crypto';
-import { createServer, type Server } from 'node:https';
+import { createServer, request as httpsRequest, type Server } from 'node:https';
 import { type AddressInfo, createServer as createTcpServer, type Socket } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -18,6 +18,7 @@ import {
   normalisedPin,
   OutboundError,
   type OutboundPolicy,
+  outboundConnectOptions,
   outboundRequest,
   presentedCertSha256,
 } from './outbound';
@@ -220,6 +221,30 @@ describe('a server that takes the connection and then says nothing', () => {
     } finally {
       for (const socket of taken) socket.destroy();
       await new Promise<void>((resolve) => silent.close(() => resolve()));
+    }
+  }, 15_000);
+
+  it('leaves a stream that goes quiet later to whoever reads it', async () => {
+    // As the AI gateway's relay reads one: its own limit, in its own words.
+    const quiet = createServer({ cert: CERT_A, key: KEY_A }, (_req, res) => {
+      res.writeHead(200);
+      res.write('data: 1\n\n');
+    });
+    await new Promise<void>((resolve) => quiet.listen(0, '127.0.0.1', resolve));
+    const at = `https://pve.home.test:${(quiet.address() as AddressInfo).port}/`;
+    try {
+      const { url, lookup, agent } = outboundConnectOptions(at, { ...policy(PIN_A), timeoutMs: 300 });
+      const ended = await new Promise<unknown>((done) => {
+        const own = new Error('Nothing for 300 ms.');
+        const req = httpsRequest(url, { lookup, agent }, (res) => res.on('data', () => {}).on('error', done));
+        req.setTimeout(300, () => req.destroy(own));
+        req.on('error', done);
+        req.end();
+      });
+      expect(ended).toMatchObject({ message: 'Nothing for 300 ms.' });
+    } finally {
+      quiet.closeAllConnections();
+      await new Promise<void>((resolve) => quiet.close(() => resolve()));
     }
   }, 15_000);
 });

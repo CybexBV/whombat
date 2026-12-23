@@ -1,19 +1,16 @@
 /**
  * Per-kind login handover for Whombat Home: verifies each lock against the live connection and seals the resulting
- * login so only the Home box's draft can open it.
+ * login so only the Home box's draft can open it. What is asked on the way goes through `asking.ts`: to the lock's own address,
+ * and only from the machine with the lock's certificate.
  *
- * - UniFi Protect (and UniFi Network when Protect on port 443 accepts the key): makes its signed check directly to
- *   `lock.address` over a fresh TLS socket, confirms the socket's leaf certificate matches `lock.certificate` and the
- *   stored connection still matches `callTarget(row)`, and seals Whombat's stored API key.
- * - Frigate: only with an admin login on HTTPS port 8971; connects directly to `lock.address` and checks the socket's
- *   leaf certificate matches `lock.certificate`. Derives the viewer password from this Whombat's master key, the
- *   connection id and the Home box PeerId (`services.custody.mac`), tries at most three existing users whose name
- *   starts with ours before creating a new `viewer` user, coalesces concurrent creations per ticket and connection,
- *   refuses an unreadable user list, and re-checks `keepStoredTarget` right before sealing.
+ * - UniFi Protect (and UniFi Network when Protect on port 443 accepts the key): checks that Protect itself takes the
+ *   stored API key there, and seals that key.
+ * - Frigate: only with an admin login on HTTPS port 8971. Home gets a user of its own that can only look (`frigate.ts`).
  * - ESPHome: reads `devices/list` and each device's Noise encryption key over the Device Builder WebSocket, bounds
- *   hostname lookups, re-checks `keepStoredTarget` before sealing; older servers return `too_old`, and devices without
- *   encryption or an address cannot come along.
+ *   hostname lookups; older servers return `too_old`, and devices without encryption or an address cannot come along.
  * - Victron GX and EV Charging Station take no login.
+ *
+ * Right before anything is sealed the stored connection still has to be the one that was checked (`sealIfUnchanged`).
  */
 import {
   type BringFamily,
@@ -27,64 +24,46 @@ import {
 import { and, inArray } from 'drizzle-orm';
 import { ConnectionChangedError, callTarget } from '../connections/call-target';
 import { openConnectionSecret } from '../connections/crypto';
-import { currentRow, keepStoredTarget } from '../connections/http';
-import { candidateNames } from '../connections/provision/home-common';
-import { type CatalogConnectionRow, ConnectionAuthError } from '../connections/types';
+import { keepStoredTarget } from '../connections/http';
+import type { CatalogConnectionRow } from '../connections/types';
 import { catalogConnections } from '../db/schema/index';
 import type { Services } from '../services';
+import { type Asking, askingAt, problemForChangedConnection } from './asking';
 import {
   InvalidLockKeyError,
   lockMatchesCurrentTarget,
-  lockMatchesVerifiedTlsSocket,
   sealLoginForLock,
   verifyConnectionLock,
 } from './crypto';
+import { homeUserAtFrigate } from './frigate';
 import {
   type BringProbeDeps,
   CATALOG_TO_BRING,
   certificateOf,
   defaultOpenEsphome,
-  defaultSignedFetch,
-  defaultUnsignedFetch,
   ESPHOME_TOTAL_LOOKUPS_MAX,
   type EsphomeBuilderClient,
   EsphomeOpenError,
   HOME_FIXED_PORTS,
   isBringCatalogId,
+  isFrigateAdmin,
+  isProtectInfo,
   type LookupBudget,
   type ParsedEsphomeDevice,
   parseEsphomeConfigured,
-  parseJsonBody,
   parseOrigin,
   resolveEsphomeDeviceAddresses,
   resolveHomeIpv4s,
 } from './targets';
 
 const HANDOVER_DEADLINE_MS = 15_000;
-const FRIGATE_NAME_TRIES = 20;
-const FRIGATE_NAME_BASE_MAX = 56;
-/** Cap on login probes for existing matching Frigate viewer names (Frigate rate-limits wrong logins). */
-const FRIGATE_REUSE_TRIES = 3;
-const FRIGATE_MAC_PURPOSE = 'home-bring/frigate/1';
-const FRIGATE_MAC_ALT_PURPOSE = 'home-bring/frigate/1/alt';
 const NOISE_KEY_RE = /^[A-Za-z0-9+/]{43}=$/;
-
-export interface CreatedFrigateAccount {
-  readonly username: string;
-  readonly password: string;
-}
-
-export type FrigateInFlightResult =
-  | { readonly ok: true; readonly account: CreatedFrigateAccount }
-  | { readonly ok: false; readonly problem: BringProblem };
 
 export interface HandOverDeps extends BringProbeDeps {
   /** Override per-item network deadline in ms (default 15 s). */
   readonly handOverDeadlineMs?: number;
   /** Override custody secret decryption (used in unit tests without master key). */
   readonly openSecret?: (services: Services, row: CatalogConnectionRow) => string | null;
-  /** Override Frigate viewer password derivation (tests only). */
-  readonly generatePassword?: (connectionId: string, box: string) => string;
   /** Override HPKE ephemeral key seed for deterministic vector tests only. */
   readonly ephemeralIkm?: Uint8Array;
 }
@@ -103,58 +82,9 @@ export type HandOverItemOutcome =
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** Builds a Frigate-safe ASCII `[a-z0-9_]` username base from a home name (max 56 chars, leaving room for `_20`). */
-export function frigateUsernameBase(home: string): string {
-  const slug = home
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '');
-  const base = slug ? `whombat_home_${slug}` : 'whombat_home';
-  return base.slice(0, FRIGATE_NAME_BASE_MAX).replace(/_+$/g, '') || 'whombat_home';
-}
-
 function defaultOpenSecret(services: Services, row: CatalogConnectionRow): string | null {
   if (!row.secretEnc) return null;
   return openConnectionSecret(services.custody, row.id, 'secret', row.secretEnc);
-}
-
-/**
- * Derives a deterministic, high-entropy password for Frigate's viewer user for `(this Whombat, connection, Home box)`
- * using a labelled HMAC under custody key material. Never stored, never logged, and never equal to Whombat's own
- * Frigate password.
- */
-function deriveFrigatePassword(
-  services: Services,
-  connectionId: string,
-  box: string,
-  ownPassword: string | null,
-  deps: HandOverDeps,
-): string {
-  const message = `${connectionId}\0${box}`;
-  const primary = deps.generatePassword
-    ? deps.generatePassword(connectionId, box)
-    : services.custody.mac(FRIGATE_MAC_PURPOSE, message);
-  if (!ownPassword || primary !== ownPassword) return primary;
-  return services.custody.mac(FRIGATE_MAC_ALT_PURPOSE, message);
-}
-
-function extractSetCookieValue(
-  headers: Readonly<Record<string, string | string[] | undefined>>,
-  name: string,
-): string | null {
-  const raw = headers['set-cookie'];
-  const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? [raw] : [];
-  const prefix = `${name}=`;
-  for (const header of list) {
-    const first = header.split(';', 1)[0]?.trim() ?? '';
-    if (first.startsWith(prefix)) {
-      const value = first.slice(prefix.length).trim();
-      if (value) return value;
-    }
-  }
-  return null;
 }
 
 function extractNoiseKey(raw: unknown): string | null {
@@ -165,57 +95,6 @@ function extractNoiseKey(raw: unknown): string | null {
   if (typeof candidate !== 'string') return null;
   const trimmed = candidate.trim();
   return NOISE_KEY_RE.test(trimmed) ? trimmed : null;
-}
-
-function alreadyExistsBody(body: Buffer): boolean {
-  const text = body.toString('utf8').toLowerCase();
-  return /exist|duplicate|already|taken|unique|conflict/.test(text);
-}
-
-/**
- * Strictly parses Frigate's `GET /api/users` response: it must be an array of usernames or objects with a non-empty
- * string `username`. Any other shape returns null so we refuse rather than treat an unreadable response as empty.
- */
-function parseFrigateUsernames(json: unknown): string[] | null {
-  if (!Array.isArray(json)) return null;
-  const names: string[] = [];
-  for (const entry of json) {
-    if (typeof entry === 'string' && entry.trim()) {
-      names.push(entry.trim());
-    } else if (isRecord(entry) && typeof entry.username === 'string' && entry.username.trim()) {
-      names.push(entry.username.trim());
-    } else {
-      return null;
-    }
-  }
-  return names;
-}
-
-/** Picks up to `FRIGATE_REUSE_TRIES` existing Frigate usernames that start with our base (`base` or `base_*`), exact first. */
-function reusableFrigateNames(existing: readonly string[], base: string): string[] {
-  const lowerBase = base.toLowerCase();
-  const prefix = `${lowerBase}_`;
-  const exact: string[] = [];
-  const suffixed: string[] = [];
-  const seen = new Set<string>();
-  for (const name of existing) {
-    const lower = name.toLowerCase();
-    if (seen.has(lower)) continue;
-    if (lower === lowerBase) {
-      seen.add(lower);
-      exact.push(name);
-    } else if (lower.startsWith(prefix)) {
-      seen.add(lower);
-      suffixed.push(name);
-    }
-  }
-  return [...exact, ...suffixed].slice(0, FRIGATE_REUSE_TRIES);
-}
-
-/** Maps a `ConnectionChangedError` to `not_connected` when the connection was removed, or `moved` when edited. */
-async function problemForChangedConnection(services: Services, connectionId: string): Promise<BringProblem> {
-  const live = await currentRow(services, connectionId);
-  return live ? 'moved' : 'not_connected';
 }
 
 async function sealIfUnchanged(
@@ -244,7 +123,47 @@ async function sealIfUnchanged(
   }
 }
 
-/* UniFi Protect & UniFi Network ----------------------------------------------------------------------------------- */
+/* Over TLS: UniFi and Frigate -------------------------------------------------------------------------------------- */
+
+/**
+ * The connection as it is now, for a service Home dials over HTTPS on one fixed port: whom to ask, or why its lock doesn't
+ * fit. Nothing was asked yet.
+ */
+async function serviceAt(
+  services: Services,
+  row: CatalogConnectionRow,
+  target: string,
+  item: BringItem,
+  port: number,
+  deadlineAt: number,
+  deps: HandOverDeps,
+): Promise<
+  | { readonly ok: true; readonly ask: Asking; readonly pinned: string | null; readonly origin: string }
+  | { readonly ok: false; readonly problem: BringProblem }
+> {
+  const parsed = parseOrigin(row.baseUrl);
+  if (parsed?.protocol !== 'https:' || parsed.port !== port) return { ok: false, problem: 'moved' };
+  const pinned = certificateOf(row);
+  const addresses = await resolveHomeIpv4s(services, parsed.hostname, deadlineAt, deps);
+  if (!addresses.length) return { ok: false, problem: 'unreachable' };
+  if (!lockMatchesCurrentTarget(item.lock, { addresses, certificate: pinned, expectsTls: true }))
+    return { ok: false, problem: 'moved' };
+  const { origin } = parsed;
+  const at = { row, target, origin, port, lock: item.lock, pinned, deadlineAt };
+  return { ok: true, ask: askingAt(services, at, deps), pinned, origin };
+}
+
+/**
+ * Whether the Home box meets this service at that address too. Home names nobody when it dials, so behind a proxy whose
+ * certificate stands for several services it could meet another one. Only asked where the Whombat keeps no certificate: that is
+ * where the name decided who it talks to. The service itself says “sign in first”.
+ */
+async function homeMeetsIt(ask: Asking, path: string): Promise<boolean> {
+  const met = await ask.asHome({ path });
+  return met.ok && (met.status === 401 || met.status === 403);
+}
+
+const PROTECT_INFO = '/proxy/protect/integration/v1/meta/info';
 
 async function handOverUnifi(
   services: Services,
@@ -254,63 +173,20 @@ async function handOverUnifi(
   deadlineAt: number,
   deps: HandOverDeps,
 ): Promise<HandOverItemOutcome> {
-  const parsed = parseOrigin(row.baseUrl);
-  // Home dials UniFi Protect only over HTTPS on port 443.
-  if (parsed?.protocol !== 'https:' || parsed.port !== HOME_FIXED_PORTS.unifi) {
-    return { status: 'problem', problem: 'moved' };
-  }
-  const pinned = certificateOf(row);
-  const addresses = await resolveHomeIpv4s(services, parsed.hostname, deadlineAt, deps);
-  if (
-    !lockMatchesCurrentTarget(item.lock, {
-      addresses,
-      certificate: pinned,
-      expectsTls: true,
-    })
-  ) {
-    return { status: 'problem', problem: 'moved' };
-  }
+  const at = await serviceAt(services, row, target, item, HOME_FIXED_PORTS.unifi, deadlineAt, deps);
+  if (!at.ok) return { status: 'problem', problem: at.problem };
   if (row.status === 'needs_reauth') return { status: 'problem', problem: 'sign_in' };
   const secret = (deps.openSecret ?? defaultOpenSecret)(services, row);
   if (!secret) return { status: 'problem', problem: 'sign_in' };
 
-  const remaining = Math.max(1, deadlineAt - Date.now());
-  const fetchSigned = deps.signedFetch ?? defaultSignedFetch;
-  let res: Awaited<ReturnType<typeof defaultSignedFetch>>;
-  try {
-    res = await fetchSigned(
-      services,
-      row,
-      {
-        method: 'GET',
-        url: `${parsed.origin}/proxy/protect/integration/v1/meta/info`,
-        headers: { Accept: 'application/json' },
-        requireAddress: item.lock.address,
-        target,
-      },
-      remaining,
-    );
-  } catch (err) {
-    if (err instanceof ConnectionChangedError) {
-      return { status: 'problem', problem: await problemForChangedConnection(services, row.id) };
-    }
-    if (err instanceof ConnectionAuthError) return { status: 'problem', problem: 'sign_in' };
-    return { status: 'problem', problem: 'unreachable' };
-  }
-
-  if (res.status === 401 || res.status === 403) return { status: 'problem', problem: 'sign_in' };
-  if (res.status === 404) return { status: 'problem', problem: 'too_old' };
-  if (res.status !== 200) return { status: 'problem', problem: 'unreachable' };
-
-  if (
-    !lockMatchesVerifiedTlsSocket(item.lock, {
-      peerAddress: res.peerAddress,
-      peerCertSha256: res.peerCertSha256,
-      pinnedCertificate: pinned,
-    })
-  ) {
+  const info = await at.ask.signed({ path: PROTECT_INFO });
+  if (!info.ok) return { status: 'problem', problem: info.problem };
+  if (info.status === 401 || info.status === 403) return { status: 'problem', problem: 'sign_in' };
+  if (info.status === 404) return { status: 'problem', problem: 'too_old' };
+  if (info.status !== 200) return { status: 'problem', problem: 'unreachable' };
+  if (!isProtectInfo(info.body)) return { status: 'problem', problem: 'too_old' };
+  if (!at.pinned && !(await homeMeetsIt(at.ask, PROTECT_INFO)))
     return { status: 'problem', problem: 'moved' };
-  }
 
   const login = TypedLogin.safeParse({ kind: 'api_key', key: secret });
   if (!login.success) return { status: 'problem', problem: 'refused' };
@@ -325,197 +201,6 @@ async function handOverUnifi(
   );
 }
 
-/* Frigate --------------------------------------------------------------------------------------------------------- */
-
-/**
- * Tests whether a Frigate viewer account exists with our derived HMAC password at `lock.address` and the exact
- * certificate in `lock`. Because the password is a 256-bit HMAC bound to `(Whombat, connection, box)`, a 200 login
- * proves it is our own viewer user. Logs out the temporary probe session quietly.
- */
-async function confirmCreatedFrigateUser(
-  services: Services,
-  row: CatalogConnectionRow,
-  origin: string,
-  account: CreatedFrigateAccount,
-  lock: BringItem['lock'],
-  pinned: string | null,
-  deadlineAt: number,
-  deps: HandOverDeps,
-): Promise<boolean> {
-  const remaining = deadlineAt - Date.now();
-  if (remaining <= 0) return false;
-  const fetchUnsigned = deps.unsignedFetch ?? defaultUnsignedFetch;
-  try {
-    const res = await fetchUnsigned(
-      services,
-      row,
-      {
-        method: 'POST',
-        url: `${origin}/api/login`,
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ user: account.username, password: account.password }),
-        requireAddress: lock.address,
-      },
-      remaining,
-    );
-    if (res.status < 200 || res.status >= 300) return false;
-    if (
-      !lockMatchesVerifiedTlsSocket(lock, {
-        peerAddress: res.peerAddress,
-        peerCertSha256: res.peerCertSha256,
-        pinnedCertificate: pinned,
-      })
-    ) {
-      return false;
-    }
-    const token = extractSetCookieValue(res.headers, 'frigate_token');
-    if (token) {
-      const logoutMs = Math.min(2_000, Math.max(200, deadlineAt - Date.now()));
-      await fetchUnsigned(
-        services,
-        row,
-        {
-          method: 'GET',
-          url: `${origin}/api/logout`,
-          headers: { Cookie: `frigate_token=${token}` },
-          requireAddress: lock.address,
-        },
-        logoutMs,
-      ).catch(() => {});
-    }
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function resolveOrCreateFrigateAccount(
-  services: Services,
-  row: CatalogConnectionRow,
-  target: string,
-  origin: string,
-  pinned: string | null,
-  lock: BringItem['lock'],
-  box: string,
-  home: string,
-  cacheKey: string,
-  frigateCreated: Map<string, CreatedFrigateAccount>,
-  deadlineAt: number,
-  deps: HandOverDeps,
-): Promise<FrigateInFlightResult> {
-  const fetchSigned = deps.signedFetch ?? defaultSignedFetch;
-
-  // List existing users strictly: an unreadable shape stops with `refused` rather than acting as empty.
-  let existingNames: string[];
-  const usersRemaining = Math.max(1, deadlineAt - Date.now());
-  try {
-    const usersRes = await fetchSigned(
-      services,
-      row,
-      {
-        method: 'GET',
-        url: `${origin}/api/users`,
-        headers: { Accept: 'application/json' },
-        requireAddress: lock.address,
-        target,
-      },
-      usersRemaining,
-    );
-    if (usersRes.status === 401) return { ok: false, problem: 'sign_in' };
-    if (usersRes.status === 403) return { ok: false, problem: 'no_login' };
-    if (usersRes.status === 404) return { ok: false, problem: 'too_old' };
-    if (usersRes.status !== 200) return { ok: false, problem: 'unreachable' };
-    if (
-      !lockMatchesVerifiedTlsSocket(lock, {
-        peerAddress: usersRes.peerAddress,
-        peerCertSha256: usersRes.peerCertSha256,
-        pinnedCertificate: pinned,
-      })
-    ) {
-      return { ok: false, problem: 'moved' };
-    }
-    const parsedUsers = parseFrigateUsernames(parseJsonBody(usersRes.body));
-    if (!parsedUsers) return { ok: false, problem: 'refused' };
-    existingNames = parsedUsers;
-  } catch (err) {
-    if (err instanceof ConnectionChangedError) {
-      return { ok: false, problem: await problemForChangedConnection(services, row.id) };
-    }
-    if (err instanceof ConnectionAuthError) return { ok: false, problem: 'sign_in' };
-    return { ok: false, problem: 'unreachable' };
-  }
-
-  const base = frigateUsernameBase(home);
-  const ownPassword = (deps.openSecret ?? defaultOpenSecret)(services, row);
-  const password = deriveFrigatePassword(services, row.id, box, ownPassword, deps);
-
-  // First try to reuse an existing viewer user we created earlier for this box (at most 3 tries so Frigate never locks out).
-  for (const existingUser of reusableFrigateNames(existingNames, base)) {
-    const candidate: CreatedFrigateAccount = { username: existingUser, password };
-    if (await confirmCreatedFrigateUser(services, row, origin, candidate, lock, pinned, deadlineAt, deps)) {
-      frigateCreated.set(cacheKey, candidate);
-      return { ok: true, account: candidate };
-    }
-  }
-
-  const taken = new Set(existingNames.map((n) => n.toLowerCase()));
-  for (const username of candidateNames(base, '_', FRIGATE_NAME_TRIES)) {
-    if (taken.has(username.toLowerCase())) continue;
-
-    const createRemaining = Math.max(1, deadlineAt - Date.now());
-    try {
-      const res = await fetchSigned(
-        services,
-        row,
-        {
-          method: 'POST',
-          url: `${origin}/api/users`,
-          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify({ username, password, role: 'viewer' }),
-          requireAddress: lock.address,
-          target,
-        },
-        createRemaining,
-      );
-      if (res.status >= 200 && res.status < 300) {
-        if (
-          !lockMatchesVerifiedTlsSocket(lock, {
-            peerAddress: res.peerAddress,
-            peerCertSha256: res.peerCertSha256,
-            pinnedCertificate: pinned,
-          })
-        ) {
-          return { ok: false, problem: 'moved' };
-        }
-        const created: CreatedFrigateAccount = { username, password };
-        frigateCreated.set(cacheKey, created);
-        return { ok: true, account: created };
-      }
-      if (res.status === 409 || ((res.status === 400 || res.status === 422) && alreadyExistsBody(res.body))) {
-        taken.add(username.toLowerCase());
-        continue;
-      }
-      if (res.status === 401) return { ok: false, problem: 'sign_in' };
-      if (res.status === 404) return { ok: false, problem: 'too_old' };
-      return { ok: false, problem: 'refused' };
-    } catch (err) {
-      if (err instanceof ConnectionChangedError) {
-        return { ok: false, problem: await problemForChangedConnection(services, row.id) };
-      }
-      if (err instanceof ConnectionAuthError) return { ok: false, problem: 'sign_in' };
-      // The creation answer may have been lost after Frigate created the user: check once with our derived password.
-      const created: CreatedFrigateAccount = { username, password };
-      if (await confirmCreatedFrigateUser(services, row, origin, created, lock, pinned, deadlineAt, deps)) {
-        frigateCreated.set(cacheKey, created);
-        return { ok: true, account: created };
-      }
-      return { ok: false, problem: 'unreachable' };
-    }
-  }
-
-  return { ok: false, problem: 'refused' };
-}
-
 async function handOverFrigate(
   services: Services,
   row: CatalogConnectionRow,
@@ -523,106 +208,29 @@ async function handOverFrigate(
   item: BringItem,
   box: string,
   home: string,
-  frigateCreated: Map<string, CreatedFrigateAccount>,
-  frigateInFlight: Map<string, Promise<FrigateInFlightResult>>,
   deadlineAt: number,
   deps: HandOverDeps,
 ): Promise<HandOverItemOutcome> {
   if (row.signIn === 'none') return { status: 'problem', problem: 'no_login' };
-  const parsed = parseOrigin(row.baseUrl);
-  if (parsed?.protocol !== 'https:' || parsed.port !== HOME_FIXED_PORTS.frigate) {
-    return { status: 'problem', problem: 'moved' };
-  }
-  const pinned = certificateOf(row);
-  const addresses = await resolveHomeIpv4s(services, parsed.hostname, deadlineAt, deps);
-  if (
-    !lockMatchesCurrentTarget(item.lock, {
-      addresses,
-      certificate: pinned,
-      expectsTls: true,
-    })
-  ) {
-    return { status: 'problem', problem: 'moved' };
-  }
+  const at = await serviceAt(services, row, target, item, HOME_FIXED_PORTS.frigate, deadlineAt, deps);
+  if (!at.ok) return { status: 'problem', problem: at.problem };
   if (row.status === 'needs_reauth' || !row.secretEnc) return { status: 'problem', problem: 'sign_in' };
 
-  // Verify live admin role AND exact TLS socket certificate at `lock.address` before reusing or creating a user.
-  const fetchSigned = deps.signedFetch ?? defaultSignedFetch;
-  const profileRemaining = Math.max(1, deadlineAt - Date.now());
-  try {
-    const profileRes = await fetchSigned(
-      services,
-      row,
-      {
-        method: 'GET',
-        url: `${parsed.origin}/api/profile`,
-        headers: { Accept: 'application/json' },
-        requireAddress: item.lock.address,
-        target,
-      },
-      profileRemaining,
-    );
-    if (profileRes.status === 401 || profileRes.status === 403) {
-      return { status: 'problem', problem: 'sign_in' };
-    }
-    if (profileRes.status === 404) return { status: 'problem', problem: 'too_old' };
-    if (profileRes.status !== 200) return { status: 'problem', problem: 'unreachable' };
-    if (
-      !lockMatchesVerifiedTlsSocket(item.lock, {
-        peerAddress: profileRes.peerAddress,
-        peerCertSha256: profileRes.peerCertSha256,
-        pinnedCertificate: pinned,
-      })
-    ) {
-      return { status: 'problem', problem: 'moved' };
-    }
-    const profile = parseJsonBody(profileRes.body);
-    const role =
-      isRecord(profile) && typeof profile.role === 'string' ? profile.role.trim().toLowerCase() : '';
-    const who =
-      isRecord(profile) && typeof profile.username === 'string' ? profile.username.trim().toLowerCase() : '';
-    if (role !== 'admin' || who === 'anonymous') return { status: 'problem', problem: 'no_login' };
-  } catch (err) {
-    if (err instanceof ConnectionChangedError) {
-      return { status: 'problem', problem: await problemForChangedConnection(services, row.id) };
-    }
-    if (err instanceof ConnectionAuthError) return { status: 'problem', problem: 'sign_in' };
-    return { status: 'problem', problem: 'unreachable' };
-  }
+  // Who answers there, and whether the Whombat may still make a user, before anything is made.
+  const profile = await at.ask.signed({ path: '/api/profile' });
+  if (!profile.ok) return { status: 'problem', problem: profile.problem };
+  if (profile.status === 401 || profile.status === 403) return { status: 'problem', problem: 'sign_in' };
+  if (profile.status === 404) return { status: 'problem', problem: 'too_old' };
+  if (profile.status !== 200) return { status: 'problem', problem: 'unreachable' };
+  if (!isFrigateAdmin(profile.body)) return { status: 'problem', problem: 'no_login' };
+  if (!at.pinned && !(await homeMeetsIt(at.ask, '/api/profile')))
+    return { status: 'problem', problem: 'moved' };
 
-  const cacheKey = `${row.id}|${parsed.origin}|${item.lock.address}|${item.lock.certificate ?? ''}`;
-  let account = frigateCreated.get(cacheKey);
-  if (!account) {
-    let inflight = frigateInFlight.get(cacheKey);
-    if (!inflight) {
-      inflight = resolveOrCreateFrigateAccount(
-        services,
-        row,
-        target,
-        parsed.origin,
-        pinned,
-        item.lock,
-        box,
-        home,
-        cacheKey,
-        frigateCreated,
-        deadlineAt,
-        deps,
-      ).finally(() => {
-        if (frigateInFlight.get(cacheKey) === inflight) frigateInFlight.delete(cacheKey);
-      });
-      frigateInFlight.set(cacheKey, inflight);
-    }
-    const resolved = await inflight;
-    if (!resolved.ok) return { status: 'problem', problem: resolved.problem };
-    account = resolved.account;
-  }
+  const same = [target, at.origin, item.lock.address, item.lock.certificate].join('\0');
+  const made = await homeUserAtFrigate(services, at.ask, { connection: row.id, box, home }, same);
+  if (!made.ok) return { status: 'problem', problem: made.problem };
 
-  const login = TypedLogin.safeParse({
-    kind: 'account',
-    username: account.username,
-    password: account.password,
-  });
+  const login = TypedLogin.safeParse({ kind: 'account', ...made.user });
   if (!login.success) return { status: 'problem', problem: 'refused' };
   return sealIfUnchanged(
     services,
@@ -707,6 +315,7 @@ async function handOverEsphome(
   const addresses = await resolveEsphomeDeviceAddresses(services, device, deadlineAt, deps, {
     budget: lookupBudget,
   });
+  if (!addresses.length) return { status: 'problem', problem: 'unreachable' };
   if (
     !lockMatchesCurrentTarget(item.lock, {
       addresses,
@@ -773,8 +382,6 @@ export async function handOverItems(
     readonly box: string;
     readonly home: string;
     readonly items: readonly BringItem[];
-    readonly frigateCreated: Map<string, CreatedFrigateAccount>;
-    readonly frigateInFlight: Map<string, Promise<FrigateInFlightResult>>;
   },
   deps: HandOverDeps = {},
 ): Promise<HandOverItemOutcome[]> {
@@ -828,18 +435,7 @@ export async function handOverItems(
         outcomes.push(await handOverUnifi(services, row, target, item, deadlineAt, deps));
       } else if (row.catalogId === 'frigate') {
         outcomes.push(
-          await handOverFrigate(
-            services,
-            row,
-            target,
-            item,
-            input.box,
-            input.home,
-            input.frigateCreated,
-            input.frigateInFlight,
-            deadlineAt,
-            deps,
-          ),
+          await handOverFrigate(services, row, target, item, input.box, input.home, deadlineAt, deps),
         );
       } else {
         outcomes.push(

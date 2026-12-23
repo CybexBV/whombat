@@ -132,8 +132,6 @@ export async function answerHomeBring(
       box: verified.ticket.box,
       home: verified.ticket.home,
       items: input.items,
-      frigateCreated: verified.ticket.frigateCreated,
-      frigateInFlight: verified.ticket.frigateInFlight,
     },
     options,
   );
@@ -174,7 +172,9 @@ export async function answerHomeBring(
     items.push({ status: 'sealed', login: outcome.login });
   }
 
-  if (sealedCount > 0) {
+  // Once each yes: the app asks for one connection at a time.
+  if (sealedCount > 0 && !verified.ticket.noticed) {
+    verified.ticket.noticed = true;
     void trust.push
       ?.security(
         [principal.account.id],
@@ -182,6 +182,8 @@ export async function answerHomeBring(
         SECURITY_NOTICES.connectionsShared,
       )
       .catch((err: unknown) => {
+        // The next login that leaves with this yes tries again.
+        verified.ticket.noticed = false;
         services.log.warn({ err: String(err) }, 'home-bring: the shared-connections notice was not pushed');
       });
   }

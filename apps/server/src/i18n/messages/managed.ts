@@ -24,8 +24,8 @@ export const MANAGED = splitPairs({
     'Koppelingen gedeeld met Home',
   ],
   'managed.security.connectionsShared.body': [
-    'A connection login was handed over to Whombat Home. Check the audit log if it wasn’t you.',
-    'Een inlog van een koppeling is doorgegeven aan Whombat Home. Kijk in het logboek als jij het niet was.',
+    'Your Whombat gave Whombat Home the login of one or more connections. If it wasn’t you, look in the audit log.',
+    'Je Whombat gaf Whombat Home de inlog van een of meer koppelingen. Was jij het niet? Kijk dan in het logboek.',
   ],
   'managed.security.screenEnrolled.title': [
     'A device signed in at the screen',

@@ -3,37 +3,46 @@
  * - lock verification and HPKE sealing against `BRING_VECTOR` and every tampered/expired/wrong-box/moved case
  * - live `bring.candidates` probing for all six catalog kinds, fixed ports, certificate pinning, IPv4 resolution,
  *   `unifi_network` fallback, invisibility of other kinds, and 8-second isolation against hanging/throwing probes
- * - `bring.begin` / `bring.handOver` ticket binding, expiry, single passkey confirmation, Frigate viewer creation
- *   with lost-answer recovery, ESPHome device key handover, owner-only guards, older-app gating, and EN/NL audit words.
+ * - `bring.begin` / `bring.handOver` ticket binding, expiry, single passkey confirmation, ESPHome device key handover,
+ *   owner-only guards, older-app gating, and EN/NL audit words. Home's own login at Frigate: `frigate.test.ts`.
  */
-import { createPrivateKey, createPublicKey, sign as cryptoSign } from 'node:crypto';
-import { deriveKeyPair } from '@whombat/core/feedback/drop';
 import {
   BRING_TICKET_SECONDS,
   BringBegun,
   BringCandidates,
   BringHandedOver,
   type ConnectionFamily,
-  type ConnectionLock,
-  connectionLockText,
   HOME_API,
-  type HomeRemoteHelpRequestOptions,
 } from '@whombat/home-api/v2';
-import {
-  base64urlDecode,
-  base64urlEncode,
-  passkeyBringChallengeBase64url,
-  peerIdFromEd25519PublicKey,
-} from '@whombat/protocol';
+import { base64urlDecode, base64urlEncode, passkeyBringChallengeBase64url } from '@whombat/protocol';
 import { describe, expect, it } from 'vitest';
 import { BRING_VECTOR } from '../../../../packages/home-api/src/v2/bring-along-examples';
 import { type CatalogConnectionRow, ConnectionAuthError } from '../connections/types';
-import { accounts, appliancePasskeys, principals } from '../db/schema/index';
+import { accounts, appliancePasskeys } from '../db/schema/index';
 import { KeyCustody } from '../keys/custody';
 import type { SessionScope } from '../managed/claim';
-import type { SessionPrincipal } from '../managed/trust';
 import type { TrustService } from '../managed/trust-service';
 import type { Services } from '../services';
+import {
+  CERT_A,
+  CERT_B,
+  dummyTrust,
+  extractStringsForColumn,
+  fakeFrigate,
+  fakePasskeys,
+  fakeTouch,
+  jsonReply,
+  makeAssistant,
+  makeBoxIdentity,
+  makeFakeServices,
+  makeMember,
+  makeOwner,
+  makeRow,
+  makeScope,
+  makeSignedLock,
+  NOISE_KEY,
+  NOW,
+} from '../test/home-bring';
 import type { ModbusCheck } from '../victron/check';
 import { type HandOverAuditEntry, handOverAuditText } from './audit';
 import {
@@ -43,7 +52,6 @@ import {
   sealLoginForLock,
   verifyConnectionLock,
 } from './crypto';
-import { frigateUsernameBase } from './logins';
 import { answerHomeBring, type HomeBringOptions } from './ops';
 import {
   ESPHOME_DEVICE_LOOKUPS_MAX,
@@ -59,272 +67,6 @@ import {
   defaultBringPasskeyPort,
   isPasskeyMatureForBring,
 } from './tickets';
-
-const NOW = new Date('2026-12-22T14:30:00.000Z');
-const CERT_A =
-  '89:39:7E:F2:8E:53:5B:28:19:B0:38:3C:DF:03:3A:B5:C7:EE:4F:9C:33:59:79:77:E3:EC:E8:8F:E0:9F:70:E7';
-const CERT_B =
-  'AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99';
-const NOISE_KEY = Buffer.alloc(32, 0x42).toString('base64');
-
-const ED25519_PKCS8_PREFIX = Buffer.from('302e020100300506032b657004220420', 'hex');
-
-function makeBoxIdentity(seedByte: number) {
-  const seed = new Uint8Array(32).fill(seedByte);
-  const privateKey = createPrivateKey({
-    key: Buffer.concat([ED25519_PKCS8_PREFIX, Buffer.from(seed)]),
-    format: 'der',
-    type: 'pkcs8',
-  });
-  const spki = createPublicKey(privateKey).export({ format: 'der', type: 'spki' });
-  const pub = new Uint8Array(spki.subarray(spki.length - 32));
-  const peerId = peerIdFromEd25519PublicKey(pub);
-  return { seed, privateKey, pub, peerId };
-}
-
-function makeSignedLock(
-  box: ReturnType<typeof makeBoxIdentity>,
-  over: Partial<Omit<ConnectionLock, 'signature'>> = {},
-) {
-  const kp = deriveKeyPair(new Uint8Array(32).fill(0x21));
-  const body: Omit<ConnectionLock, 'signature'> = {
-    lock: 'lk_k3m5q7t2w4y6a2c4',
-    box: box.peerId,
-    family: 'unifi_protect',
-    address: '192.168.20.10',
-    certificate: CERT_A,
-    key: base64urlEncode(kp.publicKey),
-    until: new Date(NOW.getTime() + 5 * 60_000).toISOString(),
-    ...over,
-  };
-  const signature = base64urlEncode(
-    new Uint8Array(cryptoSign(null, Buffer.from(connectionLockText(body), 'utf8'), box.privateKey)),
-  );
-  return { lock: { ...body, signature } as ConnectionLock, lockPrivateKey: kp.privateKey };
-}
-
-function makeRow(
-  over: Partial<CatalogConnectionRow> & { id: string; catalogId: string },
-): CatalogConnectionRow {
-  return {
-    burrowId: 'bur_owner',
-    connectedById: 'prn_owner',
-    label: over.catalogId,
-    handle: over.catalogId,
-    transport: 'rest',
-    signIn: 'token',
-    baseUrl: 'https://192.168.20.10/proxy/protect/integration',
-    fields: { url: 'https://192.168.20.10' },
-    auth: null,
-    secretEnc: 'sealed-placeholder',
-    clientSecretEnc: null,
-    rememberedEnc: null,
-    refreshTokenEnc: null,
-    accessTokenEnc: null,
-    accessExpiresAt: null,
-    clientId: null,
-    issuer: null,
-    resource: null,
-    scopes: [],
-    scopesWanted: [],
-    credentialVersion: 1,
-    externalName: null,
-    status: 'active',
-    reauthReason: null,
-    checks: [],
-    checkedAt: null,
-    toolCount: 0,
-    access: 'manage',
-    toolsSyncedAt: null,
-    repairNotifiedAt: null,
-    createdAt: NOW,
-    updatedAt: NOW,
-    lastUsedAt: null,
-    lastWorkedAt: null,
-    glance: null,
-    glanceAt: null,
-    protection: null,
-    hubCheckId: null,
-    hubCheckChangedAt: null,
-    runsOn: null,
-    logo: null,
-    page: null,
-    ...over,
-  } as CatalogConnectionRow;
-}
-
-function extractStringsForColumn(cond: unknown, columnName: string): string[] | null {
-  const out: string[] = [];
-  const walk = (node: unknown): void => {
-    if (!node || typeof node !== 'object') return;
-    if (Array.isArray(node)) {
-      for (const item of node) walk(item);
-      return;
-    }
-    const rec = node as Record<string, unknown>;
-    const enc = rec.encoder as { name?: unknown } | undefined;
-    if (enc?.name === columnName) {
-      if (typeof rec.value === 'string') out.push(rec.value);
-      else if (Array.isArray(rec.value)) {
-        for (const v of rec.value) if (typeof v === 'string') out.push(v);
-      }
-      return;
-    }
-    if (Array.isArray(rec.queryChunks)) walk(rec.queryChunks);
-  };
-  walk(cond);
-  return out.length ? out : null;
-}
-
-function makeFakeServices(
-  rows: CatalogConnectionRow[],
-  options: { ownerBurrows?: string[]; clock?: () => Date } = {},
-) {
-  const ownerBurrows = options.ownerBurrows ?? ['bur_owner'];
-  let now = options.clock ?? (() => NOW);
-  const logs: Array<{ level: string; args: unknown[] }> = [];
-  const db = {
-    select: () => ({
-      from: (table: unknown) => ({
-        where: (cond: unknown) => {
-          if (table === principals) {
-            return Promise.resolve(ownerBurrows.map((burrowId) => ({ burrowId })));
-          }
-          const burrows = extractStringsForColumn(cond, 'burrow_id');
-          const catalogIds = extractStringsForColumn(cond, 'catalog_id');
-          const ids = extractStringsForColumn(cond, 'id');
-          let filtered = rows;
-          if (burrows) filtered = filtered.filter((r) => burrows.includes(r.burrowId));
-          if (catalogIds) filtered = filtered.filter((r) => catalogIds.includes(r.catalogId));
-          if (ids) filtered = filtered.filter((r) => ids.includes(r.id));
-          const result = Promise.resolve(filtered);
-          return Object.assign(result, {
-            orderBy: () => Promise.resolve(filtered),
-          });
-        },
-      }),
-    }),
-  };
-  const services = {
-    db,
-    custody: new KeyCustody(undefined),
-    clock: () => now(),
-    log: {
-      info: (...args: unknown[]) => logs.push({ level: 'info', args }),
-      warn: (...args: unknown[]) => logs.push({ level: 'warn', args }),
-      error: (...args: unknown[]) => logs.push({ level: 'error', args }),
-      debug: (...args: unknown[]) => logs.push({ level: 'debug', args }),
-    },
-  } as unknown as Services;
-  return {
-    services,
-    logs,
-    setClock: (fn: () => Date) => {
-      now = fn;
-    },
-  };
-}
-
-const dummyTrust = {} as TrustService;
-
-const OWNER_PEER = makeBoxIdentity(10).peerId;
-const MEMBER_PEER = makeBoxIdentity(11).peerId;
-const ASSIST_PEER = makeBoxIdentity(12).peerId;
-
-function makeOwner(
-  over: Partial<{ accountId: string; endpointId: string; peerId: string }> = {},
-): SessionPrincipal {
-  return {
-    peerId: over.peerId ?? OWNER_PEER,
-    publicKey: new Uint8Array(32),
-    endpoint: {
-      id: over.endpointId ?? 'end_owner',
-      accountId: over.accountId ?? 'acc_owner',
-      revokedAt: null,
-    },
-    account: { id: over.accountId ?? 'acc_owner', name: 'Mara' },
-    protocolMinor: 145,
-  } as unknown as SessionPrincipal;
-}
-
-function makeMember(admin = false): SessionPrincipal {
-  return {
-    peerId: MEMBER_PEER,
-    publicKey: new Uint8Array(32),
-    endpoint: { id: 'end_member', accountId: 'acc_member', revokedAt: null },
-    account: { id: 'acc_member', name: 'Teo' },
-    member: { principalId: 'prn_member', burrowId: 'bur_owner', access: admin ? 'admin' : 'talk', admin },
-    protocolMinor: 145,
-  } as unknown as SessionPrincipal;
-}
-
-function makeAssistant(): SessionPrincipal {
-  return {
-    peerId: ASSIST_PEER,
-    publicKey: new Uint8Array(32),
-    endpoint: null,
-    account: { id: 'acc_owner', name: 'Mara' },
-    assistant: { burrowId: 'bur_owner', principalId: 'prn_dusty' },
-    protocolMinor: 145,
-  } as unknown as SessionPrincipal;
-}
-
-function makeScope(): SessionScope {
-  return { claimBegin: null };
-}
-
-function fakePasskeys(
-  mode: 'require' | 'required',
-  opts: { acceptChallenge?: boolean } = {},
-): {
-  port: BringPasskeyPort;
-  seenChallenges: string[];
-} {
-  const state: { port: BringPasskeyPort; seenChallenges: string[] } = {
-    seenChallenges: [],
-    port: {
-      async optionsFor({ challenge, requestedRpId }) {
-        if (mode === 'required') return { kind: 'required' };
-        const rpId = requestedRpId ?? 'app.whombat.com';
-        const options: HomeRemoteHelpRequestOptions = {
-          challenge,
-          rpId,
-          allowCredentials: [{ id: 'cred_owner_1', type: 'public-key' }],
-          userVerification: 'required',
-          timeout: 120_000,
-        };
-        return {
-          kind: 'options',
-          options,
-          rpId,
-          verifyKind: 'hosted',
-          allowedIds: new Set(['cred_owner_1']),
-        };
-      },
-      async confirm({ response, challenge }) {
-        const expected = challenge();
-        state.seenChallenges.push(expected);
-        if (opts.acceptChallenge === false) return false;
-        return response.id === 'cred_owner_1' && response.response.signature === expected;
-      },
-    },
-  };
-  return state;
-}
-
-function fakeTouch(challenge: string, credentialId = 'cred_owner_1') {
-  return {
-    id: credentialId,
-    rawId: credentialId,
-    type: 'public-key' as const,
-    response: {
-      clientDataJSON: 'eyJ0eXBlIjoid2ViYXV0aG4uZ2V0In0',
-      authenticatorData: 'SZYN5YgOjGh0NBcPZHZgW4_krrmihjLHmVzzuoMdl2MFAAAAAA',
-      signature: challenge,
-    },
-    clientExtensionResults: {},
-  };
-}
 
 describe('lock verification and HPKE sealing (BRING_VECTOR)', () => {
   it('verifies BRING_VECTOR lock and opens BRING_VECTOR sealed login to exact login bytes', async () => {
@@ -475,10 +217,7 @@ describe('formatters and helpers', () => {
     expect(formatUnifiShortname('')).toBeNull();
   });
 
-  it('produces Frigate-safe usernames and English/Dutch audit text without secrets', () => {
-    expect(frigateUsernameBase('Linden Lane')).toBe('whombat_home_linden_lane');
-    expect(frigateUsernameBase('Café Huis #1!')).toBe('whombat_home_cafe_huis_1');
-    expect(frigateUsernameBase('   ')).toBe('whombat_home');
+  it('says in English and Dutch what went to which home, without secrets', () => {
     expect(
       handOverAuditText({ connectionName: 'UniFi Protect', loginKind: 'shared', home: 'Linden Lane' }, 'en'),
     ).toBe('Shared UniFi Protect with Linden Lane');
@@ -989,7 +728,7 @@ describe('bring.begin and bring.handOver: tickets, passkeys, logins, locks and a
   it('checks passkey touch once, binds ticket to session/account/box/connections/TTL, and seals UniFi, Frigate and ESPHome', async () => {
     const unifiKey = 'unifi-live-api-key-9f8e7d6c5b4a';
     const frigateAdminPw = 'frigate-admin-pw-secret-999';
-    const createdFrigateUsers: Array<{ username: string; password: string; role: string }> = [];
+    const frigate = fakeFrigate();
     const auditEntries: HandOverAuditEntry[] = [];
 
     const rows = [
@@ -1029,50 +768,14 @@ describe('bring.begin and bring.handOver: tickets, passkeys, logins, locks and a
       recordAudit: async (_s, entry) => {
         auditEntries.push(entry);
       },
-      signedFetch: async (_s, row, req) => {
-        const peer = {
-          peerAddress: req.requireAddress,
-          peerCertSha256: row.id === 'con_protect' ? CERT_A : CERT_B,
-        };
+      signedFetch: async (_s, row, req, ms) => {
         if (row.id === 'con_protect') {
-          return {
-            status: 200,
-            body: Buffer.from(JSON.stringify({ applicationVersion: '5.1' })),
-            headers: {},
-            ...peer,
-          };
+          const peer = { peerAddress: req.requireAddress, peerCertSha256: CERT_A };
+          return jsonReply(200, { applicationVersion: '5.1' }, peer);
         }
-        if (req.method === 'GET' && req.url.endsWith('/api/profile')) {
-          return {
-            status: 200,
-            body: Buffer.from(JSON.stringify({ username: 'admin', role: 'admin' })),
-            headers: {},
-            ...peer,
-          };
-        }
-        if (req.method === 'GET' && req.url.endsWith('/api/users')) {
-          // Pretend base name is already taken by another user (different password) so it must pick `_2`!
-          return {
-            status: 200,
-            body: Buffer.from(JSON.stringify([{ username: 'whombat_home_linden_lane', role: 'viewer' }])),
-            headers: {},
-            ...peer,
-          };
-        }
-        if (req.method === 'POST' && req.url.endsWith('/api/users')) {
-          const parsed = JSON.parse(req.body ?? '{}') as { username: string; password: string; role: string };
-          createdFrigateUsers.push(parsed);
-          return { status: 201, body: Buffer.from(JSON.stringify({ success: true })), headers: {}, ...peer };
-        }
-        return { status: 404, body: Buffer.alloc(0), headers: {}, ...peer };
+        return frigate.signedFetch(_s, row, req, ms);
       },
-      unsignedFetch: async (_s, row, req) => ({
-        status: 401,
-        body: Buffer.from('{}'),
-        headers: {},
-        peerAddress: req.requireAddress,
-        peerCertSha256: row.id === 'con_protect' ? CERT_A : CERT_B,
-      }),
+      unsignedFetch: frigate.unsignedFetch,
       openEsphome: async () =>
         ({
           async call(method, args) {
@@ -1245,7 +948,7 @@ describe('bring.begin and bring.handOver: tickets, passkeys, logins, locks and a
       ),
     ).toEqual({ ok: false, api: HOME_API, error: { code: 'bring', problem: 'passkey_failed' } });
 
-    // Second handOver WITHOUT touch -> creates Frigate viewer `_2`, hands over ESPHome Desk plug, refuses Plain plug
+    // Second handOver WITHOUT touch -> makes Home's user at Frigate, hands over ESPHome Desk plug, refuses Plain plug
     const frigateLock = makeSignedLock(boxA, {
       lock: 'lk_a2c4e6g2k4m6q2s4',
       family: 'frigate',
@@ -1326,15 +1029,12 @@ describe('bring.begin and bring.handOver: tickets, passkeys, logins, locks and a
       secondOut.items[0].login,
       frigateLock.lockPrivateKey,
     );
-    expect(frigateLogin).toEqual({
-      kind: 'account',
-      username: 'whombat_home_linden_lane_2',
-      password: createdFrigateUsers[0]?.password,
-    });
-    expect(createdFrigateUsers).toHaveLength(1);
-    expect(createdFrigateUsers[0]?.role).toBe('viewer');
-    expect(createdFrigateUsers[0]?.password).not.toBe(frigateAdminPw);
-    expect(createdFrigateUsers[0]?.password.length).toBeGreaterThanOrEqual(32);
+    const madeUsers = [...frigate.users].filter(([name]) => name !== 'admin');
+    expect(madeUsers).toHaveLength(1);
+    const [madeName, made] = madeUsers[0] as (typeof madeUsers)[number];
+    expect(made.role).toBe('viewer');
+    expect(made.password).not.toBe(frigateAdminPw);
+    expect(frigateLogin).toEqual({ kind: 'account', username: madeName, password: made.password });
 
     const espLogin = await openSealedLogin(espLock.lock, secondOut.items[1].login, espLock.lockPrivateKey);
     expect(espLogin).toEqual({ kind: 'noise_key', key: NOISE_KEY });
@@ -1343,7 +1043,7 @@ describe('bring.begin and bring.handOver: tickets, passkeys, logins, locks and a
     expect(secondOut.items[3]).toEqual({ status: 'problem', problem: 'moved' });
     expect(secondOut.items[4]).toEqual({ status: 'problem', problem: 'lock' });
 
-    // Retrying Frigate on the same ticket (lost answer between Whombat and app) reuses the created account!
+    // Asked again on the same ticket, because the answer to the app got lost: the same user.
     const frigateLock2 = makeSignedLock(boxA, {
       lock: 'lk_f7h3j5l7n3p5r7t3',
       family: 'frigate',
@@ -1364,7 +1064,7 @@ describe('bring.begin and bring.handOver: tickets, passkeys, logins, locks and a
       deps,
     );
     expect(retryFrigate.ok).toBe(true);
-    expect(createdFrigateUsers).toHaveLength(1);
+    expect(frigate.users.size).toBe(2);
     if (retryFrigate.ok) {
       const retryOut = BringHandedOver.parse(retryFrigate.output);
       if (retryOut.items[0]?.status !== 'sealed') throw new Error('expected sealed on retry');
@@ -1403,7 +1103,7 @@ describe('bring.begin and bring.handOver: tickets, passkeys, logins, locks and a
     for (const secret of [
       unifiKey,
       frigateAdminPw,
-      createdFrigateUsers[0]?.password ?? '',
+      made.password,
       NOISE_KEY,
       begun.ticket,
       firstOut.items[0].login.enc,
@@ -1414,7 +1114,7 @@ describe('bring.begin and bring.handOver: tickets, passkeys, logins, locks and a
     }
   });
 
-  it('burns an unconfirmed ticket on wrong touch and recovers safely when Frigate POST /api/users answer is lost', async () => {
+  it('burns an unconfirmed ticket on wrong touch', async () => {
     const rows = [
       makeRow({
         id: 'con_frigate',
@@ -1489,101 +1189,6 @@ describe('bring.begin and bring.handOver: tickets, passkeys, logins, locks and a
         { passkeys: passkeys.port },
       ),
     ).toEqual({ ok: false, api: HOME_API, error: { code: 'bring', problem: 'expired' } });
-
-    // Lost answer on POST /api/users confirmed via POST /api/login + GET /api/logout after a valid passkey touch.
-    const b2 = await answerHomeBring(
-      services,
-      dummyTrust,
-      owner,
-      session,
-      {
-        api: HOME_API,
-        lang: 'en',
-        call: 'bring.begin',
-        input: { box: boxA.peerId, home: 'Home', connections: ['con_frigate'] },
-      },
-      { passkeys: passkeys.port },
-    );
-    if (!b2.ok) throw new Error('begin 2 failed');
-    const t2 = BringBegun.parse(b2.output);
-
-    let createdOnServer: { username: string; password: string } | null = null;
-    let loggedOut = false;
-    const lost = await answerHomeBring(
-      services,
-      dummyTrust,
-      owner,
-      session,
-      {
-        api: HOME_API,
-        lang: 'en',
-        call: 'bring.handOver',
-        input: {
-          ticket: t2.ticket,
-          touch: fakeTouch(t2.passkey.challenge),
-          items: [{ connection: 'con_frigate', lock: frigateLock.lock }],
-        },
-      },
-      {
-        passkeys: passkeys.port,
-        openSecret: () => 'admin-secret',
-        recordAudit: async () => {},
-        signedFetch: async (_s, _r, req) => {
-          const peer = { peerAddress: req.requireAddress, peerCertSha256: CERT_B };
-          if (req.url.endsWith('/api/profile')) {
-            return {
-              status: 200,
-              body: Buffer.from(JSON.stringify({ username: 'admin', role: 'admin' })),
-              headers: {},
-              ...peer,
-            };
-          }
-          if (req.url.endsWith('/api/users') && req.method === 'GET') {
-            return { status: 200, body: Buffer.from('[]'), headers: {}, ...peer };
-          }
-          if (req.url.endsWith('/api/users') && req.method === 'POST') {
-            createdOnServer = JSON.parse(req.body ?? '{}') as { username: string; password: string };
-            throw new Error('simulated network timeout after Frigate committed user');
-          }
-          return { status: 404, body: Buffer.alloc(0), headers: {}, ...peer };
-        },
-        unsignedFetch: async (_s, _r, req) => {
-          const peer = { peerAddress: req.requireAddress, peerCertSha256: CERT_B };
-          if (req.url.endsWith('/api/login') && req.method === 'POST') {
-            const body = JSON.parse(req.body ?? '{}') as { user: string; password: string };
-            if (
-              createdOnServer &&
-              body.user === createdOnServer.username &&
-              body.password === createdOnServer.password
-            ) {
-              return {
-                status: 200,
-                body: Buffer.from('{}'),
-                headers: { 'set-cookie': ['frigate_token=tok123; Path=/'] },
-                ...peer,
-              };
-            }
-            return { status: 401, body: Buffer.from('{}'), headers: {}, ...peer };
-          }
-          if (req.url.endsWith('/api/logout') && req.headers?.Cookie === 'frigate_token=tok123') {
-            loggedOut = true;
-            return { status: 200, body: Buffer.from('{}'), headers: {}, ...peer };
-          }
-          return { status: 404, body: Buffer.alloc(0), headers: {}, ...peer };
-        },
-      },
-    );
-    expect(lost.ok).toBe(true);
-    expect(loggedOut).toBe(true);
-    if (!lost.ok) throw new Error('expected recovered frigate login');
-    const out = BringHandedOver.parse(lost.output);
-    expect(out.items[0]?.status).toBe('sealed');
-    if (out.items[0]?.status !== 'sealed' || !createdOnServer) throw new Error('expected sealed');
-    expect(await openSealedLogin(frigateLock.lock, out.items[0].login, frigateLock.lockPrivateKey)).toEqual({
-      kind: 'account',
-      username: (createdOnServer as { username: string }).username,
-      password: (createdOnServer as { password: string }).password,
-    });
   });
 
   it('refuses bring.begin with passkey_required or passkey_new and makes no ticket when no mature passkey works here', async () => {
@@ -1724,6 +1329,45 @@ describe('bring.begin and bring.handOver: tickets, passkeys, logins, locks and a
       ]);
     }
     expect(isPasskeyMatureForBring(new Date(NOW.getTime() - 60_000), accountCreatedAt, NOW)).toBe(true);
+    // An account from a time to come, because the clock was wrong when it was made, has no first day to give.
+    const hourOld = new Date(NOW.getTime() - 60 * 60_000);
+    const nextYear = new Date(NOW.getTime() + 365 * 24 * 60 * 60_000);
+    expect(isPasskeyMatureForBring(hourOld, nextYear, NOW)).toBe(false);
+    expect(isPasskeyMatureForBring(hourOld, new Date(hourOld.getTime() + 5), NOW)).toBe(true);
+
+    // 1e. More of them than the list has room for -> the list stays empty, and every one that counts still does.
+    accountCreatedAt = new Date(NOW.getTime() - 10 * 24 * 60 * 60 * 1_000);
+    storedPasskeys = Array.from({ length: 19 }, (_, i) => ({
+      id: `cred_many_${i}`,
+      rpId: 'app.whombat.com',
+      transports: ['internal'],
+      createdAt: new Date(matureAt.getTime() - i * 60_000),
+    }));
+    const manyScope = makeScope();
+    const many = await askBegin(manyScope);
+    if (!many.ok) throw new Error('expected a ticket');
+    const manyBegun = BringBegun.parse(many.output);
+    expect(manyBegun.passkey.allowCredentials).toEqual([]);
+    const oldest = await answerHomeBring(
+      services,
+      trust,
+      owner,
+      manyScope,
+      {
+        api: HOME_API,
+        lang: 'en',
+        call: 'bring.handOver',
+        input: {
+          ticket: manyBegun.ticket,
+          touch: fakeTouch(manyBegun.passkey.challenge, 'cred_many_18'),
+          items: [{ connection: 'con_protect', lock: makeSignedLock(boxA).lock }],
+        },
+      },
+      { ...deps, burrowIds: [] },
+    );
+    expect(oldest.ok && BringHandedOver.parse(oldest.output).items).toEqual([
+      { status: 'problem', problem: 'not_connected' },
+    ]);
 
     // Restore old account + one mature passkey under app.whombat.com for transport/RP checks.
     accountCreatedAt = new Date(NOW.getTime() - 10 * 24 * 60 * 60 * 1_000);
@@ -1977,9 +1621,8 @@ describe('bring.begin and bring.handOver: tickets, passkeys, logins, locks and a
     expect(out.items[3]).toEqual({ status: 'problem', problem: 'lock' });
   });
 
-  it('seals unifi_network keys, steps past Frigate 409 races, refuses uncreated lost Frigate answers, and rejects ESPHome edge cases', async () => {
+  it('seals unifi_network keys, and rejects ESPHome edge cases', async () => {
     const netKey = 'unifi-network-console-key-abcdef123456';
-    const createdUsers: string[] = [];
     const rows = [
       makeRow({
         id: 'con_unifi_net',
@@ -1987,20 +1630,6 @@ describe('bring.begin and bring.handOver: tickets, passkeys, logins, locks and a
         label: 'UniFi Network',
         baseUrl: 'https://192.168.20.11/proxy/network/integration',
         fields: { url: 'https://192.168.20.11', fingerprint: CERT_A },
-      }),
-      makeRow({
-        id: 'con_frig_race',
-        catalogId: 'frigate',
-        label: 'Frigate Race',
-        baseUrl: 'https://192.168.20.21:8971',
-        fields: { url: 'https://192.168.20.21:8971', username: 'admin', fingerprint: CERT_B },
-      }),
-      makeRow({
-        id: 'con_frig_lost_fail',
-        catalogId: 'frigate',
-        label: 'Frigate Lost Uncreated',
-        baseUrl: 'https://192.168.20.22:8971',
-        fields: { url: 'https://192.168.20.22:8971', username: 'admin', fingerprint: CERT_B },
       }),
       makeRow({
         id: 'con_esp_edge',
@@ -2027,7 +1656,7 @@ describe('bring.begin and bring.handOver: tickets, passkeys, logins, locks and a
         input: {
           box: boxA.peerId,
           home: 'Linden Lane',
-          connections: ['con_unifi_net', 'con_frig_race', 'con_frig_lost_fail', 'con_esp_edge'],
+          connections: ['con_unifi_net', 'con_esp_edge'],
         },
       },
       { passkeys: pk.port },
@@ -2040,18 +1669,6 @@ describe('bring.begin and bring.handOver: tickets, passkeys, logins, locks and a
       family: 'unifi_protect',
       address: '192.168.20.11',
       certificate: CERT_A,
-    });
-    const raceLock = makeSignedLock(boxA, {
-      lock: 'lk_f3g4h5j6k7m2n3p4',
-      family: 'frigate',
-      address: '192.168.20.21',
-      certificate: CERT_B,
-    });
-    const lostFailLock = makeSignedLock(boxA, {
-      lock: 'lk_g4h5j6k7m2n3p4q5',
-      family: 'frigate',
-      address: '192.168.20.22',
-      certificate: CERT_B,
     });
     const espPlainLock = makeSignedLock(boxA, {
       lock: 'lk_h5j6k7m2n3p4q5r6',
@@ -2092,8 +1709,6 @@ describe('bring.begin and bring.handOver: tickets, passkeys, logins, locks and a
           touch: fakeTouch(begun.passkey.challenge),
           items: [
             { connection: 'con_unifi_net', lock: netLock.lock },
-            { connection: 'con_frig_race', lock: raceLock.lock },
-            { connection: 'con_frig_lost_fail', lock: lostFailLock.lock },
             { connection: 'con_esp_edge', lock: espPlainLock.lock }, // missing item.device -> lock
             {
               connection: 'con_esp_edge',
@@ -2120,50 +1735,14 @@ describe('bring.begin and bring.handOver: tickets, passkeys, logins, locks and a
       },
       {
         passkeys: pk.port,
-        openSecret: (_s, row) => (row.id === 'con_unifi_net' ? netKey : 'frigate-admin-pw'),
+        openSecret: () => netKey,
         recordAudit: async () => {},
-        signedFetch: async (_s, row, req) => {
-          const peer = {
-            peerAddress: req.requireAddress,
-            peerCertSha256: row.id === 'con_unifi_net' ? CERT_A : CERT_B,
-          };
-          if (row.id === 'con_unifi_net') {
-            return { status: 200, body: Buffer.from('{}'), headers: {}, ...peer };
-          }
-          if (req.method === 'GET' && req.url.endsWith('/api/profile')) {
-            return {
-              status: 200,
-              body: Buffer.from(JSON.stringify({ username: 'admin', role: 'admin' })),
-              headers: {},
-              ...peer,
-            };
-          }
-          if (req.method === 'GET' && req.url.endsWith('/api/users')) {
-            return {
-              status: 200,
-              body: Buffer.from(JSON.stringify([{ username: 'whombat_home_linden_lane', role: 'viewer' }])),
-              headers: {},
-              ...peer,
-            };
-          }
-          if (req.method === 'POST' && req.url.endsWith('/api/users')) {
-            const parsed = JSON.parse(req.body ?? '{}') as { username: string };
-            if (row.id === 'con_frig_lost_fail') throw new Error('socket hang up');
-            if (parsed.username === 'whombat_home_linden_lane_2') {
-              return { status: 409, body: Buffer.from('already exists'), headers: {}, ...peer };
-            }
-            createdUsers.push(parsed.username);
-            return { status: 201, body: Buffer.from('{}'), headers: {}, ...peer };
-          }
-          return { status: 404, body: Buffer.alloc(0), headers: {}, ...peer };
-        },
-        unsignedFetch: async (_s, row, req) => ({
-          status: 401,
-          body: Buffer.from('invalid'),
-          headers: {},
-          peerAddress: req.requireAddress,
-          peerCertSha256: row.id === 'con_unifi_net' ? CERT_A : CERT_B,
-        }),
+        signedFetch: async (_s, _row, req) =>
+          jsonReply(
+            200,
+            { applicationVersion: '6.0' },
+            { peerAddress: req.requireAddress, peerCertSha256: CERT_A },
+          ),
         openEsphome: async () =>
           ({
             async call(method) {
@@ -2200,35 +1779,18 @@ describe('bring.begin and bring.handOver: tickets, passkeys, logins, locks and a
         key: netKey,
       });
     }
-    expect(out.items[1]?.status).toBe('sealed');
-    if (out.items[1]?.status === 'sealed') {
-      const opened = await openSealedLogin(raceLock.lock, out.items[1].login, raceLock.lockPrivateKey);
-      expect(opened).toMatchObject({ kind: 'account', username: 'whombat_home_linden_lane_3' });
-    }
-    expect(createdUsers).toEqual(['whombat_home_linden_lane_3']);
-    expect(out.items[2]).toEqual({ status: 'problem', problem: 'unreachable' });
-    expect(out.items[3]).toEqual({ status: 'problem', problem: 'lock' });
-    expect(out.items[4]).toEqual({ status: 'problem', problem: 'no_login' });
-    expect(out.items[5]).toEqual({ status: 'problem', problem: 'moved' });
-    expect(out.items[6]).toEqual({ status: 'problem', problem: 'moved' });
-    expect(out.items[7]).toEqual({ status: 'problem', problem: 'not_connected' });
+    expect(out.items.slice(1).map((i) => (i.status === 'problem' ? i.problem : i.status))).toEqual([
+      'lock',
+      'no_login',
+      'moved',
+      'moved',
+      'not_connected',
+    ]);
   });
 });
 
 describe('security hardening probes (P1–P12)', () => {
   const boxA = makeBoxIdentity(1);
-  const jsonReply = (
-    status: number,
-    body: unknown,
-    peer?: { peerAddress?: string; peerCertSha256?: string },
-  ) => ({
-    status,
-    body: Buffer.from(JSON.stringify(body)),
-    headers: {},
-    ...(peer?.peerAddress !== undefined ? { peerAddress: peer.peerAddress } : {}),
-    ...(peer?.peerCertSha256 !== undefined ? { peerCertSha256: peer.peerCertSha256 } : {}),
-  });
-
   const callOf = (call: string, input: unknown) => ({ api: HOME_API, lang: 'en' as const, call, input });
 
   async function beginFor(
@@ -2249,49 +1811,6 @@ describe('security hardening probes (P1–P12)', () => {
     );
     if (!r.ok) throw new Error(JSON.stringify(r));
     return BringBegun.parse(r.output);
-  }
-
-  function makeFrigateStub(opts: { delayMs?: number; usersBody?: unknown; cert?: string } = {}) {
-    const users = new Map<string, string>([['admin', 'admin-pw']]);
-    const requests: string[] = [];
-    const cert = opts.cert ?? CERT_B;
-    const signedFetch: NonNullable<HomeBringOptions['signedFetch']> = async (_s, _r, req) => {
-      const path = new URL(req.url).pathname;
-      requests.push(`${req.method} ${path}`);
-      if (opts.delayMs) await new Promise((r) => setTimeout(r, opts.delayMs));
-      const peer = { peerAddress: req.requireAddress, peerCertSha256: cert };
-      if (path === '/api/profile') return jsonReply(200, { username: 'admin', role: 'admin' }, peer);
-      if (path === '/api/users' && req.method === 'GET') {
-        return jsonReply(200, opts.usersBody ?? [...users.keys()].map((username) => ({ username })), peer);
-      }
-      if (path === '/api/users' && req.method === 'POST') {
-        const { username, password } = JSON.parse(req.body ?? '{}') as { username: string; password: string };
-        if (users.has(username)) return jsonReply(409, { message: 'exists' }, peer);
-        users.set(username, password);
-        return jsonReply(201, {}, peer);
-      }
-      return jsonReply(404, {}, peer);
-    };
-    const unsignedFetch: NonNullable<HomeBringOptions['unsignedFetch']> = async (_s, _r, req) => {
-      const path = new URL(req.url).pathname;
-      requests.push(`${req.method} ${path}`);
-      const peer = { peerAddress: req.requireAddress, peerCertSha256: cert };
-      if (path === '/api/login' && req.method === 'POST') {
-        const { user, password } = JSON.parse(req.body ?? '{}') as { user: string; password: string };
-        if (users.get(user) === password) {
-          return {
-            status: 200,
-            body: Buffer.from('{}'),
-            headers: { 'set-cookie': ['frigate_token=tok; Path=/'] },
-            ...peer,
-          };
-        }
-        return jsonReply(401, { message: 'bad login' }, peer);
-      }
-      if (path === '/api/logout') return jsonReply(200, {}, peer);
-      return jsonReply(404, {}, peer);
-    };
-    return { users, requests, signedFetch, unsignedFetch };
   }
 
   it('P1 & P12: without a stored pin, refuses to seal when the live TLS socket cert does not match the lock', async () => {
@@ -2361,7 +1880,7 @@ describe('security hardening probes (P1–P12)', () => {
       fields: { url: 'https://frigate.example.net:8971', username: 'admin' },
     });
     const { services: sFrig } = makeFakeServices([frigRow]);
-    const f = makeFrigateStub({ cert: CERT_B });
+    const f = fakeFrigate({ cert: CERT_B });
     const fScope = makeScope();
     const fOpt: HomeBringOptions = {
       passkeys: fakePasskeys('require').port,
@@ -2429,7 +1948,11 @@ describe('security hardening probes (P1–P12)', () => {
               fields: { url: 'https://nvr.example.net', fingerprint: CERT_B },
             });
           }
-          return jsonReply(200, {}, { peerAddress: req.requireAddress, peerCertSha256: CERT_A });
+          return jsonReply(
+            200,
+            { applicationVersion: '6.0' },
+            { peerAddress: req.requireAddress, peerCertSha256: CERT_A },
+          );
         },
       };
       const b = await beginFor(services, scope, ['con_protect'], opt);
@@ -2455,234 +1978,290 @@ describe('security hardening probes (P1–P12)', () => {
     }
   });
 
-  it('P3, P4, P5, P11: coalesces concurrent Frigate hand-overs, reuses derived viewer across tickets (<=3 tries), refuses bad user lists, and rejects top-bit low-order lock keys before touching Frigate', async () => {
-    const frigRow = makeRow({
-      id: 'con_frigate',
-      catalogId: 'frigate',
-      baseUrl: 'https://192.168.20.20:8971',
-      fields: { url: 'https://192.168.20.20:8971', username: 'admin', fingerprint: CERT_B },
+  it('takes a page that answers every path for a console without Protect: no key leaves', async () => {
+    const network = makeRow({
+      id: 'con_network',
+      catalogId: 'unifi_network',
+      label: 'Office gateway',
+      baseUrl: 'https://192.168.20.11/proxy/network/integration',
+      fields: { url: 'https://192.168.20.11', fingerprint: CERT_A },
     });
-    const protRow = makeRow({
+    const protect = makeRow({
       id: 'con_protect',
       catalogId: 'unifi_protect',
-      baseUrl: 'https://192.168.20.10/proxy/protect/integration',
+      label: 'Recorder',
       fields: { url: 'https://192.168.20.10', fingerprint: CERT_A },
     });
+    const { services } = makeFakeServices([network, protect]);
+    const answers = ['<!doctype html><title>UniFi</title>', '{}', '{"applicationVersion":""}', '[]'];
+    for (const page of answers) {
+      const opt: HomeBringOptions = {
+        passkeys: fakePasskeys('require').port,
+        openSecret: () => 'network-key-with-full-rights',
+        recordAudit: async () => {},
+        signedFetch: async (_s, _r, req) => ({
+          ...jsonReply(200, null, { peerAddress: req.requireAddress, peerCertSha256: CERT_A }),
+          body: Buffer.from(page),
+        }),
+        unsignedFetch: async () => jsonReply(404, {}),
+      };
+      const listed = await answerHomeBring(
+        services,
+        dummyTrust,
+        makeOwner(),
+        makeScope(),
+        callOf('bring.candidates', {}),
+        opt,
+      );
+      if (!listed.ok) throw new Error('expected candidates');
+      expect(
+        BringCandidates.parse(listed.output).candidates.map((c) => [c.connection, c.state]),
+        page,
+      ).toEqual([['con_protect', 'too_old']]);
 
-    // P3: 3 concurrent hand-overs on one confirmed ticket make only ONE Frigate user.
-    const { services: sP3 } = makeFakeServices([frigRow, protRow]);
-    const fP3 = makeFrigateStub({ delayMs: 10 });
-    const scopeP3 = makeScope();
-    const optP3: HomeBringOptions = {
-      passkeys: fakePasskeys('require').port,
-      openSecret: () => 'admin-pw',
-      recordAudit: async () => {},
-      signedFetch: (s, r, q, d) =>
-        r.id === 'con_protect'
-          ? Promise.resolve(jsonReply(200, {}, { peerAddress: q.requireAddress, peerCertSha256: CERT_A }))
-          : fP3.signedFetch(s, r, q, d),
-      unsignedFetch: fP3.unsignedFetch,
-    };
-    const bP3 = await beginFor(sP3, scopeP3, ['con_protect', 'con_frigate'], optP3, 'Home');
-    await answerHomeBring(
-      sP3,
-      dummyTrust,
-      makeOwner(),
-      scopeP3,
-      callOf('bring.handOver', {
-        ticket: bP3.ticket,
-        touch: fakeTouch(bP3.passkey.challenge),
-        items: [{ connection: 'con_protect', lock: makeSignedLock(boxA).lock }],
-      }),
-      optP3,
-    );
-    const fLock = (ch: string) =>
-      makeSignedLock(boxA, {
-        lock: `lk_k3m5q7t2w4y6a2c${ch}`,
-        family: 'frigate',
-        address: '192.168.20.20',
-        certificate: CERT_B,
-      }).lock;
-    const p3All = await Promise.all([
-      answerHomeBring(
-        sP3,
+      const scope = makeScope();
+      const b = await beginFor(services, scope, ['con_network'], opt);
+      const lock = makeSignedLock(boxA, { address: '192.168.20.11', certificate: CERT_A });
+      const res = await answerHomeBring(
+        services,
         dummyTrust,
         makeOwner(),
-        scopeP3,
-        callOf('bring.handOver', {
-          ticket: bP3.ticket,
-          items: [{ connection: 'con_frigate', lock: fLock('2') }],
-        }),
-        optP3,
-      ),
-      answerHomeBring(
-        sP3,
-        dummyTrust,
-        makeOwner(),
-        scopeP3,
-        callOf('bring.handOver', {
-          ticket: bP3.ticket,
-          items: [{ connection: 'con_frigate', lock: fLock('3') }],
-        }),
-        optP3,
-      ),
-      answerHomeBring(
-        sP3,
-        dummyTrust,
-        makeOwner(),
-        scopeP3,
-        callOf('bring.handOver', {
-          ticket: bP3.ticket,
-          items: [{ connection: 'con_frigate', lock: fLock('4') }],
-        }),
-        optP3,
-      ),
-    ]);
-    expect(p3All.map((r) => (r.ok ? BringHandedOver.parse(r.output).items[0]?.status : 'err'))).toEqual([
-      'sealed',
-      'sealed',
-      'sealed',
-    ]);
-    expect([...fP3.users.keys()]).toEqual(['admin', 'whombat_home_home']);
-
-    // P4: 22 separate tickets for the same Home box reuse the ONE derived viewer user (never pile up!).
-    const { services: sP4 } = makeFakeServices([frigRow]);
-    const fP4 = makeFrigateStub();
-    const optP4: HomeBringOptions = {
-      passkeys: fakePasskeys('require').port,
-      openSecret: () => 'admin-pw',
-      recordAudit: async () => {},
-      signedFetch: fP4.signedFetch,
-      unsignedFetch: fP4.unsignedFetch,
-    };
-    for (let i = 0; i < 22; i++) {
-      const sc = makeScope();
-      const b = await beginFor(sP4, sc, ['con_frigate'], optP4, 'Linden Lane', boxA);
-      const r = await answerHomeBring(
-        sP4,
-        dummyTrust,
-        makeOwner(),
-        sc,
+        scope,
         callOf('bring.handOver', {
           ticket: b.ticket,
           touch: fakeTouch(b.passkey.challenge),
-          items: [{ connection: 'con_frigate', lock: fLock('5') }],
+          items: [{ connection: 'con_network', lock: lock.lock }],
         }),
-        optP4,
+        opt,
       );
-      expect(r.ok).toBe(true);
-      if (r.ok) expect(BringHandedOver.parse(r.output).items[0]?.status).toBe('sealed');
+      expect(res.ok && BringHandedOver.parse(res.output).items[0], page).toEqual({
+        status: 'problem',
+        problem: 'too_old',
+      });
     }
-    expect([...fP4.users.keys()]).toEqual(['admin', 'whombat_home_linden_lane']);
+  });
 
-    // When 5 foreign users share our prefix, another Home box tries at most 3 login probes before creating `_6`.
-    fP4.users.set('whombat_home_linden_lane_2', 'other-2');
-    fP4.users.set('whombat_home_linden_lane_3', 'other-3');
-    fP4.users.set('whombat_home_linden_lane_4', 'other-4');
-    fP4.users.set('whombat_home_linden_lane_5', 'other-5');
-    fP4.requests.length = 0;
-    const boxB = makeBoxIdentity(2);
-    const scB = makeScope();
-    const bB = await beginFor(sP4, scB, ['con_frigate'], optP4, 'Linden Lane', boxB);
-    const lockB = makeSignedLock(boxB, {
-      lock: 'lk_k3m5q7t2w4y6a2c6',
-      family: 'frigate',
-      address: '192.168.20.20',
-      certificate: CERT_B,
-    });
-    const rB = await answerHomeBring(
-      sP4,
+  it('seals a key for a named console only when the Home box would meet Protect at that address too', async () => {
+    const { services } = makeFakeServices([
+      makeRow({
+        id: 'con_protect',
+        catalogId: 'unifi_protect',
+        baseUrl: 'https://nvr.example.net/proxy/protect/integration',
+        fields: { url: 'https://nvr.example.net' },
+      }),
+    ]);
+    // A proxy with one certificate for every name: by name it leads to the console, without one to its first site.
+    const met: Array<[status: number, sealed: boolean]> = [
+      [200, false],
+      [404, false],
+      [302, false],
+      [401, true],
+    ];
+    for (const [status, sealed] of met) {
+      const asked: unknown[] = [];
+      const opt: HomeBringOptions = {
+        passkeys: fakePasskeys('require').port,
+        openSecret: () => 'k',
+        recordAudit: async () => {},
+        resolveHost: async () => [{ address: '192.168.20.10', family: 4 }],
+        signedFetch: async (_s, _r, req) =>
+          jsonReply(
+            200,
+            { applicationVersion: '6.2' },
+            { peerAddress: req.requireAddress, peerCertSha256: CERT_A },
+          ),
+        unsignedFetch: async (_s, _r, req) => {
+          asked.push([req.headers?.Host, req.pin, req.requireAddress, Object.keys(req.headers ?? {}).sort()]);
+          return jsonReply(status, {}, { peerAddress: req.requireAddress, peerCertSha256: CERT_A });
+        },
+      };
+      const scope = makeScope();
+      const b = await beginFor(services, scope, ['con_protect'], opt);
+      const res = await answerHomeBring(
+        services,
+        dummyTrust,
+        makeOwner(),
+        scope,
+        callOf('bring.handOver', {
+          ticket: b.ticket,
+          touch: fakeTouch(b.passkey.challenge),
+          items: [{ connection: 'con_protect', lock: makeSignedLock(boxA).lock }],
+        }),
+        opt,
+      );
+      const item = res.ok ? BringHandedOver.parse(res.output).items[0] : undefined;
+      expect(item?.status === 'problem' ? item.problem : item?.status).toBe(sealed ? 'sealed' : 'moved');
+      // At the bare address, with the lock's certificate, and without a key.
+      expect(asked).toEqual([['192.168.20.10', CERT_A, '192.168.20.10', ['Accept', 'Host']]]);
+    }
+  });
+
+  it('says that something can’t be reached when its name leads nowhere now, not that it moved', async () => {
+    const { services } = makeFakeServices([
+      makeRow({
+        id: 'con_protect',
+        catalogId: 'unifi_protect',
+        baseUrl: 'https://nvr.home.test/proxy/protect/integration',
+        fields: { url: 'https://nvr.home.test', fingerprint: CERT_A },
+      }),
+      makeRow({ id: 'con_e', catalogId: 'esphome', baseUrl: 'http://192.168.20.31:6052', fields: {} }),
+    ]);
+    const opt: HomeBringOptions = {
+      passkeys: fakePasskeys('require').port,
+      openSecret: () => 'k',
+      recordAudit: async () => {},
+      resolveHost: async () => [],
+      signedFetch: async () => {
+        throw new Error('nothing to ask');
+      },
+      openEsphome: async () => ({
+        call: async () => ({
+          ok: true as const,
+          result: { configured: [{ configuration: 'desk.yaml', address: 'desk.home.test' }] },
+        }),
+        close() {},
+      }),
+    };
+    const scope = makeScope();
+    const b = await beginFor(services, scope, ['con_protect', 'con_e'], opt);
+    const res = await answerHomeBring(
+      services,
       dummyTrust,
       makeOwner(),
-      scB,
+      scope,
       callOf('bring.handOver', {
-        ticket: bB.ticket,
-        touch: fakeTouch(bB.passkey.challenge),
-        items: [{ connection: 'con_frigate', lock: lockB.lock }],
+        ticket: b.ticket,
+        touch: fakeTouch(b.passkey.challenge),
+        items: [
+          { connection: 'con_protect', lock: makeSignedLock(boxA).lock },
+          {
+            connection: 'con_e',
+            device: esphomeDeviceRef('con_e', 'desk.yaml'),
+            lock: makeSignedLock(boxA, { family: 'esphome', address: '192.168.20.41', certificate: null })
+              .lock,
+          },
+        ],
       }),
-      optP4,
+      opt,
     );
-    expect(rB.ok).toBe(true);
-    expect(fP4.requests.filter((r) => r === 'POST /api/login')).toHaveLength(3);
-    if (rB.ok) {
-      const itB = BringHandedOver.parse(rB.output).items[0];
-      expect(itB?.status).toBe('sealed');
-      if (itB?.status === 'sealed') {
-        expect(await openSealedLogin(lockB.lock, itB.login, lockB.lockPrivateKey)).toMatchObject({
-          kind: 'account',
-          username: 'whombat_home_linden_lane_6',
-        });
-      }
-    }
+    expect(res.ok && BringHandedOver.parse(res.output).items).toEqual([
+      { status: 'problem', problem: 'unreachable' },
+      { status: 'problem', problem: 'unreachable' },
+    ]);
+  });
 
-    // P5: unreadable `/api/users` body stops with `refused` and sends zero `POST /api/users`.
-    const fP5 = makeFrigateStub({
-      usersBody: { detail: 'changed shape', items: [{ name: 'whombat_home_home' }] },
-    });
-    const optP5: HomeBringOptions = {
+  it('ends a yes when its passkey is removed, and tells the owner’s devices once for each yes', async () => {
+    const { services, logs } = makeFakeServices([
+      makeRow({ id: 'con_protect', catalogId: 'unifi_protect', fields: { fingerprint: CERT_A } }),
+    ]);
+    const passkeys = fakePasskeys('require');
+    const notices: string[] = [];
+    let failing = false;
+    const trust = {
+      push: {
+        async security(_accounts: string[], what: string) {
+          notices.push(what);
+          if (failing) throw new Error('no push now');
+        },
+      },
+    } as unknown as TrustService;
+    const opt: HomeBringOptions = {
+      passkeys: passkeys.port,
+      openSecret: () => 'k',
+      recordAudit: async () => {},
+      signedFetch: async (_s, _r, req) =>
+        jsonReply(
+          200,
+          { applicationVersion: '6.0' },
+          { peerAddress: req.requireAddress, peerCertSha256: CERT_A },
+        ),
+    };
+    const scope = makeScope();
+    const yes = async () => {
+      const b = await beginFor(services, scope, ['con_protect'], opt);
+      let touch: ReturnType<typeof fakeTouch> | undefined = fakeTouch(b.passkey.challenge);
+      return async () => {
+        const items = [{ connection: 'con_protect', lock: makeSignedLock(boxA).lock }];
+        const input = { ticket: b.ticket, ...(touch ? { touch } : {}), items };
+        touch = undefined;
+        const res = await answerHomeBring(
+          services,
+          trust,
+          makeOwner(),
+          scope,
+          callOf('bring.handOver', input),
+          opt,
+        );
+        return res.ok ? BringHandedOver.parse(res.output).items[0]?.status : res.error;
+      };
+    };
+    const first = await yes();
+    for (let i = 0; i < 3; i++) expect(await first()).toBe('sealed');
+    expect(notices).toHaveLength(1);
+
+    // A notice that didn't go out is tried again with the next login of that yes.
+    failing = true;
+    const second = await yes();
+    expect(await second()).toBe('sealed');
+    failing = false;
+    expect(await second()).toBe('sealed');
+    expect(await second()).toBe('sealed');
+    expect(notices).toHaveLength(3);
+    expect(new Set(notices).size).toBe(3);
+    expect(logs.filter((l) => l.level === 'warn')).toHaveLength(1);
+
+    passkeys.removed = true;
+    expect(await second()).toEqual({ code: 'bring', problem: 'expired' });
+    passkeys.removed = false;
+    expect(await second()).toEqual({ code: 'bring', problem: 'expired' });
+  });
+
+  it('P11: refuses a low-order lock key with its top bit set before Frigate hears anything', async () => {
+    const { services } = makeFakeServices([
+      makeRow({
+        id: 'con_frigate',
+        catalogId: 'frigate',
+        baseUrl: 'https://192.168.20.20:8971',
+        fields: { url: 'https://192.168.20.20:8971', username: 'admin', fingerprint: CERT_B },
+      }),
+    ]);
+    const frigate = fakeFrigate();
+    const opt: HomeBringOptions = {
       passkeys: fakePasskeys('require').port,
       openSecret: () => 'admin-pw',
       recordAudit: async () => {},
-      signedFetch: fP5.signedFetch,
-      unsignedFetch: fP5.unsignedFetch,
+      signedFetch: frigate.signedFetch,
+      unsignedFetch: frigate.unsignedFetch,
     };
-    const scP5 = makeScope();
-    const bP5 = await beginFor(sP4, scP5, ['con_frigate'], optP5);
-    const rP5 = await answerHomeBring(
-      sP4,
-      dummyTrust,
-      makeOwner(),
-      scP5,
-      callOf('bring.handOver', {
-        ticket: bP5.ticket,
-        touch: fakeTouch(bP5.passkey.challenge),
-        items: [{ connection: 'con_frigate', lock: fLock('7') }],
-      }),
-      optP5,
-    );
-    expect(rP5.ok).toBe(true);
-    if (rP5.ok)
-      expect(BringHandedOver.parse(rP5.output).items[0]).toEqual({ status: 'problem', problem: 'refused' });
-    expect(fP5.requests.some((r) => r === 'POST /api/users')).toBe(false);
-
-    // P11: low-order X25519 lock key with top bit set (`0100...0080`) fails `lock` BEFORE contacting Frigate!
-    const fP11 = makeFrigateStub();
-    const optP11: HomeBringOptions = {
-      passkeys: fakePasskeys('require').port,
-      openSecret: () => 'admin-pw',
-      recordAudit: async () => {},
-      signedFetch: fP11.signedFetch,
-      unsignedFetch: fP11.unsignedFetch,
-    };
-    const scP11 = makeScope();
-    const bP11 = await beginFor(sP4, scP11, ['con_frigate'], optP11);
-    const topBitLowOrder = Buffer.from(
+    const scope = makeScope();
+    const b = await beginFor(services, scope, ['con_frigate'], opt);
+    const key = Buffer.from(
       '0100000000000000000000000000000000000000000000000000000000000080',
       'hex',
     ).toString('base64url');
-    const badKeyLock = makeSignedLock(boxA, {
+    const lock = makeSignedLock(boxA, {
       family: 'frigate',
       address: '192.168.20.20',
       certificate: CERT_B,
-      key: topBitLowOrder,
+      key,
     });
-    const rP11 = await answerHomeBring(
-      sP4,
+    const res = await answerHomeBring(
+      services,
       dummyTrust,
       makeOwner(),
-      scP11,
+      scope,
       callOf('bring.handOver', {
-        ticket: bP11.ticket,
-        touch: fakeTouch(bP11.passkey.challenge),
-        items: [{ connection: 'con_frigate', lock: badKeyLock.lock }],
+        ticket: b.ticket,
+        touch: fakeTouch(b.passkey.challenge),
+        items: [{ connection: 'con_frigate', lock: lock.lock }],
       }),
-      optP11,
+      opt,
     );
-    expect(rP11.ok).toBe(true);
-    if (rP11.ok)
-      expect(BringHandedOver.parse(rP11.output).items[0]).toEqual({ status: 'problem', problem: 'lock' });
-    expect(fP11.requests).toEqual([]);
-    expect([...fP11.users.keys()]).toEqual(['admin']);
+    expect(res.ok && BringHandedOver.parse(res.output).items[0]).toEqual({
+      status: 'problem',
+      problem: 'lock',
+    });
+    expect(frigate.requests).toEqual([]);
   });
 
   it('P7 & P10: a failed touch on a replaced ticket never clears the new ticket, and ESPHome hostname lookups are capped per device and overall', async () => {
@@ -2708,7 +2287,11 @@ describe('security hardening probes (P1–P12)', () => {
       openSecret: () => 'k',
       recordAudit: async () => {},
       signedFetch: async (_s, _r, req) =>
-        jsonReply(200, {}, { peerAddress: req.requireAddress, peerCertSha256: CERT_A }),
+        jsonReply(
+          200,
+          { applicationVersion: '6.0' },
+          { peerAddress: req.requireAddress, peerCertSha256: CERT_A },
+        ),
     };
     const items = [{ connection: 'con_protect', lock: makeSignedLock(boxA).lock }];
     const oldBegin = await beginFor(services, scope, ['con_protect'], opt);
@@ -2826,7 +2409,11 @@ describe('security hardening probes (P1–P12)', () => {
       openSecret: () => 'k',
       recordAudit: async () => {},
       signedFetch: async (_s, _r, req) =>
-        jsonReply(200, {}, { peerAddress: req.requireAddress, peerCertSha256: CERT_A }),
+        jsonReply(
+          200,
+          { applicationVersion: '6.0' },
+          { peerAddress: req.requireAddress, peerCertSha256: CERT_A },
+        ),
     };
     const items8 = [{ connection: 'con_protect', lock: makeSignedLock(boxA).lock }];
     const s1 = makeScope();

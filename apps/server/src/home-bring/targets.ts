@@ -113,6 +113,8 @@ export type BringFetchRequest = {
   body?: string;
   /** Pin the socket to this exact resolved IP address (verified against DNS and destination rules). */
   requireAddress?: string;
+  /** Without a login only: accept exactly this certificate, whatever name it is for. */
+  pin?: string;
   /** Connection `callTarget` fingerprint checked right before signing. */
   target?: string;
 };
@@ -194,6 +196,11 @@ export function certificateOf(row: Pick<CatalogConnectionRow, 'fields'>): string
   return hex.match(/../g)?.join(':') ?? null;
 }
 
+/** The first `length` bytes as letters and digits, one each. */
+export function base32(bytes: Uint8Array, length: number): string {
+  return Array.from(bytes.subarray(0, length), (byte) => BASE32[byte & 31]).join('');
+}
+
 /** Deterministic Home bring device ref (`bd_<16 base32 chars>`) from connection id and ESPHome YAML configuration. */
 export function esphomeDeviceRef(connectionId: string, configuration: string): BringDeviceRef {
   const digest = createHash('sha256')
@@ -202,11 +209,7 @@ export function esphomeDeviceRef(connectionId: string, configuration: string): B
     .update('\0')
     .update(configuration)
     .digest();
-  let chars = '';
-  for (let i = 0; i < 16; i++) {
-    chars += BASE32[(digest[i] as number) & 31];
-  }
-  return `bd_${chars}` as BringDeviceRef;
+  return `bd_${base32(digest, 16)}` as BringDeviceRef;
 }
 
 const UNIFI_SHORTNAMES: Readonly<Record<string, string>> = {
@@ -332,6 +335,28 @@ export function parseJsonBody(body: Buffer): unknown {
   }
 }
 
+/** Whether this is UniFi Protect's own answer. A console without Protect may answer any path with a page. */
+export function isProtectInfo(body: Buffer): boolean {
+  const info = parseJsonBody(body);
+  return (
+    isRecord(info) && typeof info.applicationVersion === 'string' && info.applicationVersion.trim() !== ''
+  );
+}
+
+/** Who Frigate says is signed in, in lower case, or null when it doesn't. */
+export function frigateProfile(body: Buffer): { username: string; role: string } | null {
+  const profile = parseJsonBody(body);
+  if (!isRecord(profile)) return null;
+  const text = (value: unknown) => (typeof value === 'string' ? value.trim().toLowerCase() : '');
+  return { username: text(profile.username), role: text(profile.role) };
+}
+
+/** Only an admin's own login can make a user for Home. */
+export function isFrigateAdmin(body: Buffer): boolean {
+  const profile = frigateProfile(body);
+  return profile?.role === 'admin' && profile.username !== 'anonymous';
+}
+
 export async function defaultSignedFetch(
   services: Services,
   row: CatalogConnectionRow,
@@ -374,7 +399,7 @@ export async function defaultUnsignedFetch(
       effect: 'home_bring.probe',
       deadlineMs,
       maxBytes: MAX_PROBE_BYTES,
-      ...pinOf(row),
+      ...(req.pin ? { pinnedCertSha256: req.pin } : pinOf(row)),
       ...(req.requireAddress ? { requireAddress: req.requireAddress } : {}),
     },
   );
@@ -437,7 +462,7 @@ export async function defaultOpenEsphome(
     channel.close();
     if (err instanceof SocketSignInRefused) throw new EsphomeOpenError('sign_in');
     if (err instanceof SocketProtocolError)
-      throw new EsphomeOpenError(err.missing ? 'too_old' : 'unreachable');
+      throw new EsphomeOpenError(err.missing && !err.silent ? 'too_old' : 'unreachable');
     if (err instanceof SocketClosed) throw new EsphomeOpenError('unreachable');
     throw new EsphomeOpenError('unreachable');
   }
@@ -596,7 +621,7 @@ async function probeUnifiProtectKey(
       null,
     );
     if (!res) return 'unreachable';
-    if (res.status === 200) return 'ready';
+    if (res.status === 200) return isProtectInfo(res.body) ? 'ready' : 'too_old';
     if (res.status === 401 || res.status === 403) return 'sign_in';
     if (res.status === 404) return 'too_old';
     return 'unreachable';
@@ -734,13 +759,7 @@ async function probeFrigate(
     if (res.status === 401 || res.status === 403) return { ...base, state: 'sign_in' };
     if (res.status === 404) return { ...base, state: 'too_old' };
     if (res.status !== 200) return { ...base, state: 'unreachable' };
-    const json = parseJsonBody(res.body);
-    if (!isRecord(json)) return { ...base, state: 'no_login' };
-    const role = typeof json.role === 'string' ? json.role.trim().toLowerCase() : '';
-    const username = typeof json.username === 'string' ? json.username.trim().toLowerCase() : '';
-    // Only an authenticated admin user can create a separate viewer user for Home.
-    if (role === 'admin' && username !== 'anonymous') return { ...base, state: 'ready' };
-    return { ...base, state: 'no_login' };
+    return { ...base, state: isFrigateAdmin(res.body) ? 'ready' : 'no_login' };
   } catch (err) {
     if (err instanceof ConnectionAuthError) return { ...base, state: 'sign_in' };
     return { ...base, state: 'unreachable' };

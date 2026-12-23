@@ -5,7 +5,8 @@
  * somebody made up, `bring.begin` requires a passkey that works for this session (`passkey_required` otherwise, with
  * no ticket) and has been known to this Whombat for at least 24 hours — or was added within the first 24 hours of the
  * account's life here so a new owner is not blocked (`passkey_new` when only newer passkeys exist). Eligibility is
- * checked both when building `allowCredentials` and again when verifying the touch.
+ * checked both when building `allowCredentials` and again when verifying the touch, and a passkey that is removed ends
+ * what it confirmed.
  *
  * Security properties and the facts they rely on:
  * - Session-scoped ticket: each ticket lives in memory (`WeakMap<SessionScope, BringTicketState>`), is bound to the
@@ -43,7 +44,6 @@ import type { SessionTransport } from '../managed/direct/transport';
 import type { SessionPrincipal } from '../managed/trust';
 import type { TrustService } from '../managed/trust-service';
 import type { Services } from '../services';
-import type { CreatedFrigateAccount, FrigateInFlightResult } from './logins';
 
 export type BringRpId = (typeof HOME_PASSKEY_RP_IDS)[number];
 
@@ -51,19 +51,22 @@ export type BringRpId = (typeof HOME_PASSKEY_RP_IDS)[number];
 export const BRING_PASSKEY_MATURITY_MS = 24 * 60 * 60 * 1_000;
 
 const BRING_TICKET_TTL_MS = BRING_TICKET_SECONDS * 1_000;
+/** An account and its first passkey are made together, not to the millisecond in that order. */
+const FIRST_PASSKEY_SLACK_MS = 60_000;
+/** What `allowCredentials` has room for; an account may have a few more. */
 const ALLOW_CREDENTIALS_MAX = 16;
 const STEP_UP_TIMEOUT_MS = 120_000;
 const TRANSPORT_RE = /^[a-z][a-z-]{0,31}$/;
 
 /**
  * Whether a passkey counts for bringing logins to Home: either this Whombat has known it for at least 24 hours, or it
- * was added within the first 24 hours of the account's own life on this Whombat.
+ * was added within the first 24 hours of the account's own life on this Whombat. One from before its account says that a
+ * clock was wrong, so it waits its day.
  */
 export function isPasskeyMatureForBring(passkeyCreatedAt: Date, accountCreatedAt: Date, now: Date): boolean {
-  return (
-    now.getTime() - passkeyCreatedAt.getTime() >= BRING_PASSKEY_MATURITY_MS ||
-    passkeyCreatedAt.getTime() - accountCreatedAt.getTime() <= BRING_PASSKEY_MATURITY_MS
-  );
+  if (now.getTime() - passkeyCreatedAt.getTime() >= BRING_PASSKEY_MATURITY_MS) return true;
+  const intoAccount = passkeyCreatedAt.getTime() - accountCreatedAt.getTime();
+  return intoAccount >= -FIRST_PASSKEY_SLACK_MS && intoAccount <= BRING_PASSKEY_MATURITY_MS;
 }
 
 export interface BringTicketState {
@@ -78,12 +81,11 @@ export interface BringTicketState {
   readonly expiresAt: Date;
   readonly verifyKind: 'hosted' | 'box';
   readonly allowedCredentialIds: ReadonlySet<string>;
-  confirmed: boolean;
+  /** The passkey whose touch confirmed it. Null: not confirmed yet. */
+  confirmedBy: string | null;
   confirming: boolean;
-  /** In-memory cache of Frigate viewer accounts created/reused during this ticket so a lost answer retries safely. */
-  readonly frigateCreated: Map<string, CreatedFrigateAccount>;
-  /** Coalesces concurrent Frigate viewer lookups/creations on the same confirmed ticket and connection. */
-  readonly frigateInFlight: Map<string, Promise<FrigateInFlightResult>>;
+  /** The owner's devices heard that logins left with this yes: once each yes is enough. */
+  noticed: boolean;
 }
 
 export type BringPasskeyOptionsResult =
@@ -114,6 +116,9 @@ export interface BringPasskeyPort {
     challenge: () => string;
     transport: SessionTransport | undefined;
   }): Promise<boolean>;
+
+  /** Whether that passkey is still the account's. */
+  isThere(input: { accountId: string; credentialId: string }): Promise<boolean>;
 }
 
 /** Per-session active ticket map: automatically released when the session closes. */
@@ -143,8 +148,6 @@ function clearTicket(session: SessionScope, expected?: BringTicketState): void {
   const existing = activeTickets.get(session);
   if (!existing) return;
   if (expected !== undefined && existing !== expected) return;
-  existing.frigateCreated.clear();
-  existing.frigateInFlight.clear();
   activeTickets.delete(session);
 }
 
@@ -159,12 +162,27 @@ export function defaultBringPasskeyPort(services: Services, trust: TrustService)
     return row?.createdAt ?? null;
   }
 
+  async function loadLive(accountId: string, credentialId: string): Promise<{ createdAt: Date } | null> {
+    const [row] = await services.db
+      .select({ createdAt: appliancePasskeys.createdAt })
+      .from(appliancePasskeys)
+      .where(
+        and(
+          eq(appliancePasskeys.id, credentialId),
+          eq(appliancePasskeys.accountId, accountId),
+          isNull(appliancePasskeys.removedAt),
+        ),
+      )
+      .limit(1);
+    return row ?? null;
+  }
+
   async function loadAllRows(accountId: string, rpId: BringRpId) {
     const legacyMatchesHosted = rpId === HOSTED_APP_RP_ID && trust.relyingParty()?.rpId === HOSTED_APP_RP_ID;
     const rpCondition = legacyMatchesHosted
       ? or(eq(appliancePasskeys.rpId, HOSTED_APP_RP_ID), isNull(appliancePasskeys.rpId))
       : eq(appliancePasskeys.rpId, rpId);
-    // Load all live rows before filtering maturity so freshly added passkeys cannot push mature ones past the 16-entry cap.
+    // All live rows: which of them count is decided after this, so freshly added ones can't push out the others.
     return services.db
       .select({
         id: appliancePasskeys.id,
@@ -219,15 +237,16 @@ export function defaultBringPasskeyPort(services: Services, trust: TrustService)
       if (rows.length === 0 || !accountCreatedAt) return { kind: 'required' };
 
       const now = services.clock();
-      const eligible = rows
-        .filter((r) => isPasskeyMatureForBring(r.createdAt, accountCreatedAt, now))
-        .slice(0, ALLOW_CREDENTIALS_MAX);
+      const eligible = rows.filter((r) => isPasskeyMatureForBring(r.createdAt, accountCreatedAt, now));
       if (eligible.length === 0) return { kind: 'new' };
+      // With more than there is room for, the list stays empty: the device then offers whichever it has of this
+      // Whombat, and only one of `allowedIds` counts.
+      const listed = eligible.length <= ALLOW_CREDENTIALS_MAX ? eligible : [];
 
       const options: HomeRemoteHelpRequestOptions = {
         challenge,
         rpId: surface.rpId,
-        allowCredentials: eligible.map((r) => {
+        allowCredentials: listed.map((r) => {
           const transports = cleanTransports(r.transports);
           return {
             id: r.id,
@@ -247,21 +266,15 @@ export function defaultBringPasskeyPort(services: Services, trust: TrustService)
       };
     },
 
+    async isThere({ accountId, credentialId }) {
+      return (await loadLive(accountId, credentialId)) !== null;
+    },
+
     async confirm({ accountId, verifyKind, allowedIds, response, challenge, transport }) {
       if (!allowedIds.has(response.id)) return false;
       // Re-check passkey liveness and 24-hour maturity at touch time too.
-      const [[row], accountCreatedAt] = await Promise.all([
-        services.db
-          .select({ createdAt: appliancePasskeys.createdAt })
-          .from(appliancePasskeys)
-          .where(
-            and(
-              eq(appliancePasskeys.id, response.id),
-              eq(appliancePasskeys.accountId, accountId),
-              isNull(appliancePasskeys.removedAt),
-            ),
-          )
-          .limit(1),
+      const [row, accountCreatedAt] = await Promise.all([
+        loadLive(accountId, response.id),
         loadAccountCreatedAt(accountId),
       ]);
       if (
@@ -335,10 +348,9 @@ export async function beginBring(
     expiresAt,
     verifyKind: resolved.verifyKind,
     allowedCredentialIds: resolved.allowedIds,
-    confirmed: false,
+    confirmedBy: null,
     confirming: false,
-    frigateCreated: new Map(),
-    frigateInFlight: new Map(),
+    noticed: false,
   };
   activeTickets.set(session, state);
 
@@ -394,7 +406,7 @@ export async function verifyBringTicketAndTouch(
 
   const passkeys = deps.passkeys ?? defaultBringPasskeyPort(services, trust);
 
-  if (!state.confirmed) {
+  if (state.confirmedBy === null) {
     if (!input.touch) return { ok: false, problem: 'passkey_required' };
     if (state.confirming) return { ok: false, problem: 'passkey_failed' };
     state.confirming = true;
@@ -422,11 +434,16 @@ export async function verifyBringTicketAndTouch(
       clearTicket(session, state);
       return { ok: false, problem: 'passkey_failed' };
     }
-    state.confirmed = true;
+    state.confirmedBy = input.touch.id;
   } else if (input.touch) {
     // The touch was already verified once; refuse any replayed touch without burning the confirmed ticket so a client
     // retrying after a lost answer can drop `touch` and finish cleanly.
     return { ok: false, problem: 'passkey_failed' };
+  } else if (
+    !(await passkeys.isThere({ accountId: principal.account.id, credentialId: state.confirmedBy }))
+  ) {
+    clearTicket(session, state);
+    return { ok: false, problem: 'expired' };
   }
 
   return { ok: true, ticket: state };

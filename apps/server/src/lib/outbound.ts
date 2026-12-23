@@ -392,12 +392,14 @@ function freshHttpsAgent(
           session: undefined,
         };
     const socket = tls.connect(tlsOptions);
-    socket.setTimeout(timeoutMs, () => {
+    const tooSlow = () => {
       socket.destroy();
       done(new OutboundError('timeout', `No secure connection within ${timeoutMs} ms.`));
-    });
+    };
+    socket.setTimeout(timeoutMs, tooSlow);
     socket.once('secureConnect', () => {
-      socket.setTimeout(0);
+      // Only the handshake was ours to end. From here on the request's own limit counts, in its own words.
+      socket.setTimeout(0, tooSlow);
       if (socket.isSessionReused()) {
         socket.destroy();
         done(new OutboundError('certificate', 'Refused a resumed TLS session.'));
