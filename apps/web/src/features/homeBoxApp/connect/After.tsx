@@ -8,9 +8,9 @@ import { Button, useConnectWords } from './frame';
 import { STORY_ICONS } from './icons';
 
 /** Where Home's scenes are, on Rooms. */
-export const HOME_SCENES = 'home-scenes';
+const HOME_SCENES = 'home-scenes';
 
-export interface AfterPlace {
+interface AfterPlace {
   to: string;
   search?: object;
   state?: object;

@@ -38,7 +38,7 @@ import d from './DeviceSetup.module.css';
 import { Busy, Button, Note, StepCard, useConnectFrame, useConnectWords } from './frame';
 
 type Rooms = readonly { id: string; name: string }[];
-export interface DeviceSetupProps {
+interface DeviceSetupProps {
   here: HomeBoxHere;
   rooms: Rooms;
   o: HomeViewOptions;

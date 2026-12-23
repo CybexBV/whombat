@@ -37,7 +37,7 @@ const BY_MAKER: Readonly<Record<string, string>> = {
 };
 
 /** Stands in the address for a download whose connector this box hasn't named yet. */
-export const A_DOWNLOAD = 'download';
+const A_DOWNLOAD = 'download';
 
 /** Where an action happens, or null when it isn't a step on a connector's page. */
 export function placeOfAction(

@@ -11,7 +11,7 @@ import { LogoTile } from './LogoTile';
 export type OpenAfter = (one: StoryAfter, camera?: string | null) => void;
 const AfterContext = createContext<OpenAfter | null>(null);
 export const OpenAfterProvider = AfterContext.Provider;
-export const useOpenAfter = () => useContext(AfterContext);
+const useOpenAfter = () => useContext(AfterContext);
 
 export function ConnectedCard({
   name,

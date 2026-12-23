@@ -67,7 +67,7 @@ export interface ConnectionChoices {
   screens: readonly { value: string; name: string; room: string | null }[];
   brokers: readonly ConnectionRow[];
 }
-export interface ConnectionSetupProps {
+interface ConnectionSetupProps {
   here: HomeBoxHere;
   place: ConnectPlace;
   family: ConnectionFamily;
@@ -367,7 +367,7 @@ function SignIn(props: ConnectionStep) {
 }
 
 /** One thing to do at the maker's own page: open it, or copy what goes there. */
-export function HowStep({ step, address }: { step: StoryLoginStep; address: string | null }) {
+function HowStep({ step, address }: { step: StoryLoginStep; address: string | null }) {
   const href = storyLink(step.link, address);
   return (
     <>

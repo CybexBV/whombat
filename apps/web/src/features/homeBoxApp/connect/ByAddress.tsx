@@ -29,7 +29,7 @@ import { ConnectedCard } from './Connected';
 import { Busy, Button, LinkButton, Note, StepCard } from './frame';
 import { type ConnectPlace, useStepTrail } from './place';
 
-export interface AddressNext {
+interface AddressNext {
   openDevice(device: string): void;
   /** What Home may send the connector's devices. */
   actions(connector: string): void;

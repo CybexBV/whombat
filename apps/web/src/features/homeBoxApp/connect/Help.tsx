@@ -29,7 +29,7 @@ import s from './Connect.module.css';
 import { useConnectFrame, useConnectWords } from './frame';
 import h from './Help.module.css';
 
-export interface ConnectHelp extends ConnectorHelpHook<StoryQuestion> {
+interface ConnectHelp extends ConnectorHelpHook<StoryQuestion> {
   /** The thread on that Whombat, for a new tab. */
   chatHref: (chat: NonNullable<HelpLine['chat']>) => string;
 }

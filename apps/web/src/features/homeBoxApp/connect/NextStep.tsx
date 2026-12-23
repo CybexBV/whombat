@@ -29,7 +29,7 @@ import { DeviceLinks } from './DeviceLinks';
 import { Button, LinkButton, Note, Part, StepCard, useConnectWords } from './frame';
 import { LogoTile } from './LogoTile';
 
-export interface NextStepProps extends Connect {
+interface NextStepProps extends Connect {
   family: Family;
   page: ConnectorPage;
   bring: BringForConnectorHook;
@@ -171,7 +171,7 @@ function otherActions(family: Family, { enabled }: Pick<Connect, 'enabled'>) {
 const SHARED: ReadonlySet<string> = new Set(['sources', 'manage', 'push']);
 const ROWS_SHOWN = 6;
 
-export function LookAgain({ d, page }: Pick<NextStepProps, 'd' | 'page'>) {
+function LookAgain({ d, page }: Pick<NextStepProps, 'd' | 'page'>) {
   const w = useConnectWords();
   return (
     <LinkButton

@@ -20,7 +20,7 @@ import { LogoTile } from './LogoTile';
 
 export type OpenBringWay = (way: BringWay, family: string) => void;
 /** What each of the three hooks gives of the run. */
-export type BringRunHook = Pick<
+type BringRunHook = Pick<
   BringAlongHook,
   | 'w'
   | 'phase'

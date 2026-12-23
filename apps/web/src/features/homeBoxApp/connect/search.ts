@@ -3,7 +3,7 @@
  * setup. Only names Home itself uses go in it: never an address, a name from the home or anything typed. What a step also
  * needs (`ConnectRef`) goes along in the browser's history, so a reload finds it and nobody else does.
  */
-export const CONNECT_WAYS = [
+const CONNECT_WAYS = [
   'connection',
   // A saved connection's own: its name and choices, another login, and another device that answers there.
   'change',
