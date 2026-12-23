@@ -41,6 +41,7 @@ export const HOME_CONNECTOR_PAGE_WORDS = treeCatalogs(
       looking: 'Looking…',
       useKnown: 'Use that connection',
       fillIn: 'Fill in the address',
+      pick: 'Choose one',
       notListed: 'Not in the list? Enter its address',
     },
     missing: {
@@ -291,6 +292,7 @@ export const HOME_CONNECTOR_PAGE_WORDS = treeCatalogs(
       looking: 'Bezig met kijken…',
       useKnown: 'Gebruik die koppeling',
       fillIn: 'Vul het adres in',
+      pick: 'Kies er een',
       notListed: 'Staat het er niet bij? Vul het adres in',
     },
     missing: {

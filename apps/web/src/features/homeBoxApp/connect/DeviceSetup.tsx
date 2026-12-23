@@ -75,6 +75,9 @@ export function ZigbeeSetup({ here, rooms, o, close }: DeviceSetupProps) {
   const [joined, setJoined] = useState<Joined[]>([]);
   const [left, setLeft] = useState(false);
   const [done, finish] = useState(false);
+  // A name or room somebody gave and didn't save: “Done” saves it, so nothing they typed is lost.
+  const given = useRef(new Map<string, Given>());
+  const { update } = useHomeDeviceChanges(here.app);
   const until = status.data?.permitJoinUntil ?? null;
   const now = useTick(until !== null);
   const secondsLeft = zigbeeSecondsLeft(until, now);
@@ -94,6 +97,19 @@ export function ZigbeeSetup({ here, rooms, o, close }: DeviceSetupProps) {
   });
   const join = (seconds: number) =>
     permit.mutate({ seconds }, { onError: (err) => toast.show(homeAppErrorText(err, { locale: o.locale })) });
+
+  const finishAll = async () => {
+    if (open) join(0);
+    try {
+      for (const [device, { name, room }] of given.current) {
+        if (name) await update.mutateAsync({ device, name, room: room || null });
+        given.current.delete(device);
+      }
+      finish(true);
+    } catch (err) {
+      toast.show(homeAppErrorText(err, { locale: o.locale }));
+    }
+  };
 
   if (done)
     return (
@@ -168,20 +184,21 @@ export function ZigbeeSetup({ here, rooms, o, close }: DeviceSetupProps) {
             ) : (
               <ul className={s.lines}>
                 {joined.map((j) => (
-                  <NameRoom key={j.device} here={here} joined={j} rooms={rooms} o={o} />
+                  <NameRoom
+                    key={j.device}
+                    here={here}
+                    joined={j}
+                    rooms={rooms}
+                    o={o}
+                    changed={(to) => (to ? given.current.set(j.device, to) : given.current.delete(j.device))}
+                  />
                 ))}
               </ul>
             )}
             {left ? <p className={cx(s.small, s.mut)}>{w.zigbee.left}</p> : null}
             {joined.length ? (
               <div className={s.actions}>
-                <Button
-                  primary
-                  onClick={() => {
-                    if (open) join(0);
-                    finish(true);
-                  }}
-                >
+                <Button primary disabled={update.isPending} onClick={() => void finishAll()}>
                   {words.done.button}
                 </Button>
               </div>
@@ -193,17 +210,24 @@ export function ZigbeeSetup({ here, rooms, o, close }: DeviceSetupProps) {
   );
 }
 
-/** A device just added: its name and room, saved with `devices.update`. */
+interface Given {
+  name: string;
+  room: string;
+}
+
+/** A device just added: its name and room, saved with `devices.update`. `changed` hears what isn't saved yet. */
 function NameRoom({
   here,
   joined: { device, name: given, model },
   rooms,
   o,
+  changed,
 }: {
   here: HomeBoxHere;
   joined: Joined;
   rooms: Rooms;
   o: HomeViewOptions;
+  changed: (to: Given | null) => void;
 }) {
   const w = homeDeviceSetupWords(o.locale);
   const toast = useToast();
@@ -218,6 +242,11 @@ function NameRoom({
   );
   const [name, setName] = useState(given);
   const [room, setRoom] = useState('');
+  const give = (to: Given) => {
+    setName(to.name);
+    setRoom(to.room);
+    changed({ ...to, name: to.name.trim() });
+  };
   const save = (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
@@ -225,6 +254,7 @@ function NameRoom({
       { device, name: name.trim(), room: room || null },
       {
         onSuccess: () => {
+          changed(null);
           saved.current = toast.show(w.add.saved);
         },
         onError: (err) => toast.show(homeAppErrorText(err, { locale: o.locale })),
@@ -241,10 +271,14 @@ function NameRoom({
             maxLength={80}
             required
             value={name}
-            onChange={(e) => setName(e.currentTarget.value)}
+            onChange={(e) => give({ name: e.currentTarget.value, room })}
           />
           {rooms.length ? (
-            <SelectField label={w.add.room} value={room} onChange={(e) => setRoom(e.currentTarget.value)}>
+            <SelectField
+              label={w.add.room}
+              value={room}
+              onChange={(e) => give({ name, room: e.currentTarget.value })}
+            >
               <option value="">{w.add.noRoom}</option>
               {rooms.map((r) => (
                 <option key={r.id} value={r.id}>
@@ -296,12 +330,7 @@ export function MatterSetup({ here, rooms, o, item, close }: DeviceSetupProps) {
   };
   if (commission.isSuccess && commission.data)
     return (
-      <ConnectedCard
-        name={commission.data.device.name}
-        title={w.matter.added.replace('{name}', commission.data.device.name)}
-        close={close}
-        data={{ 'data-home-matter': 'done' }}
-      >
+      <ConnectedCard name={commission.data.device.name} close={close} data={{ 'data-home-matter': 'done' }}>
         <Button
           onClick={() => {
             commission.reset();

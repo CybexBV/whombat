@@ -23,24 +23,24 @@ export function Hero({
       style={logo.color ? ({ '--maker': logo.color } as CSSProperties) : undefined}
       data-connect-hero=""
     >
-      <LogoTile logo={logo} size={64} />
+      <LogoTile logo={logo} size={64} className={s.heroLogo} />
       <div className={s.heroWords}>
         <h1 tabIndex={-1}>{name}</h1>
         {line ? <p className={s.line}>{line}</p> : null}
-        {chips.length ? (
-          <ul className={s.chips}>
-            {chips.map((chip) => (
-              <li
-                key={chip.key}
-                className={cx(s.chip, chip.tone === 'new' && s.chipNew)}
-                data-connect-chip={chip.key}
-              >
-                {chip.label}
-              </li>
-            ))}
-          </ul>
-        ) : null}
       </div>
+      {chips.length ? (
+        <ul className={s.chips}>
+          {chips.map((chip) => (
+            <li
+              key={chip.key}
+              className={cx(s.chip, chip.tone === 'new' && s.chipNew)}
+              data-connect-chip={chip.key}
+            >
+              {chip.label}
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </header>
   );
 }

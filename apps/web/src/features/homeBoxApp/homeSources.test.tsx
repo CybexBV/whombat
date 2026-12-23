@@ -67,7 +67,7 @@ const inBrowse = (title: string) =>
     return row;
   });
 async function openFamily(title: string) {
-  await press(d.inventory.addConnector);
+  await press(connectorPageWords('en').add.title);
   fireEvent.change(await screen.findByRole('searchbox', { name: c.add.search }), {
     target: { value: title },
   });
@@ -228,7 +228,7 @@ describe('Connectors', () => {
   ])('offers other cameras only where the box does (%s)', async (sources, there) => {
     const { services } = home(sources);
     renderApp(`${path}/connectors`, services);
-    await press(d.inventory.addConnector);
+    await press(connectorPageWords('en').add.title);
     fireEvent.click(await screen.findByRole('button', { name: d.category.media }));
     await inBrowse(w.family.frigate);
     expect(!!screen.queryByText(w.family.onvif)).toBe(there);
@@ -237,7 +237,7 @@ describe('Connectors', () => {
   it('shows an admin the families, asks nothing for them, and an older box none', async () => {
     const admin = home(null, 'admin');
     const view = renderApp(`${path}/connectors`, admin.services);
-    await press(d.inventory.addConnector);
+    await press(connectorPageWords('en').add.title);
     fireEvent.click(await inBrowse(w.family.frigate));
     expect(await screen.findByText(d.note.owner)).toBeTruthy();
     expect(document.querySelector('[data-connect-address], [data-home-connector-action]')).toBeNull();
@@ -245,7 +245,7 @@ describe('Connectors', () => {
     view.unmount();
     const older = home('seeded', 'owner', '2.59');
     renderApp(`${path}/connectors`, older.services);
-    await press(d.inventory.addConnector);
+    await press(connectorPageWords('en').add.title);
     await inBrowse('MQTT');
     expect(screen.queryByText(w.family.frigate)).toBeNull();
     expect(screen.queryByRole('button', { name: d.category.media })).toBeNull();
@@ -269,7 +269,7 @@ describe('a certificate that changed', () => {
         : out;
     }) as never);
     renderApp(`${path}/connectors`, services);
-    await press(d.inventory.addConnector);
+    await press(connectorPageWords('en').add.title);
     fireEvent.change(await screen.findByRole('searchbox', { name: c.add.search }), {
       target: { value: w.family.unifi_protect },
     });

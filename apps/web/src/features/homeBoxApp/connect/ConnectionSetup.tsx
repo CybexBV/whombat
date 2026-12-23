@@ -169,6 +169,7 @@ export function ConnectionSetup(props: ConnectionSetupProps) {
       steps={start.kind === 'add'}
       problem={why}
       address={g.draft?.address ?? g.where.address}
+      mine={step === 'identity'}
       busy={!!g.busy}
       data={{ 'data-home-connection-guide': family, 'data-step': step }}
     >
@@ -204,6 +205,7 @@ export function ConnectionSetup(props: ConnectionSetupProps) {
 function Where({ family, choices, g, w, busy }: ConnectionStep) {
   const { where, problem, guide } = g;
   const wrong = problem?.is === 'where' ? problem.why : null;
+  const words = useConnectWords();
   if (family === 'home_screen') {
     if (!choices.screens.length) return <p>{w.where.whichEmpty}</p>;
     const { screen } = where;
@@ -216,8 +218,7 @@ function Where({ family, choices, g, w, busy }: ConnectionStep) {
         }}
       >
         <SelectField
-          label={w.where.which}
-          hint={w.where.whichHint}
+          label={w.where.whichHint}
           value={screen?.value ?? ''}
           onChange={(event) => {
             const { value } = event.currentTarget;
@@ -227,7 +228,7 @@ function Where({ family, choices, g, w, busy }: ConnectionStep) {
             });
           }}
         >
-          <option value="">{w.choose.none}</option>
+          <option value="">{words.button.pick}</option>
           {choices.screens.map((x) => (
             <option key={x.value} value={x.value}>
               {[x.name, x.room].filter(Boolean).join(' · ')}
@@ -484,7 +485,7 @@ function Check({ family, start, g, w, o, busy, back }: ConnectionStep) {
           ))}
         </ul>
       ) : null}
-      {view ? <PreviewLines view={adding ? { ...view, items: null } : view} w={w} /> : null}
+      {view ? <PreviewLines view={names.length ? { ...view, items: null } : view} w={w} /> : null}
       <ChangeOutcome change={{ ...change, ...g.guide }} problem={problem} saved="" o={o} />
       <div className={s.actions}>
         {change.problem && change.problem.is !== 'lost' ? (

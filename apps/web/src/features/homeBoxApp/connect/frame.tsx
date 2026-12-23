@@ -35,6 +35,8 @@ export interface StepAt {
   problem?: string | null | undefined;
   /** The device being connected, for a link to its own page. Never leaves this page. */
   address?: string | null | undefined;
+  /** The person is asked whether what answered is theirs, so that is the question they have. */
+  mine?: boolean | undefined;
 }
 
 export interface ConnectFrame {
@@ -148,7 +150,9 @@ function Steps({ story, step }: { story: ConnectorStory; step: HomeConnectorStep
           data-at={i < at ? 'done' : i === at ? 'now' : 'next'}
           aria-current={i === at ? 'step' : undefined}
         >
-          {i + 1}. {label}
+          <span>
+            {i + 1}. {label}
+          </span>
         </li>
       ))}
     </ol>
@@ -165,6 +169,7 @@ export function StepCard({
   step,
   problem,
   address,
+  mine,
   busy,
   children,
   steps = true,
@@ -188,7 +193,7 @@ export function StepCard({
 }) {
   const frame = useConnectFrame();
   const at = frame?.at;
-  useLayoutEffect(() => at?.({ step, problem, address }), [at, step, problem, address]);
+  useLayoutEffect(() => at?.({ step, problem, address, mine }), [at, step, problem, address, mine]);
   const heading = useRef<HTMLHeadingElement>(null);
   const before = useRef(focus ? null : id);
   useEffect(() => {

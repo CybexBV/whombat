@@ -5,7 +5,6 @@ export const HOME_CONNECTOR_DIRECTORY_WORDS = treeCatalogs(
   {
     title: 'Connectors',
     inventory: {
-      addConnector: 'Add connector',
       addDevice: 'Add device',
       attention: 'Needs attention',
       settings: 'Connector settings',
@@ -327,7 +326,6 @@ export const HOME_CONNECTOR_DIRECTORY_WORDS = treeCatalogs(
   {
     title: 'Connectors',
     inventory: {
-      addConnector: 'Connector toevoegen',
       addDevice: 'Apparaat toevoegen',
       attention: 'Aandacht nodig',
       settings: 'Connectorinstellingen',

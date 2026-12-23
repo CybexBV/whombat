@@ -84,7 +84,10 @@ describe('a setup in the card', () => {
   const step = (name: string) => get(`[data-connect-card][data-step="${name}"]`);
   async function toCameras() {
     await address('192.168.4.2');
-    await step('identity');
+    const card = await step('identity');
+    // “Is this yours?”: that is the question people have there.
+    const asks = [...card.querySelectorAll('[data-connect-stuck] button')].map((b) => b.textContent);
+    expect(asks).toEqual([w.common.mine.ask]);
     await press(c.identity.yes);
     const key = await get('[data-step="signIn"] input[type="password"]');
     fireEvent.change(key, { target: { value: KEY } });
@@ -181,9 +184,15 @@ describe('devices that join the Home box itself', () => {
     expect(home.asked('zigbee.permitJoin')).toEqual([]);
     fireEvent.click(await get('[data-home-zigbee-join]'));
     await waitFor(() => expect(home.asked('zigbee.permitJoin')).toHaveLength(1));
-    await get('[data-home-joined]');
+    const joined = within(await get('[data-home-joined]'));
+    // Typed and not saved: “Done” saves it, so it isn't lost.
+    fireEvent.change(joined.getByRole('textbox'), { target: { value: 'Reading lamp' } });
+    fireEvent.change(joined.getByRole('combobox'), { target: { value: 'study' } });
     await press(w.done.button);
     await get('[data-connect-card="done"]');
+    expect(home.asked('devices.update')).toEqual([
+      expect.objectContaining({ name: 'Reading lamp', room: 'study' }),
+    ]);
     // The window closes with the last press, instead of staying open for anything nearby.
     expect(home.asked('zigbee.permitJoin').at(-1)).toEqual({ seconds: 0 });
   }, 15_000);

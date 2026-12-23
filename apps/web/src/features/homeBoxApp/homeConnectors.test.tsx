@@ -57,12 +57,12 @@ const back = async () => fireEvent.click(await get('[data-home-connector-back]')
 const search = async (value: string) => {
   await waitFor(() => {
     if (
-      !screen.queryByRole('button', { name: w.inventory.addConnector }) &&
+      !screen.queryByRole('button', { name: connectorPageWords('en').add.title }) &&
       !screen.queryByRole('searchbox', { name: c.add.search })
     )
       throw Error('Waiting for directory');
   });
-  const add = screen.queryByRole('button', { name: w.inventory.addConnector });
+  const add = screen.queryByRole('button', { name: connectorPageWords('en').add.title });
   if (add) fireEvent.click(add);
   const input = await screen.findByRole('searchbox', { name: c.add.search });
   fireEvent.change(input, { target: { value } });
@@ -191,7 +191,7 @@ describe('Settings and Add device', () => {
     await screen.findByText(w.access.failed);
     expect(document.querySelector('[data-home-connector-list]')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: w.refresh }));
-    fireEvent.click(await screen.findByRole('button', { name: w.inventory.addConnector }));
+    fireEvent.click(await screen.findByRole('button', { name: connectorPageWords('en').add.title }));
     await screen.findByText(w.discoveryFailed);
     expect(await get('[data-home-connector-family="hue"]')).toBeTruthy();
     expect(document.querySelector(`${nearby} [data-connect-found]`)).toBeNull();
@@ -708,7 +708,7 @@ it('uses Dutch Settings copy, task names, prerequisites and guide actions', asyn
   const link = await get('[data-setting="connectors"]');
   expect(link.textContent).toContain(nl.subtitle);
   fireEvent.click(link);
-  fireEvent.click(await screen.findByRole('button', { name: nl.inventory.addConnector }));
+  fireEvent.click(await screen.findByRole('button', { name: connectorPageWords('nl').add.title }));
   const input = await screen.findByRole('searchbox', { name: connectorPageWords('nl').add.search });
   fireEvent.change(input, { target: { value: 'verlichting' } });
   fireEvent.click(await get('[data-home-connector-family="hue"]'));

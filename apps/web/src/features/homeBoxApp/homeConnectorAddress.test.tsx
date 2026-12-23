@@ -55,7 +55,7 @@ const rowOf = (list: string, title: string) =>
     return row;
   });
 async function family(title: string) {
-  await press(d.inventory.addConnector);
+  await press(connectorPageWords('en').add.title);
   await type(c.add.search, title);
   fireEvent.click(await rowOf('[data-home-connector-list="browse"]', title));
 }
@@ -226,7 +226,7 @@ it('asks for Link first, and an admin to ask the owner', async () => {
 
 it('stays as it was on a box below 2.61', async () => {
   const { sent } = open('address', 'owner', '2.60');
-  await press(d.inventory.addConnector);
+  await press(connectorPageWords('en').add.title);
   await type(c.add.search, 'SolarEdge');
   expect(await screen.findByText(c.add.empty)).toBeTruthy();
   expect(sent('connectors.address')).toEqual([]);

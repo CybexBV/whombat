@@ -905,7 +905,7 @@
   }
 
   .card {
-    padding: 15px 16px 8px;
+    padding: var(--household-card-padding, 15px 16px 8px);
   }
 
   .row {

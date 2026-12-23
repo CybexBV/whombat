@@ -105,7 +105,7 @@ function Brands(props: Props) {
           <p className={s.mut}>{w.subtitle}</p>
         </div>
         <Button primary icon={Plus} onClick={() => place.go({ add: true })}>
-          {w.inventory.addConnector}
+          {words.add.title}
         </Button>
       </header>
       {note}

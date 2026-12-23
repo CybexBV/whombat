@@ -163,9 +163,10 @@
 
 .hero {
   --tint: 24%;
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: 18px;
+  column-gap: 18px;
   padding: 22px;
   border: 1px solid var(--line);
   border-radius: var(--radius-card-large);
@@ -181,8 +182,12 @@
 }
 
 .heroWords {
-  flex: 1;
   min-width: 0;
+}
+
+/* The logo stands beside the words and the chips together. */
+.heroLogo {
+  grid-row: 1 / span 2;
 }
 
 .line {
@@ -194,6 +199,7 @@
 
 .chips {
   display: flex;
+  grid-column: 2;
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 11px;
@@ -269,7 +275,6 @@
   color: var(--mut);
   font: var(--type-meta-small);
   line-height: 1.25;
-  hyphens: auto;
 }
 
 .steps li[data-at="done"] {
@@ -634,9 +639,54 @@
   }
 
   .hero {
-    gap: 14px;
-    align-items: flex-start;
+    column-gap: 14px;
     padding: 18px 16px;
+  }
+
+  .heroLogo {
+    grid-row: 1;
+    align-self: start;
+  }
+
+  /* Under the logo as well, so each says its words on one line. */
+  .chips {
+    grid-column: 1 / -1;
+    margin-top: 14px;
+  }
+
+  /* Three names side by side would break inside a word: a bar for each step, and the words of the one you are at. */
+  .steps {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    row-gap: 8px;
+  }
+
+  .steps li {
+    display: contents;
+  }
+
+  .steps li::before {
+    content: "";
+    grid-row: 1;
+    border-top: 3px solid var(--line2);
+    border-color: inherit;
+  }
+
+  .steps li span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .steps li[data-at="now"] span {
+    position: static;
+    grid-row: 2;
+    grid-column: 1 / -1;
+    width: auto;
+    height: auto;
+    clip-path: none;
   }
 
   .page .hero h1,

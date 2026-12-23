@@ -8,12 +8,14 @@ import { useHomeDevices } from '@whombat/client/home-box/react';
 import {
   type ConnectorDirectoryAction as Action,
   addressMovedTo,
+  type ConnectorStory,
   connectionScreens,
   connectionsWords,
   connectorDirectoryWords,
   connectorLogo,
   connectorMove,
   connectorPage,
+  connectorPageWords,
   connectorQuestions,
   connectorStory,
   type ConnectorDirectoryFamily as Family,
@@ -52,6 +54,13 @@ import { type ConnectWay, isChangeWay } from './search';
 /** Wider than the others: many rows, or a table's worth of fields. */
 const WIDE: ReadonlySet<ConnectWay> = new Set(['knx', 'push', 'sources', 'manage']);
 
+/** Home's own answers for what the person is looking at. */
+function questionsAt(story: ConnectorStory | null, now: StepAt, locale: string | null | undefined) {
+  if (!now.mine) return connectorQuestions({ story }, now.step, locale);
+  const { mine } = connectorPageWords(locale).common;
+  return [{ key: '~mine', ...mine, link: null, copy: null, toAddress: false }] satisfies StoryQuestion[];
+}
+
 export function ConnectorScreen(
   props: Connect & {
     id: string;
@@ -86,7 +95,12 @@ export function ConnectorScreen(
   const at = useCallback(
     (next: StepAt) =>
       setNow((had) =>
-        had.step === next.step && had.problem === next.problem && had.address === next.address ? had : next,
+        had.step === next.step &&
+        had.problem === next.problem &&
+        had.address === next.address &&
+        had.mine === next.mine
+          ? had
+          : next,
       ),
     [],
   );
@@ -119,7 +133,7 @@ export function ConnectorScreen(
       step,
       found: page?.helpFound ?? null,
       problem: now.problem ?? null,
-      answers: connectorQuestions({ story: own }, step, o.locale).map((q) => ({
+      answers: questionsAt(own, now, o.locale).map((q) => ({
         q: q.ask,
         a: q.answer,
         action: q,
