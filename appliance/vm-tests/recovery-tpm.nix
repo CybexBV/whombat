@@ -316,7 +316,7 @@ in
           menu(target, key + "\n")
           console(target, "recovery key accepted", 60)
           menu(target, "1\n")
-          console(target, "attached disk .* mounted for the export", 60)
+          console(target, "attached disk .* mounted for export", 60)
           menu(target, "n\n")
           console(target, "export (finished|failed)", 900)
           target.screenshot("recovery-export")

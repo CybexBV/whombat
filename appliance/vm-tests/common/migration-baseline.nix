@@ -3,8 +3,8 @@
 # Whombat tree (on `ref`, default main), `pnpmDepsHash` the hash of that commit's pnpm store, as nix/packages/runtime
 # fetches it.
 #
-# It is migration-baseline.json beside this file: a Production release of this public repository (whombat-20261212.4,
-# schema 207), whose schema meets the floors of every migration since, so the update to this tree migrates without a
+# It is migration-baseline.json beside this file: a Production release of this public repository (whombat-20261221.1,
+# schema 224), whose schema meets the floors of every migration since, so the update to this tree migrates without a
 # checkpoint. When a migration raises the floors above it, an ordinary commit names a newer release there. An empty
 # file (`{}`) leaves the test out of the checks.
 #
