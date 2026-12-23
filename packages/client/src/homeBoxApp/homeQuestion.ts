@@ -252,6 +252,20 @@ function fresh(made: number) {
   const age = Date.now() - made;
   return age >= 0 && age < HOME_REVIEW_MS;
 }
+/** When this app first saw each card, by its own clock. */
+const seenCards = new Map<string, number>();
+/**
+ * When a card was made, by this app's clock. The Whombat that wrote it may run ahead, and then its time is still to come here:
+ * the card counts from when it was first seen, and only once.
+ */
+function madeHere(card: string, created: number): number {
+  const known = seenCards.get(card);
+  if (known !== undefined) return known;
+  const at = Math.min(created, Date.now());
+  if (seenCards.size >= 256) seenCards.delete([...seenCards.keys()][0] as string);
+  seenCards.set(card, at);
+  return at;
+}
 function forgetExpired() {
   for (const [key, g] of grants) if (!fresh(g.made)) grants.delete(key);
   for (const [key, g] of connectorGrants) if (!fresh(g.made)) connectorGrants.delete(key);
@@ -559,7 +573,6 @@ function connectorIn(session: ApplianceSession, thread: HomeThread) {
     check(!root.card && (!proposal.query || safeConnectorQuestion(proposal.query)));
   }
   check(homeConnectorFits(request ?? null, proposal));
-  const made = grant?.made ?? Date.parse(reply.createdAt);
   const stamp = sha256Hex(
     canonicalJson([
       key,
@@ -573,6 +586,7 @@ function connectorIn(session: ApplianceSession, thread: HomeThread) {
       proposal,
     ]),
   );
+  const made = grant?.made ?? madeHere(stamp, Date.parse(reply.createdAt));
   check(fresh(made) && !spentConnectors.has(stamp));
   const offer: HomeConnectorOffer = {
     key: stamp,
