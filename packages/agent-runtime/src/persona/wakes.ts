@@ -303,7 +303,7 @@ function t3ThreadEventLines(
   const answer = t.answer?.trim();
   // Whombat put the thread's report in the chat itself: the agent's words show over its chart, changes and choices.
   const posted = t.reported
-    ? ' Whombat put its report in the chat: right under your words the person sees its “Before and after” numbers as a chart, its “What changed” lines and its “Left for you” questions with buttons for the choices. The rest is under “More detail”.'
+    ? ' Whombat put its report in the chat: right under your words the person sees its “Before and after” numbers as a chart, the before and after pictures it sent, its “What changed” lines and its “Left for you” questions with buttons for the choices. The rest is under “More detail”.'
     : '';
   return [
     `${head} ${T3_END_WORDS[t.status] ?? `ended (${t.status})`}.${posted}${answer ? ' Its last answer:' : t.reported ? '' : ' Whombat read no answer: read it with t3_thread_read.'}`,
@@ -366,7 +366,7 @@ export function t3ThreadTurnLines(ctx: DispatchContext, noReply: string): string
           'When the requested work is complete, give one summary in one to three plain sentences, in your own words and the person’s language. Lead with what improved for them or what you found on the original task, even after a follow-up fix or deployment. Say plainly what improved least or missed the goal they gave. Never invent numbers or imply a test measured everyday use. End with where it’s available or the decision they need to make.',
           ...(threads.some((t) => t.reported)
             ? [
-                'Your words stand over the report’s chart, changes and choices as one message, so don’t repeat those: say what they add up to, with at most one number. Questions under “Left for you” already have their buttons: name what you advise in a few words when it matters, without listing the choices or adding a `REPLIES:` line for them.',
+                'Your words stand over the report’s chart, pictures, changes and choices as one message, so don’t repeat those: say what they add up to, with at most one number. Questions under “Left for you” already have their buttons: name what you advise in a few words when it matters, without listing the choices or adding a `REPLIES:` line for them.',
               ]
             : []),
           ...(threads.some((t) => !t.reported)

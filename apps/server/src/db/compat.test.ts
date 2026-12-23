@@ -337,6 +337,19 @@ describe('the target schema and its floors (MD-12): what a rollback after migrat
     const rollback = evaluateSchema(stateOf(next), prev);
     expect(rollback).toMatchObject({ verdict: 'newer_compatible', access: 'read-write' });
   });
+
+  it('the shipped 0148_job_pictures is expand-only so 0147_automation_events_from keeps read-write access', () => {
+    const prev = shippedUpTo('0147_automation_events_from');
+    const next = shippedUpTo('0148_job_pictures');
+    const pending = evaluateSchema(stateOf(prev), next);
+    expect(pending).toMatchObject({
+      verdict: 'migration_required',
+      pending: ['0148_job_pictures'],
+      needsCheckpoint: [],
+    });
+    const rollback = evaluateSchema(stateOf(next), prev);
+    expect(rollback).toMatchObject({ verdict: 'newer_compatible', access: 'read-write' });
+  });
 });
 
 describe('a database from before the baseline (one-agent.md OA-S83)', () => {

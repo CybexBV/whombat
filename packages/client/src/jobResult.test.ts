@@ -1,9 +1,10 @@
-import { JOB_REPORT_LINES, type JobResult, jobAnswersMessage } from '@whombat/core';
+import { type Attachment, JOB_REPORT_LINES, type JobResult, jobAnswersMessage } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
   followsJobReport,
   JOB_RESULT_WORDS,
   jobAnswersOf,
+  jobPictures,
   jobReport,
   jobResultFacts,
   jobResultView,
@@ -276,6 +277,28 @@ describe('what shows directly', () => {
       jobResultFacts(result({ live: { environment, url: null, at: '2026-12-23T06:00:00.000Z' } }))[0];
     expect(live('production')).toMatchObject({ key: 'live', text: JOB_RESULT_WORDS.facts.live, tone: 'ok' });
     expect(live('staging')?.text).toContain('staging');
+  });
+});
+
+describe('the pictures of a result', () => {
+  it('pairs before and after, and leaves other files and a gone one out', () => {
+    const file = (id: string) => ({ id, name: `${id}.png`, kind: 'image' }) as unknown as Attachment;
+    const { pictures, others } = jobPictures({
+      deletedAt: null,
+      attachments: ['att_b', 'att_a', 'att_new', 'att_log'].map(file),
+      jobResult: result({
+        pictures: [
+          { name: 'Map', beforeId: 'att_b', afterId: 'att_a' },
+          { name: 'Alerts', beforeId: null, afterId: 'att_new' },
+          { name: 'Gone', beforeId: null, afterId: 'att_gone' },
+        ] as JobResult['pictures'],
+      }),
+    });
+    expect(pictures.map((p) => [p.name, p.before?.id ?? null, p.after.id])).toEqual([
+      ['Map', 'att_b', 'att_a'],
+      ['Alerts', null, 'att_new'],
+    ]);
+    expect(others.map((a) => a.id)).toEqual(['att_log']);
   });
 });
 

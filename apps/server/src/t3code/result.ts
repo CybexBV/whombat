@@ -19,9 +19,11 @@ import { unlinkLocalPaths } from '../domain/local-links';
 import { refreshMessageNotifications } from '../domain/message-edits';
 import { postMessage } from '../domain/messages';
 import { indexMessage } from '../domain/search-index';
+import { linkAttachments, putOnMessage } from '../files/commands';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow, loadMessages, type MessageRow } from '../read/messages';
 import { onlyWaits, stripPlanWait } from './brief';
+import { mergePictures, takePictures } from './pictures';
 import { progressOf } from './progress';
 import { withoutReviewEvidence } from './review-evidence';
 
@@ -98,7 +100,7 @@ export async function postJobResult(
   if (known && was && sendPending(was)) {
     // The person's answers on the message started the run: its report is the whole one again. A run that didn't
     // complete wrote none, so the report stays as it was and only the sending says how it ended.
-    if (outcome === 'completed') return updateInPlace(ctx, known, was, report);
+    if (outcome === 'completed') return updateInPlace(ctx, watch, known, was, report);
     return answersEnded(ctx, known, was, report.jobResult);
   }
   const goesOn =
@@ -107,7 +109,7 @@ export async function postJobResult(
     outcome === 'completed' &&
     !progressOf(watch.progress).asked &&
     !(await writtenAfter(ctx, known));
-  if (known && was && goesOn) return updateInPlace(ctx, known, was, report);
+  if (known && was && goesOn) return updateInPlace(ctx, watch, known, was, report);
 
   // A stopped run's last words are where it was cut off, never its report.
   const said = outcome === 'stopped' ? null : report.text;
@@ -117,6 +119,9 @@ export async function postJobResult(
   if (!conversation) return null;
   // The thread it was handed over from, while it is there; else the top of the conversation.
   const root = watch.threadRootId ? await loadMessageRow(ctx.tx, watch.threadRootId) : undefined;
+  // The pictures of a run that didn't complete show work that may not be there: they wait for one that does.
+  const { pictures, files } =
+    outcome === 'completed' ? await takePictures(ctx, watch) : { pictures: [], files: [] };
   const posted = await postMessage(ctx, {
     conversation,
     text: words,
@@ -125,8 +130,10 @@ export async function postJobResult(
     // report itself makes no push or inbox row.
     dispatch: false,
     notify: false,
-    jobResult: { ...report.jobResult, sends: [] },
+    attachmentIds: files.map((f) => f.id),
+    jobResult: { ...report.jobResult, ...(pictures.length ? { pictures } : {}), sends: [] },
   });
+  await linkAttachments(ctx.tx, ctx, posted.id, files);
   return posted.id;
 }
 
@@ -201,13 +208,28 @@ async function answersEnded(
  */
 async function updateInPlace(
   ctx: ApplyContext,
+  watch: T3WatchRow,
   row: MessageRow,
   was: JobResult,
   report: JobReport,
 ): Promise<string> {
   const typed = report.text ? unlinkLocalPaths(report.text) : row.text;
   const text = messageTextFits(typed) ? typed : row.text;
-  const jobResult: JobResult = { ...report.jobResult, sends: sendsAfter(was, report.jobResult) };
+  // Its earlier pictures stay, the same screen's newer ones in their place.
+  const taken = await takePictures(ctx, watch);
+  const { pictures, gone } = mergePictures(was.pictures ?? [], taken.pictures);
+  await putOnMessage(
+    ctx.tx,
+    ctx,
+    row,
+    taken.files.map((f) => f.id),
+    gone,
+  );
+  const jobResult: JobResult = {
+    ...report.jobResult,
+    ...(pictures.length ? { pictures } : {}),
+    sends: sendsAfter(was, report.jobResult),
+  };
   const [updated] = await ctx.tx
     .update(messages)
     .set({ text, jobResult })

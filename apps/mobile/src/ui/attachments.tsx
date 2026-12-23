@@ -24,6 +24,8 @@
 
 import {
   inFilesLabel,
+  type JobPictureView,
+  jobResultWords,
   SVG_PREVIEW_MAX_BYTES,
   saveToFilesLabel,
   showsSvgPreview,
@@ -978,6 +980,86 @@ export function ImageViewer({
         );
       }}
     </FullScreenModal>
+  );
+}
+
+/** How tall a before or after picture gets: two phone screens side by side stay readable. */
+const PAIR_MAX_HEIGHT = 420;
+
+/**
+ * A job's before and after pictures (docs/app/decisions/job-result.md): per screen its name, then the two under “Before”
+ * and “Now”, side by side when they are taller than wide, else one under the other. Each opens in the viewer.
+ */
+export function JobPicturesView({
+  pictures,
+  access,
+  files = null,
+}: {
+  pictures: readonly JobPictureView[];
+  access: FileAccess | null;
+  files?: MessageFileActions | null;
+}) {
+  const { t: tMobile } = useMobileT();
+  const { rawLocale } = useI18n();
+  const W = jobResultWords(rawLocale).chart;
+  const theme = useTheme();
+  const window = useWindowDimensions();
+  const [open, setOpen] = useState<Attachment | null>(null);
+  if (!pictures.length) return null;
+  const full = Math.max(1, window.width - 2 * CHAT_GUTTER);
+  return (
+    <View style={{ gap: 18, marginTop: 8 }} testID="job-pictures">
+      {pictures.map((p) => {
+        const two = p.before ? [p.before, p.after] : [p.after];
+        const tall = two.every((a) => (a.height ?? 0) > (a.width ?? 1));
+        const width = tall ? (full - 12) / 2 : full;
+        return (
+          <View key={p.after.id} style={{ gap: 8 }}>
+            <Text size={15} weight={600} lh={1.35} accessibilityRole="header">
+              {p.name}
+            </Text>
+            <View style={{ flexDirection: tall ? 'row' : 'column', gap: 12 }}>
+              {two.map((a) => {
+                const said = a === p.before ? W.before : W.now;
+                const box = imageBox(a, width, PAIR_MAX_HEIGHT);
+                return (
+                  <View key={a.id} style={{ gap: 6 }}>
+                    {p.before ? (
+                      <Text size={13} color={theme.colors.mut}>
+                        {said}
+                      </Text>
+                    ) : null}
+                    {access ? (
+                      <Touchable
+                        onPress={() => setOpen(a)}
+                        accessibilityLabel={`${p.name}, ${said}`}
+                        accessibilityHint={tMobile('ui.opens-the-image')}
+                        feedback="fade"
+                        ringRadius={12}
+                        style={{ borderRadius: 12, overflow: 'hidden', backgroundColor: theme.colors.sf2 }}
+                      >
+                        <AttachmentImage
+                          attachment={a}
+                          access={access}
+                          style={box}
+                          resizeMode="cover"
+                          thumbnail
+                        />
+                      </Touchable>
+                    ) : (
+                      <View style={[box, { borderRadius: 12, backgroundColor: theme.colors.sf2 }]} />
+                    )}
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+        );
+      })}
+      {access ? (
+        <ImageViewer attachment={open} access={access} onClose={() => setOpen(null)} files={files} />
+      ) : null}
+    </View>
   );
 }
 

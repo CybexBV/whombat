@@ -43,6 +43,7 @@ import { TYPED_SETTING_COMMANDS } from '../settings/typed';
 import { SHARE_COMMANDS } from '../shares/commands';
 import { recordSkillChange, recordSkillInstall } from '../skills/commands';
 import { T3_LAUNCH_COMMANDS } from '../t3code/launches';
+import { jobPictureSent } from '../t3code/pictures';
 import { TEAM_REPORT_COMMANDS } from '../team-reports/commands';
 import { THREAD_TITLE_COMMANDS } from '../thread-titles/commands';
 import { TRACKER_COMMANDS } from '../trackers/index';
@@ -259,6 +260,7 @@ export const COMMANDS: CommandDef[] = [
   ...FINANCE_COMMANDS,
   // The agent's T3 Code thread launches (idempotent launch record and unanswered notice).
   ...T3_LAUNCH_COMMANDS,
+  jobPictureSent,
 ] as CommandDef[];
 
 export function registerCommands(pipeline: Pipeline): void {

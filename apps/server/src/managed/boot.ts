@@ -25,6 +25,8 @@ import { registerLooksAheadSource } from '../looks-ahead/inbox';
 import type { Services } from '../services';
 import { useShares } from '../shares/publish';
 import { startShareRound } from '../shares/round';
+import { jobPictureUploads } from '../t3code/pictures';
+import { setPictureWays } from '../t3code/ways';
 import { teamReportsLeftLink, useTeamReports } from '../team-reports/control';
 import { startTeamReportsFollow, teamReportsLinkChanged } from '../team-reports/follow';
 import { registerTeamReportsSource } from '../team-reports/inbox';
@@ -298,6 +300,8 @@ export async function startManaged(
             // Pages only over HTTPS: a plain-HTTP visitor is told these.
             httpsAddresses: () => httpsAddresses(runtime),
             web,
+            // A T3 Code job's thread sends its before and after pictures here.
+            posts: (req, res, path) => jobPictureUploads(services)(req, res, path),
             tls: (name) => tailscale.certificate(name),
           },
         }
@@ -323,6 +327,7 @@ export async function startManaged(
     const port = endpoint.direct.boundPort();
     return [{ way: 'lan', socket: `ws://localhost:${port}/v1/direct`, web: `http://localhost:${port}/` }];
   };
+  setPictureWays(services, () => runtime.trust.ways());
   const pages = local ? boxPages(services, config, runtime, endpoint, tailscale) : null;
   // The screen shows how the box is reached in any state (4.4 `ConsoleState.reach`): Link's code while it starts,
   // Tailscale's sign-in link when it needs one (whombat-link.md LNK-13, LNK-14, LNK-06a).

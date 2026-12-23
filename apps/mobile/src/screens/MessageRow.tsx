@@ -13,6 +13,7 @@ import {
   authorStatus,
   findMyWatchWords,
   isReplyOpen,
+  jobPictures,
   jobResultView,
   replyFoldLead,
   replyFoldWords,
@@ -55,7 +56,7 @@ import type { ThreadWorkView } from '../data/working';
 import { useI18n, useMobileT } from '../i18n';
 import { openHref } from '../navigation/hooks';
 import { useTheme } from '../theme/theme';
-import { MessageAttachmentsView } from '../ui/attachments';
+import { JobPicturesView, MessageAttachmentsView } from '../ui/attachments';
 import { AutomationPlanCardView } from '../ui/automationPlanCard';
 import { CardDisclosure } from '../ui/cardFrame';
 import {
@@ -557,6 +558,15 @@ export const MessageRow = memo(function MessageRow({
     () => (message && !item.deleted ? jobResultView(message, rawLocale) : null),
     [message, item.deleted, rawLocale],
   );
+  const shownFiles = useMemo(() => (message && result ? jobPictures(message) : null), [message, result]);
+  // One element while nothing about it changes, so the result isn't drawn again with every row.
+  const pictures = useMemo(
+    () =>
+      shownFiles?.pictures.length ? (
+        <JobPicturesView pictures={shownFiles.pictures} access={env.access} files={env.files} />
+      ) : null,
+    [shownFiles, env.access, env.files],
+  );
   const failed = item.turnFailed;
   const opensThread = env.opensThreads && !!message && !item.sending;
   const bodyText = item.card && !item.text ? '' : item.text;
@@ -748,6 +758,7 @@ export const MessageRow = memo(function MessageRow({
         <JobResultMessage
           messageId={message.id}
           view={result}
+          pictures={pictures}
           told={item.jobGroup === 'report'}
           time={item.edited ? `${time} ${tMobile('ui.edited')}` : time}
           accessibilityActions={a11yActions}
@@ -821,7 +832,11 @@ export const MessageRow = memo(function MessageRow({
       {item.subject ? <SubjectChip subject={item.subject} /> : null}
       {/* A report's screenshots open with its details (RR-05). */}
       {item.report && !isOpen(id) ? null : (
-        <MessageAttachmentsView attachments={item.attachments} access={env.access} files={env.files} />
+        <MessageAttachmentsView
+          attachments={shownFiles?.others ?? item.attachments}
+          access={env.access}
+          files={env.files}
+        />
       )}
       <ReactionRow
         pills={item.reactions}

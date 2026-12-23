@@ -462,6 +462,7 @@ export const CONNECTION_TOOL_HANDLERS: {
     if (c.row.catalogId === 't3code') {
       const prepared = await prepareT3Call(services, {
         burrowId: ctx.burrowId,
+        baseUrl: c.row.baseUrl,
         agentId: ctx.agentId,
         connectionId: c.row.id,
         dispatch: ctx.dispatch,

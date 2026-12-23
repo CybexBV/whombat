@@ -16,6 +16,7 @@ import {
   type JobResultPoint,
   type JobResultView,
   jobAnswersOf,
+  jobPictures,
   jobResultView,
   jobSendBar,
   jobShown,
@@ -35,6 +36,7 @@ import { outcomeText, refusalText } from '../conversations/refusal';
 import { CouncilFaces } from './CouncilFaces';
 import { JobChart } from './JobChart';
 import styles from './JobResult.module.css';
+import { JobPictures } from './MessageAttachments';
 import { RichText } from './RichText';
 import { useTicker } from './useRoom';
 
@@ -85,7 +87,7 @@ export function JobResultBody({
   told = false,
 }: {
   burrow: string;
-  message: Pick<Message, 'id' | 'text' | 'jobResult' | 'deletedAt'>;
+  message: Pick<Message, 'id' | 'text' | 'jobResult' | 'deletedAt' | 'attachments' | 'conversationId'>;
   timeZone: string;
   /** The assistant's own words on this job stand right over it. */
   told?: boolean;
@@ -95,7 +97,18 @@ export function JobResultBody({
     [message.text, message.jobResult, message.deletedAt],
   );
   if (!view) return null;
-  return <Report burrow={burrow} messageId={message.id} view={view} timeZone={timeZone} told={told} />;
+  return (
+    <Report
+      burrow={burrow}
+      messageId={message.id}
+      view={view}
+      timeZone={timeZone}
+      told={told}
+      pictures={
+        <JobPictures pictures={jobPictures(message).pictures} conversationId={message.conversationId} />
+      }
+    />
+  );
 }
 
 function Report({
@@ -104,12 +117,14 @@ function Report({
   view,
   timeZone,
   told,
+  pictures,
 }: {
   burrow: string;
   messageId: string;
   view: JobResultView;
   timeZone: string;
   told: boolean;
+  pictures: ReactNode;
 }) {
   const { report } = view;
   const shown = useMemo(() => jobShown(view, told), [view, told]);
@@ -156,6 +171,7 @@ function Report({
         // biome-ignore lint/suspicious/noArrayIndexKey: a report's charts never reorder
         <JobChart key={i} section={s} />
       ))}
+      {pictures}
       {shown.changes.length > 0 && (
         <section className={styles.part} data-part="changes">
           <h3 className={styles.partTitle}>{W.changed}</h3>

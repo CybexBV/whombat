@@ -179,6 +179,13 @@ export const t3Watches = pgTable(
 export const t3WatchColumns = getTableColumns(t3Watches);
 export type T3WatchRow = typeof t3Watches.$inferSelect;
 
+/** One screen a job sent pictures of so far (`t3_launches.pictures`). */
+export interface PendingJobPicture {
+  name: string;
+  beforeId: string | null;
+  afterId: string | null;
+}
+
 /**
  * The agent's launches of T3 Code threads (docs/decisions/factory.md): each is written before the call goes out, with
  * the `clientRequestId` it carries, so a retried turn or call starts the same thread again instead of a second one
@@ -218,6 +225,11 @@ export const t3Launches = pgTable(
     answeredAt: ts('answered_at'),
     /** When the person was told it may not have started (null: not told). */
     toldAt: ts('told_at'),
+    /**
+     * The before and after pictures its thread sent that no result shows yet (`t3code/pictures.ts`): files of the
+     * conversation, on no message. Null: none.
+     */
+    pictures: jsonb('pictures').$type<PendingJobPicture[]>(),
   },
   (t) => [
     primaryKey({ name: 't3_launches_pk', columns: [t.connectionId, t.requestId] }),

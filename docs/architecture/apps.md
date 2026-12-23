@@ -255,8 +255,8 @@ shows of it, making room only for what the keyboard still covers once iOS has li
 
 In a thread, a T3 Code job's result is one message to read: the assistant’s words first, then the job's report right
 under them, though both stay messages with their own actions (`followsJobReport` in `packages/client/src/jobResult.ts`).
-`jobShown` picks what shows directly: the numbers as a chart the app draws (`jobChart.ts`, `JobChart` on both), what
-changed in a few short lines, and what is left for the person. “More detail” unfolds the rest
+`jobShown` picks what shows directly: the numbers as a chart the app draws (`jobChart.ts`, `JobChart` on both), before and
+after pictures, what changed in a few short lines, and what is left for the person. “More detail” unfolds the rest
 ([job-result.md](../app/decisions/job-result.md)).
 
 Both phones open the hosted UI's links and use its passkeys: Android through App Links and Credential Manager

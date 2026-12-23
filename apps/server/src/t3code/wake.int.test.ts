@@ -5,12 +5,22 @@
  * the same person, with what the thread asks or answered in its context — once per thing, never while a turn of it is at
  * work there, not before delegated work settled. Postgres because the watch, the wake and the turn are commits.
  */
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { api, buildPath, JOB_REPORT_MARK, T3_HANDOFFS_MAX } from '@whombat/core';
 import { and, eq, like, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { addTestMember } from '../channels/testing';
 import { startT3Code, type T3CodeStub } from '../connections/testing/t3code-stub';
-import { dispatches, messages, notifications, t3Watches, vaultNetworks } from '../db/schema/index';
+import {
+  attachments,
+  dispatches,
+  messages,
+  notifications,
+  t3Launches,
+  t3Watches,
+  vaultNetworks,
+} from '../db/schema/index';
 import { buildDispatchContext } from '../runtime/context';
 import { IDS } from '../seed/test-world';
 import { setConnectionKeys } from '../test/connections';
@@ -21,10 +31,12 @@ import { useVaultNetForTests } from '../vault/net';
 import { FINISH_BRIEF_MARK, GO_AHEAD_REFUSAL, PLAN_WAIT_MARKER } from './brief';
 import { OWNERS_QUESTION } from './open-question';
 import { PERSON_WORDS_MARK } from './person-words';
+import { jobPictureUploads } from './pictures';
 import { progressOf } from './progress';
 import { fillWatchRepos } from './project-repo';
 import { NO_REPORT_WORDS } from './result';
 import { T3_WAITS_MS, T3_WATCH_PER_PASS, T3Watcher } from './watch';
+import { setPictureWays } from './ways';
 
 const t = useTestServer({ seed: true, listen: true });
 
@@ -34,6 +46,14 @@ const ROOT = 'msg_dm-mara-1402';
 
 // biome-ignore lint/suspicious/noExplicitAny: untyped JSON answers in a test
 type Json = Record<string, any>;
+
+/** One transparent pixel. */
+const PNG = new Uint8Array(
+  Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+    'base64',
+  ),
+);
 
 let t3: T3CodeStub;
 let mara = '';
@@ -630,6 +650,60 @@ describe('the job’s result in the thread', () => {
     await t.services.background.settle();
     expect(await db().select().from(notifications).where(eq(notifications.messageId, resultId))).toEqual([]);
     for (const w of await wakes()) await done(w.id);
+  });
+
+  it('takes the thread’s before and after pictures at its own link, and shows them with the next result', async () => {
+    setPictureWays(t.services, () => [{ way: 'lan', web: 'http://box.example' }]);
+    const uploads = jobPictureUploads(t.services);
+    const server = createServer((req, res) => {
+      if (!uploads(req, res, (req.url ?? '').split('?')[0] ?? '')) res.writeHead(405).end();
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      const id = await launch('Tidy the map page');
+      const brief = String(t3.calls.filter((c) => c.name === 't3_thread_launch').at(-1)?.args.message);
+      const path = /http:\/\/box\.example(\/job-pictures\/[^?]+)\?/.exec(brief)?.[1] as string;
+      expect(path).toBeTruthy();
+      const send = (name: string, when: string, body: Uint8Array = PNG, link = path) =>
+        fetch(`${origin}${link}?name=${encodeURIComponent(name)}&when=${when}`, {
+          method: 'POST',
+          body,
+        }).then((r) => r.status);
+      await pass();
+      expect(await send('Map', 'before')).toBe(200);
+      expect(await send('Map', 'after')).toBe(200);
+      // Only a before: it waits for its after.
+      expect(await send('Alerts', 'before')).toBe(200);
+      expect(await send('Map', 'after', new TextEncoder().encode('no picture'))).toBe(415);
+      expect(await send('Map', 'later')).toBe(400);
+      expect(await send('Map', 'after', PNG, `${path.slice(0, -4)}AAAA`)).toBe(404);
+      const page = await fetch(`${origin}${path}?name=Map&when=after`, {
+        method: 'POST',
+        body: PNG,
+        headers: { origin: 'https://example.com' },
+      });
+      expect(page.status).toBe(403);
+
+      t3.finish(id, 'The map page is tidy.');
+      await pass();
+      const [result] = await resultsOf(id);
+      const [shown, more] = result?.jobResult?.pictures ?? [];
+      expect(more).toBeUndefined();
+      expect(shown).toMatchObject({ name: 'Map', beforeId: expect.any(String), afterId: expect.any(String) });
+      expect(result?.attachmentIds).toEqual([shown?.beforeId, shown?.afterId]);
+      const files = await db()
+        .select()
+        .from(attachments)
+        .where(eq(attachments.messageId, result?.id as string));
+      expect(files).toHaveLength(2);
+      const [left] = await db().select().from(t3Launches).where(eq(t3Launches.threadId, id));
+      expect(left?.pictures).toMatchObject([{ name: 'Alerts', afterId: null }]);
+      for (const w of await wakes()) await done(w.id);
+    } finally {
+      setPictureWays(t.services, () => []);
+      await new Promise((r) => server.close(r));
+    }
   });
 
   it('sends the person’s answers to the thread together, and the next end updates the same message', async () => {

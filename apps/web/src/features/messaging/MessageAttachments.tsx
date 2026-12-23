@@ -13,7 +13,14 @@
  * and in a small frame over a picture's corner that shows on hover or focus, words in the lightbox's bar and on a
  * preview card. Nothing is put into Files unless someone asks.
  */
-import { filesCopy, inFilesLabel, saveActionOf, saveToFilesLabel, showsSvgPreview } from '@whombat/client';
+import {
+  filesCopy,
+  inFilesLabel,
+  type JobPictureView,
+  saveActionOf,
+  saveToFilesLabel,
+  showsSvgPreview,
+} from '@whombat/client';
 import {
   type Attachment,
   type AttachmentPreview,
@@ -30,6 +37,7 @@ import { createContext, type ReactNode, useContext, useEffect, useState } from '
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalClose, ModalTitle } from '../../components/Modal';
+import { JOB_RESULT_WORDS } from '../../i18n/clientWords';
 import { liveT } from '../../i18n/live';
 import { currentLocale } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
@@ -53,14 +61,19 @@ import { ZoomImage } from './ZoomImage';
 
 /** Thumbnails fit this box, keeping their shape. */
 export const THUMB_MAX = { width: 360, height: 240 };
+/** A job's before and after pictures are what the message is about: a phone's screen stays readable in this. */
+const PAIR_MAX = { width: 360, height: 440 };
 /** Lines a text preview shows. */
 export const PREVIEW_LINES = 10;
 const PREVIEW_BYTES = 4096;
 
-export function thumbSize(a: Pick<Attachment, 'width' | 'height'>): { width: number; height: number } {
-  const w = a.width ?? THUMB_MAX.width;
-  const h = a.height ?? THUMB_MAX.height;
-  const scale = Math.min(1, THUMB_MAX.width / w, THUMB_MAX.height / h);
+export function thumbSize(
+  a: Pick<Attachment, 'width' | 'height'>,
+  max = THUMB_MAX,
+): { width: number; height: number } {
+  const w = a.width ?? max.width;
+  const h = a.height ?? max.height;
+  const scale = Math.min(1, max.width / w, max.height / h);
   return { width: Math.max(1, Math.round(w * scale)), height: Math.max(1, Math.round(h * scale)) };
 }
 
@@ -277,16 +290,19 @@ function ImageThumb({
   attachment,
   onOpen,
   tile = false,
+  max,
 }: {
   attachment: Attachment;
   onOpen: () => void;
+  /** The box it fits in; `THUMB_MAX` when left out. */
+  max?: { width: number; height: number };
   /** A cell of the gallery grid: the grid sizes it (a square crop). */
   tile?: boolean;
 }) {
   const svg = previewOf(attachment) === 'svg';
   // An SVG's size is known once it has loaded (its own width/height or viewBox).
   const [natural, setNatural] = useState<{ width: number; height: number } | null>(null);
-  const size = thumbSize(natural ?? attachment);
+  const size = thumbSize(natural ?? attachment, max);
   const [broken, setBroken] = useState(false);
   // The Whombat's thumbnail first (WX-03); when it won't load (none made, an older server), the file. An SVG is always
   // the file (drawn as a `data:` URL, AP-100).
@@ -707,6 +723,45 @@ function FileAttachment({
     default:
       return <FileChip attachment={attachment} />;
   }
+}
+
+/**
+ * A job's before and after pictures (docs/app/decisions/job-result.md): per screen its name, then the two side by side
+ * under “Before” and “Now” (a new screen has one). Each opens in the lightbox.
+ */
+export function JobPictures({
+  pictures,
+  conversationId,
+}: {
+  pictures: readonly JobPictureView[];
+  conversationId?: string;
+}) {
+  const [open, setOpen] = useState<Attachment | null>(null);
+  if (!pictures.length) return null;
+  const W = JOB_RESULT_WORDS.chart;
+  return (
+    <MessageConversation.Provider value={conversationId ?? null}>
+      <div className={styles.jobPictures} data-job-pictures="">
+        {pictures.map((p) => (
+          <section key={p.after.id} aria-label={p.name}>
+            <h3 className={styles.jobPictureName}>{p.name}</h3>
+            <div
+              className={styles.jobPair}
+              data-wide={(p.after.width ?? 0) >= (p.after.height ?? 1) || undefined}
+            >
+              {(p.before ? [p.before, p.after] : [p.after]).map((a) => (
+                <figure key={a.id}>
+                  {p.before && <figcaption>{a === p.before ? W.before : W.now}</figcaption>}
+                  <ImageThumb attachment={a} max={PAIR_MAX} onOpen={() => setOpen(a)} />
+                </figure>
+              ))}
+            </div>
+          </section>
+        ))}
+        <Lightbox opened={open && { attachment: open }} onClose={() => setOpen(null)} />
+      </div>
+    </MessageConversation.Provider>
+  );
 }
 
 export function MessageAttachments({

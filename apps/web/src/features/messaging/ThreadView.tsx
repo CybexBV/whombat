@@ -2,6 +2,7 @@ import {
   appPath,
   followsJobReport,
   isJobResult,
+  jobPictures,
   ranOnSwitches,
   rootTitle,
   textFoldsIntoCard,
@@ -351,7 +352,10 @@ const ThreadMessageRow = memo(
                     {renderCard?.(m, inside)}
                   </div>
                 ) : null}
-                <MessageAttachments attachments={m.attachments} conversationId={m.conversationId} />
+                <MessageAttachments
+                  attachments={result ? jobPictures(m).others : m.attachments}
+                  conversationId={m.conversationId}
+                />
                 <ReactionPills
                   reactions={m.reactions}
                   lookup={lookup}
