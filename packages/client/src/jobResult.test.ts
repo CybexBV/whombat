@@ -166,6 +166,15 @@ describe('jobReport', () => {
     expect(second?.text).toContain('Advice is something');
   });
 
+  it('keeps the buttons of a choice that takes a dozen words', () => {
+    const choices =
+      'Keep it as landed | Restore the original 5.6 s dive and 3.4 s exit before the next release';
+    const { points } = jobReport(
+      `Done.\n\n## Left for you\n1. **Keep it?** Shorter now.\n   - Choices: ${choices}`,
+    );
+    expect(points[0]?.choices).toEqual(choices.split(' | '));
+  });
+
   it('takes a report without headings as its outcome, and bold lines as headings', () => {
     expect(jobReport('It works again.').sections).toEqual([]);
     const old = jobReport(
