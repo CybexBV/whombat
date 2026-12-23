@@ -41,7 +41,7 @@ whombat-relay=<version>` names the Go of a component that is built elsewhere.
 ## A release scanned again
 
 What a release ships never changes; what is known about it does. So its SBOMs are made once, and an output keeps
-everything a scan reads: `sbom/`, `govulncheck/` (what govulncheck needs of each Go binary, `-mode extract`),
+everything a scan reads: `sbom/`, `bundled-packages.txt`, `govulncheck/` (what govulncheck needs of each Go binary, `-mode extract`),
 `pins.json` and `steps.jsonl`. `release/sbom --rescan <output> --out <dir>` scans that again with fresh databases. It
 builds nothing, needs no commit and takes a few minutes, and writes `vulnerabilities.{json,md}` with the triage list
 of the checkout it runs from. A runtime-only release runs the system of an earlier host release: make that one's
@@ -56,6 +56,12 @@ output with `--nix-only` and name it with `--nix-from`. An output only meant for
 - Each finding says `exploited` (in CISA's list of vulnerabilities in use, from grype's database) and `settled`: its
   triage decision ends the matter. `under-investigation` and `untriaged` don't settle anything, and `accepted-risk` does
   only until its rule's `expires` (`YYYY-MM-DD`).
+- govulncheck rates nothing, and grype doesn't match Go's own library: those CVEs take NVD's score from grype's
+  database (else the highest there is), so that a serious one isn't left as `Unknown`.
+- **Only what a bundle holds is shipped.** The SBOMs of the whole workspace (`whombat-contracts`, `whombat-runtime`,
+  `whombat-app`) name every package installed in it. `bundled-packages.txt` holds the ones inside the runtime bundle, as
+  its bundler lists them in the notices of `#whombat-runtime`; the web app, the phone app and the widget have SBOMs of
+  their own. A workspace package in none of them has the scope `workspace`, and the triage list calls it `not-shipped`.
 - **A patch settles its own CVE.** Scanners compare versions and don't see nixpkgs' patches. sbomnix lists them: a
   finding whose CVE a patch is named for, in every build of that package in the closure, is `not-affected` with the
   patch as its reason, before any rule of the triage list.

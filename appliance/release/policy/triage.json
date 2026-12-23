@@ -2,6 +2,12 @@
   "$comment": "Vulnerability triage decisions for release/sbom (the maintainers' vulnerability-response runbook §3). First matching rule wins. Statuses: affected (fix under the SLA), fix-planned, not-affected (VEX-style justification), false-positive (the scanner matched the wrong software or version), not-shipped (build/test-only dependency), under-investigation (a decision is still owed; owner named), accepted-risk (named owner and expiry). Evidence for 2026-09-25 decisions: govulncheck symbol-level traces, `gradle dependencyInsight`, `pnpm why`, `nix why-depends` on the pinned closure — see docs/release/sbom.md “Triage notes”. No code was changed by this triage.",
   "rules": [
     {
+      "match": { "scope": "workspace" },
+      "status": "not-shipped",
+      "justification": "installed in the workspace to build and test, but in no bundle: the runtime's own notices, which its bundler writes from the files it took, don't list this package and version, and the web app, the phone app and the widget have SBOMs of their own. Bump with the next routine dependency update.",
+      "owner": "release (2026-12-23)"
+    },
+    {
       "match": { "scope": "dev" },
       "status": "not-shipped",
       "justification": "build/test-only dependency (pnpm scope excluded); in no shipped artifact. Bump with the next routine dependency update.",

@@ -25,6 +25,8 @@
 #      NixOS closure        `sbomnix` on `#appliance-toplevel` of the pinned appliance commit (+ SPDX, CSV)
 #      provider CLIs        `sbomnix` on `#whombat-provider-{codex,claude}` (proprietary, fetched by hash, unmodified),
 #                           for a commit whose flake still has them (the image runs Hermes since, in its closure)
+#      runtime bundle       the packages inside it, from the notices its build writes (`#whombat-runtime`): the
+#                           workspaces' SBOMs name every package installed, and only these reach a box
 # 3. Vulnerability scans: grype (every SBOM), osv-scanner (every non-Nix SBOM), govulncheck (Go binaries, symbol
 #    level), vulnxscan (NixOS closure: vulnix + grype + OSV). Databases and their timestamps are recorded.
 # 4. release/lib/summarize.ts merges everything into licenses.{json,md}, vulnerabilities.{json,md} (triage from
@@ -195,6 +197,20 @@ scan_go() { # <blob>
   else rm -f "$work/scan/$b.govulncheck.json"; record scan "$b" failed "govulncheck -mode binary"; fi
 }
 
+# What grype's database says of the CVEs only another scanner named: govulncheck rates nothing and grype doesn't match
+# Go's own library, and neither it nor osv-scanner says which ones attackers use.
+rate_others() {
+  local ids
+  mapfile -t ids < <({
+    cat "$work"/scan/*.govulncheck.json 2>/dev/null | jq -r 'select(.osv) | .osv.aliases[]?'
+    cat "$work"/scan/*.osv.json 2>/dev/null | jq -r '.results[]?.packages[]?.vulnerabilities[]? | .id, .aliases[]?'
+  } | grep '^CVE-' | sort -u)
+  [ ${#ids[@]} -gt 0 ] || return 0
+  if "$(T grype)" db search vuln "${ids[@]}" --limit 0 -o json > "$work/scan/ratings.json" 2> "$work/logs/ratings.log" \
+    && said "$work/scan/ratings.json" 'type == "array"'; then record scan ratings ok "grype db search vuln"
+  else rm -f "$work/scan/ratings.json"; record scan ratings failed "grype db search vuln"; fi
+}
+
 scan_all() {
   local f b
   export GRYPE_DB_CACHE_DIR="$state/release-sbom/grype-db" GRYPE_DB_AUTO_UPDATE=false
@@ -216,6 +232,7 @@ scan_all() {
     esac
   done
   wait
+  rate_others
 }
 
 scan_closure() { # the NixOS closure while it is in the store
@@ -330,6 +347,28 @@ sbom_go_app() { # <component> <module dir> <binary name> <file>
   fi
 }
 
+# The npm packages inside the runtime a box runs: `name@version (license)` heads each notice of the built bundle.
+bundled_packages() { # <component>
+  local flake bundle
+  flake="$(appliance_flake)"
+  if ! nix eval --raw "$flake#whombat-runtime.name" >/dev/null 2>&1; then
+    record sbom "$1" none "this commit's flake builds no runtime: every workspace package counts as shipped"
+  elif bundle="$(nix build --no-link --print-out-paths "$flake#whombat-runtime" 2> "$work/logs/nix-whombat-runtime.log")" \
+    && sed -nE 's/^(@?[a-z0-9][^ ]*@[0-9][^ ]*) \(.*\)$/\1/p' "$bundle/share/whombat/THIRD-PARTY-NOTICES.txt" | sort -u \
+      > "$out/bundled-packages.txt" && [ -s "$out/bundled-packages.txt" ]; then
+    record sbom "$1" ok "the $(wc -l < "$out/bundled-packages.txt") packages in $(basename "$bundle") → bundled-packages.txt"
+  else rm -f "$out/bundled-packages.txt"; record sbom "$1" failed "the runtime bundle's packages (see $work/logs/nix-whombat-runtime.log)"; fi
+}
+
+# The appliance's flake at the pinned commit.
+appliance_flake() {
+  local flake
+  flake="$(appliance_at source_flake "$appliance_commit")"
+  # Nix reads a clone without its history only when told so.
+  [ "$(git -C "$(appliance_at source_find "$appliance_commit")" rev-parse --is-shallow-repository)" != true ] || flake+="&shallow=1"
+  printf '%s' "$flake"
+}
+
 # A component's own root in its clone: its folder when the clone holds it in one (control and the relay in
 # whombat-cloud, the appliance and the hosts service in this repository), else the clone.
 root_of() { # <component id>
@@ -355,8 +394,12 @@ sbom_component() { # <the component, as the pins have it>
           > "$work/logs/$id-go.log" 2>&1); then
         record sbom "$id" ok "cyclonedx-gomod mod -licenses $godir/ → $id-go.cdx.json"
       else record sbom "$id" failed "cyclonedx-gomod mod $godir/"; fi ;;
+    whombat-runtime)
+      if [ "$nixos" = 1 ] || [ -n "$nix_from" ]; then bundled_packages "$id"
+      else record sbom "$id" skipped "the bundle's packages (--no-nix)"; fi ;;
     whombat-app)
       sbom_pnpm "$id" "$dir" "$id-web-hosted.cdx.json" --filter @whombat/web --prod
+      sbom_pnpm "$id" "$dir" "$id-widget.cdx.json" --filter @whombat/widget --prod
       sbom_pnpm "$id" "$dir" "$id-mobile-js.cdx.json" --filter @whombat/mobile --prod
       if [ "$android" = 1 ]; then
         mobile="$dir/apps/mobile"
@@ -403,9 +446,7 @@ components -c '.components[]' | {
 }
 
 if [ "$nixos" = 1 ]; then
-  flake=$(appliance_at source_flake "$appliance_commit")
-  # Nix reads a clone without its history only when told so.
-  [ "$(git -C "$(appliance_at source_find "$appliance_commit")" rev-parse --is-shallow-repository)" != true ] || flake+="&shallow=1"
+  flake="$(appliance_flake)"
   # The provider CLIs were packages of their own until the image ran Hermes: only a commit that has them.
   providers=()
   for attr in whombat-provider-codex whombat-provider-claude; do

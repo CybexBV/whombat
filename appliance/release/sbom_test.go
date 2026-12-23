@@ -28,6 +28,7 @@ if [ "$1 $2" = "db update" ]; then exit "${FAKE_DB_EXIT:-0}"; fi
 if [ "$1 $2" = "db status" ]; then echo '{"built":"2026-12-23T06:00:00Z","schemaVersion":"v6"}'; exit 0; fi
 name=$(basename "${1#sbom:}" .cdx.json)
 answer=$FAKE/grype/$name.json
+if [ "$1 $2 $3" = "db search vuln" ]; then cat "$FAKE/ratings.json" 2>/dev/null || echo '[]'; exit 0; fi
 [ "$2 $3 $4" = "-o json --file" ]
 if [ -f "$answer" ]; then cp "$answer" "$5"; else echo '{"matches":[]}' >"$5"; fi
 `
@@ -42,6 +43,7 @@ echo '{"results":[]}'
 const fakeGovulncheck = `#!/usr/bin/env bash
 [ "$1 $2 $3 $4" = "-mode binary -format json" ] || exit 1
 echo '{"config":{"scanner_version":"v1","db_last_modified":"2026-12-23T00:00:00Z"}}'
+cat "$FAKE/govulncheck/$(basename "${@: -1}" .blob).json" 2>/dev/null || true
 `
 
 type finding struct {
@@ -188,6 +190,46 @@ func TestARescanFindsWhatIsKnownToday(t *testing.T) {
 		if f := s.find(t, id); f.Settled {
 			t.Errorf("%s has no patch in every build: %+v", id, f)
 		}
+	}
+}
+
+// Go's own library is in no scanner's list but govulncheck's, which rates nothing.
+func TestAProblemInGosLibraryGetsItsRating(t *testing.T) {
+	r := newRescan(t)
+	put(t, filepath.Join(r.fake, "govulncheck", "program-run.json"), `{"osv":{"id":"GO-2026-1","aliases":["CVE-2026-20"]}}
+	  {"osv":{"id":"GO-2026-2","aliases":["CVE-2026-21"]}}
+	  {"finding":{"osv":"GO-2026-1","trace":[{"module":"stdlib","version":"v1.27.4","function":"Read"}]}}
+	  {"finding":{"osv":"GO-2026-2","trace":[{"module":"stdlib","version":"v1.27.4"}]}}`, 0o644)
+	rating := func(provider, score string) string {
+		return `{"id":"CVE-2026-20","provider":"` + provider + `","known_exploited":[{}],"severities":[{"scheme":"CVSS","value":{"metrics":{"baseScore":` + score + `}}}]}`
+	}
+	put(t, filepath.Join(r.fake, "ratings.json"), "["+rating("rhel", "9.9")+","+rating("nvd", "7.5")+","+rating("suse", "9.8")+"]", 0o644)
+	s := r.run(0)
+	if f := s.find(t, "GO-2026-1"); f.Severity != "High" || !f.Exploited || f.Settled {
+		t.Errorf("rated by NVD: %+v", f)
+	}
+	if f := s.find(t, "GO-2026-2"); f.Severity != "Unknown" || f.Exploited {
+		t.Errorf("rated by nobody: %+v", f)
+	}
+}
+
+// A workspace installs more than it ships: with the runtime bundle's own list, only what is in it counts.
+func TestAWorkspacePackageInNoBundleIsNotShipped(t *testing.T) {
+	r := newRescan(t)
+	put(t, filepath.Join(r.kept, "sbom", "whombat-runtime.cdx.json"), `{"specVersion":"1.6","components":[
+	  {"name":"zod","version":"4.0.0"},{"name":"zod","version":"3.0.0"}]}`, 0o644)
+	r.answer("grype", "whombat-runtime", `{"matches":[`+match("CVE-2026-30", "High", "zod", "4.0.0", "")+","+
+		match("CVE-2026-31", "High", "zod", "3.0.0", "")+`]}`)
+	if f := r.run(0).find(t, "CVE-2026-31"); f.Scope != "shipped" {
+		t.Errorf("without the list everything counts: %+v", f)
+	}
+	put(t, filepath.Join(r.kept, "bundled-packages.txt"), "ws@8.0.0\nzod@4.0.0\n", 0o644)
+	s := r.run(0)
+	if f := s.find(t, "CVE-2026-30"); f.Scope != "shipped" || f.Settled {
+		t.Errorf("one in the bundle: %+v", f)
+	}
+	if f := s.find(t, "CVE-2026-31"); f.Scope != "workspace" || !f.Settled {
+		t.Errorf("one in no bundle: %+v", f)
 	}
 }
 
