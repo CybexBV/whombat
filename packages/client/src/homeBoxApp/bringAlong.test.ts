@@ -348,6 +348,8 @@ describe('what goes wrong', () => {
     'connections.setup:signIn lose': 'home_away',
     'connections.setup:signIn drop': 'home_away',
     'discovery.addManual drop': 'home_away',
+    // It is there, and nothing says who added it.
+    'discovery.addManual lose': 'here',
   };
   it.each(
     steps.flatMap(([call, action, side]) =>
@@ -366,9 +368,10 @@ describe('what goes wrong', () => {
     // Never twice, whatever became of the answer.
     const has = await w.has();
     expect(new Set(has).size).toBe(has.length);
-    expect(has).toHaveLength(end ? 4 : 5);
+    const all = !end || end === 'here';
+    expect(has).toHaveLength(all ? 5 : 4);
     // And what didn't come can come with another yes.
-    if (!end) return;
+    if (all) return;
     await w.start();
     expect(new Set(Object.values(w.rows()))).toEqual(new Set(['came']));
     expect(await w.has()).toHaveLength(5);

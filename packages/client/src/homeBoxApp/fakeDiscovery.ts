@@ -52,6 +52,8 @@ export function createFakeHomeDiscovery(options: {
   configured?: (item: DiscoveredDevice) => boolean;
   hueOffline?: (address: string) => boolean;
   addDevice?: (row: DeviceRow, address: string) => DeviceRow;
+  /** What Home has already where `onlyNew` asks to replace nothing. Null: nothing. */
+  kept?: (maker: string, address: string) => { device: DeviceRow | null } | null;
   removeDevice?: (id: string) => void;
   onNameChange?: (name: string) => void;
   /**
@@ -560,6 +562,18 @@ export function createFakeHomeDiscovery(options: {
                     : maker === 'victron'
                       ? 'victron-gx'
                       : 'knx-interface';
+          const there = input.onlyNew === true && options.kept?.(maker, address);
+          if (there)
+            return {
+              ok: true,
+              output: {
+                reachable: true,
+                problem: 'already_added',
+                detectedModel: null,
+                detectedGeneration: null,
+                device: there.device,
+              },
+            };
           const roomId = (input.room as string | null | undefined) ?? null;
           const row: DeviceRow = {
             id: deviceId,

@@ -556,31 +556,33 @@ export function createBringRun(options: BringRunOptions) {
 
   async function bySelf(item: BringItem, family: BringSingleFamily) {
     const address = item.address as string;
-    const look = async () => {
-      const rows = (await readBringSingles({ call: home })).filter(
-        (r) => r.family === BRING_DIRECTORY_IDS[family],
+    /** Whether Home has it, or another one it would have to replace. Says so in the row. */
+    const isThere = async () => {
+      const rows = (await twice(() => readBringSingles({ call: home }))).filter(
+        (r) => r.family === BRING_DIRECTORY_IDS[family] && r.address,
       );
-      return { same: rows.find((r) => r.address === address), other: rows.some((r) => r.address) };
+      const same = rows.find((r) => r.address === address);
+      if (same) edit(item.key, { is: 'here', at: null, home: same.id });
+      else if (rows.length) oneStep('other_here');
+      return !!same;
     };
-    const { same, other } = await twice(look);
-    if (same) return edit(item.key, { is: 'here', at: null, home: same.id });
-    if (other) return oneStep('other_here');
+    if (await isThere()) return;
     const until = new Date(now() + CONNECTION_UNDO_MINUTES * 60_000).toISOString();
-    let device: string | null = null;
+    let out: HomeCallOutput<'discovery.addManual'>;
     try {
-      const out = await home('discovery.addManual', { maker: family, address, testOnly: false });
-      if (!out.reachable)
-        return out.problem === 'modbus_disabled'
-          ? oneStep('modbus')
-          : stop(out.problem === 'wrong_device' ? 'wrong_device' : 'unreachable');
-      device = out.device?.id ?? null;
+      // Reaching it takes a while, in which another tab may add one too. The box then leaves that one as it is.
+      out = await home('discovery.addManual', { maker: family, address, testOnly: false, onlyNew: true });
     } catch (error) {
-      if (!(error instanceof BringLost)) throw error;
-      // It may have been added all the same: Home's own list says.
-      const there = (await twice(look)).same;
-      if (!there) throw error;
-      device = there.deviceIds[0] ?? null;
+      // It may be there all the same, and nothing says who added it: so it is here, without an Undo.
+      if (error instanceof BringLost && (await isThere())) return;
+      throw error;
     }
+    if (out.problem === 'already_added') return (await isThere()) ? undefined : stop('failed');
+    if (!out.reachable)
+      return out.problem === 'modbus_disabled'
+        ? oneStep('modbus')
+        : stop(out.problem === 'wrong_device' ? 'wrong_device' : 'unreachable');
+    const device = out.device?.id;
     came(item, { things: 1 }, device ? { kind: 'device', device, address } : null, until);
   }
 

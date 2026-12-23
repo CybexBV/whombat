@@ -180,6 +180,18 @@ export function createFakeConnectorBox(home: FakeHomeBox, options: Options) {
       if (item.maker === 'p1' || item.maker === 'zigbee') return !!current[item.maker]?.on;
       return false;
     },
+    kept(maker, address) {
+      const current = settings();
+      if (maker === 'victron' || maker === 'charger' || maker === 'menerga') {
+        if (!current[maker].address) return null;
+        const device = state.devices.find((d) => d.maker === maker);
+        return { device: device ? buildDeviceRow(state, device) : null };
+      }
+      const known = state.devices.some(
+        (d) => d.maker === maker && 'address' in d.source && d.source.address === address,
+      );
+      return known ? { device: null } : null;
+    },
     addDevice(row, address) {
       const current = settings();
       const maker = row.maker;

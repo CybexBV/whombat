@@ -191,3 +191,65 @@ describe('what was handled before', () => {
     expect((await w.remembered())?.handled).toEqual([...full().slice(1), 'con_unifi-protect']);
   });
 });
+
+describe('two tabs that add the same GX', () => {
+  it('say once that it came, and the other tab can’t undo it', async () => {
+    let release = () => {};
+    let held = false;
+    const w = bringWorld({
+      has: [HAS.victron],
+      between: async ({ call, go }) => {
+        if (call === 'discovery.addManual' && !held) {
+          held = true;
+          await new Promise<void>((done) => {
+            release = done;
+          });
+        }
+        return go();
+      },
+    });
+    const { run: other } = w.tab();
+    const items = await w.read();
+    const first = w.run.start({ whombat: w.whombat, items });
+    await new Promise((r) => setTimeout(r, 10));
+    const second = other.start({ whombat: w.whombat, items });
+    await second;
+    release();
+    await first;
+    expect(other.state().rows).toMatchObject([{ is: 'came', undo: { problem: null } }]);
+    expect(w.run.state().rows).toMatchObject([{ is: 'here', undo: null }]);
+    expect(await w.run.undo('con_victron')).toBe(false);
+    expect(await w.has()).toEqual(['c-victron']);
+  });
+
+  it('leaves another GX in its place that was added while this one was looked at', async () => {
+    let first = true;
+    const w = bringWorld({
+      has: [HAS.victron],
+      between: async ({ call, go }) => {
+        if (call === 'discovery.addManual' && first) {
+          first = false;
+          await w.direct.call('discovery.addManual', {
+            maker: 'victron',
+            address: '10.100.20.200',
+            testOnly: false,
+          });
+        }
+        return go();
+      },
+    });
+    await w.start();
+    expect(w.rows()).toEqual({ 'Victron Energy': 'other_here' });
+    const { single } = await readBringHome(w.direct);
+    expect(single.map((s) => s.address)).toEqual(['10.100.20.200']);
+  });
+
+  it('doesn’t claim one it can’t know it added itself', async () => {
+    const w = bringWorld({ has: [HAS.victron] });
+    w.lose({ side: 'home', call: 'discovery.addManual', how: 'lose' });
+    await w.start();
+    // Home has it, and no answer said whose doing that was: so no Undo that could take somebody else's away.
+    expect(w.run.state().rows).toMatchObject([{ is: 'here', undo: null }]);
+    expect(await w.has()).toEqual(['c-victron']);
+  });
+});
