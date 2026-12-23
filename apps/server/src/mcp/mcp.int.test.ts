@@ -16,6 +16,7 @@ import { useTestServer } from '../test/harness';
 import { mcpClient, type TestMcp } from '../test/mcp';
 import { makeRoom } from '../test/rooms';
 import { agentTokenFor } from '../test/tokens';
+import { TOOL_ARGUMENT_VALUES_MAX } from './argument-size';
 import { McpRateLimiter } from './rate-limit';
 import { onBehalfOf } from './tools';
 
@@ -93,6 +94,36 @@ describe('MCP server', () => {
       body: '{}',
     });
     expect(bad.status).toBe(401);
+  });
+});
+
+describe('one request can’t hold the server up', () => {
+  it('refuses endless arguments and endless batches from an agent that has its token', async () => {
+    const { token } = await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.billing);
+    const post = (body: unknown) =>
+      fetch(new URL(MCP_PATH, t.baseUrl), {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${token}`,
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify(body),
+      });
+    const call = (steps: unknown[]) => ({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'plan_create', arguments: { conversationId: IDS.billing, title: 'x', steps } },
+    });
+    const large = (await (await post(call(Array(TOOL_ARGUMENT_VALUES_MAX + 1).fill(0)))).json()) as {
+      result: { isError?: boolean };
+    };
+    // One plain sentence, not a line per wrong item.
+    expect(large.result.isError).toBe(true);
+    expect(JSON.stringify(large).length).toBeLessThan(1000);
+    const list = { jsonrpc: '2.0', method: 'tools/list' };
+    expect((await post(Array.from({ length: 101 }, (_, id) => ({ ...list, id })))).status).toBe(400);
   });
 });
 

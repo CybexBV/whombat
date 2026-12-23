@@ -86,7 +86,7 @@
     "@whombat/protocol": "workspace:*",
     "@whombat/screen": "workspace:*",
     "@whombat/secure-channel": "workspace:*",
-    "zod": "^4.6.5"
+    "zod": "^4.6.7"
   },
   "peerDependencies": {
     "@tanstack/query-core": "^5.103.2",

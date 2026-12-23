@@ -25,8 +25,8 @@
     "@whombat/protocol": "file:vendor/whombat-contracts/4.11.0/whombat-protocol-4.11.0.tgz",
     "@whombat/release": "file:vendor/whombat-contracts/4.11.0/whombat-release-4.11.0.tgz",
     "@whombat/secure-channel": "file:vendor/whombat-contracts/4.11.0/whombat-secure-channel-4.11.0.tgz",
-    "ws": "8.21.3",
-    "zod": "4.6.5"
+    "ws": "8.23.4",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.14",
