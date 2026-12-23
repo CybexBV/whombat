@@ -103,7 +103,7 @@ const saved = (family: string, address: string | null, id = `${family}:1`): Conn
 describe('a connector’s page', () => {
   it('asks about UniFi equipment instead of saying it found a recorder, and takes its address', () => {
     const protect = page('c-unifi-protect');
-    expect(protect).toMatchObject({ next: 'maybe', helpFound: 'maker', logo: { mark: 'unifi_protect' } });
+    expect(protect).toMatchObject({ next: 'maybe', helpFound: 'maker', logo: { marks: ['unifi_protect'] } });
     expect(protect.found).toEqual([]);
     expect(protect.maybe.length).toBeGreaterThan(0);
     expect(protect.maybe[0]?.action).toMatchObject({ kind: 'connection', family: 'unifi_protect' });
@@ -420,7 +420,7 @@ describe('Add a device', () => {
       'c-nibe-modbus-40',
       'c-orcon',
     ]);
-    expect(tiles.every((t) => t.line && (t.logo.mark || t.logo.icon))).toBe(true);
+    expect(tiles.every((t) => t.line && (t.logo.marks.length || t.logo.icon))).toBe(true);
     expect(add({}, { query: 'warmtepomp' }).tiles.map((t) => t.family)).toContain('c-nibe-s-series');
     expect(add({ items: [] }, { query: 'zzzz' }).empty).toBeTruthy();
   });
