@@ -6,8 +6,8 @@ import { HomeConnectorLabel, HomeTopic } from '@whombat/core';
 import { decodeTolerant, HOME_CONNECTOR_HELP_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { answerFor, eventFor } from '../automations/older-apps';
 import {
-  eventForMinor,
   hasConnectorReplyWords,
   hasHomeReplyText,
   knowsHomeConnectorHelp,
@@ -125,21 +125,40 @@ describe('connector help compatibility for older apps', () => {
     expect(decodeTolerant(Minor144PillCard, startPill).ok).toBe(true);
   });
 
-  it('filters messages and realtime events identically for older sessions', () => {
-    const msg = sampleMessage(helpPill);
-    const olderMsg = messageForMinor(msg, HOME_CONNECTOR_HELP_MINOR - 1);
-    expect(olderMsg.card).toEqual({
-      kind: 'pill',
-      text: 'Whombat Home',
-      tone: 'neutral',
-      homeQuestion: 'device',
-    });
-    expect(messageForMinor(msg, HOME_CONNECTOR_HELP_MINOR)).toBe(msg);
+  it('reaches every answer and live event that carries the question', () => {
+    const older = HOME_CONNECTOR_HELP_MINOR - 1;
+    const asked = sampleMessage(helpPill);
+    const other = sampleMessage(startPill);
+    const plain = { kind: 'pill', text: 'Whombat Home', tone: 'neutral', homeQuestion: 'device' };
+    expect(messageForMinor(asked, older).card).toEqual(plain);
 
-    const created: RealtimeEvent = { type: 'message.created', message: msg };
-    const filteredEvent = eventForMinor(created, HOME_CONNECTOR_HELP_MINOR - 1);
-    expect(filteredEvent.type === 'message.created' && filteredEvent.message.card).toEqual(olderMsg.card);
-    expect(eventForMinor(created, HOME_CONNECTOR_HELP_MINOR)).toBe(created);
+    const answers: [op: string, body: Record<string, unknown>][] = [
+      ['messages.thread', { root: asked, replies: [other] }],
+      ['messages.list', { messages: [asked, other] }],
+      ['conversations.pins', { messages: [asked, other] }],
+      ['messages.get', { message: asked }],
+      ['messages.pin', { message: asked }],
+    ];
+    for (const [op, body] of answers) {
+      const read = answerFor(op, body, older) as {
+        root?: Message;
+        replies?: Message[];
+        message?: Message;
+        messages?: Message[];
+      };
+      expect((read.root ?? read.message ?? read.messages?.[0])?.card, op).toEqual(plain);
+      const beside = read.replies?.[0] ?? read.messages?.[1];
+      if (beside) expect(beside.card, op).toEqual(startPill);
+      expect(answerFor(op, body, HOME_CONNECTOR_HELP_MINOR), op).toBe(body);
+    }
+
+    for (const type of ['message.created', 'message.updated'] as const) {
+      const event: RealtimeEvent = { type, message: asked };
+      expect(eventFor(event, older)).toEqual({ type, message: { ...asked, card: plain } });
+      expect(eventFor(event, HOME_CONNECTOR_HELP_MINOR)).toBe(event);
+      const untouched: RealtimeEvent = { type, message: other };
+      expect(eventFor(untouched, older)).toBe(untouched);
+    }
   });
 });
 

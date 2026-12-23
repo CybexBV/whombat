@@ -30,6 +30,7 @@ import {
   THING_AUTOMATIONS_MINOR,
   TRACKER_FINDINGS_MINOR,
 } from '@whombat/protocol/session';
+import { knowsHomeConnectorHelp, messageForMinor } from '../chats/home-help';
 import { ApiError } from '../lib/errors';
 import { newerDefinition, setsQuiet, startedByFindMy } from './release-gate';
 
@@ -233,18 +234,25 @@ export function runFor(run: AutomationRun, minor: number | undefined): Automatio
 type Answer = Record<string, unknown>;
 const withAutomation = (body: Answer, minor: number | undefined) =>
   body.automation ? { ...body, automation: automationFor(body.automation as Automation, minor) } : body;
-const messageFor = (message: Message): Message =>
-  message.card?.kind === 'thing_watch' ? { ...message, card: null } : message;
+/** A message as an app at `minor` reads it: no card of a watched thing, no question asked on a connector's page. */
+const messageFor = (message: Message, minor: number | undefined): Message =>
+  !readsThingAutomations(minor) && message.card?.kind === 'thing_watch'
+    ? { ...message, card: null }
+    : messageForMinor(message, minor);
 
-function messagesFor(op: string, body: Answer): Answer {
+function messagesFor(op: string, body: Answer, minor: number | undefined): Answer {
   if (op === 'messages.thread') {
     const thread = body as unknown as { root: Message; replies: Message[] };
-    return { ...body, root: messageFor(thread.root), replies: thread.replies.map(messageFor) };
+    return {
+      ...body,
+      root: messageFor(thread.root, minor),
+      replies: thread.replies.map((m) => messageFor(m, minor)),
+    };
   }
   if (op === 'messages.list' || op === 'conversations.pins')
-    return { ...body, messages: (body.messages as Message[]).map(messageFor) };
+    return { ...body, messages: (body.messages as Message[]).map((m) => messageFor(m, minor)) };
   if (op.startsWith('messages.') && body.message)
-    return { ...body, message: messageFor(body.message as Message) };
+    return { ...body, message: messageFor(body.message as Message, minor) };
   return body;
 }
 
@@ -337,23 +345,22 @@ for (const op of [
 
 /** An op's answer as an app at `minor` reads it (every other op's as it is). */
 export function answerFor(op: string, body: unknown, minor: number | undefined): unknown {
-  if (readsTrackerFindings(minor) || !body || typeof body !== 'object') return body;
+  if (knowsHomeConnectorHelp(minor) || !body || typeof body !== 'object') return body;
   const to = ANSWERS[op];
-  return to
-    ? to(body as Answer, minor)
-    : readsThingAutomations(minor)
-      ? body
-      : messagesFor(op, body as Answer);
+  if (!to) return messagesFor(op, body as Answer, minor);
+  return readsTrackerFindings(minor) ? body : to(body as Answer, minor);
 }
 
 /** A live update as an app at `minor` reads it. */
 export function eventFor(event: RealtimeEvent, minor: number | undefined): RealtimeEvent {
+  if (event.type === 'message.created' || event.type === 'message.updated') {
+    const message = messageFor(event.message, minor);
+    return message === event.message ? event : { ...event, message };
+  }
   if (readsTrackerFindings(minor)) return event;
   if (event.type === 'approval.updated') return { ...event, approval: stripApprovalYes(event.approval) };
   if (event.type === 'notification.created' && event.item.approval)
     return { ...event, item: { ...event.item, approval: stripApprovalYes(event.item.approval) } };
-  if (!readsThingAutomations(minor) && (event.type === 'message.created' || event.type === 'message.updated'))
-    return { ...event, message: messageFor(event.message) };
   if (event.type === 'automation.updated')
     return { ...event, automation: automationFor(event.automation, minor) };
   if (event.type === 'automation.run.updated') return { ...event, run: runFor(event.run, minor) };

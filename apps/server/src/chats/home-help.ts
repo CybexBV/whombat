@@ -1,7 +1,7 @@
 /**
  * Session-minor compatibility and reply text guards for Whombat Home connector questions.
  */
-import { type Message, type PillCard, type RealtimeEvent, splitEndLines } from '@whombat/core';
+import { type Message, type PillCard, splitEndLines } from '@whombat/core';
 import { HOME_CONNECTOR_HELP_MINOR } from '@whombat/protocol/session';
 
 /** Whether an app at `protocolMinor` understands connector `help` questions on a thread root. */
@@ -26,13 +26,6 @@ export function messageForMinor(message: Message, protocolMinor: number | undefi
   if (message.card?.kind !== 'pill') return message;
   const card = pillCardForMinor(message.card, protocolMinor);
   return card === message.card ? message : { ...message, card };
-}
-
-/** Filters a realtime message event for a subscriber at `protocolMinor`. */
-export function eventForMinor(event: RealtimeEvent, protocolMinor: number | undefined): RealtimeEvent {
-  if (event.type !== 'message.created' && event.type !== 'message.updated') return event;
-  const message = messageForMinor(event.message, protocolMinor);
-  return message === event.message ? event : { ...event, message };
 }
 
 /**
