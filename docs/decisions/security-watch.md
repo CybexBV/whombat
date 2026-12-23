@@ -1,4 +1,4 @@
-# Known security problems in what you run (SEC-01…SEC-18)
+# Known security problems in what you run (SEC-01…SEC-19)
 
 John, 2026-12-23: “I want Whombat to automatically check for the latest security issues. For example, today I found
 this myself, and I think Whombat should find it for me: CVE-2026-157312 … so we always have the latest security reports
@@ -30,6 +30,7 @@ public record of that problem named the package and the fixed version within hou
 | SEC-16 | **Without an AI Whombat still tells what is critical or used in attacks**, after two turns without a verdict or a day without an AI, in its own words with the same plan. | A hole someone can use must not wait for a sign-in to an AI. |
 | SEC-17 | **`security_check`** lets the assistant read the page and look up one CVE the person names (“does this affect us?”), by its id, from the public list. | The question John asked; only an id he gave himself leaves the box. |
 | SEC-18 | **The lists live in files, not the database** (`$WHOMBAT_HOME/security`, about a megabyte): records that name known software, the scores of others for 90 days, the last copy of each other list. A list that fails keeps its last copy; after six hours the page says so. The database keeps only the findings and the last pass; the signed events carry counts. | They are public and can be read again: no weight in the person's backups. |
+| SEC-19 | **Support tries it without the owner** (remote-help.md RH-19): the root socket's `/security` shows the page and how far each finding is, `{compare: true}` compares now, `/security/cve/<id>` looks one up. It installs and ignores nothing. | Test it on the box, not through John. |
 
 ## Left out
 

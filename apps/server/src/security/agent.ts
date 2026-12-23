@@ -87,7 +87,8 @@ async function runsWhere(
   return out;
 }
 
-async function lookUp(services: Services, burrowId: string, id: string): Promise<Lookup> {
+/** One CVE by its id: the public record, and whether an affected version runs anywhere Whombat can see. */
+export async function lookUp(services: Services, burrowId: string, id: string): Promise<Lookup> {
   const watcher = securityFor(services);
   await watcher.store.load();
   const raw = await fetchCve(services, id).catch(() => null);

@@ -22,6 +22,7 @@ import {
 import { startHosts } from '../hosts/index';
 import { hostsFor } from '../hosts/service';
 import { FakeHostsService } from '../hosts/testing/fake';
+import { rootAnswer } from '../managed/root-socket';
 import { buildDispatchContext } from '../runtime/context';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
@@ -289,6 +290,19 @@ describe('a known security problem', () => {
     await pass();
     expect((await checks()).filter((d) => d.state === 'queued')).toHaveLength(1);
     expect(await live()).toMatchObject([{ state: 'checking', fixed: '3.4.4' }]);
+  });
+
+  it('support reads the page and asks for a comparison now', async () => {
+    const compared = await rootAnswer(t.services, 'POST', '/security', { compare: true });
+    expect(compared).toMatchObject({ status: 200 });
+    const { body } = await rootAnswer(t.services, 'GET', '/security', null);
+    expect((body as { findings: object[] }).findings).toContainEqual(
+      expect.objectContaining({ key: 'proxmox:spiceterm', state: 'checking' }),
+    );
+    expect(await rootAnswer(t.services, 'POST', '/security', {})).toMatchObject({ status: 400 });
+    expect(await rootAnswer(t.services, 'GET', '/security/cve/nonsense', null)).toMatchObject({
+      status: 400,
+    });
   });
 
   it('stays known while its server can’t be read, and an older helper is said to be updating', async () => {

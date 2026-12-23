@@ -101,6 +101,14 @@ export class SecurityWatcher {
       );
   }
 
+  /** Reads the lists and compares now, instead of at the hour (support; the first read takes a few passes). */
+  async compareNow(): Promise<void> {
+    this.#listsAt = Number.NEGATIVE_INFINITY;
+    this.#comparedAt.clear();
+    await this.pass();
+    for (let i = 0; this.#more && i < 8; i++) await this.pass();
+  }
+
   /** What to compare with now. */
   async lists(releases: ReadonlySet<string>): Promise<Lists> {
     const [exploited, debian] = await Promise.all([
