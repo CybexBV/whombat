@@ -611,7 +611,7 @@ decision gets a row in the section it belongs to.
 | CA-04…CA-06 | **A command that needs a person’s yes says why**: the agent starts it with `# why: …`, no card is posted without one, and the card shows it under its title. (`chat-asks.md`) |
 | EC-32 | No link cards under messages, and the server fetches no pages for previews. (`essentials-conversations.md`) |
 | RM-01…RM-09 | **Message text is light Markdown**, parsed once in core and rendered alike on web and mobile; quick replies; the digest card. (`rich-messages.md`) |
-| RPF-01…RPF-11 | A long agent reply folds to its lead with “Show more”; nothing is cut from the message. (`reply-fold.md`) |
+| RPF-01…RPF-13 | A long reply the agent posts by itself folds to its lead with “Show more”; an answer to a person shows whole. (`reply-fold.md`) |
 | PRS-01…PRS-03 | Preview pages use only embedded assets; signing out of the box's page removes its key. (`preview-security.md`) |
 | VR-01…VR-12 | The agent shows what is easier seen than read as a page or a diagram in a message. (`visual-replies.md`) |
 | SCK-01…SCK-07 | A repeating schedule can carry a check Whombat reads without the AI; a turn starts only when it changed or its condition came true. (`schedule-checks.md`) |

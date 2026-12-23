@@ -141,7 +141,7 @@ describe('mayFoldMessage', () => {
   it('folds an agent’s message for the person', () => {
     expect(mayFoldMessage(reply, agent, 'prn_john')).toBe(true);
   });
-  it('never folds a person’s message, the viewer’s own, an answer to More detail, a deleted one or a job’s result', () => {
+  it('never folds a person’s message, the viewer’s own, an answer to what they asked, a deleted one or a job’s result', () => {
     expect(mayFoldMessage({ ...reply, authorId: 'prn_john' }, { kind: 'person' }, 'prn_mara')).toBe(false);
     expect(mayFoldMessage(reply, agent, 'prn_dusty')).toBe(false);
     expect(mayFoldMessage({ ...reply, detail: true }, agent, 'prn_john')).toBe(false);

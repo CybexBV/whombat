@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 23 December 2026
 
+- When you ask your assistant something, you see the whole answer right away, without pressing Show more.
 - Whombat checks every hour whether anything you run has a known security problem: your servers, their containers and
   your connected services. Your assistant looks at the serious ones, and tells you when one affects you and can't wait,
   with one Go ahead for the updates.
