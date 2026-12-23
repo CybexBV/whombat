@@ -18,7 +18,7 @@ export const HOME_WEATHER_WORDS = treeCatalogs(
     area: 'Area forecast',
     areaLead: 'Home asks for the forecast of this whole square. Your position stays on the Home box.',
     areaWho:
-      'Our download site sees the square and your internet address. The weather service sees nothing of you.',
+      'Our download site sees the square and your internet address. The weather services see nothing of you.',
     place: 'Set your home’s place first',
     old: 'The last forecast is too old. Home tries again soon.',
     waiting: 'Getting the first forecast…',
@@ -102,9 +102,9 @@ export const HOME_WEATHER_WORDS = treeCatalogs(
     settingsHint: 'Sensors, forecast and solar panels',
     settingsFind: 'rain wind sun temperature forecast solar panels inverter outdoor sensor',
     energyLink: 'Your panels',
-    // What ECMWF's licence asks a service to say.
+    // What the licences of ECMWF and DWD ask a service to say.
     notice:
-      'The area forecast is based on data and products of the European Centre for Medium-Range Weather Forecasts (ECMWF), www.ecmwf.int. Its data is published under the CC BY 4.0 licence, and Whombat changed it. ECMWF does not accept any liability whatsoever for any error or omission in the data, their availability, or for any loss or damage arising from their use.',
+      'The area forecast is based on data and products of the European Centre for Medium-Range Weather Forecasts (ECMWF), www.ecmwf.int, and in part of Europe also on data from Deutscher Wetterdienst (DWD), www.dwd.de. Their data is published under the CC BY 4.0 licence, and Whombat changed it. ECMWF does not accept any liability whatsoever for any error or omission in the data, their availability, or for any loss or damage arising from their use.',
   },
   {
     title: 'Weer',
@@ -118,7 +118,7 @@ export const HOME_WEATHER_WORDS = treeCatalogs(
     },
     area: 'Verwachting voor je omgeving',
     areaLead: 'Home haalt de verwachting op voor dit hele vlak. Je positie blijft op de Home-box.',
-    areaWho: 'Onze downloadsite ziet het vlak en je internetadres. De weerdienst ziet niets van jou.',
+    areaWho: 'Onze downloadsite ziet het vlak en je internetadres. De weerdiensten zien niets van jou.',
     place: 'Stel eerst de plek van je huis in',
     old: 'De laatste verwachting is te oud. Home probeert het zo opnieuw.',
     waiting: 'De eerste verwachting wordt opgehaald…',
@@ -203,6 +203,6 @@ export const HOME_WEATHER_WORDS = treeCatalogs(
     settingsFind: 'regen wind zon temperatuur verwachting zonnepanelen omvormer buitensensor',
     energyLink: 'Je panelen',
     notice:
-      'De verwachting voor je omgeving is gebaseerd op gegevens en producten van het Europees Centrum voor Weersverwachtingen op Middellange Termijn (ECMWF), www.ecmwf.int. Die gegevens staan onder de licentie CC BY 4.0 en Whombat heeft ze bewerkt. ECMWF is op geen enkele manier aansprakelijk voor fouten of hiaten in de gegevens, voor hun beschikbaarheid, of voor schade door het gebruik ervan.',
+      'De verwachting voor je omgeving is gebaseerd op gegevens en producten van het Europees Centrum voor Weersverwachtingen op Middellange Termijn (ECMWF), www.ecmwf.int, en in een deel van Europa ook op gegevens van de Deutscher Wetterdienst (DWD), www.dwd.de. Die gegevens staan onder de licentie CC BY 4.0 en Whombat heeft ze bewerkt. ECMWF is op geen enkele manier aansprakelijk voor fouten of hiaten in de gegevens, voor hun beschikbaarheid, of voor schade door het gebruik ervan.',
   },
 );
