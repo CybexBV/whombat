@@ -212,7 +212,8 @@ function listOf(body: string): { intro: string; items: ListItem[]; outro: string
 
 const ADVICE = /^[-*+]\s*(?:\*\*)?\s*(council(?:['’]s)?(?: advice)?|advice)\s*:?\s*(?:\*\*)?\s*:?\s*(.+)$/i;
 const CHOICES = /^[-*+]\s*(?:\*\*)?\s*choices?\s*:?\s*(?:\*\*)?\s*:?\s*(.+)$/i;
-const CHOICE_MAX = 60;
+/** A choice longer than this is a sentence, not a button. T3 Code is asked for a few words but often writes a dozen. */
+const CHOICE_MAX = 120;
 const CHOICES_MAX = 4;
 /** “Advice: …” or “Choices: …” written as a plain line under the point, without the asked-for bullet. */
 const LABELLED = /^(?:\*\*)?\s*(?:council(?:['’]s)?(?: advice)?|advice|choices?)\s*(?:\*\*\s*:|:)/i;

@@ -130,7 +130,7 @@ export const JOB_REPORT_LINES: readonly string[] = [
   '## Left for you',
   '1. **<The question in a few words?>** <what it is about, in one or two sentences>',
   '   - Advice: <what you or the council advise, and why>',
-  '   - Choices: <the first choice> | <the second choice>',
+  '   - Choices: <the first choice, in a few words> | <the second choice, in a few words>',
   '',
   '## Technical detail',
   '<what you and the council decided and why, how you measured, files, commands, checks and whatever else only a developer needs>',
