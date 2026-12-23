@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 23 December 2026
 
+- A choice a job leaves for you has its buttons again when the answers are longer than a few words.
 - When a job in T3 Code changes how something looks, its result shows pictures from before and after, side by side.
 - When a job in T3 Code is done, you see the result right away: a graph of what got faster or smaller, what changed in a
   few short lines, and any choice left for you. There is no Show report to press any more.

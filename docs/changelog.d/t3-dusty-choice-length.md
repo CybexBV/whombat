@@ -1,1 +1,0 @@
-- A choice a job leaves for you has its buttons again when the answers are longer than a few words.
