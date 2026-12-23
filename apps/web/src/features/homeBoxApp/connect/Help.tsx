@@ -342,6 +342,11 @@ function Ask({ help }: { help: ConnectHelp }) {
   const { w, question, problem } = help;
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
+  const why = useRef<HTMLParagraphElement>(null);
+  // At the foot of a full sheet the reason would open out of sight.
+  useEffect(() => {
+    if (problem) why.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [problem]);
   const send = (event: FormEvent) => {
     event.preventDefault();
     if (!help.canSend) return;
@@ -368,7 +373,7 @@ function Ask({ help }: { help: ConnectHelp }) {
         </button>
       </div>
       {problem ? (
-        <p id={id} role="status" className={cx(s.small, s.warn)}>
+        <p ref={why} id={id} role="status" className={cx(s.small, s.warn, h.why)}>
           {problem}
         </p>
       ) : null}

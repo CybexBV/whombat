@@ -44,7 +44,7 @@ export function BringLater({ here }: { here: HomeBoxHere }) {
       ) : null}
       {went ? (
         <div className={b.notice} data-connect-went="">
-          <BringRun bring={{ ...went, w }} open={openWay} />
+          <BringRun bring={{ ...went, w }} open={openWay} brief />
         </div>
       ) : offer ? (
         <div className={b.notice} data-connect-offer="">

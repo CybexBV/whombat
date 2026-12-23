@@ -600,6 +600,11 @@
   max-width: 52ch;
 }
 
+/* A note keeps its words beside its icon. */
+.big [role="status"] {
+  text-align: start;
+}
+
 .next {
   display: grid;
   gap: 12px;

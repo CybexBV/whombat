@@ -249,6 +249,10 @@
   overscroll-behavior: contain;
 }
 
+.why {
+  scroll-margin-block: 18px;
+}
+
 .sheetBody {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

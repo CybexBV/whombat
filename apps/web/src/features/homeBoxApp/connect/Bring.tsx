@@ -6,7 +6,7 @@
 import { useNavigate } from '@tanstack/react-router';
 import { type BringRowView, type BringWay, connectorStory } from '@whombat/client/home-box-app';
 import type { BringAlongHook } from '@whombat/client/home-box-app/react';
-import { Check, CircleAlert, KeyRound, LoaderCircle, Undo2 } from 'lucide-react';
+import { Check, CircleAlert, KeyRound, LoaderCircle, Undo2, Users } from 'lucide-react';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { useHouseholdOptions } from '../../homeBox/householdParts';
@@ -39,7 +39,16 @@ export type BringRunHook = Pick<
   | 'close'
 >;
 
-export function BringRun({ bring, open }: { bring: BringRunHook; open: OpenBringWay }) {
+/** `brief`: in a notice above a page, only what still asks something of the person once all of it had its turn. */
+export function BringRun({
+  bring,
+  open,
+  brief = false,
+}: {
+  bring: BringRunHook;
+  open: OpenBringWay;
+  brief?: boolean;
+}) {
   const { w, phase, problem, rows, groups } = bring;
   const pictures = usePictures();
   // What holds up more than one connection, such as a passkey that is too new, is said once above them.
@@ -50,6 +59,12 @@ export function BringRun({ bring, open }: { bring: BringRunHook; open: OpenBring
   const views = new Map(rows.map((r) => [r.key, r.line === shared ? { ...r, line: null } : r]));
   const again = rows.some((r) => r.again);
   const settled = phase === 'idle' || phase === 'done';
+  const shown =
+    brief && settled
+      ? groups.filter(
+          (g) => pictures(g.directory) || g.all.some(({ item }) => views.get(item.key)?.tone !== 'good'),
+        )
+      : groups;
   return (
     <div className={s.part} data-connect-bring={phase}>
       <BringTouch bring={bring} />
@@ -68,9 +83,9 @@ export function BringRun({ bring, open }: { bring: BringRunHook; open: OpenBring
           {shared}
         </Note>
       ) : null}
-      {groups.length ? (
+      {shown.length ? (
         <ul className={s.lines}>
-          {groups.map((group) => (
+          {shown.map((group) => (
             <li key={group.connection} className={b.group} data-connect-brought={group.family}>
               <LogoTile logo={logoOfFamily(group.directory)} size={40} />
               <div className={b.body}>
@@ -205,7 +220,11 @@ function Row({
         </span>
         {row.line ? <small>{row.line}</small> : null}
         {row.undo?.problem ? <small className={s.warn}>{row.undo.problem}</small> : null}
-        {next ? <LinkButton onClick={next.open}>{next.text}</LinkButton> : null}
+        {next ? (
+          <LinkButton icon={Users} onClick={next.open}>
+            {next.text}
+          </LinkButton>
+        ) : null}
       </div>
       {way || (row.undo?.can && undo) ? (
         <div className={cx(s.actions, b.end)}>

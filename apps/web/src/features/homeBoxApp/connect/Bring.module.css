@@ -141,6 +141,11 @@
 
 .later {
   box-sizing: border-box;
+  /* Above a page that scrolls by itself: it never takes the page's place, however much there is to say. */
+  flex: none;
+  max-height: 60dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   width: 100%;
   max-width: 1120px;
   padding: 20px 40px 0;
