@@ -20,6 +20,7 @@ import {
 } from '@whombat/agent-runtime';
 import {
   type DispatchContext,
+  FOLLOW_UP_WORDS,
   type Message,
   quietTurn,
   TURN_INJECT_MAX,
@@ -54,7 +55,7 @@ function nameOf(ctx: DispatchContext, id: string): string {
 export function followUpPrompt(ctx: DispatchContext, m: Message, answeredAtOnce = false): string {
   const note = showsMessageFiles(ctx, m) ? attachmentNote(ctx, m) : null;
   const lines = [
-    `${nameOf(ctx, m.authorId)} added this while you were working (message ${m.id}): ${promptText(m)}${note ? ` ${note}` : ''}`.trim(),
+    `${nameOf(ctx, m.authorId)} ${FOLLOW_UP_WORDS} (message ${m.id}): ${promptText(m)}${note ? ` ${note}` : ''}`.trim(),
     'It is part of what you are doing now: take it into account, and answer it in this turn together with the rest.',
   ];
   // A question asked mid-turn waited for the whole turn's end (once ten minutes, and the person asked why).

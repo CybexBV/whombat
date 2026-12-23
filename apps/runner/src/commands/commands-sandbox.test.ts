@@ -274,6 +274,17 @@ describe.runIf(availability.ok)('the agent’s commands in a pod', () => {
     expect(r.stdout.trim().split('\n')).toEqual(['notes']);
   }, 60_000);
 
+  it('may read the skills but not change them, while the engine beside it can save one', async () => {
+    const skills = join(profile(), 'skills');
+    const r = await run(
+      `echo x > '${skills}/notes/SKILL.md' || echo refused; mkdir '${skills}/new' || echo refused`,
+    );
+    expect(r.stdout.trim().split('\n')).toEqual(['refused', 'refused']);
+    viewer.stdin.write(`${JSON.stringify({ writable: [skills, join(skills, 'notes')] })}\n`);
+    const answer = JSON.parse(await nextLine(viewer.stdout)) as { writable: Record<string, boolean> };
+    expect(answer.writable).toEqual({ [skills]: true, [join(skills, 'notes')]: true });
+  }, 60_000);
+
   it('sees only the commands’ processes, and reaches none of the pod’s loopback services', async () => {
     const r = await run(
       'for p in /proc/[0-9]*; do tr "\\0" " " < $p/cmdline; echo; done; for port in 47100 47101 47104 47105; do (exec 3<>/dev/tcp/127.0.0.1/$port) 2>/dev/null && echo "REACH-$port"; done; true',

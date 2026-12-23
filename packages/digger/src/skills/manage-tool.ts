@@ -4,11 +4,13 @@
  */
 import type { DiggerTool, DiggerToolResult } from '../memory/tool.ts';
 import { SKILL_PROMPT_DESC_LIMIT } from './catalog.ts';
-import type { SkillManageCallOptions, SkillManageInput, SkillManager } from './manager.ts';
+import type { SkillManageCallOptions, SkillManageInput, SkillManageResult, SkillManager } from './manager.ts';
 
 export interface SkillManageToolOptions extends SkillManageCallOptions {
   /** Description character limit shown in the tool description (default Hermes's 60 chars). */
   descriptionLimit?: number;
+  /** Hears why a change wasn't made (the engine's log): a skill that never saves is otherwise seen by nobody. */
+  log?: (message: string) => void;
 }
 
 function buildSkillManageDescription(descLimit: number): string {
@@ -17,8 +19,8 @@ function buildSkillManageDescription(descLimit: number): string {
     'The operations apply atomically — any failure rolls every touched skill back. ' +
     "Ops: create (lands in the profile's skills directory; must precede that skill's other ops), " +
     'patch (targeted old_string/new_string fix — preferred), write_file/remove_file (supporting files), ' +
-    'delete (sole op only). Existing personal skills are modified in place; Whombat own skills and ' +
-    `shared built-ins are read-only. Description: max ${descLimit} chars, 'Use when <trigger>. <behavior>.', ` +
+    'delete (sole op only). Existing skills are modified in place, built-in ones too (they can be improved, not ' +
+    `deleted); Whombat's own (whombat:…) are read-only. Description: max ${descLimit} chars, 'Use when <trigger>. <behavior>.', ` +
     'never the category name (the index shows it). Write lessons, not logs: imperative rule + why, ' +
     'no PR numbers/dates/incident narration, one rule per lesson, references/ named by topic ' +
     '(extend before adding). skill_view() shows format conventions.'
@@ -166,10 +168,21 @@ export function createSkillManageTool(
           isError: true,
         };
       }
-      const result = await manager.execute(rawInput ?? {}, {
-        ...(options.origin ? { origin: options.origin } : {}),
-        ...(options.readTracker ? { readTracker: options.readTracker } : {}),
-      });
+      let result: SkillManageResult;
+      try {
+        result = await manager.execute(rawInput ?? {}, {
+          ...(options.origin ? { origin: options.origin } : {}),
+          ...(options.readTracker ? { readTracker: options.readTracker } : {}),
+        });
+      } catch (err) {
+        // The folder itself (its lock, a read-only or full disk): not the model's to fix by trying again.
+        const why = err instanceof Error ? err.message : String(err);
+        result = { success: false, error: `The skill couldn't be saved here: ${why}` };
+      }
+      if (!result.success)
+        options.log?.(
+          `skill_manage refused: ${(result.error ?? 'unknown').replace(/\s+/g, ' ').slice(0, 240)}`,
+        );
       return {
         content: JSON.stringify(result),
         ...(result.success ? {} : { isError: true }),

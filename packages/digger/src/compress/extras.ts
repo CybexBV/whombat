@@ -62,7 +62,6 @@ const SYNTHETIC_USER_PREFIXES = [
   RUNTIME_NOTE_PREFIX,
   '[IMPORTANT:',
   '[Your active task list',
-  '[OUT-OF-BAND',
 ] as const;
 
 /** Scales a 200k-window budget to the actual window, so small windows still get a summary that shrinks. */

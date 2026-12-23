@@ -5,9 +5,16 @@
  * (`schedules/`) is the only writer, through the commit pipeline: the tool, the person's Pause / Resume / Remove, its
  * ticker and offboarding.
  */
-import type { ReportNumbers, ScheduleEndReason, ScheduleStatus, ScheduleWhen } from '@whombat/core';
+import type {
+  ReportNumbers,
+  ScheduleCheck,
+  ScheduleEndReason,
+  ScheduleStatus,
+  ScheduleWhen,
+} from '@whombat/core';
 import { sql } from 'drizzle-orm';
 import { index, integer, jsonb, pgTable, text } from 'drizzle-orm/pg-core';
+import type { CheckState } from '../../schedules/check';
 import { ts } from './common';
 import { principals } from './principals';
 import { burrows } from './tenancy';
@@ -34,6 +41,10 @@ export const agentSchedules = pgTable(
     reportNumbers: jsonb('report_numbers').$type<ReportNumbers>(),
     /** The person its turns are for (an account): the one the creating turn was for. */
     forAccountId: text('for_account_id').notNull(),
+    /** What Whombat reads by itself at each run, and what must be true to start a turn (schedule-checks.md); null: every run. */
+    check: jsonb('wake_check').$type<ScheduleCheck>(),
+    /** What the last look at it left behind; null without a check. */
+    checkState: jsonb('wake_check_state').$type<CheckState>(),
     /** What the agent told itself to do then (never in a signed event, RA-DC12). */
     prompt: text('prompt').notNull(),
     when: jsonb('when').$type<ScheduleWhen>().notNull(),

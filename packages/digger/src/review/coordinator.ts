@@ -500,6 +500,7 @@ export class ReviewCoordinator {
 
     // Report usage and completion unless the session was forgotten.
     if (!this.#forgotten.has(active.sessionId)) {
+      this.#log(reviewLogLine(outcome));
       if (outcome.usage) {
         const report: ReviewUsageReport = {
           sessionId: outcome.sessionId,
@@ -539,6 +540,16 @@ export class ReviewCoordinator {
 
     return outcome;
   }
+}
+
+/**
+ * How a review ended, for the log: what it saved, or why it failed. Without the reason, weeks of reviews that could
+ * never save went unseen.
+ */
+export function reviewLogLine(outcome: ReviewOutcome): string {
+  const tokens = `in=${outcome.usage?.inputTokens ?? 0}, out=${outcome.usage?.outputTokens ?? 0}`;
+  const why = outcome.error ? `: ${outcome.error.replace(/\s+/g, ' ').slice(0, 240)}` : '';
+  return `review ${outcome.sessionId}: ${outcome.status}/${outcome.resultKind} (${outcome.modelCalls} calls, ${tokens})${why}`;
 }
 
 /**

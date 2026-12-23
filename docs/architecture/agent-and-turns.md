@@ -188,6 +188,12 @@ Automations. Code finds it by kind
   `dispatches.job_notices`, combining results for the same queued turn when they fit. Only the assistant’s reply
   appears in Chat. Before promising a later check the assistant confirms an existing wake or makes a one-off
   schedule. The ticker runs it even in a settled thread. A new message opens the thread again.
+- **Looking without the model** ([schedule-checks.md](../decisions/schedule-checks.md)). A repeating schedule can carry
+  a check (`agent_schedules.wake_check`): one read of a connection tool and when to wake (`changes`, or a condition).
+  At its time the ticker moves it on, reads the check beside the tick (`schedules/check.ts`, with the rights the agent
+  has then) and queues a turn only when the value changed, the condition came true, three looks in a row failed or its
+  90 days are up. The turn is told what was read before and now (`DispatchContext.schedule.check`). A repeating run
+  without a check is told to add one when it only reads one value.
 - **The answer**: a short answer is the agent's final message, posted by the runner in the thread. Digger's memory and
   skill review carries on after the answer. Successful posting results establish delivery; a distinct
   final answer still goes out after a progress message, and the same words again in the same place only add their

@@ -228,6 +228,18 @@ describe('the turn’s tool policy from the agent’s keys (HE-44)', () => {
       expect(decide(policy, tool).action).toBe('block');
     expect(policy.default).toBe('block');
   });
+  it('looks back after a person’s turn, never after one nobody is talking in, where memory can still be saved', () => {
+    const ctx = turn({});
+    const by = (trigger: DispatchContext['dispatch']['trigger']) =>
+      hermesPolicy({ ...ctx, dispatch: { ...ctx.dispatch, trigger } });
+    for (const trigger of ['dm', 'mention', 't3_thread', 'notify'] as const)
+      expect(by(trigger).review, trigger).toBeUndefined();
+    for (const trigger of ['schedule', 'automation'] as const) {
+      expect(by(trigger).review, trigger).toBe(false);
+      expect(decide(by(trigger), 'memory')?.action, trigger).toBe(decide(by('dm'), 'memory')?.action);
+    }
+  });
+
   it('Allowed runs, Ask asks a person with the key, Off blocks naming the key', () => {
     const policy = hermesPolicy(turn({ can: ['web.browse'], ask: ['browser.use'] }));
     for (const tool of ['web_search', 'WebFetch', 'WebSearch'])

@@ -1,6 +1,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { FOLLOW_UP_WORDS } from '@whombat/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   buildCodingGuidance,
@@ -12,8 +13,6 @@ import {
   GOOGLE_MODEL_OPERATIONAL_GUIDANCE,
   loadSoulMd,
   PARALLEL_TOOL_CALL_GUIDANCE,
-  STEER_MARKER_CLOSE,
-  STEER_MARKER_OPEN,
   scanSoulContent,
   skillIndexRows,
   skillsChange,
@@ -68,8 +67,8 @@ describe('buildSystemPrompt', () => {
     expect(built.stablePrefix).not.toContain('You are Dusty on this Whombat box.');
     expect(built.stablePrefix).toContain(TASK_COMPLETION_GUIDANCE);
     expect(built.stablePrefix).toContain(PARALLEL_TOOL_CALL_GUIDANCE);
-    expect(built.stablePrefix).toContain(STEER_MARKER_OPEN);
-    expect(built.stablePrefix).toContain(STEER_MARKER_CLOSE);
+    // The words the runner really puts on a message added mid-turn.
+    expect(built.stablePrefix).toContain(FOLLOW_UP_WORDS);
     expect(built.stablePrefix).toContain('skill writing is unavailable');
     expect(built.stablePrefix).toContain('<turn-context>');
     expect(built.stablePrefix).not.toContain('session_search');

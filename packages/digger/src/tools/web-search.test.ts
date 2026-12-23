@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { SearchPace } from '@whombat/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTurnAsker } from './asks';
 import { parseToolPolicy } from './policy';
@@ -15,6 +16,8 @@ import {
 import { MemoryWriteRecorder } from './writes';
 
 const FAKE_BRAVE_KEY = 'BSA-example-test-key-012345';
+/** A pace of their own that never waits: tests don't share the engine's. */
+const noWait = { pace: new SearchPace(0), sleep: async () => {} };
 
 interface RecordedBraveRequest {
   path: string;
@@ -160,7 +163,7 @@ describe('web_search against local fake Brave Search server', () => {
     const registry = createTurnRegistry({
       policy,
       builtins: [],
-      extra: webSearchToolsForTurn({ braveApiKey: FAKE_BRAVE_KEY, endpoint: brave.endpoint }),
+      extra: webSearchToolsForTurn({ braveApiKey: FAKE_BRAVE_KEY, endpoint: brave.endpoint, ...noWait }),
     });
     const ctx = makeTestContext({ policy, recorder });
 
@@ -224,7 +227,7 @@ describe('web_search against local fake Brave Search server', () => {
     const emptyReg = createTurnRegistry({
       policy,
       builtins: [],
-      extra: webSearchToolsForTurn({ braveApiKey: FAKE_BRAVE_KEY, endpoint: emptyBrave.endpoint }),
+      extra: webSearchToolsForTurn({ braveApiKey: FAKE_BRAVE_KEY, endpoint: emptyBrave.endpoint, ...noWait }),
     });
     const emptyRes = await emptyReg.execute(
       { id: 'ws3', name: 'web_search', input: { query: 'no hits' } },
@@ -244,6 +247,46 @@ describe('web_search against local fake Brave Search server', () => {
         web: [{ title: 'Title Only', url: 'https://example.org', description: '', position: 1 }],
       },
     });
+  });
+
+  it('sends searches that start together one after another, and tries again when Brave says too many', async () => {
+    let refuse = 1;
+    const brave = await startFakeBraveServer((_req, res) => {
+      const busy = refuse-- > 0;
+      res.writeHead(busy ? 429 : 200, {
+        'Content-Type': 'application/json',
+        'X-RateLimit-Limit': '1, 1000',
+        'X-RateLimit-Remaining': busy ? '0, 900' : '1, 900',
+        'X-RateLimit-Reset': '1, 90000',
+      });
+      res.end(JSON.stringify({ web: { results: [] } }));
+    });
+    const waits: number[] = [];
+    const policy = parseToolPolicy({ rules: [{ tools: ['web_search'], action: 'allow' }], default: 'block' });
+    const registry = createTurnRegistry({
+      policy,
+      builtins: [],
+      extra: webSearchToolsForTurn({
+        braveApiKey: FAKE_BRAVE_KEY,
+        endpoint: brave.endpoint,
+        pace: new SearchPace(1_000),
+        sleep: async (ms) => {
+          if (ms > 0) waits.push(ms);
+        },
+      }),
+    });
+    const ctx = makeTestContext({ policy });
+    const all = await Promise.all(
+      ['a', 'b', 'c'].map((q) =>
+        registry.execute({ id: `ws-${q}`, name: 'web_search', input: { query: q } }, ctx),
+      ),
+    );
+    expect(all.map((r) => r.ok)).toEqual([true, true, true]);
+    // One search was turned away and asked again.
+    expect(brave.requests).toHaveLength(4);
+    // The second and third waited for their own second.
+    expect(waits.some((ms) => ms > 900 && ms <= 1_000)).toBe(true);
+    expect(waits.some((ms) => ms > 1_900 && ms <= 2_000)).toBe(true);
   });
 
   it('returns plain-English errors without leaking the API key for HTTP failures, invalid JSON, redirects, timeouts and cancellation', async () => {
@@ -282,11 +325,13 @@ describe('web_search against local fake Brave Search server', () => {
       braveApiKey: FAKE_BRAVE_KEY,
       endpoint: brave.endpoint,
       timeoutMs: 10_000,
+      ...noWait,
     });
     const shortTool = createWebSearchTool({
       braveApiKey: FAKE_BRAVE_KEY,
       endpoint: brave.endpoint,
       timeoutMs: 40,
+      ...noWait,
     });
     if (!tool || !shortTool) throw new Error('expected web_search tool');
     const registry = createTurnRegistry({ policy, builtins: [], extra: [tool] });
@@ -409,7 +454,7 @@ describe('web_search against local fake Brave Search server', () => {
     const registry = createTurnRegistry({
       policy: approvePolicy,
       builtins: [],
-      extra: webSearchToolsForTurn({ braveApiKey: FAKE_BRAVE_KEY, endpoint: brave.endpoint }),
+      extra: webSearchToolsForTurn({ braveApiKey: FAKE_BRAVE_KEY, endpoint: brave.endpoint, ...noWait }),
     });
 
     // Approval-gated web_search must NOT run in parallel until allowed without asking.
@@ -480,7 +525,7 @@ describe('web_search against local fake Brave Search server', () => {
     const blockedReg = createTurnRegistry({
       policy: blockPolicy,
       builtins: [],
-      extra: webSearchToolsForTurn({ braveApiKey: FAKE_BRAVE_KEY, endpoint: brave.endpoint }),
+      extra: webSearchToolsForTurn({ braveApiKey: FAKE_BRAVE_KEY, endpoint: brave.endpoint, ...noWait }),
     });
     expect(blockedReg.modelTools()).toEqual([]);
     const blockedRes = await blockedReg.execute(

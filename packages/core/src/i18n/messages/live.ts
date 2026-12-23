@@ -32,6 +32,10 @@ export const LIVE_MESSAGES = splitPairs({
     'Geannuleerd. {agent} voert hem niet meer uit.',
   ],
   'schedules.once': ['Once, {day} at {time}', 'Eenmalig, {day} om {time}'],
+  'schedules.quietCheck': [
+    '{when} · Looks without AI, starts only when needed',
+    '{when} · Kijkt zonder AI, start alleen als het nodig is',
+  ],
   'schedules.otherZone': ['{when} ({zone} time)', '{when} (tijd in {zone})'],
   'schedules.cardTitle': ['{agent} scheduled: {prompt}', '{agent} heeft ingepland: {prompt}'],
   'schedules.cardTitleNone': ['{agent} scheduled a task', '{agent} heeft een taak ingepland'],

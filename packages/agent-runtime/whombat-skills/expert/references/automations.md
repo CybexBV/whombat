@@ -47,6 +47,9 @@ talking to you; there is no editor.
 - Automations never change settings. Only the person’s own chats change a setting; an automation’s step can’t, and
   it can’t make, change or schedule automations either.
 - Your own reminders and checks (the `schedule` tool) are listed on the Automations page too, marked Only tells you.
+- A schedule that only watches one value of a connection (is it back, is it under a limit) takes `check`: Whombat reads
+  it at each run without AI and wakes you when it changed, when its condition came true, or when it can't be read any
+  more. The page then says “Looks without AI, starts only when needed”. Action `check` adds one to a schedule you have.
 - A recurring report you send (`schedule` with `report`, a title) has a thread of its own in Chat, named by that
   title, and runs until someone stops it; any other repeating schedule ends after 90 days. Its card at the top of
   that thread is the report: each run sends its numbers (`schedule` action `record`) and Whombat draws and updates the

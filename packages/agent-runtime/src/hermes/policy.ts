@@ -263,6 +263,13 @@ export const FINANCE_SESSIONS_REFUSED =
 const MEMORY_WRITE_TOOLS = ['memory', 'skill_manage'];
 
 /**
+ * Turns nobody is talking in: the agent's own schedule and an automation's step. They repeat, so a look-back after each
+ * would read the whole chat again to learn nothing (Hermes skips it after its scheduled jobs too). The agent can still
+ * save memory or a skill in the turn itself.
+ */
+const UNATTENDED_TRIGGERS: ReadonlySet<string> = new Set(['schedule', 'automation']);
+
+/**
  * What the agent reads when it writes to memory or skills after Finance's tools ran in this conversation: memory goes
  * into every later turn, members' too.
  */
@@ -679,7 +686,9 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
         { tools: [...HERMES_FILE_TOOLS, ...READ_TOOLS], paths: ['$HERMES_HOME/skills'], action: 'allow' },
       ];
   return {
-    ...(capped || outside || memoryClosed ? { review: false } : {}),
+    ...(capped || outside || memoryClosed || UNATTENDED_TRIGGERS.has(ctx.dispatch.trigger)
+      ? { review: false }
+      : {}),
     privateTools: financePrivateTools(options),
     rules: [
       { tools: ['browser_exec'], action: 'block', message: BROWSER_EXEC_REFUSED },

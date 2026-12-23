@@ -395,6 +395,12 @@ describe('what the Software page says', () => {
     expect(of({ ...night, fix: 'working' })).toMatchObject({ tone: 'calm', title: fw.need.fixing });
     expect(of({ ...night, fix: 'working' })?.ask).toBeUndefined();
     expect(of({ ...night, fix: 'done' })).toBeUndefined();
+    // Failed again, on something else: the nights before don't count against it.
+    const fresh = of({ ...night, fresh: true });
+    expect(fresh?.title).toBe(fw.need.nightNew);
+    expect(fresh?.about).toContain('People card: answers first');
+    expect(fresh?.ask?.text).not.toContain('2 nights');
+    expect(fresh?.ask?.text).toContain('“Fix last night’s full check”');
     // The thread keeps its title in every language: the Whombat knows it by that.
     const dutch = needsOf(FIXTURE_FLOWS_VIEW_NIGHT, nl, {}).find((n) => n.key === 'night');
     expect(dutch?.ask?.text).toContain('“Fix last night’s full check”');

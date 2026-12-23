@@ -219,6 +219,8 @@ export const EVENT_TYPES = {
   'schedule.ended': 'System',
   // A repeating schedule made a report later, which moved it to a thread of its own (Whombat report-threads.md).
   'schedule.moved': 'System',
+  // A repeating schedule given a check, which Whombat reads before it starts a turn (Whombat schedule-checks.md).
+  'schedule.checked': 'System',
   // A report run's numbers, kept to draw its chart (Whombat report-threads.md): how many days, never the numbers.
   'schedule.recorded': 'System',
   // Contracts 0.48 (Whombat connections-catalog.md CX-22, CX-23; since 3.0 every connection, CT-1550): a connection

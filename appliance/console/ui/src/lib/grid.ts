@@ -659,6 +659,7 @@ function parseFlowNight(v: unknown): DeskFlowShip['night'] {
         nights: count(v.nights),
         failed: count(v.failed),
         what: Array.isArray(v.what) ? some(v.what, 3, (x) => text(x, 120) ?? null) : undefined,
+        fresh: typeof v.fresh === 'boolean' ? v.fresh : undefined,
         fix: oneOf(v.fix, ['working', 'done'] as const),
       })
     : undefined;

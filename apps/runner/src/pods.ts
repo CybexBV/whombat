@@ -46,7 +46,7 @@ import {
   type SandboxSession,
   type SandboxTask,
 } from '@whombat/agent-runtime';
-import { type AgentEngine, DEFAULT_AGENT_ENGINE } from '@whombat/core';
+import { type AgentEngine, DEFAULT_AGENT_ENGINE, TURN_REVIEW_WINDOW_MS } from '@whombat/core';
 import type { RunnerApi } from './api';
 import { Browser, type BrowserHost } from './browser';
 import type { BrowserWatchTimings } from './browser-watch';
@@ -210,6 +210,8 @@ export interface PodManagerDeps {
 }
 
 const SOCKET_PATH_MAX = 100;
+/** A line the engine wrote about its work, as `pod-init` passes it on (`digger 19: digger: review …`). */
+const ENGINE_LINE = /^digger \d+: digger: /;
 /** How long a stop waits for the kept sites' renewal before the pod goes. */
 const KEPT_RENEW_STOP_MS = 30_000;
 
@@ -694,7 +696,7 @@ export class PodManager {
    * (Hermes's review presents the placeholder key); Digger's lingers only behind its own attempt reference.
    */
   #linger(pod: Pod, live: LiveTurn): void {
-    const ms = this.#deps.lingerMs ?? 2 * 60_000;
+    const ms = this.#deps.lingerMs ?? TURN_REVIEW_WINDOW_MS;
     if (ms <= 0) return;
     const until = this.#now() + ms;
     const gatewayToken = live.engine === 'digger' ? null : live.routes.gatewayToken;
@@ -712,7 +714,7 @@ export class PodManager {
    * logins went with the connection. The review is capped well inside this time.
    */
   #lingerAttempt(pod: Pod, binding: AttemptBinding): void {
-    const ms = this.#deps.lingerMs ?? 2 * 60_000;
+    const ms = this.#deps.lingerMs ?? TURN_REVIEW_WINDOW_MS;
     const token = binding.turn.routes.gatewayToken;
     if (ms <= 0 || !token) return;
     const until = this.#now() + ms;
@@ -1000,7 +1002,9 @@ export class PodManager {
         if (!text) continue;
         pod.tail.push(text.slice(0, 300));
         if (pod.tail.length > 20) pod.tail.shift();
-        deps.log('debug', `pod ${pod.name}: ${text.slice(0, 500)}`);
+        // The engine's own lines (what its review saved or why it failed, a refused skill, a compaction) are kept in
+        // the journal; the rest of the pod's chatter only while debugging.
+        deps.log(ENGINE_LINE.test(text) ? 'info' : 'debug', `pod ${pod.name}: ${text.slice(0, 500)}`);
       }
     });
     init.on('error', (err) => {

@@ -217,7 +217,9 @@ export function needsOf(
     const [first] = night.what ?? [];
     const rest = (night.failed ?? night.what?.length ?? 0) - 1;
     const failed = first && (rest > 0 ? fillWords(fw.need.failedMore, { what: first, n: rest }) : first);
-    const nights = night.nights ?? 1;
+    const again = (night.nights ?? 1) > 1;
+    // Failed again on something else: the nights before say nothing about this one.
+    const nights = night.fresh ? 1 : (night.nights ?? 1);
     const tests = night.what?.length
       ? ` ${fillWords(fw.ask.tests, { what: night.what.map((w) => `“${w}”`).join(', ') })}`
       : '';
@@ -229,10 +231,12 @@ export function needsOf(
         ? fw.need.fixing
         : nights > 1
           ? fillWords(fw.need.nights, { n: nights })
-          : fw.night.failed,
+          : again
+            ? fw.need.nightNew
+            : fw.night.failed,
       about: failed ?? about('Whombat', clock(night.at)),
       text: about(
-        working ? fw.need.fixingText : fw.need.nightText,
+        working ? fw.need.fixingText : again && night.fresh ? fw.need.nightNewText : fw.need.nightText,
         night.what?.length
           ? fillWords(fw.need.failedTests, { what: night.what.join('; ') })
           : v.ship?.ci.find((c) => c.state === 'failed' && c.step)?.step,

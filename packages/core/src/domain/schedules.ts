@@ -113,6 +113,11 @@ export const AgentSchedule = z.object({
   runs: Count,
   lastRunAt: Timestamp.nullable(),
   createdAt: Timestamp,
+  /**
+   * Whombat looks first, without the AI, and starts a turn only when there is something to do (schedule-checks.md):
+   * `runs` then counts those turns, not the looks. Absent from an older server.
+   */
+  checks: z.boolean().optional(),
 });
 export type AgentSchedule = z.infer<typeof AgentSchedule>;
 
@@ -236,6 +241,17 @@ export function describeScheduleWhen(
   return when.zone === timeZone
     ? words
     : tCore(locale, 'schedules.otherZone', { when: words, zone: zoneWords(when.zone) });
+}
+
+/** The same for a whole schedule: one that looks without the AI first says so, or it would read as a turn every time. */
+export function describeScheduleRuns(
+  schedule: Pick<AgentScheduleView, 'when' | 'checks'>,
+  timeZone: string,
+  now?: DateInput,
+  locale?: string | null,
+): string {
+  const when = describeScheduleWhen(schedule.when, timeZone, now, locale);
+  return schedule.checks ? tCore(locale, 'schedules.quietCheck', { when }) : when;
 }
 
 /** A time zone as people know it: `America/New_York` → “New York”, `UTC` stays. */

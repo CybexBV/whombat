@@ -12,6 +12,7 @@ import { request as httpRequest } from 'node:http';
 import { api, buildPath, formatGatewayUntil, RUNNER_PREFIX, runnerApi } from '@whombat/core';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { verifyAgentToken } from '../auth/agent-tokens';
 import { startChat } from '../chats/commands';
 import { updateAgent } from '../commands/agents';
 import { applyContext, loadBurrowRow } from '../commit/pipeline';
@@ -1030,14 +1031,27 @@ describe('the relay (AIG-08, AIG-09)', () => {
     );
     await t.services.db
       .update(dispatches)
-      .set({ gatewayProvider: 'claude', state: 'done' })
+      .set({ gatewayProvider: 'claude', state: 'done', finishedAt: new Date(Date.now() - 10 * 60_000) })
       .where(eq(dispatches.id, endedId));
-    const gone = await relay('/claude/v1/messages', {
-      method: 'POST',
-      headers: { 'x-api-key': ended, 'content-type': 'application/json' },
-      body: '{}',
-    });
-    expect(gone.status).toBe(409);
+    const ask = async () =>
+      (
+        await relay('/claude/v1/messages', {
+          method: 'POST',
+          headers: { 'x-api-key': ended, 'content-type': 'application/json' },
+          body: messagesBody,
+        })
+      ).status;
+    expect(await ask()).toBe(409);
+    // A turn that just answered: its look-back still asks the model, more than once, and nothing but the model.
+    const endedAs = (set: Partial<typeof dispatches.$inferInsert>) =>
+      t.services.db.update(dispatches).set(set).where(eq(dispatches.id, endedId));
+    await endedAs({ finishedAt: new Date() });
+    expect(await ask()).toBe(200);
+    expect(await ask()).toBe(200);
+    expect(await verifyAgentToken(t.services, ended)).toBeNull();
+    // Stopped or failed: nothing is left to look back on.
+    await endedAs({ state: 'cancelled' });
+    expect(await ask()).toBe(409);
 
     const { token: own } = await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.general);
     const notGateway = await relay('/codex/v1/responses', {

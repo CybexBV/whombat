@@ -1064,7 +1064,8 @@ describe('who may book, and what Finance signs', () => {
     const types = new Set(rows.map((r) => r.type));
     expect(types).toContain('finance.drafts_made');
     expect(types).toContain('finance.bank_line_changed');
-    const said = JSON.stringify(rows.map((r) => r.payload));
+    // Without the ids themselves: their random letters can spell a name (one read `prn__R-Acmeh3aSO`).
+    const said = JSON.stringify(rows.map((r) => r.payload)).replace(/\b[a-z]{3}_[\w-]{12}(?![\w-])/g, 'id');
     for (const secret of [
       'Acme',
       'Example Trading',

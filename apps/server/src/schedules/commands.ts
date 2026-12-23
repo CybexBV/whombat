@@ -30,6 +30,7 @@ import {
   SCHEDULE_PROMPT_MAX,
   SCHEDULE_REPORT_TITLE_MAX,
   SCHEDULES_ACTIVE_MAX,
+  ScheduleCheck,
   type ScheduleEndReason,
   ScheduleWhen,
   scheduleEndsAt,
@@ -60,6 +61,7 @@ import { publishDispatch } from '../runtime/activity';
 import type { DispatchRow } from '../runtime/context';
 import { dispatchRun } from '../runtime/dispatch-scope';
 import { dispatchReplyLanguage } from '../runtime/reply-language';
+import type { CheckState } from './check';
 import { activeScheduleCount, lockSchedule, mayChangeSchedule, type ScheduleRow } from './store';
 
 /** Why a turn can't schedule (`unavailable`). */
@@ -323,6 +325,9 @@ export const createSchedule = defineCommand({
     prompt: z.string().trim().min(1).max(SCHEDULE_PROMPT_MAX),
     /** A recurring report's title: it gets a thread of its own (report-threads.md). */
     report: z.string().trim().min(1).max(SCHEDULE_REPORT_TITLE_MAX).optional(),
+    /** What Whombat reads first at each run, tried by the tool (`readyCheck`), and what that look read. */
+    check: ScheduleCheck.optional(),
+    checkState: z.custom<CheckState>().optional(),
   }),
   // No key: every agent schedules its own turns (RA-30); what a scheduled turn does is decided by its keys then.
   async apply(tx, ctx, input): Promise<CreateOutcome> {
@@ -362,6 +367,8 @@ export const createSchedule = defineCommand({
         threadRootId: turn.threadRootId,
         forAccountId: person,
         prompt: input.prompt,
+        check: input.check ?? null,
+        checkState: input.check ? (input.checkState ?? null) : null,
         when: input.when,
         status: 'active',
         endedReason: null,
@@ -527,6 +534,11 @@ export const reportSchedule = defineCommand({
       !(await channelsHiddenInTurn(tx, turn)).includes(row.conversationId);
     if (!row || !visible) throw notFound('Schedule');
     if (row.reportTitle) return { status: 'ok', schedule: row };
+    if (row.check)
+      return {
+        status: 'invalid',
+        problems: ['It only starts a turn when its check says so, and a report posts at every run.'],
+      };
     const report = reportOf(input.report, row.when);
     if ('problems' in report) return { status: 'invalid', problems: report.problems };
     const conversation = await loadConversationRow(tx, row.conversationId);
@@ -550,6 +562,52 @@ export const reportSchedule = defineCommand({
     // The earlier card shows the schedule as it is now.
     await republishScheduleCard(ctx, row, event.id);
     return { status: 'ok', schedule: moved };
+  },
+});
+
+/**
+ * The agent has Whombat look first at one of its repeating schedules (schedule-checks.md): from now on a run starts a
+ * turn only when the check says so. The tool tried it (`readyCheck`); a schedule that has one gets the new one instead.
+ */
+export const checkSchedule = defineCommand({
+  name: 'schedule.check',
+  schema: z.object({
+    dispatchId: DispatchId,
+    scheduleId: AgentScheduleId,
+    check: ScheduleCheck,
+    checkState: z.custom<CheckState>(),
+  }),
+  async apply(tx, ctx, input): Promise<{ schedule: ScheduleRow }> {
+    if (ctx.actor.kind !== 'agent') throw forbidden('Agents give their own schedules a check.');
+    const turn = await turnOf(ctx, input.dispatchId);
+    if (!turn) throw notFound('Turn');
+    const row = await lockSchedule(tx, input.scheduleId);
+    // Only one of the schedules this turn may see, as cancel (RA-DC15).
+    const visible =
+      row &&
+      row.agentId === ctx.actor.id &&
+      row.status !== 'ended' &&
+      (row.conversationId === turn.conversationId ||
+        (turn.onBehalfOfAccountId !== null && row.forAccountId === turn.onBehalfOfAccountId)) &&
+      !(await channelsHiddenInTurn(tx, turn)).includes(row.conversationId);
+    if (!row || !visible) throw notFound('Schedule');
+    const [checked] = await tx
+      .update(agentSchedules)
+      .set({ check: input.check, checkState: input.checkState, updatedAt: ctx.now })
+      .where(eq(agentSchedules.id, row.id))
+      .returning();
+    if (!checked) throw conflict('The check wasn’t saved.');
+    const event = await ctx.emit({
+      type: 'schedule.checked',
+      kind: 'System',
+      text: 'Gave a schedule a check',
+      where: `Agent · ${ctx.actor.name}`,
+      aboutId: ctx.actor.id,
+      ref: { type: 'agent' },
+      payload: eventPayload(checked, { connectionId: input.check.connectionId }),
+    });
+    await republishScheduleCard(ctx, checked, event.id);
+    return { schedule: checked };
   },
 });
 

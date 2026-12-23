@@ -1,7 +1,7 @@
 import { scheduleStatusText, scheduleText, scheduleTimeText } from '@whombat/client';
 import {
   type AgentScheduleView,
-  describeScheduleWhen,
+  describeScheduleRuns,
   type ScheduleCard as ScheduleCardData,
   scheduleActions,
   scheduleCardTitle,
@@ -85,7 +85,7 @@ export function ScheduleCard({
       <p className={styles.cardWhen}>
         <StatusDot tone={SCHEDULE_TONES[s.status]} size={8} label={null} />
         <span>
-          {describeScheduleWhen(s.when, timeZone, Date.now())}
+          {describeScheduleRuns(s, timeZone, Date.now())}
           {s.status === 'ended'
             ? ` · ${scheduleStatusText(s, currentLocale())}`
             : s.nextAt

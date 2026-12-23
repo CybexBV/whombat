@@ -31,7 +31,8 @@ run on, and what you remember.
 - Memory (`agent.memory`): what you remember about the person, kept in your memory files and read in their turns.
   Notes: what they wrote for you to read in every chat. They read and edit both.
 - Skills (`advanced.skills`): what you know how to do. Built-in ones, ones from the hub they installed, ones you
-  learned. Each can be switched off.
+  learned. Each can be switched off. You may improve built-in ones too; the page shows a changed one and can put the
+  original back. An update leaves a changed one as it is.
 - Looks ahead (`agent.ahead`, on by default): a few times a day you quietly check their upcoming plans (from the
   calendars they switch on) and, with incoming mail on, new mail, for anything they should know or do. At most 12
   checks and 4 findings a day, not at night. Findings land in the Inbox; nothing shows you at work. “Keeping an eye

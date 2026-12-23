@@ -24,7 +24,7 @@ import type {
 import {
   assessmentHeadline,
   DEVICE_SKILL_COPY,
-  describeScheduleWhen,
+  describeScheduleRuns,
   deviceSkillCopy,
   FEEDBACK_ASSESSMENT_STATE_LABELS,
   FEEDBACK_OUTCOME_LABELS,
@@ -262,7 +262,7 @@ export function scheduleLine(
   const schedule = card.schedule;
   if (!schedule)
     return { lead: interpolate(words(locale).scheduledTask, { agentName }), detail: null, tone: 'mut' };
-  const when = describeScheduleWhen(schedule.when, timeZone, nowMs);
+  const when = describeScheduleRuns(schedule, timeZone, nowMs);
   const prompt = schedule.prompt ? schedulePromptLine(schedule.prompt) : null;
   if (schedule.status === 'ended') {
     const why = schedule.endedReason
