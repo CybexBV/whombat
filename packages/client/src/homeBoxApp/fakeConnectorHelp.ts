@@ -47,6 +47,8 @@ export function createFakeHelpChat(options: FakeHelpChatOptions = {}) {
   const threads = new Map<string, { root: Message; replies: Message[]; step: string }>();
   const followers = new Set<{ handlers: SubscriptionHandlers; open: () => boolean }>();
   const turns: { root: string; id: string; how: FakeHelpTurn }[] = [];
+  /** The turns that ended, for a late word about one. */
+  const over: { root: string; id: string }[] = [];
   let plan: FakeHelpTurn[] = [];
   let refuse: number | null = null;
   let n = 0;
@@ -104,6 +106,7 @@ export function createFakeHelpChat(options: FakeHelpChatOptions = {}) {
   function finish(how: FakeHelpTurn = {}) {
     const turn = turns.shift();
     if (!turn) return;
+    over.push(turn);
     const { root } = turn;
     const step = threads.get(root)?.step ?? 'page';
     const {
@@ -140,9 +143,10 @@ export function createFakeHelpChat(options: FakeHelpChatOptions = {}) {
     const turn = { root, id: id('dsp'), how };
     turns.push(turn);
     // After the answer to the question itself, as over a real session.
-    setTimeout(() => dispatch(turn, 'running'), 0);
+    setTimeout(() => turns.includes(turn) && dispatch(turn, 'running'), 0);
     const ms = how.ms ?? options.ms;
     if (ms !== undefined) setTimeout(() => finish(), ms);
+    return turn;
   }
 
   return {
@@ -198,9 +202,28 @@ export function createFakeHelpChat(options: FakeHelpChatOptions = {}) {
           if (!thread) return no(404, 'not_found');
           const reply = message({ authorId: PERSON, text, threadRootId: thread.root.id });
           put(thread.root.id, reply);
-          wake(thread.root.id);
-          return { status: 201, body: { message: reply, dispatches: [] } };
+          const { id: dispatchId } = wake(thread.root.id);
+          return { status: 201, body: { message: reply, dispatches: [{ dispatchId }] } };
         }
+        case 'chats.threads':
+          // Newest activity first, each with whether the assistant is at work in it.
+          return {
+            status: 200,
+            body: {
+              threads: [...threads.values()].reverse().map(({ root, replies }) => ({
+                conversationId: CHAT,
+                room: 'chat',
+                rootId: root.id,
+                authorId: PERSON,
+                text: root.text.slice(0, 80),
+                createdAt: root.createdAt,
+                replyCount: replies.length,
+                lastAt: replies.at(-1)?.createdAt ?? root.createdAt,
+                working: turns.some((t) => t.root === root.id),
+              })),
+              next: null,
+            },
+          };
         case 'messages.thread': {
           const thread = threads.get(String(input.params.messageId));
           if (!thread) return no(404, 'not_found');
@@ -244,6 +267,11 @@ export function createFakeHelpChat(options: FakeHelpChatOptions = {}) {
     },
     /** The assistant is done with the oldest open question. */
     finish,
+    /** A late word that the turn before ended, when another one is under way. */
+    endedBefore() {
+      const turn = over.at(-1);
+      if (turn) dispatch(turn, 'done');
+    },
     /** What was asked: each thread's first message, its card, and everything said after. */
     threads: () => [...threads.values()],
     following: () => followers.size,

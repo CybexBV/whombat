@@ -9,8 +9,12 @@
  * - **How it goes.** Through the same checks as every other question from Home (`askFromHome`): the choice of assistant is
  *   read again right before, and nothing is sent when it changed. A question that holds a key, a code or an address
  *   (`helpQuestion.ts`) isn't sent, and the person keeps their text.
- * - **One thread a step.** The next question at the same step is a reply in it. Another step starts another thread, as the
- *   assistant gets that step's facts with its first message; the panel keeps showing the whole visit.
+ * - **One thread a step, one question at a time in it.** The next question at the same step is a reply in it, once this one was
+ *   answered: an answer names no question, so two at once could swap theirs. One that takes too long is left behind and the
+ *   next starts a thread of its own, as another step does: the assistant gets that step's facts with its first message. The
+ *   panel keeps showing the whole visit.
+ * - **Every wait ends.** With the answer, with why there is none, or with “it will also be in your Chat”. Whether the
+ *   assistant is still at work the Whombat's own list of threads says, also when nobody heard its turn end.
  * - **It never leads away.** It opens nothing and returns no screen to go to, only the address of the thread for who wants it.
  */
 import {
@@ -217,16 +221,24 @@ export interface HelpThread {
   failure: { code: TurnFailureCode; reason: string } | null;
 }
 export interface HelpWatch {
-  /** Another question goes into the thread: what became of the last turn says nothing about this one. */
+  /** Another question goes into the thread: what became of the turns before says nothing about this one. */
   expect(): void;
+  /** It has gone: the message it is, and the turn it started when the Whombat said which. */
+  asked(message: string, turn: string | null): void;
+  /** It didn't go after all: everything is as it was before `expect`. */
+  release(): void;
   close(): void;
 }
 /** Read again while an answer is awaited, in case an event never came. */
 const READ_AGAIN_MS = 25_000;
+/** So often without anybody saying that the assistant is at work: then it isn't asked about any more. */
+const READS_IN_THE_DARK = 8;
+/** A question's thread is among the newest ones. */
+const THREADS = 20;
 
 /**
  * Follows one thread over the session the page already holds: one read when the subscription stands, then its live events.
- * It is read again when the connection came back, and now and then while an answer is awaited.
+ * It is read again when the connection came back, and now and then while an answer is awaited. `root` is the first question.
  */
 export function watchHelpThread(
   destination: Pick<HomeDestination, 'session' | 'chat'>,
@@ -237,10 +249,21 @@ export function watchHelpThread(
   const client = createClient({ session, validateResponses: false });
   const realtime = createSessionRealtime(session);
   let thread: HelpThread = { replies: [], live: true, failure: null };
+  /** The question whose answer is awaited. Null: it is on its way, and nothing that is read says anything about it yet. */
+  let question: string | null = root;
+  /** Its turn, once known, and the turns of the questions before it. */
+  let turn: string | null = null;
+  const seenTurns = new Set<string>();
+  let oldTurns: ReadonlySet<string> = new Set();
+  /** The turns that ended, each with why it failed. */
+  const over = new Map<string, HelpThread['failure']>();
+  let before: Pick<HelpThread, 'live' | 'failure'> = thread;
   let closed = false;
   let reading = false;
+  let dark = 0;
+  const isOpen = () => session.state().status === 'open';
   const tell = () => {
-    if (!closed) listener({ thread, open: session.state().status === 'open' });
+    if (!closed) listener({ thread, open: isOpen() });
   };
   const put = (message: Message) => {
     const known = thread.replies.some((r) => r.id === message.id);
@@ -250,27 +273,41 @@ export function watchHelpThread(
     thread = { ...thread, replies };
     tell();
   };
+  /** Whether this turn is one of an earlier question. */
+  const isOld = (id: string) => oldTurns.has(id) || (turn !== null && id !== turn && thread.live);
+
   async function read() {
-    if (reading || closed) return;
+    if (reading || closed || !isOpen()) return;
     reading = true;
+    const about = question;
     try {
-      const view: ThreadView = await client.messages.thread({
-        params: { burrow: chat.burrow, messageId: root },
-        query: { limit: 50 },
-      });
-      if (view.root.id === root) {
-        // An event may have been missed, the turn's end too. Words at the end of what was read are an answer that is there;
-        // when more is coming, the next event says so.
-        const last = view.replies.at(-1);
-        const there = last?.authorId === chat.assistant && last.text.trim() !== '';
-        thread = { ...thread, replies: view.replies, ...(there && { live: false }) };
-        tell();
+      const params = { burrow: chat.burrow, messageId: root };
+      const view: ThreadView = await client.messages.thread({ params, query: { limit: 50 } });
+      if (view.root.id !== root) return;
+      // What came as an event while this was read stays.
+      const read = new Set(view.replies.map((r) => r.id));
+      thread = { ...thread, replies: [...view.replies, ...thread.replies.filter((r) => !read.has(r.id))] };
+      // It says how the question went only when it has the question itself.
+      const from = about === root ? 0 : view.replies.findIndex((r) => r.id === about) + 1;
+      if (thread.live && about !== null && (about === root || from > 0)) {
+        const answered = view.replies.slice(from).some((r) => r.authorId === chat.assistant && endsTurn(r));
+        const working = answered ? false : await atWork();
+        dark = working === null ? dark + 1 : 0;
+        if (working === false && question === about) thread = { ...thread, live: false };
       }
+      tell();
     } catch {
       // The next event, the connection's return or the slow read below tries again.
     } finally {
       reading = false;
     }
+  }
+  /** Whether the assistant has a turn in this thread now, by the Whombat's own list. Null: the list doesn't say. */
+  async function atWork(): Promise<boolean | null> {
+    const list = await client.chats
+      .threads({ params: { burrow: chat.burrow }, query: { limit: THREADS } })
+      .catch(() => null);
+    return list?.threads.find((t) => t.rootId === root)?.working ?? null;
   }
   const offs = [
     realtime.onEvent((event) => {
@@ -282,15 +319,19 @@ export function watchHelpThread(
         case 'dispatch.updated': {
           const { dispatch } = event;
           if (dispatch.threadRootId !== root) return;
-          thread = turnSeen(thread, dispatch.state, dispatch.failure ?? null);
+          const { id } = dispatch;
+          seenTurns.add(id);
+          const now = turnSeen(thread, dispatch.state, dispatch.failure ?? null);
+          if (now.live) over.delete(id);
+          else over.set(id, now.failure);
+          if (isOld(id)) return;
+          thread = now;
           tell();
           return;
         }
         case 'typing':
-          if (event.threadRootId === root && event.active) {
-            thread = { ...thread, live: true };
-            tell();
-          }
+          // Only a turn that is still on. A last sign of one that ended wakes nothing.
+          if (event.threadRootId === root && event.active) dark = 0;
       }
     }),
     realtime.onResync(() => void read()),
@@ -299,11 +340,30 @@ export function watchHelpThread(
   ];
   realtime.connect();
   const timer = setInterval(() => {
-    if (thread.live) void read();
+    if (thread.live && question !== null && dark < READS_IN_THE_DARK) void read();
   }, READ_AGAIN_MS);
+  // The connection may have dropped already, right after the question went.
+  tell();
   return {
     expect() {
+      before = { live: thread.live, failure: thread.failure };
+      question = null;
+      turn = null;
+      oldTurns = new Set(seenTurns);
       thread = { ...thread, live: true, failure: null };
+      dark = 0;
+    },
+    asked(message, its) {
+      question = message;
+      turn = its;
+      // Its answer, or its end, may have been here before the Whombat said that the question was.
+      if (its) thread = { ...thread, live: !over.has(its), failure: over.get(its) ?? null };
+      tell();
+    },
+    release() {
+      question = thread.replies.findLast((r) => r.authorId === chat.owner)?.id ?? root;
+      thread = { ...thread, ...before };
+      tell();
     },
     close() {
       closed = true;
@@ -313,6 +373,10 @@ export function watchHelpThread(
     },
   };
 }
+/** Words of the assistant, or the runtime's own card that there are none: that turn is over. */
+const endsTurn = (reply: Message) =>
+  !reply.deletedAt &&
+  (reply.text.trim() !== '' || (reply.card?.kind === 'turn_failed' && !reply.card.retriedAt));
 export function turnSeen(
   thread: HelpThread,
   state: DispatchState,
@@ -414,6 +478,12 @@ export function createConnectorHelp<A = unknown>(options: ConnectorHelpOptions) 
     found: HomeConnectorHelp['found'];
     watch: HelpWatch;
     asked: { id: string; message: string }[];
+    /** Whether a question arrived in it nobody could tell, so its answer could pass for the next one's. No more go in. */
+    left: boolean;
+    /** The next question is on its way: what the thread says now isn't about the ones before it. */
+    sending: boolean;
+    /** As it was last seen, for the pause after a turn that ended without words. */
+    live: boolean;
   }
   let log: HelpSaid<A>[] = [];
   let open: Open[] = [];
@@ -442,10 +512,11 @@ export function createConnectorHelp<A = unknown>(options: ConnectorHelpOptions) 
   /** What the thread says now, for every question asked in it. */
   function seen(t: Open, { thread, open: connected }: { thread?: HelpThread; open: boolean }) {
     if (!thread) return;
+    t.live = thread.live;
     for (const [i, { id, message }] of t.asked.entries()) {
       const was = said(id);
       if (!was) continue;
-      const last = i === t.asked.length - 1;
+      const last = i === t.asked.length - 1 && !t.sending && !t.left;
       const { text, failed } = helpAnswerTo(thread, { root: t.root, message }, t.assistant);
       const why = failed ?? (last && !thread.live ? thread.failure : null);
       if (text)
@@ -455,24 +526,39 @@ export function createConnectorHelp<A = unknown>(options: ConnectorHelpOptions) 
       else {
         edit(id, { away: !connected });
         // The turn ended and its words may still be on their way: only a while later is it silence.
-        if (last && !thread.live && was.is === 'writing') hush(id);
+        if (last && !thread.live && was.is === 'writing') hush(t, id);
       }
     }
   }
   const hushed = new Set<string>();
-  function hush(id: string) {
+  function hush(t: Open, id: string) {
     if (hushed.has(id)) return;
     hushed.add(id);
     const timer = setTimeout(() => {
       timers.delete(timer);
-      if (said(id)?.is === 'writing') edit(id, { is: 'failed', failed: 'silent', wait: null });
+      hushed.delete(id);
+      // Another turn may have begun meanwhile, as when the person tried again in Chat.
+      if (said(id)?.is === 'writing' && !t.live) edit(id, { is: 'failed', failed: 'silent', wait: null });
     }, 4_000);
     timers.add(timer);
   }
 
+  /** The question of a thread that has no answer yet. */
+  const awaited = (t: Open): Assisted | null => {
+    const s = said(t.asked.at(-1)?.id ?? '');
+    return s && (s.is === 'sending' || s.is === 'writing' || (s.is === 'said' && s.more)) ? s : null;
+  };
+  /** Whether the question before this one, at this step, is still being answered. Not once that takes too long. */
+  const holds = (step: HomeConnectorStep, device?: string) =>
+    open.some((t) => {
+      const one = t.step === step && (!device || t.device === device) ? awaited(t) : null;
+      return one !== null && one.wait !== 'late';
+    });
+
   async function ask(page: ConnectorHelpPage, question: string, to: HelpAsk): Promise<boolean> {
     const text = helpWords(question);
-    if (closed || sending || !text || helpQuestionProblem(text)) return false;
+    if (closed || sending || !text || helpQuestionProblem(text) || holds(page.step, to.destination.id))
+      return false;
     sending = true;
     const locale = options.locale?.();
     const w = connectorHelpWords(locale);
@@ -505,7 +591,12 @@ export function createConnectorHelp<A = unknown>(options: ConnectorHelpOptions) 
       if (!session) throw new Error('No Home session');
       const who = homeIdentity(session);
       let thread = open.find(
-        (t) => t.step === page.step && t.device === destination.id && t.key === destination.chat.key,
+        (t) =>
+          t.step === page.step &&
+          t.device === destination.id &&
+          t.key === destination.chat.key &&
+          !t.left &&
+          !awaited(t),
       );
       if (thread) {
         const { help, family } = helpRequest(page, w, locale);
@@ -516,22 +607,33 @@ export function createConnectorHelp<A = unknown>(options: ConnectorHelpOptions) 
                 Boolean,
               )
             : [];
+        thread.sending = true;
         thread.watch.expect();
-        const message = await replyFromHome(
-          {
-            connection: options.connection,
-            who,
-            destination,
-            consent,
-            root: thread.root,
-            question: text,
-            facts: news.join('\n'),
-          },
-          active,
-        );
-        thread.problem = help?.problem ?? null;
-        thread.found = help?.found ?? null;
-        thread.asked.push({ id, message });
+        try {
+          const { message, turn } = await replyFromHome(
+            {
+              connection: options.connection,
+              who,
+              destination,
+              consent,
+              root: thread.root,
+              question: text,
+              facts: news.join('\n'),
+            },
+            active,
+          );
+          thread.problem = help?.problem ?? null;
+          thread.found = help?.found ?? null;
+          thread.asked.push({ id, message });
+          thread.sending = false;
+          arrived(id, thread);
+          thread.watch.asked(message, turn);
+        } catch (error) {
+          thread.sending = false;
+          thread.left = error instanceof HomeDeliveryUnknown;
+          thread.watch.release();
+          throw error;
+        }
       } else {
         const snapshot = await connectorHelpSnapshot(session, page, locale);
         const root = await askFromHome(
@@ -559,17 +661,17 @@ export function createConnectorHelp<A = unknown>(options: ConnectorHelpOptions) 
           assistant: destination.chat.assistant,
           problem: help?.problem ?? null,
           found: help?.found ?? null,
-          watch: { expect() {}, close() {} },
+          watch: { expect() {}, asked() {}, release() {}, close() {} },
           asked: [{ id, message: root }],
+          left: false,
+          sending: false,
+          live: true,
         };
         thread = mine;
         open.push(mine);
+        arrived(id, mine);
         if (!closed) mine.watch = watchHelpThread(destination, root, (now) => seen(mine, now));
       }
-      edit(id, {
-        is: said(id)?.is === 'sending' ? 'writing' : said(id)?.is,
-        chat: { device: destination.id, href: chatThreadHref('chat', thread.root) },
-      });
       return true;
     } catch (error) {
       edit(id, {
@@ -586,9 +688,20 @@ export function createConnectorHelp<A = unknown>(options: ConnectorHelpOptions) 
     }
   }
 
+  /** It is in the thread now. An answer that was quicker than the word of that is shown right after. */
+  function arrived(id: string, { device, root }: Open) {
+    const { is } = said(id) ?? {};
+    edit(id, {
+      ...(is === 'sending' && { is: 'writing' }),
+      chat: { device, href: chatThreadHref('chat', root) },
+    });
+  }
+
   return {
     log: (): readonly HelpSaid<A>[] => log,
     sending: () => sending,
+    /** The question before is still being answered at this step, so the next one waits. */
+    holds: (step: HomeConnectorStep) => holds(step),
     /** Whether something already went to an assistant in this visit, so the line about what goes along was read. */
     asked: () => log.some((s) => s.by === 'assistant'),
     /** One of Home's own questions: the answer is there at once. */

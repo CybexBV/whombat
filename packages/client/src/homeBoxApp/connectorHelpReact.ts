@@ -172,23 +172,32 @@ export function useConnectorHelp<A = unknown>(props: ConnectorHelpProps<A>) {
   const [lost, lose] = useState(false);
   const problem = helpQuestionProblem(question);
   const busy = talk.sending() || resolving;
+  const holds = talk.holds(page.step);
+  /** From the press itself, as a second one can come before the page is drawn again. */
+  const going = useRef(false);
   const askable = assistant.is === 'ready' || (assistant.is === 'choose' && picked !== null);
   async function send(words: string) {
-    if (busy || !askable || !agent || !helpWords(words) || helpQuestionProblem(words)) return;
-    open(true);
-    resolve(true);
-    lose(false);
-    const found = await destination().catch(() => null);
-    resolve(false);
-    if (!found) return lose(true);
-    // The words go from the field to the conversation. When nothing went they are still there, with “Ask again”.
-    write((typed) => (typed === words ? '' : typed));
-    await talk.ask(now.current.page, words, {
-      destination: found.to,
-      name: found.name,
-      homeName: now.current.homeName,
-      consent: { local: agent.local },
-    });
+    if (going.current || busy || holds || !askable || !agent) return;
+    if (!helpWords(words) || helpQuestionProblem(words)) return;
+    going.current = true;
+    try {
+      open(true);
+      resolve(true);
+      lose(false);
+      const found = await destination().catch(() => null);
+      resolve(false);
+      if (!found) return lose(true);
+      // The words go from the field to the conversation. When nothing went they are still there, with “Ask again”.
+      write((typed) => (typed === words ? '' : typed));
+      await talk.ask(now.current.page, words, {
+        destination: found.to,
+        name: found.name,
+        homeName: now.current.homeName,
+        consent: { local: agent.local },
+      });
+    } finally {
+      going.current = false;
+    }
   }
 
   const gateWords = homeAskGateWords(locale).refused;
@@ -238,16 +247,19 @@ export function useConnectorHelp<A = unknown>(props: ConnectorHelpProps<A>) {
       who: s.name,
       text: s.text,
       status: status && say(status),
-      tone: s.is === 'failed' ? 'bad' : s.is === 'said' && !s.more ? 'plain' : 'busy',
+      // Waited for too long, it is no longer something to wait for.
+      tone: s.is === 'failed' ? 'bad' : (s.is === 'said' && !s.more) || s.wait === 'late' ? 'plain' : 'busy',
       chat: s.chat,
       // Not where it may have arrived, or where the same words would only be declined again.
       again:
-        s.is === 'failed' && !busy && s.failed !== 'unknown' && s.failed !== 'refused'
+        s.is === 'failed' && !busy && !holds && s.failed !== 'unknown' && s.failed !== 'refused'
           ? () => void send(s.question)
           : null,
     };
   });
 
+  /** Who is still answering, by the name on their line. */
+  const awaitedBy = lines.findLast((l) => l.by === 'assistant')?.who;
   const name = assistant.is === 'ready' ? assistant.name : names.assistant || w.askWhich;
   return {
     w,
@@ -277,8 +289,10 @@ export function useConnectorHelp<A = unknown>(props: ConnectorHelpProps<A>) {
           ? fillWords(w.safe[problem], { assistant: name })
           : lost
             ? fillWords(w.none.away, { name: names.name || name })
-            : null,
-    canSend: askable && !busy && !problem && !!helpWords(question),
+            : holds && helpWords(question)
+              ? fillWords(w.holds, { assistant: awaitedBy ?? name })
+              : null,
+    canSend: askable && !busy && !holds && !problem && !!helpWords(question),
     busy,
     send: () => void send(question),
     /** What the assistant gets: `line` before the first question of a visit, `exact` for whoever opens it. */

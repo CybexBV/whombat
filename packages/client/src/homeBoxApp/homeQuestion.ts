@@ -408,7 +408,11 @@ export async function askFromHome(share: HomeShare, active: () => boolean) {
     });
   check(sent.status === 'ok');
   const { conversation, message } = sent.data;
-  check(
+  // From here on it has gone, whatever is off about the answer: nobody may be told that nothing was sent.
+  const arrived = (ok: unknown) => {
+    if (!ok) throw new HomeDeliveryUnknown();
+  };
+  arrived(
     conversation.id === chat.chat &&
       conversation.kind === 'dm' &&
       !conversation.chat &&
@@ -418,10 +422,11 @@ export async function askFromHome(share: HomeShare, active: () => boolean) {
       !message.threadRootId &&
       message.card?.kind === 'pill' &&
       message.card.homeQuestion === topic &&
-      canonicalJson(message.card.homeConnectorRequest ?? null) ===
-        canonicalJson(connector?.request ?? null) &&
-      sessionKey(destination.session) === chat.key,
+      canonicalJson(message.card.homeConnectorRequest ?? null) === canonicalJson(connector?.request ?? null),
   );
+  // Words alone need nothing more. What an answer may do in the home is kept only for the session that asked.
+  if (connector ? connector.request.allowed : topic === 'rule' || topic === 'control')
+    arrived(destination.session.state().status === 'open' && sessionKey(destination.session) === chat.key);
   const targets = routine ? snapshot.targets : target ? [target] : [];
   if (connector?.request.allowed && active() && fresh(made)) {
     forgetExpired();
@@ -465,7 +470,8 @@ const connectorNeed = (intent: HomeConnectorIntent) =>
 
 /**
  * The next question in a thread that help on a connector's page began. The same checks as for the first one, right before
- * it goes: the same private Chat, the same person in the same home, and a choice that still lets this assistant help.
+ * it goes: the same private Chat, the same person in the same home, and a choice that still lets this assistant help. `turn`: the
+ * assistant's turn it started, which its events name.
  */
 export async function replyFromHome(
   share: Pick<HomeShare, 'connection' | 'who' | 'destination' | 'consent' | 'question'> & {
@@ -474,7 +480,7 @@ export async function replyFromHome(
     facts: string;
   },
   active: () => boolean,
-) {
+): Promise<{ message: string; turn: string | null }> {
   const { connection, who, destination, root, question, facts } = share;
   const text = [question.trim(), facts].filter(Boolean).join('\n\n');
   check(helpQuestionMayGo(question) && share.consent?.local);
@@ -504,14 +510,16 @@ export async function replyFromHome(
       throw new HomeDeliveryUnknown();
     });
   check(sent.status === 'ok');
-  const { message } = sent.data;
-  check(
-    message.threadRootId === root &&
-      message.conversationId === chat.chat &&
-      message.authorId === chat.owner &&
-      message.text === text,
-  );
-  return message.id;
+  const { message, dispatches } = sent.data;
+  // It has gone, whatever is off about the answer.
+  if (
+    message.threadRootId !== root ||
+    message.conversationId !== chat.chat ||
+    message.authorId !== chat.owner ||
+    message.text !== text
+  )
+    throw new HomeDeliveryUnknown();
+  return { message: message.id, turn: dispatches[0]?.dispatchId ?? null };
 }
 
 export type HomeThread = Pick<ThreadView, 'root' | 'replies' | 'conversationId'>;

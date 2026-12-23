@@ -68,6 +68,7 @@ export const HOME_CONNECTOR_HELP_WORDS = treeCatalogs(
       code: 'There’s a code or a long number in this. Leave that out, then {assistant} can help.',
     },
     long: 'Keep it a little shorter.',
+    holds: '{assistant} is still answering. You can send this once that’s done.',
     chat: 'Open in Chat',
     again: 'Ask again',
     none: {
@@ -140,6 +141,7 @@ export const HOME_CONNECTOR_HELP_WORDS = treeCatalogs(
       code: 'Hier staat een code of lang nummer in. Haal dat weg, dan kan {assistant} helpen.',
     },
     long: 'Maak het iets korter.',
+    holds: '{assistant} is nog aan het antwoorden. Daarna kun je dit versturen.',
     chat: 'Openen in Chat',
     again: 'Opnieuw vragen',
     none: {

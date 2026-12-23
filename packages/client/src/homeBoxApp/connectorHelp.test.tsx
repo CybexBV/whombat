@@ -6,7 +6,7 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { HomeConnectorRequest } from '@whombat/core';
 import { HOME_CONNECTOR_HELP_MINOR } from '@whombat/protocol/session';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HomeAgentResolved } from './agentDiscovery';
 import { memoryHomeAgentLinkStore } from './agentLink';
 import {
@@ -26,7 +26,10 @@ import { createFakeHelpChat } from './fakeConnectorHelp';
 import { createFakeHomeWhombat, type FakeHomeWhombatOptions } from './fakeHomeWhombat';
 import { homeDestinations } from './homeQuestion';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 const w = connectorHelpWords('en');
 const page: ConnectorHelpPage<{ go: string }> = {
   familyId: 'c-unifi-protect',
@@ -413,4 +416,254 @@ describe('who gets no assistant here', () => {
       why({ resolved: { ...ready, rights: { read: false, suggest: false, control: false } } }),
     ).toMatchObject({ is: 'none', why: 'right' });
   });
+});
+
+/** Lets a test hold, change or fail what the Whombat's session answers. */
+function between(
+  s: S,
+  how: (op: string, go: () => Promise<{ status: number; body: unknown }>) => Promise<unknown>,
+) {
+  const { call } = s.whombat.session;
+  s.whombat.session.call = (async (op: { id: string }, input: never) =>
+    how(op.id, () => call(op as never, input) as never)) as typeof call;
+}
+const lines = (s: S) =>
+  s
+    .get()
+    .log.filter((l) => l.by === 'assistant')
+    .map((l) => [l.text, l.status]);
+const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+
+describe('an answer and the moment it comes', () => {
+  it('is there when it came before the sending was answered', async () => {
+    const s = setup();
+    let release = () => {};
+    between(s, async (op, go) => {
+      const out = await go();
+      if (op === 'messages.send')
+        await new Promise<void>((done) => {
+          release = done;
+        });
+      return out;
+    });
+    await s.ask('Which menu?');
+    await written(s);
+    s.finish({ text: 'Settings.' });
+    await waitFor(() => expect(last(s)).toMatchObject({ text: 'Settings.', status: null }));
+    await s.ask('Which role?');
+    await waitFor(() => expect(s.chat.threads()[0]?.replies).toHaveLength(2));
+    await new Promise((done) => setTimeout(done, 15));
+    s.finish({ text: 'Admin.' });
+    await new Promise((done) => setTimeout(done, 15));
+    act(() => release());
+    await waitFor(() => expect(last(s)).toMatchObject({ text: 'Admin.', status: null, tone: 'plain' }));
+    expect(lines(s)[0]).toEqual(['Settings.', null]);
+  });
+
+  it.each([
+    ['said nothing', { text: '' }, w.failed.silent],
+    ['failed', { fail: 'timeout', reason: 'Too long.' } as const, w.failed.other],
+  ])('is waited for no longer once the Whombat is back and it %s', async (_how, how, status) => {
+    vi.useFakeTimers();
+    const s = setup();
+    await s.ask('Which menu?');
+    await wait(100);
+    expect(last(s)?.status).toBe('Dusty is writing…');
+    act(() => s.whombat.setOpen(false));
+    s.finish(how);
+    act(() => s.whombat.setOpen(true));
+    await wait(5_000);
+    expect(last(s)).toMatchObject({ status: status.replace('{assistant}', 'Dusty'), tone: 'bad' });
+    // And nobody goes on asking the Whombat about it.
+    const asked = s.whombat.calls.length;
+    await wait(5 * 60_000);
+    expect(s.whombat.calls).toHaveLength(asked);
+  });
+
+  it('is still waited for while the assistant is at work, however long, and after a drop', async () => {
+    vi.useFakeTimers();
+    const s = setup();
+    await s.ask('Which menu?');
+    await wait(100);
+    act(() => s.whombat.setOpen(false));
+    act(() => s.whombat.setOpen(true));
+    await wait(4 * 60_000);
+    expect(last(s)).toMatchObject({ status: w.is.late, tone: 'plain' });
+    s.finish({ text: 'Settings.' });
+    await wait(50);
+    expect(last(s)).toMatchObject({ text: 'Settings.', status: null });
+  });
+
+  it('isn’t taken from what was read before the question was there', async () => {
+    vi.useFakeTimers();
+    const s = setup();
+    let old = false;
+    between(s, async (op, go) => {
+      const out = await go();
+      if (op !== 'messages.thread' || !old) return out;
+      const body = out.body as { replies: unknown[] };
+      return { ...out, body: { ...body, replies: body.replies.slice(0, 1) } };
+    });
+    await s.ask('Which menu?');
+    await wait(100);
+    s.finish({ text: 'Settings.' });
+    await wait(50);
+    await s.ask('What next?');
+    await wait(100);
+    old = true;
+    act(() => s.chat.back());
+    await wait(10_000);
+    expect(last(s)).toMatchObject({ status: 'Dusty is writing…', tone: 'busy' });
+    s.finish({ text: 'The key.' });
+    await wait(50);
+    expect(last(s)).toMatchObject({ text: 'The key.', status: null });
+  });
+
+  it('isn’t ended by a late word about the turn before', async () => {
+    vi.useFakeTimers();
+    const s = setup();
+    await s.ask('Which menu?');
+    await wait(100);
+    s.finish({ text: 'Settings.' });
+    await wait(50);
+    await s.ask('What next?');
+    await wait(100);
+    act(() => s.chat.endedBefore());
+    await wait(10_000);
+    expect(last(s)).toMatchObject({ status: 'Dusty is writing…', tone: 'busy' });
+  });
+});
+
+describe('one question at a time', () => {
+  it('holds the next one until this one is answered, and keeps its words', async () => {
+    const s = setup();
+    await s.ask('First?');
+    await written(s);
+    await s.ask('Second?');
+    expect(s.get()).toMatchObject({
+      question: 'Second?',
+      canSend: false,
+      problem: w.holds.replace('{assistant}', 'Dusty'),
+    });
+    expect(s.get().log).toHaveLength(2);
+    s.finish({ text: 'One.' });
+    await waitFor(() => expect(s.get()).toMatchObject({ canSend: true, problem: null }));
+    act(() => s.get().send());
+    await written(s);
+    s.finish({ text: 'Two.' });
+    await waitFor(() =>
+      expect(lines(s)).toEqual([
+        ['One.', null],
+        ['Two.', null],
+      ]),
+    );
+  });
+
+  it('starts another thread when the first one takes too long, so neither gets the other’s answer', async () => {
+    vi.useFakeTimers();
+    const s = setup();
+    await s.ask('First?');
+    await wait(3 * 60_000 + 100);
+    expect(last(s)?.status).toBe(w.is.late);
+    await s.ask('Second?');
+    await wait(100);
+    expect(s.chat.threads()).toHaveLength(2);
+    s.finish({ text: 'One.' });
+    s.finish({ text: 'Two.' });
+    await wait(50);
+    expect(lines(s)).toEqual([
+      ['One.', null],
+      ['Two.', null],
+    ]);
+  });
+
+  it('leaves the answer before alone when the next one is refused', async () => {
+    const s = setup();
+    await s.ask('Which menu?');
+    await written(s);
+    s.finish({ text: 'Settings.' });
+    await waitFor(() => expect(last(s)).toMatchObject({ text: 'Settings.', status: null }));
+    const { revision } = await s.home.session.call('assistant.choice', { action: 'read' });
+    await s.home.session.call('assistant.choice', { action: 'set', revision, choice: { kind: 'off' } });
+    await s.ask('And then?');
+    await waitFor(() => expect(last(s)?.tone).toBe('bad'));
+    act(() => s.whombat.setOpen(false));
+    expect(lines(s)[0]).toEqual(['Settings.', null]);
+    act(() => s.whombat.setOpen(true));
+    await new Promise((done) => setTimeout(done, 20));
+    expect(lines(s)[0]).toEqual(['Settings.', null]);
+  });
+
+  it('is sent once, however quickly it is pressed twice', async () => {
+    const s = setup();
+    let asked = 0;
+    let release = () => {};
+    between(s, async (op, go) => {
+      if (op === 'me.get' && ++asked === 2)
+        await new Promise<void>((done) => {
+          release = done;
+        });
+      return go();
+    });
+    act(() => s.get().write('Which menu?'));
+    act(() => {
+      s.get().send();
+      s.get().send();
+    });
+    await new Promise((done) => setTimeout(done, 30));
+    act(() => release());
+    await written(s);
+    await new Promise((done) => setTimeout(done, 30));
+    const [thread, ...more] = s.chat.threads();
+    expect(more).toEqual([]);
+    expect(thread?.replies.filter((r) => r.authorId === 'prn_mara')).toEqual([]);
+    expect(s.get().log).toHaveLength(2);
+  });
+
+  it.each([1, 2])('is there though the Whombat dropped right after it went (question %i)', async (nth) => {
+    const s = setup();
+    if (nth === 2) {
+      await s.ask('Which menu?');
+      await written(s);
+      s.finish({ text: 'Settings.' });
+      await waitFor(() => expect(last(s)).toMatchObject({ text: 'Settings.', status: null }));
+    }
+    between(s, async (op, go) => {
+      const out = await go();
+      if (op === (nth === 1 ? 'chats.start' : 'messages.send')) s.whombat.setOpen(false);
+      return out;
+    });
+    await s.ask('And then?');
+    await waitFor(() => expect(last(s)).toMatchObject({ status: w.is.away, again: null, tone: 'busy' }));
+    s.finish({ text: 'The key.' });
+    act(() => s.whombat.setOpen(true));
+    await waitFor(() => expect(last(s)).toMatchObject({ text: 'The key.', status: null }));
+    expect(s.chat.threads()).toHaveLength(1);
+  });
+});
+
+it('leaves a thread alone in which a question may or may not have arrived', async () => {
+  const s = setup();
+  await s.ask('Which menu?');
+  await written(s);
+  s.finish({ text: 'Settings.' });
+  await waitFor(() => expect(last(s)).toMatchObject({ text: 'Settings.', status: null }));
+  let lose = true;
+  between(s, async (op, go) => {
+    const out = await go();
+    if (op === 'messages.send' && lose) throw new Error('dropped');
+    return out;
+  });
+  await s.ask('And then?');
+  await waitFor(() => expect(last(s)).toMatchObject({ status: w.failed.unknown, again: null }));
+  await waitFor(() => expect(s.get().busy).toBe(false));
+  lose = false;
+  // It did arrive, and is being answered there. The next question's answer has to be its own.
+  await s.ask('Which role?');
+  await written(s);
+  expect(s.chat.threads()).toHaveLength(2);
+  s.finish({ text: 'The key.' });
+  s.finish({ text: 'Admin.' });
+  await waitFor(() => expect(last(s)).toMatchObject({ text: 'Admin.', status: null }));
+  expect(lines(s)[0]).toEqual(['Settings.', null]);
 });
