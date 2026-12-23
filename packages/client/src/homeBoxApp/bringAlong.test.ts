@@ -6,6 +6,7 @@
 import { bytesToHex, utf8ToBytes, verifyBytes } from '@whombat/core/audit';
 import {
   type BringCandidate,
+  CONNECTION_REACHES_A_MINUTE,
   connectionLockText,
   HOME_API,
   type HomeCallInput,
@@ -134,6 +135,7 @@ function world(
     pass: (ms: number) => {
       clock += ms;
     },
+    passed: () => clock - Date.parse('2026-12-23T09:00:00Z'),
     async start(more: Partial<BringStart> = {}) {
       return first.run.start({ whombat, items: bringByDefault(await read()), ...more });
     },
@@ -423,7 +425,7 @@ describe('what goes wrong', () => {
       ...HAS.esphome,
       candidate: {
         ...HAS.esphome.candidate,
-        devices: Array.from({ length: 12 }, (_, i) => ({
+        devices: Array.from({ length: 24 }, (_, i) => ({
           device: `bd_aaaaaaaaaaaaaaa${String.fromCharCode(97 + i)}`,
           name: `Node ${i}`,
           address: `192.168.4.${100 + i}`,
@@ -434,7 +436,10 @@ describe('what goes wrong', () => {
     const items = bringByDefault(await w.read());
     await w.run.start({ whombat: w.whombat, items });
     expect(new Set(Object.values(w.rows()))).toEqual(new Set(['unreachable']));
-    expect(w.calls('home').filter((c) => c.endsWith(':begin'))).toHaveLength(12);
+    // Each was reached once: the run kept under the box's limit by itself, over more than one minute.
+    expect(w.calls('home').filter((c) => c.endsWith(':begin'))).toHaveLength(24);
+    expect(w.passed()).toBeGreaterThan(60_000);
+    expect(w.passed()).toBeLessThan(120_000);
   });
 
   const steps: [Lost['call'], string | undefined, Lost['side']][] = [
@@ -453,8 +458,6 @@ describe('what goes wrong', () => {
   ];
   // A question that changes nothing is asked again. A login or a new device isn't, unless Home can say what became of it.
   const ends: Record<string, string> = {
-    'bring.handOver lose': 'whombat_away',
-    'bring.handOver drop': 'whombat_away',
     'connections.setup:signIn lose': 'home_away',
     'connections.setup:signIn drop': 'home_away',
     'discovery.addManual drop': 'home_away',
@@ -482,6 +485,31 @@ describe('what goes wrong', () => {
     await w.start();
     expect(new Set(Object.values(w.rows()))).toEqual(new Set(['came']));
     expect(await w.has()).toHaveLength(5);
+  });
+
+  it('waits when the box is busy because of somebody else', async () => {
+    const w = world({ has: [HAS.protect] });
+    const gone = { family: 'heos', address: '192.168.4.99' } as const;
+    for (let i = 0; i < CONNECTION_REACHES_A_MINUTE - 1; i++)
+      await w.direct.call('connections.setup', { action: 'begin', target: gone });
+    // The first reach still goes, and the sign-in waits for the next minute.
+    await w.start();
+    expect(w.rows()).toEqual({ 'UniFi Protect': 'came' });
+    expect(w.passed()).toBeGreaterThanOrEqual(60_000);
+    expect(w.touch.asked).toHaveLength(1);
+  });
+
+  it('leaves a Whombat that stays away alone, and the others come', async () => {
+    const w = world();
+    const items = bringByDefault(await w.read());
+    const gone = { side: 'whombat', call: 'bring.handOver', how: 'drop' } as const;
+    w.lose(gone, gone, gone, gone, gone, gone, gone, gone);
+    await w.run.start({ whombat: w.whombat, items });
+    expect(w.rows()).toMatchObject({ 'UniFi Protect': 'whombat_away', 'Victron Energy': 'came' });
+    expect(await w.has()).toEqual(['c-victron']);
+    // Each was asked for twice at most, and the draft it was for didn't stay in the box.
+    expect(w.calls('whombat').filter((c) => c === 'bring.handOver')).toHaveLength(8);
+    expect(w.calls('home').filter((c) => c.endsWith(':cancel'))).toHaveLength(4);
   });
 
   it('does each thing once when two tabs say yes at the same time', async () => {

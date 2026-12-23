@@ -10,6 +10,7 @@ import {
   CONNECTION_FAMILIES,
   CONNECTION_FIXED_PORTS,
   CONNECTION_LOGINS,
+  CONNECTION_REACHES_A_MINUTE,
   type ConnectionChange,
   type ConnectionDraft,
   type ConnectionFamily,
@@ -446,6 +447,15 @@ export function createFakeConnections(
     }
   }
 
+  /** Each `begin`, `signIn` and `test` reaches out once, and a box does that only so often. */
+  let reached: number[] = [];
+  function reaches(): boolean {
+    const at = now().getTime();
+    reached = reached.filter((t) => t > at - 60_000);
+    if (reached.length >= CONNECTION_REACHES_A_MINUTE) return false;
+    reached.push(at);
+    return true;
+  }
   const failed = (problem: ConnectionProblem, keep: Draft | null = null): ConnectionsSetupOutput => ({
     status: 'failed',
     problem,
@@ -481,7 +491,10 @@ export function createFakeConnections(
         things: [player(name, 'Screen', target.screen.media, ['screen'])],
       };
       items.delete(target.screen.value);
-    } else host = HOSTS[target.address];
+    } else {
+      if (!reaches()) return failed('busy');
+      host = HOSTS[target.address];
+    }
     if (!host) return failed('unreachable');
     if (host.family !== family) return failed('wrong_device');
     let { identity } = host;
@@ -523,6 +536,7 @@ export function createFakeConnections(
     d: Draft,
   ): ConnectionsSetupOutput {
     if (JSON.stringify(input.identity) !== JSON.stringify(d.row.identity)) return failed('changed');
+    if (d.host.family !== 'home_screen' && !reaches()) return failed('busy', d);
     const { login } = input;
     const was = d.row.connection ? saved.get(d.row.connection) : null;
     const want = CONNECTION_LOGINS[d.host.family].kind;
@@ -737,6 +751,7 @@ export function createFakeConnections(
       case 'test': {
         const s = saved.get(input.connection);
         if (!s) return changes.refuse('unknown_ref');
+        if (!reaches()) return failed('busy');
         const problem = s.row.state === 'changed' ? ('changed' as const) : null;
         return { status: 'tested', connection: s.row, problem };
       }

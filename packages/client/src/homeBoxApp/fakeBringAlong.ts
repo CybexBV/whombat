@@ -234,9 +234,14 @@ export function createFakeBring(options: FakeBringOptions) {
     if (!ticket || ticket.until <= now().getTime()) return refuse({ code: 'bring', problem: 'expired' });
     if (!ticket.touched) {
       if (!input.touch) return refuse({ code: 'bring', problem: 'passkey_required' });
-      if (!touches(input.touch, input.ticket)) return refuse({ code: 'bring', problem: 'passkey_failed' });
+      if (!touches(input.touch, input.ticket)) {
+        // A wrong touch ends the yes, so nobody can keep guessing.
+        tickets.delete(input.ticket);
+        return refuse({ code: 'bring', problem: 'passkey_failed' });
+      }
       ticket.touched = true;
-    }
+    } else if (input.touch) return refuse({ code: 'bring', problem: 'passkey_failed' });
+
     const problem = (p: BringProblem): BringHandedOver['items'][number] => ({
       status: 'problem',
       problem: p,

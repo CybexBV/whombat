@@ -29,7 +29,10 @@ import {
   whombatHomeApi,
   whombatSpeaksBring,
 } from '../homeBox/v2/whombat';
+import { clientTree } from '../i18n/catalog';
+import { HOME_BRING_ALONG_WORDS } from '../i18n/messages/homeBringAlong';
 import { type HomeAppApi, homeAppError } from './api';
+import { fillWords } from './words';
 
 /* Who can be asked ------------------------------------------------------------------------------------------------- */
 
@@ -175,6 +178,8 @@ export interface BringItem {
   device: string | null;
   family: BringFamily;
   name: string;
+  /** What the Whombat calls the connection it is of: the same as `name`, except for ESPHome's devices. */
+  of: string;
   /** What it says it is: “UNVR Pro”. */
   about: string | null;
   address: string | null;
@@ -212,6 +217,7 @@ export function matchBring(
         key: at.device ? `${c.connection}/${at.device}` : c.connection,
         connection: c.connection,
         family,
+        of: c.name,
         about: c.about,
         certificate: c.certificate,
         login: c.login,
@@ -449,3 +455,131 @@ export interface BringRunState {
   /** New since the last visit and with a login, so they wait for a yes. Null: nothing to offer. */
   offer: { whombat: Pick<BringWhombat, 'device' | 'name'>; items: readonly BringItem[] } | null;
 }
+
+/* What a person reads ----------------------------------------------------------------------------------------------- */
+
+export const bringAlongWords = (locale?: string | null) => clientTree(locale, HOME_BRING_ALONG_WORDS);
+export type BringAlongWords = ReturnType<typeof bringAlongWords>;
+
+/** ESPHome's devices are one line in a list, as they are one connection on the Whombat. */
+export interface BringGroup<T> {
+  connection: string;
+  family: BringFamily;
+  /** Its family in Home's directory, for the logo and its page. */
+  directory: string;
+  /** “UniFi Protect”, “ESPHome, 7 devices”. */
+  title: string;
+  all: readonly T[];
+}
+export function bringGroups<T>(
+  all: readonly T[],
+  itemOf: (one: T) => BringItem,
+  w: BringAlongWords,
+): BringGroup<T>[] {
+  const by = new Map<string, T[]>();
+  for (const one of all) {
+    const { connection } = itemOf(one);
+    by.set(connection, [...(by.get(connection) ?? []), one]);
+  }
+  return [...by].map(([connection, some]) => {
+    const { family, of } = itemOf(some[0] as T);
+    return {
+      connection,
+      family,
+      directory: BRING_DIRECTORY_IDS[family],
+      title: family === 'esphome' ? w.devices(some.length, { name: of }) : of,
+      all: some,
+    };
+  });
+}
+
+/** What a list says of one before the yes: how its login comes, or what is needed first. */
+export function bringItemLine(item: BringItem, w: BringAlongWords): string {
+  if (item.is === 'here') return item.renews ? w.renew.line : w.is.here;
+  return item.step ? w.step[item.step] : w.login[item.login];
+}
+
+export interface BringRowView {
+  key: string;
+  name: string;
+  /** “Connected”, “One step left”. */
+  is: string;
+  tone: 'busy' | 'good' | 'step' | 'bad' | 'plain';
+  line: string | null;
+  /** Taking it back: there while the box still does, with why it couldn't. */
+  undo: { can: boolean; problem: string | null } | null;
+  /** Another yes may bring it. */
+  again: boolean;
+  way: (BringWay & { text: string }) | null;
+}
+const TONES: Record<BringRowIs, BringRowView['tone']> = {
+  waiting: 'busy',
+  working: 'busy',
+  undoing: 'busy',
+  came: 'good',
+  here: 'good',
+  step: 'step',
+  failed: 'bad',
+  undone: 'plain',
+};
+export function bringRowView(row: BringRow, w: BringAlongWords, now = Date.now()): BringRowView {
+  const { item, undo } = row;
+  const way = bringWay(row);
+  const came = () => {
+    if (item.renews) return w.came.login;
+    const parts = [
+      row.things === null || isBringSingle(item.family)
+        ? null
+        : (item.family === 'esphome' ? w.came.parts : w.came.cameras)(row.things),
+      row.left > 0 ? w.came.left(row.left) : null,
+    ].filter((p) => p !== null);
+    return parts.length ? parts.join(' ') : null;
+  };
+  const line =
+    row.is === 'came'
+      ? came()
+      : row.is === 'step' && row.step
+        ? w.step[row.step]
+        : row.is === 'failed' && row.failed
+          ? w.failed[row.failed]
+          : null;
+  const problem = !undo?.problem
+    ? null
+    : undo.problem !== 'in_use'
+      ? w.undo[undo.problem]
+      : undo.uses.length
+        ? fillWords(w.undo.in_use, { names: undo.uses.join(', ') })
+        : w.undo.inUse;
+  return {
+    key: item.key,
+    name: item.name,
+    is: row.is === 'working' ? w.at[row.at ?? 'reach'] : w.is[row.is],
+    tone: TONES[row.is],
+    line,
+    undo: undo && {
+      can: row.is !== 'undoing' && row.is !== 'working' && Date.parse(undo.until) > now,
+      problem,
+    },
+    again: bringMayAgain(row),
+    way: way && { ...way, text: w.go[way.to] },
+  };
+}
+
+/** The line above the results: how many came, and how many still need the person. */
+export function bringDoneText(rows: readonly BringRow[], w: BringAlongWords): string {
+  const of = (is: readonly BringRowIs[]) =>
+    new Set(rows.filter((r) => is.includes(r.is)).map((r) => r.item.connection)).size;
+  const came = of(['came']);
+  const open = of(['step', 'failed']);
+  return [came ? w.done.came(came) : w.done.none, open ? w.done.open(open) : null].filter(Boolean).join(' ');
+}
+
+/** “UniFi Protect, ESPHome”: each connection once. */
+export const bringNames = (items: readonly BringItem[], locale?: string | null) => {
+  const names = [...new Set(items.map((i) => i.of))];
+  try {
+    return new Intl.ListFormat(locale ?? 'en', { type: 'conjunction' }).format(names);
+  } catch {
+    return names.join(', ');
+  }
+};

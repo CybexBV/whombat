@@ -21,6 +21,7 @@ import {
   BRING_DIRECTORY_IDS,
   BRING_TICKET_SECONDS,
   type BringProblem,
+  CONNECTION_REACHES_A_MINUTE,
   CONNECTION_UNDO_MINUTES,
   type ConnectionChange,
   type ConnectionDraft,
@@ -131,11 +132,15 @@ function oneStep(step: BringStep): never {
 }
 /** The box keeps four drafts for the whole home, so two tabs fit, or one and a guide the person has open. */
 const LANES = 2;
-/** The box reaches only so many addresses a minute and answers `busy` past it. Reaching and signing in are one each. */
-const PROBES = 9;
-const PROBE_WINDOW_MS = 61_000;
+/**
+ * How often this app lets the box reach out in a minute. Reaching and signing in are one each, and past the box's own limit it
+ * answers `busy`: a little stays free for another tab, or for something the person tries by hand.
+ */
+const REACHES = CONNECTION_REACHES_A_MINUTE - 4;
+const REACHES_WINDOW_MS = 61_000;
 const BUSY_WAIT_MS = 12_000;
-const BUSY_TRIES = 4;
+/** Together a little over the minute the box counts in. */
+const BUSY_TRIES = 6;
 const SAVE_TRIES = 6;
 const DRAFT_TRIES = 4;
 /** Two tabs that change the home at once step aside for a different moment each. */
@@ -245,16 +250,16 @@ export function createBringRun(options: BringRunOptions) {
     return mine;
   }
 
-  let probes: number[] = [];
+  let reaches: number[] = [];
   let pacing: Promise<unknown> = Promise.resolve();
   function pace(count: number): Promise<void> {
     const mine = pacing.then(async () => {
       for (;;) {
-        probes = probes.filter((at) => at > now() - PROBE_WINDOW_MS);
-        if (probes.length + count <= PROBES) break;
-        await wait(Math.max(1, (probes[0] as number) + PROBE_WINDOW_MS - now()));
+        reaches = reaches.filter((at) => at > now() - REACHES_WINDOW_MS);
+        if (reaches.length + count <= REACHES) break;
+        await wait(Math.max(1, (reaches[0] as number) + REACHES_WINDOW_MS - now()));
       }
-      for (let i = 0; i < count; i++) probes.push(now());
+      for (let i = 0; i < count; i++) reaches.push(now());
     });
     pacing = mine;
     return mine;
@@ -275,7 +280,9 @@ export function createBringRun(options: BringRunOptions) {
         connections,
         ...(passkeys.rpId && { rpId: passkeys.rpId }),
       });
-    } catch {
+    } catch (error) {
+      // The person has a passkey there that this page or device can't use, so no dialog stands in for it.
+      if (homeAppError(error)?.code === 'bring') throw new BringStopped({ failed: 'passkey' });
       throw new BringLost('whombat');
     }
     return {
@@ -341,8 +348,9 @@ export function createBringRun(options: BringRunOptions) {
     put({ phase: 'asking', prompt: false, problem: null });
     try {
       mine.yes = await begin(mine.start);
-    } catch {
-      return pending === mine ? giveUp('whombat_away') : false;
+    } catch (error) {
+      if (pending !== mine) return false;
+      return giveUp(error instanceof BringStopped ? 'passkey_here' : 'whombat_away');
     }
     if (pending !== mine) return false;
     if (!mine.yes) return go();
@@ -546,8 +554,8 @@ export function createBringRun(options: BringRunOptions) {
         return await oneDraft(item, family, whombat, yes);
       } catch (error) {
         if (!(error instanceof DraftGone)) throw error;
-        // From the start, with a new lock and a new seal. A login the Whombat makes would be made twice that way.
-        if (i >= DRAFT_TRIES || item.login === 'made') stop('busy');
+        // From the start, with a new lock and a new seal. What the Whombat made for it, it keeps while the yes lasts.
+        if (i >= DRAFT_TRIES) stop('busy');
         await aside();
       }
     }
@@ -647,7 +655,9 @@ export function createBringRun(options: BringRunOptions) {
     whombat: BringWhombat,
     yes: Yes,
   ): Promise<ConnectionDraft> {
-    for (let round = 0; ; round++) {
+    let waits = 0;
+    let refusedLock = false;
+    for (;;) {
       lasts(yes);
       const locked = await twice(() => setup({ action: 'lock', draft: draft.draft }));
       if (locked.status !== 'lock') {
@@ -663,29 +673,29 @@ export function createBringRun(options: BringRunOptions) {
         lock.certificate !== seen
       )
         stop('lock');
-      const sealed = await handOver(item, lock, whombat, yes);
-      const out = await setup({
-        action: 'signIn',
-        draft: draft.draft,
-        identity: draft.identity,
-        login: sealed,
-      });
+      const login = await handOver(item, lock, whombat, yes);
+      const enter = () => setup({ action: 'signIn', draft: draft.draft, identity: draft.identity, login });
+      let out = await enter();
+      let waited = false;
+      // The box reaches out only so often, for everyone together. What it didn't try may go again as it is.
+      while (out.status === 'failed' && out.problem === 'busy' && waits < BUSY_TRIES) {
+        waits++;
+        waited = true;
+        await wait(BUSY_WAIT_MS);
+        out = await enter();
+      }
       if (out.status === 'draft') return out.draft;
-      if (out.status === 'refused' && isDraftGone(out.why)) throw new DraftGone();
-      const lockGone = out.status === 'refused' && out.why === 'lock';
-      const busy = out.status === 'failed' && out.problem === 'busy';
-      // A used or ended lock takes no second try with the same seal: a new lock and a new seal do. Not where the Whombat
-      // makes a login for it, or it would make two.
-      if ((lockGone || busy) && round === 0 && item.login !== 'made') {
-        if (busy) await wait(BUSY_WAIT_MS);
+      if (out.status === 'refused') {
+        if (isDraftGone(out.why)) throw new DraftGone();
+        // A used or ended lock takes no second try with the same seal: a new lock and a new seal do.
+        if (out.why !== 'lock') return stop('failed');
+        if (refusedLock && !waited) return stop('lock');
+        refusedLock = true;
         continue;
       }
-      if (lockGone) stop('lock');
-      if (out.status === 'failed') {
-        if (out.problem === 'too_old') oneStep('too_old');
-        stop(DRAFT_PROBLEMS[out.problem] ?? 'failed');
-      }
-      return stop('failed');
+      if (out.status !== 'failed') return stop('failed');
+      if (out.problem === 'too_old') oneStep('too_old');
+      return stop(DRAFT_PROBLEMS[out.problem] ?? 'failed');
     }
   }
 
@@ -708,7 +718,7 @@ export function createBringRun(options: BringRunOptions) {
         ...(touch && { touch }),
         items: [{ connection: item.connection, ...(item.device && { device: item.device }), lock }],
       });
-    const question = async (touch: PasskeyAssertion | null): ReturnType<typeof send> => {
+    const question = async (touch: PasskeyAssertion | null, last = false): ReturnType<typeof send> => {
       try {
         const out = await send(touch);
         if (touch) yes.touch = null;
@@ -717,17 +727,19 @@ export function createBringRun(options: BringRunOptions) {
         const e = homeAppError(error);
         if (e?.code === 'bring') {
           if (touch && yes.touchSent && e.problem === 'passkey_failed') {
-            // An earlier question took the touch along and only its answer got lost.
+            // An earlier question took the touch along and only its answer got lost: the yes itself still stands.
             yes.touch = null;
-            return question(null);
+            return question(null, last);
           }
           yes.over = e.problem === 'expired' ? 'yes_ended' : 'passkey';
           return stop(yes.over);
         }
         if (touch) yes.touchSent = true;
         if (!isBringLost(error)) return stop('failed');
-        // It may have gone through at the Whombat. Nothing is saved here, so it is asked again only by the person.
-        throw new BringLost('whombat');
+        // It may have gone through there, which changes nothing: for the same yes the Whombat gives the same login again.
+        if (last) throw new BringLost('whombat');
+        await wait(NODE_WAIT_MS);
+        return question(touch, true);
       }
     };
     while (yes.touch && gate) await gate;
