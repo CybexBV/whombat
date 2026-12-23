@@ -205,6 +205,8 @@ export interface HelpThread {
   failure: { code: TurnFailureCode; reason: string } | null;
 }
 export interface HelpWatch {
+  /** Another question goes into the thread: what became of the last turn says nothing about this one. */
+  expect(): void;
   close(): void;
 }
 /** Read again while an answer is awaited, in case an event never came. */
@@ -229,8 +231,10 @@ export function watchHelpThread(
     if (!closed) listener({ thread, open: session.state().status === 'open' });
   };
   const put = (message: Message) => {
-    const at = thread.replies.findIndex((r) => r.id === message.id);
-    const replies = at < 0 ? [...thread.replies, message] : thread.replies.with(at, message);
+    const known = thread.replies.some((r) => r.id === message.id);
+    const replies = known
+      ? thread.replies.map((r) => (r.id === message.id ? message : r))
+      : [...thread.replies, message];
     thread = { ...thread, replies };
     tell();
   };
@@ -243,7 +247,11 @@ export function watchHelpThread(
         query: { limit: 50 },
       });
       if (view.root.id === root) {
-        thread = { ...thread, replies: view.replies };
+        // An event may have been missed, the turn's end too. Words at the end of what was read are an answer that is there;
+        // when more is coming, the next event says so.
+        const last = view.replies.at(-1);
+        const there = last?.authorId === chat.assistant && last.text.trim() !== '';
+        thread = { ...thread, replies: view.replies, ...(there && { live: false }) };
         tell();
       }
     } catch {
@@ -282,6 +290,9 @@ export function watchHelpThread(
     if (thread.live) void read();
   }, READ_AGAIN_MS);
   return {
+    expect() {
+      thread = { ...thread, live: true, failure: null };
+    },
     close() {
       closed = true;
       clearInterval(timer);
@@ -493,6 +504,7 @@ export function createConnectorHelp<A = unknown>(options: ConnectorHelpOptions) 
                 Boolean,
               )
             : [];
+        thread.watch.expect();
         const message = await replyFromHome(
           {
             connection: options.connection,
@@ -535,7 +547,7 @@ export function createConnectorHelp<A = unknown>(options: ConnectorHelpOptions) 
           assistant: destination.chat.assistant,
           problem: help?.problem ?? null,
           found: help?.found ?? null,
-          watch: { close() {} },
+          watch: { expect() {}, close() {} },
           asked: [{ id, message: root }],
         };
         thread = mine;

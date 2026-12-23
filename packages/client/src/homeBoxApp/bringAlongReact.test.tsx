@@ -11,7 +11,12 @@ import { type BringProps, useBringAlong, useBringForConnector, useBringLater } f
 import type { SourcesHere } from './connectionsSetupReact';
 import { createFakeHomeApp, type FakeHomeAppOptions } from './fake';
 import { createFakeTouch, type FakeBringConnection, FAKE_BRING_CONNECTIONS as HAS } from './fakeBringAlong';
-import { createFakeHomeWhombat, type FakeHomeWhombatOptions } from './fakeHomeWhombat';
+import {
+  createFakeBringDemo,
+  createFakeHomeWhombat,
+  type FakeBringStory,
+  type FakeHomeWhombatOptions,
+} from './fakeHomeWhombat';
 import { makeHomeBoxQueryClient } from './reactBase';
 
 afterEach(cleanup);
@@ -310,5 +315,57 @@ describe('when Home opens later', () => {
     // The Whombat tries every connection it has when it is asked, so it is asked once at most.
     expect(s.whombat.calls.filter((c) => c === 'bring.candidates')).toHaveLength(asked);
     expect(result.current).toMatchObject({ came: null, offer: null, problem: null });
+  });
+});
+
+describe('the demos’ stories', () => {
+  const open = (story: FakeBringStory) => {
+    const box = createFakeHomeApp({
+      empty: story === 'later',
+      ...(story === 'renew' && { sources: { connections: 'seeded' as const } }),
+    });
+    const demo = createFakeBringDemo(box, story, { device: 'dev_office', name: 'Office' });
+    const state = box.connection.state();
+    const here = {
+      box: box.box,
+      app: homeAppApi(() => box.session),
+      connection: box.connection,
+      state,
+      role: 'owner',
+    } as SourcesHere;
+    const { sources, endpoint, passkeys } = demo;
+    const props: BringProps = { here, homeName: 'Linden Lane', sources, endpoint, passkeys, locale: 'nl' };
+    const qc = makeHomeBoxQueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: qc }, children);
+    return { props, wrapper };
+  };
+
+  it('show each of the states a screen has to draw', async () => {
+    const chosen = open('dialog');
+    const page = renderHook(() => useBringAlong({ ...chosen.props, device: 'dev_office' }), chosen);
+    // Linden Lane has its GX and charger already, and no broker for Frigate's events.
+    await waitFor(() => expect(page.result.current.list).toHaveLength(5));
+    expect(new Set(page.result.current.list.map((g) => g.is))).toEqual(new Set(['comes', 'here', 'step']));
+    act(() => void page.result.current.start());
+    await waitFor(() => expect(page.result.current.phase).toBe('dialog'));
+    act(() => page.result.current.answer(true));
+    await waitFor(() => expect(page.result.current.done).toMatch(/^Er zijn 2 koppelingen/));
+
+    const older = open('older');
+    const update = renderHook(() => useBringAlong({ ...older.props, device: 'dev_office' }), older);
+    await waitFor(() => expect(update.result.current.access).toBe('older_whombat'));
+
+    const later = open('later');
+    const notice = renderHook(() => useBringLater(later.props), later);
+    await waitFor(() => expect(notice.result.current.came?.text).toMatch(/zijn meegegaan van je Whombat\.$/));
+    expect(notice.result.current.offer?.text).toMatch(/^Je Whombat gebruikt nu ook/);
+
+    const renew = open('renew');
+    const cameras = renderHook(
+      () => useBringForConnector({ ...renew.props, family: 'c-unifi-protect' }),
+      renew,
+    );
+    await waitFor(() => expect(cameras.result.current.renews).toHaveLength(1));
   });
 });

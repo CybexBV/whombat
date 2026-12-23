@@ -14,8 +14,16 @@ import type {
   OperationInput,
   SubscriptionHandlers,
 } from '../session/types';
-import { createFakeBring, type FakeBring, type FakeBringOptions } from './fakeBringAlong';
-import type { FakeHelpChat } from './fakeConnectorHelp';
+import type { BringPasskeys } from './bringAlongRun';
+import type { FakeHomeApp } from './fake';
+import {
+  createFakeBring,
+  createFakeTouch,
+  FAKE_BRING_CONNECTIONS,
+  type FakeBring,
+  type FakeBringOptions,
+} from './fakeBringAlong';
+import { createFakeHelpChat, type FakeHelpChat } from './fakeConnectorHelp';
 
 export interface FakeHomeWhombatOptions {
   device?: string;
@@ -144,3 +152,79 @@ export function createFakeHomeWhombat(options: FakeHomeWhombatOptions = {}) {
   };
 }
 export type FakeHomeWhombat = ReturnType<typeof createFakeHomeWhombat>;
+
+/* What a demo shows ------------------------------------------------------------------------------------------------- */
+
+/**
+ * - `choose`: nothing is chosen yet, and the Whombat is there to pick, to bring from and to ask.
+ * - `dialog`: the same, for a person without a passkey on it.
+ * - `later`: it was chosen before with coming along switched on, so Home opens with a notice and an offer.
+ * - `renew`: chosen before, and the cameras' login in Home stopped working.
+ * - `older`: it needs an update for any of this.
+ */
+export const FAKE_BRING_STORIES = ['choose', 'dialog', 'later', 'renew', 'older'] as const;
+export type FakeBringStory = (typeof FAKE_BRING_STORIES)[number];
+export const isFakeBringStory = (value: unknown): value is FakeBringStory =>
+  typeof value === 'string' && (FAKE_BRING_STORIES as readonly string[]).includes(value);
+
+export interface FakeBringDemo {
+  whombat: FakeHomeWhombat;
+  /** What the hooks take: the person's Whombats, this app's key there and a passkey that says yes. */
+  sources: readonly HaWhombatSource[];
+  endpoint: string;
+  passkeys: BringPasskeys;
+}
+
+/** The made-up home's own Whombat for one story, with an assistant that answers on the page after a moment. */
+export function createFakeBringDemo(
+  app: Pick<FakeHomeApp, 'session' | 'connectionBecame'>,
+  story: FakeBringStory,
+  options: { device: string; name: string; now?: () => Date; lang?: () => 'en' | 'nl'; answerMs?: number },
+): FakeBringDemo {
+  const { device, name, now, lang } = options;
+  const whombat = createFakeHomeWhombat({
+    device,
+    name,
+    ...(story === 'older' && { minor: HOME_CONNECTOR_HELP_MINOR - 1 }),
+    bring: {
+      connections: Object.values(FAKE_BRING_CONNECTIONS),
+      ...(now && { now }),
+      ...(story === 'dialog' && { passkeys: [] }),
+    },
+    chat: createFakeHelpChat({ ms: options.answerMs ?? 1_800, ...(now && { now }), ...(lang && { lang }) }),
+  });
+  if (story === 'later' || story === 'renew') void chosenBefore();
+  return {
+    whombat,
+    sources: [whombat.source],
+    endpoint: whombat.endpoint,
+    passkeys: { platform: createFakeTouch().platform },
+  };
+
+  async function chosenBefore() {
+    const { revision } = await app.session.call('assistant.choice', { action: 'read' });
+    await app.session.call('assistant.choice', {
+      action: 'set',
+      revision,
+      choice: {
+        kind: 'chosen',
+        pin: {
+          device,
+          appliance: whombat.source.peer as string,
+          account: 'acc_mara',
+          assistant: 'prn_dusty',
+          name,
+          assistantName: 'Dusty',
+        },
+        rights: { read: true, suggest: true, control: false },
+        bring: { on: story === 'later', handled: [] },
+      },
+    });
+    if (story !== 'renew') return;
+    const out = await app.session.call('connections.setup', { action: 'summary' });
+    const cameras =
+      out.status === 'summary' &&
+      out.summary.connections.find((c) => c.address === FAKE_BRING_CONNECTIONS.protect.candidate.address);
+    if (cameras) app.connectionBecame(cameras.connection, { state: 'auth' });
+  }
+}

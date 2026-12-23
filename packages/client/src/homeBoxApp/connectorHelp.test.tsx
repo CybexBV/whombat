@@ -271,6 +271,32 @@ describe('when no answer comes', () => {
     expect(last(s)?.text).toBe('');
     act(() => s.whombat.setOpen(true));
     await waitFor(() => expect(last(s)?.text).toBe('Settings.'));
+    // Nobody heard that the turn ended, and it still doesn't say that more is coming.
+    expect(last(s)?.status).toBe(null);
+  });
+
+  it('blames no earlier failure on the next question', async () => {
+    const s = setup();
+    await s.ask('Which menu?');
+    await written(s);
+    s.finish({ fail: 'timeout' });
+    await waitFor(() => expect(last(s)?.tone).toBe('bad'));
+    const seen: (string | null | undefined)[] = [];
+    await s.ask('And the button?');
+    await waitFor(() => {
+      // Its own line only: until the question is on its way, the last one is still the earlier answer's.
+      if (s.get().log.length === 4) seen.push(last(s)?.tone);
+      expect(last(s)?.status).toBe('Dusty is writing…');
+    });
+    expect(seen).not.toContain('bad');
+    s.finish({ text: 'At the top.' });
+    await waitFor(() => expect(last(s)?.text).toBe('At the top.'));
+    expect(
+      s
+        .get()
+        .log.filter((l) => l.by === 'assistant')
+        .map((l) => l.tone),
+    ).toEqual(['bad', 'plain']);
   });
 
   it('leaves nothing listening when the person leaves the page', async () => {

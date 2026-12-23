@@ -22,11 +22,14 @@ import {
 import { memoryOwnHomeBoxStore } from '@whombat/client/home-box-app';
 import {
   createFakeAssistance,
+  createFakeBringDemo,
   createFakeHandover,
   createFakeHomeApp,
+  type FakeBringDemo,
   type FakeHomeApp,
   fakeHaFolderZip,
   fakeWhombatHomeCall,
+  isFakeBringStory,
 } from '@whombat/client/home-box-app/fake';
 import {
   FAKE_WORLD_HOME_LETTERS,
@@ -67,6 +70,25 @@ export function demoHomeApp(whombatName = 'Home Whombat'): FakeHomeApp {
     access: {},
   });
   return app;
+}
+
+let bring: FakeBringDemo | null = null;
+/**
+ * What the demo's own Whombat is connected to, coming along to Linden Lane, and its assistant answering on a connector's
+ * page: what `useBringAlong` and `useConnectorHelp` take. Only with `EXPO_PUBLIC_WHOMBAT_HOME_BRING` set to one of the stories
+ * the website's `whombat:fixture-home-bring` knows; null otherwise, as in a Home app, which holds no session with a Whombat.
+ */
+export function demoHomeBring(
+  whombatName = 'Home Whombat',
+  story = process.env.EXPO_PUBLIC_WHOMBAT_HOME_BRING,
+): FakeBringDemo | null {
+  if (!isFakeBringStory(story)) return null;
+  bring ??= createFakeBringDemo(demoHomeApp(whombatName), story, {
+    device: DEMO_WHOMBAT,
+    name: whombatName,
+    lang: () => homeV2Lang(deviceLocale()),
+  });
+  return bring;
 }
 
 /**

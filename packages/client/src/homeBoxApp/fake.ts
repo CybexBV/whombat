@@ -1854,6 +1854,13 @@ export {
   isFakeHeldScenario,
 } from './fakeHeldControl';
 export {
+  createFakeBringDemo,
+  FAKE_BRING_STORIES,
+  type FakeBringDemo,
+  type FakeBringStory,
+  isFakeBringStory,
+} from './fakeHomeWhombat';
+export {
   FAKE_HOUSEHOLD_SCENARIOS,
   FAKE_IMPACT_DEVICE,
   type FakeHousehold,
