@@ -169,20 +169,16 @@ export function directoryActions(data: ConnectorDirectoryData, locale?: string |
     } else if (maker === 'connector') {
       if (installed && entry.origin !== 'built_in' && entry.row && api.minor >= HOME_CONNECTORS_MINOR)
         actions.push({ kind: 'manage', connector: id, label: w.action.manage });
-      if (entry.family && offers('connectors.install')) {
-        // Home keeps match rules private. Let the person choose a ready discovery, without
-        // suggesting that all discoveries of the same brand use this connector.
-        note = w.note.match;
-        if (discover) actions.push({ kind: 'found', label: w.action.found });
-      }
       const target = byAddress && entry.family ? addressTargetOf(entry.family, entry.title) : null;
       if (target?.by.state === 'not_yet') note = aw.note.notYet;
       else if (target?.by.state === 'needs_link') {
         note = addressLinkText(role, aw);
         if (role === 'owner') actions.push({ kind: 'link', label: connectorManageWords(locale).settings });
-      } else if (target) {
-        actions.push({ kind: 'address', target, label: aw.add });
-        note = null;
+      } else if (target) actions.push({ kind: 'address', target, label: aw.add });
+      else if (entry.family && offers('connectors.install')) {
+        // It has no start of its own: Home checks which connector fits a device it found.
+        note = w.note.match;
+        if (discover) actions.push({ kind: 'found', label: w.action.found });
       }
     } else if (maker === 'hue') {
       if (full) note = w.note.full;
@@ -223,12 +219,20 @@ export function directoryActions(data: ConnectorDirectoryData, locale?: string |
     return needs ? discoveryNeedText(needs, locale) : null;
   }
 
+  /** A box from before the catalogue lists no connectors, and still adds the makers it reads itself. */
+  function older({ maker, brand, name }: DiscoveredDevice, fit: ConnectorFit): DirectoryEntry | null {
+    if (directory || !maker || maker === 'connector') return null;
+    const { family: id } = fit;
+    return { id, maker, brand, title: name, origin: 'built_in', installed: true, family: null, row: null };
+  }
+
   /** A found device whose connector is known goes to that connector's own start, with its address filled in. */
-  function toConnector(item: DiscoveredDevice, entry: DirectoryEntry | undefined, fit: ConnectorFit) {
+  function toConnector(item: DiscoveredDevice, given: DirectoryEntry | undefined, fit: ConnectorFit) {
     const none = (note: string) => ({ action: null, note });
+    const { address, support, maker } = item;
+    const entry = given ?? older(item, fit);
     // The box knows the device but not yet its connector, or doesn't offer it here.
     if (!entry) return none(w.note.update);
-    const { address, support, maker } = item;
     const offers = (call: ConnectorFamily['setup'][number]) =>
       !entry.family || entry.family.setup.includes(call);
     const note = needText(item);

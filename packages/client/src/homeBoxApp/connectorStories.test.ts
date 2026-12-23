@@ -1,7 +1,3 @@
-import { existsSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { HOME_CONNECTOR_STEPS } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { HOME_CONNECTOR_DIRECTORY_WORDS } from '../i18n/messages/homeConnectorDirectory';
@@ -45,6 +41,11 @@ describe('every connector a Home box ships', () => {
     expect(undecided.map((f) => f.id)).toEqual([]);
   });
 
+  it('is called what the box calls it', () => {
+    const named = box.map((f) => [f.id, connectorStory(f.id, 'en')?.name]);
+    expect(named).toEqual(box.map((f) => [f.id, f.title]));
+  });
+
   it('gives UniFi Protect its logo by the name an older box uses, with its maker’s colour', () => {
     const protect = box.find((f) => f.id === 'c-unifi-protect') as (typeof box)[number];
     expect(protect.brand).toBe('ubiquiti');
@@ -61,8 +62,10 @@ describe('every connector a Home box ships', () => {
     });
   });
 
-  it('uses only icons that web and phone both have', () => {
-    const root = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
+  it('uses only icons that web and phone both have', async () => {
+    // This package has no icons and no Node types of its own, so it looks at what the apps have installed.
+    const node = (name: string) => import(/* @vite-ignore */ name);
+    const [{ existsSync }, { createRequire }] = await Promise.all([node('node:fs'), node('node:module')]);
     const kebab = (name: string) =>
       name
         .replace(/([a-z])([A-Z0-9])/g, '$1-$2')
@@ -72,9 +75,13 @@ describe('every connector a Home box ships', () => {
       ['web', 'lucide-react'],
       ['mobile', 'lucide-react-native'],
     ] as const) {
-      const entry = createRequire(join(root, 'apps', app, 'package.json')).resolve(pkg);
-      const icons = join(entry.slice(0, entry.lastIndexOf('/dist/')), 'dist/esm/icons');
-      const has = (name: string) => ['.js', '.mjs'].some((ext) => existsSync(join(icons, kebab(name) + ext)));
+      const manifest = new URL(`../../../../apps/${app}/package.json`, import.meta.url);
+      const entry: string = createRequire(manifest).resolve(pkg);
+      const icons = `${entry.slice(0, entry.lastIndexOf('/dist/'))}/dist/esm/icons`;
+      const has = (name: string) =>
+        ['.js', '.mjs'].some((ext) => existsSync(`${icons}/${kebab(name)}${ext}`));
+      expect(has('Bell'), pkg).toBe(true);
+      expect(has('NoSuchIcon'), pkg).toBe(false);
       expect(
         CONNECTOR_ICONS.filter((name) => !has(name)),
         pkg,

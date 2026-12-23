@@ -331,7 +331,7 @@ describe('equipment and discoveries', () => {
     expect(connectorDirectoryView(data, { query: '10.100.20.80' }).found[0]?.item).toEqual(first);
   });
 
-  it('sends the right equipment to each form and never guesses a family or grants learning from a brand', () => {
+  it('sends the right equipment to each form and offers to learn only what no connector reads', () => {
     const { wled, airGradient, heatPump } = DISCOVERED_2_9;
     const items = [
       DISCOVERED_SHELLY,
@@ -357,7 +357,7 @@ describe('equipment and discoveries', () => {
       undefined,
     ]);
     expect(view.found[1]?.action).toMatchObject({ discovery: DISCOVERED_KNX.id });
-    expect(view.found[6]?.family).toBeNull();
+    expect(view.found[6]?.family).toBe('c-wled');
     expect(view.found[7]?.action).toMatchObject({ kind: 'teach', item: airGradient });
     expect(view.found[8]?.note).toBe(connectorDirectoryWords().note.unsupported);
     expect(view.families.flatMap((f) => f.actions).some((a) => a.kind === 'teach')).toBe(false);

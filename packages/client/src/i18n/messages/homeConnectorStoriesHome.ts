@@ -493,7 +493,7 @@ export const HOME_CONNECTOR_STORIES_HOME = treeCatalogs(
       },
     },
     'c-wled': {
-      name: 'WLED',
+      name: 'WLED light',
       line: 'Your LED strips, switched along with your other lights.',
       short: 'LED strips you built yourself',
       missing: 'No WLED strip on this network',
@@ -1047,7 +1047,7 @@ export const HOME_CONNECTOR_STORIES_HOME = treeCatalogs(
       },
     },
     'c-wled': {
-      name: 'WLED',
+      name: 'WLED-lamp',
       line: 'Je ledstrips, samen geschakeld met je andere lampen.',
       short: 'Ledstrips die je zelf bouwde',
       missing: 'Geen WLED-strip op dit netwerk',
