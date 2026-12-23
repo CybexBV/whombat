@@ -370,13 +370,15 @@ done
 
 if [ "$nixos" = 1 ]; then
   flake=$(appliance_at source_flake "$appliance_commit")
+  # Nix reads a clone without its history only when told so.
+  [ "$(git -C "$(appliance_at source_find "$appliance_commit")" rev-parse --is-shallow-repository)" != true ] || flake+="&shallow=1"
   # The provider CLIs were packages of their own until the image ran Hermes: only a commit that has them.
   providers=()
   for attr in whombat-provider-codex whombat-provider-claude; do
     if nix eval --raw "$flake#packages.x86_64-linux.$attr.name" >/dev/null 2>&1; then providers+=("$attr"); fi
   done
   [ ${#providers[@]} -gt 0 ] || record sbom "nix:providers" none "this commit has no provider CLI packages"
-  # The image a box runs, where the commit has it by name; the bare profile holds less than half of it.
+  # The image a box installs, where the commit has it by name; before that, the profile it is made from.
   system=appliance-toplevel image=nixosConfigurations.self-installed-prod.config.system.build.toplevel
   if nix eval --raw "$flake#$image.name" >/dev/null 2>&1; then system=$image; fi
   for attr in appliance-toplevel "${providers[@]}"; do
