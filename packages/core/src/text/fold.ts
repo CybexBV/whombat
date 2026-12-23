@@ -73,6 +73,9 @@ function spanChars(p: Parsed, span: BlockSpan): number {
   return endBefore(p, span.to) - (p.starts[span.from] as number);
 }
 
+/** A paragraph that only leads into the block after it: it ends with a colon, bold or not. */
+const INTRODUCES = /:[*_]*\s*$/;
+
 /**
  * Where the lead ends (an offset in `p.all`), or null when the text has no shorter lead: it starts with a table, code
  * or a quote, or is one short block.
@@ -93,6 +96,10 @@ function leadEnd(p: Parsed): number | null {
     const paragraph = all.slice(from, to);
     const cut = paragraph.trim().length > LEAD_LONG ? sentenceCut(paragraph) : null;
     end = cut === null ? to : from + cut;
+    // “Here is what changed:” says nothing without what it introduces, so that shows too.
+    const next = spans[k + 1];
+    if (cut === null && next && next.type !== 'heading' && INTRODUCES.test(paragraph))
+      end = endBefore(p, next.to);
   } else if (first.type === 'list') {
     const indent = listItemIndent(lines[first.from] as string) as number;
     const items: number[] = [];
@@ -118,7 +125,8 @@ function leadEnd(p: Parsed): number | null {
 
 /**
  * The lead of a message's text: its first paragraph (up to the first blank line, heading, list, table or code), with
- * any headings above it, or the first items of a list it starts with; a first paragraph longer than `LEAD_LONG` is cut
+ * any headings above it, or the first items of a list it starts with. A first paragraph that ends with a colon takes the
+ * whole block it introduces along; a first paragraph longer than `LEAD_LONG` is cut
  * at a sentence's end near `LEAD_TARGET`. The whole text (trimmed) when it has no shorter lead: it starts with a table,
  * code or a quote, or is one short block.
  */

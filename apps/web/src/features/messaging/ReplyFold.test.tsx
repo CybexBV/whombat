@@ -70,7 +70,7 @@ describe('a long reply folds', () => {
     setReplyOpen(message.id, false);
   });
 
-  it('stays whole for the person’s own words, an answer to More detail and a short reply', () => {
+  it('stays whole for the person’s own words, an answer to what they asked and a short reply', () => {
     row({ authorId: mara.id }, true);
     row({ detail: true });
     row({ text: 'Done. The backup ran.' });

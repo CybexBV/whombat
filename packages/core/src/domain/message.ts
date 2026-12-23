@@ -301,8 +301,9 @@ export const Message = z.object({
    */
   jobResult: JobResult.nullable().optional(),
   /**
-   * The agent's answer to “More detail” on its short reply (a turn of trigger `expand` posted it): clients show it
-   * whole, never folded under “Show more” (Whombat reply-fold.md). Absent on every other message.
+   * The agent's answer to a person: to what they wrote, to “More detail” on its short reply, or after their yes or no
+   * to an ask. Clients show it whole, never folded under “Show more” (Whombat reply-fold.md). Absent on every other
+   * message.
    */
   detail: z.boolean().optional(),
   /**
@@ -413,8 +414,8 @@ export function canAskForMore(
 
 /**
  * Whether a message's text may fold under “Show more” for this viewer (Whombat reply-fold.md): an agent's message, not
- * the viewer's own, not a deleted one, a job's result (laid out as its report), an answer to “More detail” (the
- * person asked for all of it), one with quick replies (its question, usually last, would fold away from its
+ * the viewer's own, not a deleted one, a job's result (laid out as its report), an answer to something a
+ * person asked (`detail`), one with quick replies (its question, usually last, would fold away from its
  * buttons) or one that asks the person something (`asks`), wherever its question stands. Whether it is long enough is the text's to say (`foldLead`); words that end with a question never fold
  * either (`replyFoldLead`).
  */

@@ -4,7 +4,7 @@ import { sendMessage } from '../commands/messages';
 import { dispatches, messages } from '../db/schema/index';
 import { loadMessage } from '../read/messages';
 import { dispatchScopeOf, runInDispatchScope } from '../runtime/dispatch-scope';
-import { IDS } from '../seed/test-world';
+import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { sessionFor } from '../test/tokens';
 
@@ -58,5 +58,32 @@ describe('more detail', () => {
     );
     expect((await loadMessage(t.services.db, detail, IDS.mara))?.detail).toBe(true);
     expect((await loadMessage(t.services.db, short, IDS.mara))?.detail).toBeUndefined();
+  });
+
+  it('marks the answer to a person’s message, and not what the assistant posts by itself', async () => {
+    const answerTo = async (turn: { trigger: 'mention' | 'notify'; messageId: string | null }) => {
+      const [row] = await t.services.db
+        .insert(dispatches)
+        .values({
+          id: `dsp_fold-${turn.trigger}-${turn.messageId ? 'message' : 'none'}`,
+          burrowId: TEST_BURROW_ID,
+          agentId: IDS.dusty,
+          conversationId: IDS.billing,
+          state: 'done',
+          createdAt: new Date(),
+          ...turn,
+        })
+        .returning();
+      if (!row) throw new Error('no turn');
+      const id = await runInDispatchScope(dispatchScopeOf(row), () =>
+        post(IDS.dusty, { text: 'Three disks.' }),
+      );
+      return (await loadMessage(t.services.db, id, IDS.mara))?.detail;
+    };
+    const question = await post(IDS.mara, { text: 'Which disks are nearly full?' });
+    const own = await post(IDS.dusty, { text: 'I looked at the disks.' });
+    expect(await answerTo({ trigger: 'mention', messageId: question })).toBe(true);
+    expect(await answerTo({ trigger: 'notify', messageId: own })).toBeUndefined();
+    expect(await answerTo({ trigger: 'notify', messageId: null })).toBeUndefined();
   });
 });
