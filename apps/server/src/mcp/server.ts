@@ -50,6 +50,7 @@ import { bearerOf } from '../auth/request';
 import { assessesInTurn, NOT_AN_ASSESSMENT } from '../automations/assessment';
 import { NOT_PROPOSING_ACTIONS, proposesInTurn } from '../automations/proposed-actions';
 import { HANDED_TURN_ENDED } from '../automations/turn-waits';
+import { hasConnectorReplyWords, hasHomeReplyText } from '../chats/home-help';
 import { seesActiveConnection } from '../connections/context';
 import { personalAccess, usableServices } from '../connectors/access';
 import { connectionsForAgent } from '../connectors/lookup';
@@ -376,7 +377,12 @@ function turnFacts(
       root.provenance ||
       root.outside ||
       root.finance ||
-      (root.card && !(root.card.kind === 'pill' && root.card.homeConnectorRequest))
+      (root.card &&
+        !(
+          root.card.kind === 'pill' &&
+          root.card.homeConnectorRequest &&
+          root.card.homeConnectorRequest.intent !== 'help'
+        ))
     )
       return false;
     const owner = await person();
@@ -393,15 +399,39 @@ function turnFacts(
     const root = await threadRoot();
     const topic = root?.card?.kind === 'pill' ? root.card.homeQuestion : null;
     if (!row || !topic) return null;
-    // An unexpected turn in this thread gets neither a proposal nor ordinary tools.
-    if (outsidersTurn(row) || !['dm', 'retry', 'expand'].includes(row.trigger)) return 'restricted' as const;
-    if (root?.card?.kind === 'pill' && root.card.homeConnectorRequest)
+    // An unexpected, member or non-owner turn in this thread gets neither a card nor ordinary tools.
+    if (
+      outsidersTurn(row) ||
+      row.capped ||
+      row.finance ||
+      !['dm', 'retry', 'expand'].includes(row.trigger) ||
+      !root ||
+      root.parent ||
+      root.deleted ||
+      root.provenance ||
+      root.outside ||
+      root.finance
+    )
+      return { kind: 'denied' as const };
+    const owner = await person();
+    if (
+      !owner ||
+      owner.id !== root.author ||
+      (row.askedById && row.askedById !== owner.id) ||
+      (await personalDmId(db, agentId, owner.id)) !== row.conversationId
+    )
+      return { kind: 'denied' as const };
+    if (root.card?.kind === 'pill' && root.card.homeConnectorRequest) {
       return topic === 'device' &&
         homeConnectorCanOffer(root.card.homeConnectorRequest) &&
-        (await connectorChat())
-        ? root.card.homeConnectorRequest
-        : ('restricted' as const);
-    return topic;
+        !root.edited &&
+        !root.settled
+        ? { kind: 'proposal' as const, topic: root.card.homeConnectorRequest }
+        : { kind: 'text' as const };
+    }
+    return topic === 'control' || topic === 'rule'
+      ? { kind: 'proposal' as const, topic }
+      : { kind: 'text' as const };
   });
   const assessment = once(async () => {
     const row = await dispatch();
@@ -440,11 +470,8 @@ function turnFacts(
     assessment,
     /** The served list (`tools/list`). */
     async list(): Promise<Tool[]> {
-      const topic = await home();
-      if (topic)
-        return topic === 'rule' || topic === 'control' || typeof topic === 'object'
-          ? [homeProposalTool(topic)]
-          : [];
+      const homeTurn = await home();
+      if (homeTurn) return homeTurn.kind === 'proposal' ? [homeProposalTool(homeTurn.topic)] : [];
       const assessing = await assessment();
       if (assessing) return assessing.map((name) => toolEntry(name));
       // The pure selection (`servedTools`, mcp/served.ts; turn-efficiency.md TE-05), then the Vault's.
@@ -454,9 +481,13 @@ function turnFacts(
     },
     /** Whether the served list has `name`, reading only what the rules need for it. */
     async serves(name: McpToolName): Promise<boolean> {
-      const topic = await home();
-      if (topic)
-        return (topic === 'rule' || topic === 'control' || typeof topic === 'object') && name === 'post_card';
+      const homeTurn = await home();
+      if (homeTurn) {
+        if (homeTurn.kind === 'denied') return false;
+        // The runner delivers a turn's final text through `reply_in_thread`; the model is never advertised it.
+        if (name === 'reply_in_thread') return true;
+        return homeTurn.kind === 'proposal' && name === 'post_card';
+      }
       const assessing = await assessment();
       if (assessing) return assessing.includes(name);
       if ((VAULT_SELF_SERVE_TOOL_NAMES as readonly string[]).includes(name))
@@ -792,15 +823,33 @@ async function runToolCall(
   }
   const dispatch = await facts.dispatch();
   if (!dispatch) return errorResult('unauthorized', 'This dispatch is gone.');
+  if (name === 'reply_in_thread') {
+    const homeTurn = await facts.home();
+    if (homeTurn) {
+      const reply = MCP_TOOLS.reply_in_thread.input.parse(parsed.data);
+      if (
+        homeTurn.kind === 'denied' ||
+        !dispatch.threadRootId ||
+        reply.messageId !== dispatch.threadRootId ||
+        (reply.attachmentIds && reply.attachmentIds.length > 0) ||
+        !hasHomeReplyText(reply.text)
+      )
+        return errorResult('forbidden', 'Only reply in words in this private Chat thread.');
+    }
+  }
   if (name === 'post_card') {
-    const topic = await facts.home();
+    const homeTurn = await facts.home();
     const post = MCP_TOOLS.post_card.input.parse(parsed.data);
     const proposal = post.homeProposal;
     const routine = post.homeRoutine;
     const connector = post.homeConnector;
-    if (topic || proposal || routine || connector) {
+    if (homeTurn || proposal || routine || connector) {
+      if (connector?.intent === 'help')
+        return errorResult('forbidden', 'Only suggest the requested change in this private Chat thread.');
+      const topic = homeTurn?.kind === 'proposal' ? homeTurn.topic : null;
       const matches = connector
-        ? (topic === null || typeof topic === 'object') &&
+        ? (!homeTurn || homeTurn.kind === 'proposal') &&
+          (topic === null || typeof topic === 'object') &&
           (await facts.connectorChat()) &&
           homeConnectorFits(topic, connector)
         : !!topic && (routine ? topic === 'rule' : topic === proposal?.kind);
@@ -816,6 +865,11 @@ async function runToolCall(
         post.card.tone !== 'neutral'
       )
         return errorResult('forbidden', 'Only suggest the requested change in this private Chat thread.');
+      if (connector && !hasConnectorReplyWords(post.text))
+        return errorResult(
+          'validation_failed',
+          'Include at least one plain sentence in text answering what the person asked — never post a card alone.',
+        );
     }
   }
   // A step's turn that handed its T3 Code wait to Whombat has ended its part: nothing more runs in it, so it can't act

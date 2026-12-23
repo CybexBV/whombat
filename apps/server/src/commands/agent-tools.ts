@@ -30,6 +30,7 @@ import { z } from 'zod';
 import { executedText } from '../approvals/engine';
 import { refuseUnavailable } from '../approvals/executors';
 import { unavailableAction } from '../approvals/unavailable';
+import { hasConnectorReplyWords } from '../chats/home-help';
 import type { ApplyContext } from '../commit/types';
 import { defineCommand } from '../commit/types';
 import {
@@ -88,6 +89,7 @@ export const postCard = defineCommand({
       if (
         !owner ||
         ctx.actor.kind !== 'agent' ||
+        input.homeConnector.intent === 'help' ||
         input.homeProposal ||
         input.homeRoutine ||
         input.card.kind !== 'pill' ||
@@ -114,6 +116,8 @@ export const postCard = defineCommand({
         !homeConnectorFits(request ?? null, input.homeConnector)
       )
         throw forbidden('Only suggest a connector in your own private Chat.');
+      if (!hasConnectorReplyWords(input.text))
+        throw badRequest('Include at least one plain sentence answering what the person asked.');
     }
     if (input.card.kind === 'plan') {
       const [plan] = await tx

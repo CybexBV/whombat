@@ -24,11 +24,28 @@ describe('the connector input on post_card', () => {
     expect(ordinary.inputSchema.properties).not.toHaveProperty('homeConnector');
     expect(chat.inputSchema.properties).toHaveProperty('homeConnector.properties.query');
     expect(chat.inputSchema.properties).not.toHaveProperty('homeConnector.properties.suggestions');
+    expect(chat.inputSchema.properties).toHaveProperty('homeConnector.properties.intent.enum', [
+      'compatibility',
+      'find',
+      'start',
+      'resume',
+      'place',
+    ]);
     expect(reviewed.inputSchema.properties).not.toHaveProperty('homeConnector.properties.query');
     expect(reviewed.inputSchema.properties).toHaveProperty('homeConnector.properties.suggestions');
     expect(reviewed.inputSchema.properties).not.toHaveProperty('homeRoutine');
     expect(start.inputSchema.properties).not.toHaveProperty('homeConnector.properties.suggestions');
     expect(start.inputSchema.properties).toHaveProperty('homeConnector.properties.intent.const', 'start');
     expect(homeProposalTool('control').inputSchema.properties).not.toHaveProperty('homeConnector');
+    expect(() =>
+      homeProposalTool({
+        intent: 'help',
+        family: 'UniFi Protect',
+        evidence: 'family',
+        requires: [],
+        allowed: false,
+        help: { step: 'sign_in', guide: [], found: 'none', problem: 'login_refused' },
+      }),
+    ).toThrow();
   });
 });

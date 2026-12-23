@@ -4,7 +4,7 @@
  * pipeline.
  */
 import { type AnyEndpoint, api } from '@whombat/core';
-import { notFound } from '../lib/errors';
+import { badRequest, notFound } from '../lib/errors';
 import { loadConversation } from '../read/conversations';
 import { loadMessages } from '../read/messages';
 import { readableMessage } from '../read/views';
@@ -14,6 +14,7 @@ import { refreshThreadTitle, renameThreadTitle } from '../thread-titles/commands
 import { retitled } from '../thread-titles/refresh';
 import { clearChat } from './clear';
 import { archiveChat, renameChat, startChat, unarchiveChat } from './commands';
+import { knowsHomeConnectorHelp, messageForMinor } from './home-help';
 import { markThreadUnread } from './mark-unread';
 import { listChats, listThreads, loadThread, roomIdOf } from './read';
 import { readThread } from './read-thread';
@@ -29,13 +30,16 @@ async function conversationOf(db: Parameters<typeof loadConversation>[0], id: st
 
 /** A thread just started, as `chats.start` answers: the Chat and its first message as the caller reads it. */
 export async function startedChatAnswer(
-  ctx: Pick<HandlerContext<AnyEndpoint>, 'services' | 'access'>,
+  ctx: Pick<HandlerContext<AnyEndpoint>, 'services' | 'access' | 'protocolMinor'>,
   started: { conversationId: string; messageId: string },
 ) {
   const row = await readableMessage(ctx.services.db, ctx.access.burrow.id, started.messageId);
   const [message] = await loadMessages(ctx.services.db, [row], ctx.access.principal.id);
   if (!message) throw notFound('Message');
-  return { conversation: await conversationOf(ctx.services.db, started.conversationId), message };
+  return {
+    conversation: await conversationOf(ctx.services.db, started.conversationId),
+    message: messageForMinor(message, ctx.protocolMinor),
+  };
 }
 
 export const chatRoutes: RouteDef[] = [
@@ -64,6 +68,9 @@ export const chatRoutes: RouteDef[] = [
     }),
   ),
   route(api.chats.start, async (ctx) => {
+    // Connector `help` questions require minor 145+; older apps use Home's built-in answers.
+    if (ctx.body.homeQuestion?.connector?.intent === 'help' && !knowsHomeConnectorHelp(ctx.protocolMinor))
+      throw badRequest('Update the Whombat app to ask on a connector’s page.');
     return startedChatAnswer(ctx, await commitAs(ctx, startChat, ctx.body));
   }),
   // What answers in the caller's Chat (chat-runtime.md CR-01…CR-09, CT-461): their assistant, a thread's choice, both

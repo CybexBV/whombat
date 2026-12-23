@@ -8,13 +8,15 @@
  * it once. Nothing makes new task chats (OA-S48): the tests make them as builds before Chat did.
  */
 import { hermesPolicy, turnPrompt } from '@whombat/agent-runtime';
-import { DispatchContext } from '@whombat/core';
+import { api, DispatchContext } from '@whombat/core';
+import { HOME_CONNECTOR_HELP_MINOR } from '@whombat/protocol/session';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { RUNNER } from '../agent-commands/testing';
 import { requestApproval } from '../commands/approvals';
 import { requestMore, sendMessage } from '../commands/messages';
 import {
+  accounts,
   catalogConnections,
   changes,
   conversations,
@@ -22,6 +24,7 @@ import {
   dispatches,
   events,
   messages,
+  principals,
 } from '../db/schema/index';
 import { linkOfConversation } from '../domain/links';
 import { personalDmId } from '../domain/personal-dm';
@@ -34,6 +37,7 @@ import {
   subjectResolverFor,
 } from '../home/registry';
 import { reportChange } from '../home/reports';
+import { runApiHandler } from '../managed/dispatcher';
 import { callTool, mcpToolList } from '../mcp/server';
 import { buildDispatchContext } from '../runtime/context';
 import { dispatchScopeOf, runInDispatchScope } from '../runtime/dispatch-scope';
@@ -45,6 +49,7 @@ import { taskChatWith } from '../test/task-chats';
 import { sessionFor } from '../test/tokens';
 import { archiveChat, CHAT_TITLE_SET_TEXT, renameChat, setChatTitle, startChat } from './commands';
 import { chatOf, listChats, listThreads } from './read';
+import { chatRoutes } from './routes';
 
 const t = useTestServer({ seed: true, app: true });
 let mine: PersonalSetup;
@@ -630,6 +635,10 @@ describe('a private question from the Home app', () => {
     };
     for (const bad of [
       { ...post, threadRootId: 'msg_another' },
+      { ...post, text: '' },
+      { ...post, text: '…' },
+      { ...post, text: 'MORE: details' },
+      { ...post, homeConnector: { intent: 'help', query: 'Philips Hue' } },
       { ...post, homeConnector: { intent: 'place', suggestions: [{ device: 1, room: 1 }] } },
       { ...post, homeConnector: { intent: 'start', bridge: 'local' } },
       { ...post, homeProposal: { kind: 'control', value: true } },
@@ -674,6 +683,10 @@ describe('a private question from the Home app', () => {
       homeConnector: { intent: 'place', suggestions: [{ device: 1, name: 'Lamp', room: 1 }] },
     };
     for (const bad of [
+      { ...post, text: '' },
+      { ...post, text: '…' },
+      { ...post, text: 'MORE: extra' },
+      { ...post, text: 'Lamp' },
       { ...post, homeConnector: { intent: 'resume' } },
       { ...post, homeConnector: { intent: 'place', suggestions: [{ device: 1, room: 2 }] } },
       { ...post, homeConnector: undefined },
@@ -864,6 +877,155 @@ describe('a private question from the Home app', () => {
     const expand = (await turnsOf(short)).find((turn) => turn.trigger === 'expand');
     if (!expand) throw new Error('no detail turn');
     expect(await mcpToolList(t.services, mine.agentId, expand.id)).toEqual([]);
+  });
+  it('accepts connector help at minor 145+, refuses older apps, members and the assistant, serves no tools and allows plain-text replies only in that thread', async () => {
+    const startRoute = chatRoutes.find((r) => r.endpoint.id === api.chats.start.id);
+    if (!startRoute) throw new Error('missing chats.start route');
+    const [maraRow] = await t.services.db.select().from(principals).where(eq(principals.id, IDS.mara));
+    if (!maraRow?.accountId) throw new Error('no account for mara');
+    const [ownerAccount] = await t.services.db
+      .select()
+      .from(accounts)
+      .where(eq(accounts.id, maraRow.accountId));
+    if (!ownerAccount) throw new Error('no owner account row');
+    const helpConnector = {
+      intent: 'help' as const,
+      family: 'UniFi Protect',
+      evidence: 'family' as const,
+      requires: [],
+      allowed: false,
+      help: {
+        step: 'sign_in' as const,
+        guide: ['Open Protect settings and create an API key.'],
+        found: 'none' as const,
+        problem: 'login_refused',
+      },
+    };
+    const body = {
+      text: 'Hij zegt dat mijn sleutel niet werkt, waar maak ik de juiste aan?',
+      homeQuestion: {
+        topic: 'device' as const,
+        chat: mine.dmId,
+        assistant: mine.agentId,
+        connector: helpConnector,
+      },
+    };
+
+    // An older app (< minor 145) is refused when starting a connector help question.
+    await expect(
+      runApiHandler(
+        t.services,
+        startRoute,
+        api.chats.start.id,
+        ownerAccount,
+        { params: { burrow: 'burrow-hq' }, body },
+        HOME_CONNECTOR_HELP_MINOR - 1,
+      ),
+    ).rejects.toMatchObject({ code: 'bad_request' });
+
+    // Members (even admins) and the assistant's own turns are refused as today.
+    const memberId = 'prn_member_help';
+    await t.services.db
+      .insert(principals)
+      .values({
+        id: memberId,
+        burrowId: t.burrowId,
+        kind: 'person',
+        name: 'Noor',
+        shortName: 'Noor',
+        handle: 'noor_help',
+        initials: 'NO',
+        tone: 'blue',
+        publicKey: maraRow.publicKey,
+        fingerprint: maraRow.fingerprint,
+        secretKeyEnc: maraRow.secretKeyEnc,
+        memberAccess: 'work',
+        memberRole: 'admin',
+      })
+      .onConflictDoNothing();
+    await expect(t.commit(memberId, startChat, body)).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(t.commit(mine.agentId, startChat, body)).rejects.toMatchObject({ code: 'forbidden' });
+
+    // An app at minor 145+ starts the thread and keeps the help request on the root pill.
+    const started = await runApiHandler(
+      t.services,
+      startRoute,
+      api.chats.start.id,
+      ownerAccount,
+      { params: { burrow: 'burrow-hq' }, body },
+      HOME_CONNECTOR_HELP_MINOR,
+    );
+    const startedBody = started.body as { message: { id: string; card: Record<string, unknown> } };
+    const root = startedBody.message.id;
+    expect(startedBody.message.card).toMatchObject({
+      kind: 'pill',
+      homeQuestion: 'device',
+      homeConnectorRequest: helpConnector,
+    });
+
+    const [turn] = await turnsOf(root);
+    if (!turn) throw new Error('no help turn');
+    const [dispatch] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, turn.id));
+    if (!dispatch) throw new Error('no help dispatch');
+    const ctx = DispatchContext.parse(await buildDispatchContext(t.services, dispatch));
+    const prompt = turnPrompt(ctx);
+    expect(prompt).toContain('UniFi Protect');
+    expect(prompt).toContain('sign_in');
+    expect(prompt).toContain('login_refused');
+    expect(prompt).not.toContain('post_card');
+    expect(hermesPolicy(ctx)).toMatchObject({ default: 'block', review: false });
+
+    const auth = { dispatchId: turn.id, agentId: mine.agentId, burrowId: t.burrowId };
+    expect(await mcpToolList(t.services, mine.agentId, turn.id)).toEqual([]);
+
+    // No card tool, no top-level post, no empty reply, no reply to another thread.
+    const other = await start('Another thread.');
+    for (const [toolName, args] of [
+      [
+        'post_card',
+        {
+          conversationId: mine.dmId,
+          threadRootId: root,
+          text: 'Open Home to continue.',
+          card: { kind: 'pill', text: 'Whombat Home', tone: 'neutral' },
+          homeConnector: { intent: 'help' },
+        },
+      ],
+      ['post_message', { conversationId: mine.dmId, text: 'Open Integrations in Protect.' }],
+      ['reply_in_thread', { messageId: other.messageId, text: 'Wrong thread.' }],
+      ['reply_in_thread', { messageId: root, text: '   ' }],
+      ['reply_in_thread', { messageId: root, text: 'MORE: extra' }],
+      ['reply_in_thread', { messageId: root, text: 'With file.', attachmentIds: ['att_1'] }],
+    ] as const) {
+      expect((await callTool(t.services, auth, toolName, args)).isError, toolName).toBe(true);
+    }
+
+    // The runner delivers the model's final text through reply_in_thread for this exact thread: plain words, no card.
+    const delivered = await callTool(t.services, auth, 'reply_in_thread', {
+      messageId: root,
+      text: 'Maak in UniFi Protect onder Instellingen → Integraties een nieuwe API-sleutel aan.',
+    });
+    expect(delivered.isError, JSON.stringify(delivered.content)).not.toBe(true);
+    const [reply] = await t.services.db.select().from(messages).where(eq(messages.threadRootId, root));
+    expect(reply?.card).toBeNull();
+    expect(reply?.text).toContain('Instellingen → Integraties');
+
+    // Follow-up in the same thread stays tool-free and keeps the help prompt with earlier replies.
+    await t.services.db
+      .update(dispatches)
+      .set({ state: 'done', finishedAt: t.services.clock() })
+      .where(eq(dispatches.id, turn.id));
+    const followUp = await send(IDS.mara, 'Ik zie Integraties niet staan.', { threadRootId: root });
+    const [next] = await turnsOf(followUp);
+    if (!next) throw new Error('no follow-up turn');
+    expect(await mcpToolList(t.services, mine.agentId, next.id)).toEqual([]);
+    const [nextDispatch] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, next.id));
+    if (!nextDispatch) throw new Error('no follow-up dispatch');
+    const nextCtx = DispatchContext.parse(await buildDispatchContext(t.services, nextDispatch));
+    const nextPrompt = turnPrompt(nextCtx);
+    expect(nextPrompt).toContain('Ik zie Integraties niet staan.');
+    expect(nextPrompt).toContain('Instellingen → Integraties');
+    expect(nextPrompt).not.toContain('post_card');
   });
 });
 
