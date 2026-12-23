@@ -37,6 +37,7 @@ export * from './remoteHelp';
 export * from './rename';
 export * from './resourceful';
 export * from './screenFocus';
+export * from './security';
 export * from './shares';
 export * from './skills';
 export * from './teamReports';

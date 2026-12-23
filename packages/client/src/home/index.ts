@@ -20,6 +20,7 @@ export * from './placeLists';
 export * from './quiet';
 export * from './rename';
 export * from './sections';
+export * from './security';
 export * from './statusLevel';
 export * from './tabs';
 export * from './thingButtons';
