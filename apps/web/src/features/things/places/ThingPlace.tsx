@@ -117,7 +117,7 @@ export function ThingInPlace({
 }
 
 /**
- * A page of a place that isn't one of its things (Open to the internet, under Servers): the list beside it on a wide
+ * A page of a place that isn't one of its things (Open to the internet and Security, under Servers): the list beside it on a wide
  * window with the page's own row picked, alone with “‹ Servers” back to the list on a narrow one.
  */
 export function PageInPlace({
@@ -128,7 +128,7 @@ export function PageInPlace({
 }: {
   burrow: string;
   place: ThingPlace;
-  /** The page's own row in the list (`EXPOSURE_PATH`). */
+  /** The page's own row in the list (`EXPOSURE_PATH`, `SECURITY_PATH`). */
   selected: string;
   children: ReactNode;
 }) {

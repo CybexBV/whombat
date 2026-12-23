@@ -77,6 +77,7 @@ import {
 } from './protectedFixtures';
 import { createResourcefulFixtures } from './resourcefulFixtures';
 import { createRichFixtures } from './richFixtures';
+import { createSecurityFixtures } from './securityFixtures';
 import { createSettleFixtures } from './settleFixtures';
 import { createShareFixtures } from './shareFixtures';
 import { type StatusFixture, statusFixture, statusFixtureLayer } from './statusFixtures';
@@ -813,6 +814,15 @@ export function createWebFixtureFetch(options: WebFixtureOptions = {}): typeof f
     out = async (input, init) => {
       const req = input instanceof Request ? input : new Request(input, init);
       return signedIn ? exposure.fetch(req, (r) => inner(r)) : inner(req);
+    };
+  }
+  {
+    // Security: the known problems in what Mara runs, and Ignore.
+    const inner = out;
+    const security = createSecurityFixtures();
+    out = async (input, init) => {
+      const req = input instanceof Request ? input : new Request(input, init);
+      return signedIn ? security.fetch(req, (r) => inner(r)) : inner(req);
     };
   }
   if (models) {

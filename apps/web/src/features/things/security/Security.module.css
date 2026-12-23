@@ -1,0 +1,317 @@
+/*
+ * Security (Whombat security-watch.md): the head and the rows as Open to the internet's, a card a group, and the ones
+ * that ask nothing folded closed. Tokens only.
+ */
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  border-radius: var(--radius-card);
+  background: var(--sf2);
+  color: var(--ink2);
+}
+
+.headText {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font: 700 26px / 1.25 var(--font-sans);
+  letter-spacing: -0.01em;
+}
+
+.summary {
+  margin: 0;
+  color: var(--mut);
+  font: 400 14px / 1.4 var(--font-sans);
+}
+
+.checked {
+  margin: 0;
+  color: var(--mut);
+  font: 400 13px / 1.4 var(--font-sans);
+}
+
+.loading {
+  padding: 18px 20px;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The lists couldn't be read lately: one line above the groups. */
+.problem {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  color: var(--warn-text);
+  font: 400 14px / 1.45 var(--font-sans);
+}
+
+.first {
+  padding: 18px 20px;
+}
+
+.first p {
+  margin: 0;
+  color: var(--ink2);
+  font: 400 15px / 1.45 var(--font-sans);
+}
+
+.note {
+  margin: 0;
+  color: var(--mut);
+  font: 400 13px / 1.45 var(--font-sans);
+}
+
+/* A folded group's head: the whole of it opens the card. */
+.foldHead {
+  margin: 0;
+}
+
+.fold {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  width: 100%;
+  min-height: 50px;
+  padding: 14px 20px;
+  border: none;
+  background: none;
+  color: var(--ink);
+  font: 700 17px var(--font-sans);
+  letter-spacing: -0.01em;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fold:hover {
+  background: var(--sf2);
+}
+
+.fold:focus-visible {
+  border-radius: var(--radius-card);
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
+.chevron {
+  align-self: center;
+  margin-left: auto;
+  color: var(--mut);
+  transition: transform 0.15s ease;
+}
+
+.fold[aria-expanded="true"] .chevron {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chevron {
+    transition: none;
+  }
+}
+
+/* One finding: what it is and means, then what can be done with it, always in the same place under it. */
+.row {
+  display: grid;
+  gap: 10px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--line);
+}
+
+.main {
+  display: grid;
+  flex: 1 1 320px;
+  gap: 3px;
+  min-width: 0;
+}
+
+.what {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin: 0;
+  font: 600 15px / 1.35 var(--font-sans);
+}
+
+.name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tag {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  font: 500 11.5px / 1.5 var(--font-sans);
+  white-space: nowrap;
+}
+
+.tagBad {
+  background: color-mix(in srgb, var(--bad) 15%, transparent);
+  color: var(--bad);
+}
+
+.tagWarn {
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  color: var(--warn-text);
+}
+
+.tagMut {
+  background: var(--sf2);
+  color: var(--ink2);
+}
+
+.words {
+  margin: 0;
+  color: var(--ink2);
+  font: 400 14px / 1.45 var(--font-sans);
+  overflow-wrap: anywhere;
+}
+
+.fix {
+  margin: 0;
+  font: 600 14px / 1.45 var(--font-sans);
+  overflow-wrap: anywhere;
+}
+
+.checking {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 2px 0 0;
+  color: var(--mut);
+  font: 400 13.5px / 1.4 var(--font-sans);
+}
+
+/* Where it runs and its advisories: a grey word, then the links on the same line. */
+.facts {
+  display: grid;
+  gap: 3px;
+  margin: 3px 0 0;
+  color: var(--mut);
+  font: 400 13.5px / 1.4 var(--font-sans);
+}
+
+.facts > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 14px;
+}
+
+.facts dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.factLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--brand);
+  text-decoration: none;
+}
+
+.factLink:hover {
+  color: var(--ink);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  color: var(--brand);
+  font: 400 13.5px var(--font-sans);
+  text-decoration: none;
+}
+
+.link:hover {
+  color: var(--ink);
+}
+
+.link:focus-visible,
+.factLink:focus-visible,
+.placeLink:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+/* A finger's target on a touch screen. */
+@media (pointer: coarse) {
+  .link,
+  .factLink,
+  .actions button {
+    min-height: 44px;
+  }
+
+  .facts > div {
+    align-items: center;
+  }
+}
+
+/* One place Whombat compared, or can't. */
+.place {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
+}
+
+.placeMark {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 21px;
+}
+
+.placeName {
+  margin: 0;
+  font: 600 14.5px / 1.4 var(--font-sans);
+}
+
+.placeWords {
+  margin: 0;
+  color: var(--mut);
+  font: 400 13.5px / 1.4 var(--font-sans);
+  overflow-wrap: anywhere;
+}
+
+.placeLink {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.placeLink:hover {
+  color: var(--brand);
+}

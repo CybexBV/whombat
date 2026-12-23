@@ -151,6 +151,10 @@ export const ExposureScreen = lazyRouteComponent(
   withCatalogParts(['servers'], () => import('../../features/things/exposure/ExposureScreen')),
   'ExposureScreen',
 );
+export const SecurityScreen = lazyRouteComponent(
+  withCatalogParts(['servers'], () => import('../../features/things/security/SecurityScreen')),
+  'SecurityScreen',
+);
 export const BrandPage = lazyRouteComponent(() => import('../pages/brand/BrandPage'), 'BrandPage');
 export const MobileInfoPage = lazyRouteComponent(() => import('../pages/MobileInfoPage'), 'MobileInfoPage');
 export const OnboardingScreen = lazyRouteComponent(
