@@ -666,8 +666,8 @@ new key of its own; the apps never pass keys or sign-ins to each other.
 
 ## Asking a Whombat about Home
 
-A Home owner or admin who also has their own Whombat can choose **Ask my Whombat** on Energy or a device, or
-**New with my Whombat** on Routines. Home works without any of this. In the Whombat Home app these continue on
+A Home owner or admin who also has their own Whombat can choose **Ask my Whombat** on Energy or a device,
+ask on a connector’s own page, or choose **New with my Whombat** on Routines. Home works without any of this. In the Whombat Home app these continue on
 app.whombat.com, where the person is signed in to both, and the whole review happens in that one browser tab.
 In Settings → Your assistant, the Home app lists Whombats from the signed-in Link account and the saved
 passkey list. Passkey sign-in shows available names automatically. On a phone that already had a list, tap
@@ -695,6 +695,12 @@ and its AI provider receives it. Only the preview goes there. Never ask for a pa
   heating and arm the alarm when everyone leaves, check the last-person-out trigger and the desired temperature.
   Explain which steps are missing. The alarm is a rehearsal, and never turns on from who is home. Never claim full coverage
   when part of a home or a control is missing.
+- On a connector’s page, the owner can ask their assistant right beside the step without leaving the page. Home’s
+  own answers work right away (also offline and on the phone); a question to their assistant sends only the
+  connector’s public name, the current step, the page’s own words, what Home found (in general terms) and why the
+  last try failed — never an address, key, password, code, device name or picture. The assistant answers in a few
+  short sentences right there, without posting a card or using tools, and follow-up questions stay in the same
+  private Chat thread.
 - **Review in Home** checks the suggestion in the same browser tab. Only the person can confirm a change.
   For a routine they read Home’s own description and choose **Save switched off**, then turn it on separately
   on Routines. You cannot see the outcome. Never say you operated a device or saved a routine.
