@@ -23,7 +23,7 @@ import {
   directoryMatches,
   directoryNames,
 } from './connectorDirectorySearch';
-import { connectorFit } from './connectorFit';
+import { connectorFit, likelyKind } from './connectorFit';
 import { type ConnectorStart, connectorStart } from './connectorStart';
 import { groupDiscoveredForTeaching, homeBrandLabel } from './discovery';
 
@@ -56,6 +56,8 @@ export interface ConnectorDirectoryFamily extends DirectoryEntry, ReturnType<typ
   found: ConnectorDirectoryFound[];
   /** Of the same maker, and may have what it reads. */
   maybe: ConnectorDirectoryFound[];
+  /** Cameras of the maker: what they belong to is somewhere, and they can't be connected themselves. */
+  cameras: ConnectorDirectoryFound[];
   pending: ConnectorDirectorySetup[];
   actions: ConnectorDirectoryAction[];
   note: string | null;
@@ -180,6 +182,7 @@ export function connectorDirectoryView(
   const pending: ConnectorDirectorySetup[] = [];
   const found: ConnectorDirectoryFound[] = [];
   const maybe: ConnectorDirectoryFound[] = [];
+  const cameras: ConnectorDirectoryFound[] = [];
   const shortcuts: ConnectorDirectoryAction[] = [];
   const categories: ConnectorDirectoryCategory[] = ['all'];
   const empty = {
@@ -190,6 +193,8 @@ export function connectorDirectoryView(
     found,
     /** Of the same maker as a connector here: ask, and never say it is one. */
     maybe,
+    /** Cameras whose recorder wasn't found. */
+    cameras,
     shortcuts,
     categories,
     /** The owner's own connections (2.60): what came back from a backup, and an older file that didn't read. */
@@ -218,7 +223,10 @@ export function connectorDirectoryView(
   }
   const seen = discoveries(data, list, routes, setups);
   const equipment = seen.filter((f) => f.fit !== 'maybe');
-  const likely = seen.filter((f) => f.fit === 'maybe' && f.family);
+  const same = (kind: ReturnType<typeof likelyKind>) =>
+    seen.filter((f) => f.fit === 'maybe' && f.family && likelyKind(f.family, f.item) === kind);
+  const likely = same('may');
+  const withoutRecorder = same('camera');
   const connections: ConnectorDirectoryConnection[] = [];
   for (const c of data.directory?.connections ?? []) {
     const entry = active.get(c.family);
@@ -276,6 +284,7 @@ export function connectorDirectoryView(
       pending: setups.filter((p) => p.family === entry.id),
       found,
       maybe: likely.filter((f) => f.family === entry.id),
+      cameras: withoutRecorder.filter((f) => f.family === entry.id),
       evidence: discoveredModel ? 'unverified' : namedEquipment ? 'family' : match.evidence,
       model: match.model,
       legacyDevices: !data.directory ? (entry.row?.devices ?? null) : null,
@@ -296,8 +305,12 @@ export function connectorDirectoryView(
     const { name, model, brand, address } = f.item;
     if (fits(f.family, name, model, homeBrandLabel(brand), address)) found.push(f);
   }
-  for (const f of likely) {
-    if (fits(f.family, f.item.name, f.item.model, homeBrandLabel(f.item.brand))) maybe.push(f);
+  for (const [from, to] of [
+    [likely, maybe],
+    [withoutRecorder, cameras],
+  ] as const) {
+    for (const f of from)
+      if (fits(f.family, f.item.name, f.item.model, homeBrandLabel(f.item.brand))) to.push(f);
   }
   const related = new Set([...connected, ...pending, ...found].map((item) => item.family));
   for (const family of families) if (matching.has(family.id) || related.has(family.id)) browse.push(family);

@@ -76,7 +76,7 @@ export interface ConnectorAdd {
 }
 
 export interface ConnectorAddInput {
-  view: Pick<ConnectorDirectoryView, 'families' | 'found' | 'maybe' | 'browse' | 'shortcuts'>;
+  view: Pick<ConnectorDirectoryView, 'families' | 'found' | 'maybe' | 'cameras' | 'browse' | 'shortcuts'>;
   locale?: string | null;
 }
 
@@ -104,6 +104,7 @@ export function connectorAdd({ view, locale }: ConnectorAddInput): ConnectorAdd 
     const { item } = first;
     const own = story(family);
     const maybe = first.fit === 'maybe';
+    const camera = family.cameras.length ? own?.camera : null;
     const together = items
       .filter((f) => f.action?.kind === 'discovery' && f.action.item && discoveryBulkAddable(f.item))
       .map((f) => f.item);
@@ -113,7 +114,7 @@ export function connectorAdd({ view, locale }: ConnectorAddInput): ConnectorAdd 
       family: family.id,
       name: family.title,
       text: maybe
-        ? (own?.ask?.title ?? w.title.maybe)
+        ? (camera?.title ?? own?.ask?.title ?? w.title.maybe)
         : count > 1
           ? (own?.count(count) ?? connectorDirectoryWords(locale).devices(count))
           : [item.name, item.model && item.model !== item.name ? item.model : null]
@@ -158,7 +159,7 @@ export function connectorAdd({ view, locale }: ConnectorAddInput): ConnectorAdd 
     (a, b) => Number(direct(b)) - Number(direct(a)) || b.count - a.count || a.name.localeCompare(b.name),
   );
   const sure = new Set(cards.map((c) => c.family));
-  for (const [id, items] of byFamily(view.maybe)) {
+  for (const [id, items] of byFamily([...view.maybe, ...view.cameras])) {
     const family = families.get(id);
     // One that is found or connected answers the question.
     if (family && !sure.has(id) && !family.connections.length) cards.push(card(family, items));

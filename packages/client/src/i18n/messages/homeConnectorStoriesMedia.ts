@@ -19,6 +19,10 @@ export const HOME_CONNECTOR_STORIES_MEDIA = treeCatalogs(
         title: 'Do you have UniFi cameras?',
         text: 'Home sees UniFi equipment here, but not whether it runs Protect. Try the one your cameras are on. Is your recorder on another network? Fill in its address.',
       },
+      camera: {
+        title: 'Home hears your camera, not its recorder',
+        text: 'There is a UniFi camera on this network, so you have a recorder too. Look again, or fill in its address: the one you open Protect with.',
+      },
       gets: {
         ring: { title: 'Know who’s at the door', text: 'A message when someone rings or a package is seen.' },
         start: {
@@ -382,6 +386,10 @@ export const HOME_CONNECTOR_STORIES_MEDIA = treeCatalogs(
       ask: {
         title: 'Heb je camera’s van UniFi?',
         text: 'Home ziet hier apparatuur van UniFi, maar niet of Protect erop draait. Probeer die waar je camera’s op zitten. Zit je recorder op een ander netwerk? Vul dan het adres in.',
+      },
+      camera: {
+        title: 'Home hoort je camera, maar niet de recorder',
+        text: 'Er is een camera van UniFi op dit netwerk, dus je hebt ook een recorder. Kijk nog een keer, of vul het adres in waarmee je Protect opent.',
       },
       gets: {
         ring: {
