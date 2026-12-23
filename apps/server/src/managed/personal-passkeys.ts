@@ -88,6 +88,7 @@ import {
 import { type PasskeyRow, passkeyInvalid } from './passkeys';
 import { linkRuns } from './policy';
 import { ManagerCallError, type ManagerPort, managerUnreachable } from './ports';
+import { SECURITY_NOTICES } from './security-push';
 import { type AccountRow, isMemberSession, requireEnrolled, type SessionPrincipal } from './trust';
 import type { TrustService } from './trust-service';
 
@@ -624,6 +625,14 @@ export class PersonalPasskeyService {
       return inserted;
     });
     this.afterKept();
+    void this.trust.push
+      ?.security([account.id], `passkey-registered:${row.id}`, SECURITY_NOTICES.passkeyRegistered)
+      .catch((err) =>
+        this.services.log.warn(
+          { err: String(err) },
+          'personal passkey: the new-passkey notice was not pushed',
+        ),
+      );
     return this.trust.passkeys.summary(row, account.name || account.email, viewer);
   }
 
@@ -966,6 +975,14 @@ export class PersonalPasskeyService {
       return saved;
     });
     this.afterKept();
+    void this.trust.push
+      ?.security([account.id], `passkey-registered:${row.id}`, SECURITY_NOTICES.passkeyRegistered)
+      .catch((err) =>
+        this.services.log.warn(
+          { err: String(err) },
+          'personal passkey: the new-passkey notice was not pushed',
+        ),
+      );
     return this.trust.passkeys.summary(row, account.name || account.email, viewer);
   }
 

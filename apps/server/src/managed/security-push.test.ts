@@ -32,8 +32,10 @@ describe('security pushes', () => {
     for (const notice of Object.values(SECURITY_NOTICES)) {
       expect([...notice.title].length).toBeLessThanOrEqual(80);
       expect([...notice.body].length).toBeLessThanOrEqual(160);
-      expect(notice.path).toMatch(/^\/settings\?tab=appliance/);
+      expect(notice.path).toMatch(/^\/settings\?tab=(?:appliance|security)/);
     }
+    expect(SECURITY_NOTICES.passkeyRegistered.path).toBe('/settings?tab=appliance&section=devices');
+    expect(SECURITY_NOTICES.connectionsShared.path).toBe('/settings?tab=security&part=audit');
     expect(appPageTarget('hq', 'https://app.test/', '/settings?tab=appliance')).toEqual({
       burrow: 'hq',
       link: { type: 'external', url: 'https://app.test/settings?tab=appliance' },

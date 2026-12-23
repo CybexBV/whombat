@@ -41,11 +41,14 @@ export function noticeHandleGroups(
 const THIS_WHOMBAT = '/settings?tab=appliance';
 const DEVICES = '/settings?tab=appliance&section=devices';
 const ABOUT = '/settings?tab=appliance&section=about';
+const AUDIT = '/settings?tab=security&part=audit';
 /** Settings' Help and about, where remote help is stopped (an older app reads it as This Whombat → About). */
 export const REMOTE_HELP_HREF = '/settings?tab=appliance&section=about#remote-help';
 
 type FixedNotice =
   | 'passkeyEnrolled'
+  | 'passkeyRegistered'
+  | 'connectionsShared'
   | 'screenEnrolled'
   | 'screenBackoff'
   | 'recoveryStarted'
@@ -70,6 +73,8 @@ function fixed(name: FixedNotice, path: string): SecurityNotice {
 
 export const SECURITY_NOTICES = {
   passkeyEnrolled: fixed('passkeyEnrolled', DEVICES),
+  passkeyRegistered: fixed('passkeyRegistered', DEVICES),
+  connectionsShared: fixed('connectionsShared', AUDIT),
   screenEnrolled: fixed('screenEnrolled', DEVICES),
   screenBackoff: fixed('screenBackoff', DEVICES),
   recoveryStarted: fixed('recoveryStarted', THIS_WHOMBAT),

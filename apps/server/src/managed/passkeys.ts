@@ -423,6 +423,7 @@ export class PasskeyService {
       return inserted;
     });
     this.trust.ownAddress?.checkAutoCloseSoon();
+    void this.notifyRegistered(account.id, row.id);
     return this.summary(row, account.name || account.email, viewer);
   }
 
@@ -677,6 +678,18 @@ export class PasskeyService {
     }
   }
 
+  private async notifyRegistered(accountId: string, credentialId: string): Promise<void> {
+    try {
+      await this.trust.push?.security(
+        [accountId],
+        `passkey-registered:${credentialId}`,
+        SECURITY_NOTICES.passkeyRegistered,
+      );
+    } catch (err) {
+      this.services.log.warn({ err: String(err) }, 'passkey: the new-passkey notice was not pushed');
+    }
+  }
+
   /* Step-up: confirming a choice with a passkey (remote-help.md RH-04; remote-help-server.md RH-S04) ------------ */
 
   /** Whether the account has a live passkey on this Whombat for the hosted RP (then a step-up needs one). */
@@ -741,6 +754,7 @@ export class PasskeyService {
     response: WebAuthnAuthenticationResponse,
     challenge: () => string,
     transport?: SessionTransport,
+    op: PasskeyCeremonyOp = 'remoteHelp.start',
   ): Promise<boolean> {
     let verified: { row: PasskeyRow; newCounter: number; synced: boolean };
     try {
@@ -752,7 +766,7 @@ export class PasskeyService {
     } catch (err) {
       if (err instanceof ApiError) {
         this.logRefusal({
-          op: 'remoteHelp.start',
+          op,
           reason: 'passkeys_unavailable_here',
           transport,
           response,
@@ -761,7 +775,7 @@ export class PasskeyService {
       }
       if (!(err instanceof PasskeyRefused)) throw err;
       this.logRefusal({
-        op: 'remoteHelp.start',
+        op,
         reason: err.reason,
         transport,
         response,
@@ -798,7 +812,7 @@ export class PasskeyService {
     });
     if (!ok)
       this.logRefusal({
-        op: 'remoteHelp.start',
+        op,
         reason: raceReason ?? 'removed_credential',
         transport,
         response,
@@ -975,6 +989,7 @@ export class PasskeyService {
       return saved;
     });
     this.trust.ownAddress?.checkAutoCloseSoon();
+    void this.notifyRegistered(account.id, row.id);
     return this.summary(row, account.name || account.email, viewer);
   }
 

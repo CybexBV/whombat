@@ -467,6 +467,11 @@ export class BoxPasskeyService {
     });
     this.declareSoon();
     this.trust.ownAddress?.checkAutoCloseSoon();
+    void this.trust.push
+      ?.security([account.id], `passkey-registered:${row.id}`, SECURITY_NOTICES.passkeyRegistered)
+      .catch((err) =>
+        this.services.log.warn({ err: String(err) }, 'box passkey: the new-passkey notice was not pushed'),
+      );
     return this.trust.passkeys.summary(row, account.name || account.email, viewer);
   }
 
@@ -756,6 +761,17 @@ export class BoxPasskeyService {
     return buildStepUpOptions({ challenge, rpId, credentials: rows, timeout: BOX_PASSKEY_TIMEOUT_MS });
   }
 
+  /** Step-up confirmation for a specific ceremony op (so failures log under that op, not remote help). */
+  confirmFor(
+    accountId: string,
+    response: WebAuthnAuthenticationResponse,
+    challenge: () => string,
+    transport: SessionTransport | undefined,
+    op: PasskeyCeremonyOp,
+  ): Promise<boolean> {
+    return this.confirm(accountId, response, challenge, arrivalHost(transport) ?? undefined, transport, op);
+  }
+
   /**
    * A step-up with a box passkey or the person's own: the assertion confirms `challenge` with a live passkey of
    * `accountId` itself, with every check of a join (this host or your passkey's RP, their origins, user verification,
@@ -768,6 +784,7 @@ export class BoxPasskeyService {
     challenge: () => string,
     at?: string,
     transport?: SessionTransport,
+    op: PasskeyCeremonyOp = 'remoteHelp.start',
   ): Promise<boolean> {
     const host = at ?? this.trust.ownAddress?.host();
     let verified: { row: PasskeyRow; newCounter: number; synced: boolean };
@@ -781,7 +798,7 @@ export class BoxPasskeyService {
     } catch (err) {
       if (!(err instanceof Refused) && !(err instanceof ApiError)) throw err;
       this.logRefusal({
-        op: 'remoteHelp.start',
+        op,
         reason: err instanceof Refused ? err.reason : 'not_allowed',
         transport,
         response,
@@ -819,7 +836,7 @@ export class BoxPasskeyService {
     });
     if (!ok)
       this.logRefusal({
-        op: 'remoteHelp.start',
+        op,
         reason: raceReason ?? 'removed_credential',
         transport,
         response,

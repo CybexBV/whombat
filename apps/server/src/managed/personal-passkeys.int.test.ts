@@ -32,6 +32,7 @@ import type { SessionTransport } from './direct/transport';
 import { FakeSupport } from './fake-support';
 import { ManagerCallError } from './ports';
 import { RemoteHelpService, remoteHelpPasskeys } from './remote-help';
+import { SECURITY_NOTICES } from './security-push';
 import {
   managerRefusal,
   TEST_WAYS,
@@ -795,6 +796,7 @@ describe('app.whombat.com personal passkey', () => {
 
   it('registers, signs in, and rejects other origins under app.whombat.com', async () => {
     const appDoor = await m.client(mara, { transport: APP_DOOR });
+    const pushSpy = m.runtime.trust.push ? vi.spyOn(m.runtime.trust.push, 'security') : null;
     try {
       const b = await begin(appDoor);
       expect(b.rpId).toBe(HOSTED_APP_RP_ID);
@@ -819,6 +821,12 @@ describe('app.whombat.com personal passkey', () => {
         t: 'result',
         output: { id: appKey.auth.id, rpId: HOSTED_APP_RP_ID },
       });
+      expect(pushSpy).toHaveBeenCalledWith(
+        [mara.accountId],
+        `passkey-registered:${appKey.auth.id}`,
+        SECURITY_NOTICES.passkeyRegistered,
+      );
+      pushSpy?.mockRestore();
       expect(await rowOf(appKey.auth.id)).toMatchObject({ rpId: HOSTED_APP_RP_ID });
       // Joins over the door from app.whombat.com and via native app enroll.passkey.
       expect(await join(appKey, { origin: HOSTED_APP_ORIGIN, transport: APP_DOOR })).toMatchObject({

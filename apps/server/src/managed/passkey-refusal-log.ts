@@ -59,6 +59,7 @@ export const PASSKEY_CEREMONY_OPS = [
   'personalPasskey.retireLegacy',
   'remoteHelp.confirmBegin',
   'remoteHelp.start',
+  'bring.handOver',
   'backup.passkeyKey.set',
   'backup.passkeyKey.verifyBegin',
   'backup.passkeyKey.verifyConfirm',
