@@ -2,7 +2,8 @@
 /** What the screens get: who can be asked, the list before the yes, how it went, and what may never be near them. */
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
-import { HOME_API, type TypedLogin } from '@whombat/home-api/v2';
+import { type ConnectionsSetupInput, HOME_API, type TypedLogin } from '@whombat/home-api/v2';
+import { PEOPLE } from '@whombat/home-api/v2/examples';
 import { HOME_CONNECTOR_HELP_MINOR } from '@whombat/protocol/session';
 import { createElement, type ReactNode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -12,6 +13,7 @@ import { type BringProps, useBringAlong, useBringForConnector, useBringLater } f
 import type { SourcesHere } from './connectionsSetupReact';
 import { createFakeHomeApp, type FakeHomeAppOptions } from './fake';
 import { createFakeTouch, type FakeBringConnection, FAKE_BRING_CONNECTIONS as HAS } from './fakeBringAlong';
+import { FAKE_SOURCE_SECRETS } from './fakeConnections';
 import {
   createFakeBringDemo,
   createFakeHomeWhombat,
@@ -408,4 +410,138 @@ describe('the demos’ stories', () => {
     );
     await waitFor(() => expect(cameras.result.current.renews).toHaveLength(1));
   });
+});
+
+describe('what a page goes on showing', () => {
+  it('is how it went, with Undo, also when the Whombat drops', async () => {
+    const s = setup({ has: [HAS.protect] });
+    const { result, rerender } = renderHook(
+      (p: BringProps) => useBringForConnector({ ...p, family: 'c-unifi-protect' }),
+      { initialProps: s.props, wrapper: s.wrapper },
+    );
+    await waitFor(() => expect(result.current.offers).toHaveLength(1));
+    act(() => result.current.offers[0]?.use?.start());
+    await waitFor(() =>
+      expect(result.current.rows).toMatchObject([{ is: 'Connected', undo: { can: true } }]),
+    );
+    act(() => s.whombat.setOpen(false));
+    rerender({ ...s.props, sources: [s.whombat.source] });
+    expect(result.current.offers).toEqual([]);
+    expect(result.current.rows).toMatchObject([{ is: 'Connected', undo: { can: true } }]);
+    act(() => result.current.undo('con_unifi-protect'));
+    await waitFor(() => expect(result.current.rows).toMatchObject([{ is: 'Undone' }]));
+  });
+
+  it('is no “Try again” that nobody can answer', async () => {
+    const s = setup({ has: [HAS.protect] });
+    const { result, rerender } = renderHook(
+      (p: BringProps) => useBringAlong({ ...p, device: 'dev_office' }),
+      {
+        initialProps: s.props,
+        wrapper: s.wrapper,
+      },
+    );
+    await waitFor(() => expect(result.current.list).toHaveLength(1));
+    const { call } = s.box.session;
+    s.box.session.call = (async (name: string, input: { action?: string }) => {
+      if (name === 'connections.setup' && input.action === 'begin')
+        return { status: 'failed', problem: 'unreachable', draft: null, triesLeft: null };
+      return (call as (n: string, i: unknown) => Promise<unknown>).call(s.box.session, name, input);
+    }) as never;
+    act(() => void result.current.start());
+    await waitFor(() => expect(result.current.rows).toMatchObject([{ tone: 'bad', again: true }]));
+    act(() => s.whombat.setOpen(false));
+    rerender({ ...s.props, sources: [s.whombat.source] });
+    expect(result.current.rows).toMatchObject([{ tone: 'bad', again: false }]);
+  });
+});
+
+it('unticks what the person just undid, and lets them tick it again', async () => {
+  const s = setup({ has: [HAS.protect] });
+  await s.choose({ on: true, handled: [] });
+  const { result } = renderHook(() => useBringAlong({ ...s.props, device: 'dev_office' }), {
+    wrapper: s.wrapper,
+  });
+  await waitFor(() => expect(result.current.list).toHaveLength(1));
+  act(() => result.current.list[0]?.pick(false));
+  act(() => result.current.list[0]?.pick(true));
+  act(() => void result.current.start());
+  await waitFor(() => expect(result.current.rows).toMatchObject([{ is: 'Connected' }]));
+  act(() => result.current.undo('con_unifi-protect'));
+  await waitFor(() => expect(result.current.list[0]).toMatchObject({ is: 'comes', handled: true }));
+  expect(result.current.list[0]?.picked).toBe(false);
+  act(() => result.current.list[0]?.pick(true));
+  expect(result.current.list[0]?.picked).toBe(true);
+});
+
+it('says every name as it is written, whatever is in it', async () => {
+  const { candidate } = HAS.protect;
+  const odd = { ...candidate, name: 'Cam $& {about}', about: 'UNVR $` Pro {name}' };
+  const s = setup({
+    has: [{ ...HAS.protect, candidate: odd }],
+    home: { sources: { connections: 'seeded' } },
+    whombat: { name: 'Office $1 {name}', bring: { connections: [{ ...HAS.protect, candidate: odd }] } },
+  });
+  const { connections } = await (await import('./bringAlong')).readBringHome(s.app);
+  const here = connections.find((c) => c.address === candidate.address)?.connection as string;
+  s.box.connectionBecame(here, { state: 'auth' });
+  const { result } = renderHook(() => useBringForConnector({ ...s.props, family: 'c-unifi-protect' }), {
+    wrapper: s.wrapper,
+  });
+  await waitFor(() => expect(result.current.renews).toHaveLength(1));
+  expect(result.current.renews[0]?.text).toContain('Office $1 {name}');
+  const other = setup({ has: [{ ...HAS.protect, candidate: odd }] });
+  const offers = renderHook(() => useBringForConnector({ ...other.props, family: 'c-unifi-protect' }), {
+    wrapper: other.wrapper,
+  });
+  await waitFor(() => expect(offers.result.current.offers).toHaveLength(1));
+  expect(offers.result.current.offers[0]?.line).toBe(
+    'Cam $& {about}, UNVR $` Pro {name}. Home can use that connection.',
+  );
+});
+
+it('takes an offer back once the person connected it by hand', async () => {
+  const s = setup({ has: [HAS.protect] });
+  await s.choose({ on: true, handled: [] });
+  const { result } = renderHook(() => useBringLater(s.props), { wrapper: s.wrapper });
+  await waitFor(() => expect(result.current.offer).not.toBe(null));
+  // By hand, in Home's own guide.
+  const { app } = s;
+  const setupCall = async (input: ConnectionsSetupInput) => app.call('connections.setup', input);
+  const begun = await setupCall({
+    action: 'begin',
+    target: { family: 'unifi_protect', address: '192.168.4.2' },
+  });
+  if (begun.status !== 'draft') throw new Error('no draft');
+  const { draft, identity } = begun.draft;
+  const login = { kind: 'api_key', key: FAKE_SOURCE_SECRETS.apiKey } as const;
+  const signed = await setupCall({ action: 'signIn', draft, identity, login });
+  if (signed.status !== 'draft' || !signed.draft.suggested) throw new Error('not signed in');
+  const { summary } = (await setupCall({ action: 'summary' })) as { summary: { revision: number } };
+  const shown = await setupCall({
+    action: 'preview',
+    revision: summary.revision,
+    change: { kind: 'save', draft, settings: signed.draft.suggested },
+  });
+  if (shown.status !== 'preview') throw new Error('no preview');
+  await act(async () => {
+    await setupCall({ action: 'confirm', confirm: shown.confirm, request: 'by-hand-12345678' });
+  });
+  await waitFor(() => expect(result.current.offer).toBe(null));
+});
+
+it('shows somebody else on the same connection nothing of the one before', async () => {
+  const s = setup({ has: [HAS.victron] });
+  await s.choose({ on: true, handled: [] });
+  const { result, rerender } = renderHook((p: BringProps) => useBringLater(p), {
+    initialProps: s.props,
+    wrapper: s.wrapper,
+  });
+  await waitFor(() => expect(result.current.came).not.toBe(null));
+  const state = s.box.connection.state();
+  if (state.phase !== 'open') throw new Error('not open');
+  const other = { ...state, you: { ...state.you, person: PEOPLE.ines.person } };
+  s.box.connection.state = () => other;
+  rerender({ ...s.props, here: { ...s.props.here, state: other } as SourcesHere });
+  expect(result.current.came).toBe(null);
 });

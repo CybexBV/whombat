@@ -83,6 +83,8 @@ export interface BringHome {
   connections: readonly ConnectionRow[];
   /** The families this box connects that way, and whether one more fits. */
   room: ReadonlyMap<ConnectionFamily, boolean>;
+  /** ESPHome devices that are connected with nothing of them chosen yet: Home's ids. The same list says so. */
+  bare?: ReadonlySet<string>;
   /** The Victron GX and the car charger, as the directory lists them. */
   single: readonly Pick<ConnectorConnection, 'id' | 'family' | 'address' | 'deviceIds'>[];
 }
@@ -107,28 +109,25 @@ export async function readBringConnections(
   }
   return { connections, room, revision: revision ?? 0 };
 }
-export async function readBringSingles(app: BringAsks): Promise<BringHome['single']> {
-  const single: ConnectorConnection[] = [];
+async function readDirectory(app: BringAsks): Promise<ConnectorConnection[]> {
+  const rows: ConnectorConnection[] = [];
   let page: string | undefined;
   for (let i = 0; i < BRING_PAGES; i++) {
     const out = await app.call('connectors.directory', page ? { after: page } : {});
-    single.push(
-      ...out.connections.filter(
-        (c) => c.family === BRING_DIRECTORY_IDS.victron || c.family === BRING_DIRECTORY_IDS.charger,
-      ),
-    );
+    rows.push(...out.connections);
     page = out.next ?? undefined;
     if (!page) break;
   }
-  return single;
+  return rows;
 }
+const singlesOf = (rows: readonly ConnectorConnection[]): BringHome['single'] =>
+  rows.filter((c) => c.family === BRING_DIRECTORY_IDS.victron || c.family === BRING_DIRECTORY_IDS.charger);
+export const readBringSingles = async (app: BringAsks) => singlesOf(await readDirectory(app));
 /** Everything Home has that a Whombat may have too. Reads only. */
 export async function readBringHome(app: BringAsks): Promise<BringHome> {
-  const [{ connections, room }, single] = await Promise.all([
-    readBringConnections(app),
-    readBringSingles(app),
-  ]);
-  return { connections, room, single };
+  const [{ connections, room }, rows] = await Promise.all([readBringConnections(app), readDirectory(app)]);
+  const bare = rows.filter((c) => c.family === BRING_DIRECTORY_IDS.esphome && c.devices === 0);
+  return { connections, room, single: singlesOf(rows), bare: new Set(bare.map((c) => c.id)) };
 }
 
 /* What comes along ------------------------------------------------------------------------------------------------- */
@@ -150,6 +149,8 @@ export type BringStep =
   /* Met on the way. */
   /** The person has no passkey on the Whombat that works where they are, and no login leaves it without one. */
   | 'passkey'
+  /** Every passkey of theirs that works here is one the Whombat has known for less than a day. */
+  | 'passkey_new'
   | 'identity'
   | 'understood'
   | 'room'
@@ -243,6 +244,9 @@ export function matchBring(
         const row = home.connections.find(
           (r) => r.family === family && r.address !== null && r.address === at.address,
         );
+        // Its connection was saved, and then something came between before its devices came in.
+        if (row && home.bare?.has(row.connection) && row.state !== 'auth')
+          return { ...step('devices'), home: row.connection };
         if (row)
           return {
             ...item,
@@ -262,7 +266,8 @@ export function matchBring(
       if (family === 'frigate' && !home.connections.some((r) => r.family === 'mqtt')) return step('broker');
       return item;
     };
-    if (family === 'esphome')
+    // Without a login or an answer ESPHome names no devices. Then it is there itself, with what to do.
+    if (family === 'esphome' && (c.devices.length || c.state === 'ready'))
       return c.devices.map((d) => one({ device: d.device, name: d.name, address: d.address }));
     return [one({ device: null, name: c.name, address: c.address })];
   });
@@ -309,7 +314,7 @@ export function bringWay(
     case 'devices_full':
       return row.home ? { to: 'connection', connection: row.home } : connector;
     default:
-      return connector;
+      return item.renews && row.home ? { to: 'connection', connection: row.home } : connector;
   }
 }
 
@@ -511,7 +516,7 @@ export function bringGroups<T>(
       connection,
       family,
       directory: BRING_DIRECTORY_IDS[family],
-      title: family === 'esphome' ? w.devices(some.length, { name: of }) : of,
+      title: family === 'esphome' && itemOf(some[0] as T).device ? w.devices(some.length, { name: of }) : of,
       all: some,
     };
   });

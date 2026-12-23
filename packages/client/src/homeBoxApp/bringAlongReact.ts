@@ -47,6 +47,7 @@ import { type BringPasskeys, type BringStart, bringRunFor } from './bringAlongRu
 import { sourcesSetupAccess } from './connectionsSetupChange';
 import { type SourcesHere, useReadSourcesAgain } from './connectionsSetupReact';
 import { homeAppQueryKey } from './reactBase';
+import { fillWords } from './words';
 
 export interface BringProps {
   /** The open Home box; `HomeBoxHere` of either app fits. */
@@ -90,8 +91,11 @@ const idOf = (session: ApplianceSession | null) => {
   return id;
 };
 const retry = (count: number, error: unknown) => !(error instanceof HomeBoxV2Error) && count < 1;
-const HOME_KEY = homeAppQueryKey('connections.setup', { action: 'bring' });
-const CHOICE_KEY = homeAppQueryKey('assistant.choice', { action: 'bring' });
+/** Each person's own: somebody else can sign in on the same connection. Without a person: everybody's, to read again. */
+const homeKey = (person?: string | null) =>
+  homeAppQueryKey('connections.setup', { action: 'bring', ...(person && { person }) });
+const choiceKey = (person?: string | null) =>
+  homeAppQueryKey('assistant.choice', { action: 'bring', ...(person && { person }) });
 const candidatesKey = (w: BringWhombat) =>
   [
     QUERY_ROOT,
@@ -133,6 +137,10 @@ function useBringSides(props: BringProps, lists: boolean) {
 
   const setup = sourcesSetupAccess(here);
   const open = here.state.phase === 'open' ? here.state : null;
+  const last = useRef<string | null>(null);
+  // A connection that drops for a moment is still the same person's.
+  if (open) last.current = open.you.person;
+  const person = last.current;
   const speaks = !open || open.api.minor >= HOME_BRING_MINOR;
   const list = useQuery({
     queryKey: homeAppQueryKey('connectors', {}),
@@ -164,13 +172,13 @@ function useBringSides(props: BringProps, lists: boolean) {
   const ready = enabled && access === 'ready';
 
   const home = useQuery({
-    queryKey: HOME_KEY,
+    queryKey: homeKey(person),
     queryFn: () => readBringHome(app as HomeAppApi),
     enabled: ready && lists && !!app,
     retry,
   });
   const choice = useQuery({
-    queryKey: CHOICE_KEY,
+    queryKey: choiceKey(person),
     queryFn: async () =>
       bringMemoryOf(await (app as HomeAppApi).call('assistant.choice', { action: 'read' })),
     enabled: ready && !!app,
@@ -188,7 +196,7 @@ function useBringSides(props: BringProps, lists: boolean) {
 
   const readSources = useReadSourcesAgain('connections.setup');
   useEffect(() => {
-    const choiceAgain = () => void qc.invalidateQueries({ queryKey: CHOICE_KEY });
+    const choiceAgain = () => void qc.invalidateQueries({ queryKey: choiceKey() });
     const offs = [
       run.onSaved(() => {
         readSources();
@@ -197,11 +205,12 @@ function useBringSides(props: BringProps, lists: boolean) {
       }),
       // Chosen, switched off or remembered on another device.
       connection.onLive((event) => {
-        if (
-          event.type === 'read_again' ||
-          (event.message.kind === 'changed' && event.message.what.includes('you'))
-        )
-          choiceAgain();
+        const what =
+          event.type !== 'read_again' && event.message.kind === 'changed' ? event.message.what : [];
+        const you = event.type === 'read_again' || what.includes('you');
+        if (you) choiceAgain();
+        // Also what the person connected by hand is no offer any more.
+        if (you || what.includes('connectors')) void run.offerAgain();
       }),
     ];
     return () => {
@@ -263,7 +272,11 @@ type Sides = ReturnType<typeof useBringSides>;
 
 /** What every one of the screens can do with the run. */
 function actions({ run, tapped, w, whombats, state, passkeyPage }: Sides, rows: readonly BringRow[]) {
-  const view = (r: BringRow): BringRowView => bringRowView(r, w, { passkeyPage });
+  const view = (r: BringRow): BringRowView => {
+    const seen = bringRowView(r, w, { passkeyPage });
+    // Another try needs the Whombat, and it isn't connected right now.
+    return { ...seen, again: seen.again && !!of(r.whombat.device) };
+  };
   const keys = () => rows.map((r) => r.item.key);
   const of = (device: string) => whombats.find((x) => x.device === device) ?? null;
   return {
@@ -276,6 +289,8 @@ function actions({ run, tapped, w, whombats, state, passkeyPage }: Sides, rows: 
     groups: bringGroups(rows, (r) => r.item, w),
     done: rows.length > 0 && state.phase === 'done' ? bringDoneText(rows, w) : null,
     busy: state.phase !== 'idle' && state.phase !== 'done',
+    /** A tap can't start anything now. A prompt that was dismissed, maybe on another page, holds nothing up. */
+    stuck: state.phase === 'asking' || state.phase === 'running' || state.prompt,
     canUndoAll: rows.filter((r) => view(r).undo?.can).length > 1,
     touch: () => void tapped().touch(),
     cancel: () => void run.cancel(),
@@ -310,8 +325,21 @@ export function useBringAlong(props: BringProps & { device: string | null }) {
   const isPicked = (i: BringItem) => i.is === 'comes' && (picked.get(i.connection) ?? chosen.has(i.key));
   const rows = sides.state.rows.filter((r) => r.whombat.device === props.device);
   const act = actions(sides, rows);
+  /** What the person takes back isn't ticked any more. They can tick it again. */
+  const untick = (keys: readonly string[]) => {
+    const gone = new Set(rows.filter((r) => keys.includes(r.item.key)).map((r) => r.item.connection));
+    pick((was) => new Map([...was].filter(([connection]) => !gone.has(connection))));
+  };
   return {
     ...act,
+    undo: (key: string) => {
+      untick([key]);
+      act.undo(key);
+    },
+    undoAll: () => {
+      untick(rows.map((r) => r.item.key));
+      act.undoAll();
+    },
     w,
     access,
     /** Still asking both sides what they have. */
@@ -347,7 +375,7 @@ export function useBringAlong(props: BringProps & { device: string | null }) {
      * the yes and before anything reaches Home, such as choosing this Whombat: `false` brings nothing.
      */
     start(more: Pick<BringStart, 'on' | 'first'> = {}): boolean {
-      if (!side || !items || act.busy) return false;
+      if (!side || !items || act.stuck) return false;
       const yes = items.filter(isPicked);
       if (!yes.length) return false;
       const leave = items.filter((i) => i.is === 'comes' && !isPicked(i) && !i.handled);
@@ -373,12 +401,11 @@ export function useBringForConnector(props: BringProps & { family: string; conne
       .filter((g) => g.directory === props.family)
       .map((g) => ({ whombat, ...g })),
   );
-  const rows = sides.state.rows.filter((r) =>
-    mine.some((g) => g.connection === r.item.connection && g.whombat.device === r.whombat.device),
-  );
+  // By what it is, not by what the Whombat says now: how it went and Undo stay while its session is away.
+  const rows = sides.state.rows.filter((r) => BRING_DIRECTORY_IDS[r.item.family] === props.family);
   const act = actions(sides, rows);
   const start = (whombat: BringWhombat, items: readonly BringItem[]) => () => {
-    if (!act.busy) void sides.tapped().start({ whombat, items });
+    if (!act.stuck) void sides.tapped().start({ whombat, items });
   };
   return {
     ...act,
@@ -397,9 +424,7 @@ export function useBringForConnector(props: BringProps & { family: string; conne
         {
           whombat: { device: whombat.device, name: whombat.name },
           title: w.known.title,
-          line: (about ? w.known.about : w.known.line)
-            .replace('{name}', name)
-            .replace('{about}', about ?? ''),
+          line: fillWords(about ? w.known.about : w.known.line, { name, about: about ?? '' }),
           detail: step ? w.step[step] : w.known[login],
           /** Null: something has to happen first, which `detail` says. */
           use: can.length ? { text: w.known.use, start: start(whombat, can) } : null,
@@ -413,7 +438,7 @@ export function useBringForConnector(props: BringProps & { family: string; conne
         connection: item.home as string,
         title: w.renew.title,
         line: w.renew.line,
-        text: w.renew.use.replace('{whombat}', whombat.name),
+        text: fillWords(w.renew.use, { whombat: whombat.name }),
         start: start(whombat, [item]),
       })),
   };
@@ -468,7 +493,7 @@ export function useBringLater(props: BringProps) {
             /** The yes, in the person's tap. How it goes is in `went`. */
             start: () => {
               const items = offered.filter((i) => i.is === 'comes');
-              if (!items.length || act.busy) return;
+              if (!items.length || act.stuck) return;
               take(items.map((i) => i.key));
               void sides.tapped().start({ whombat, items });
             },

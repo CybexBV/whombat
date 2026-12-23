@@ -22,6 +22,7 @@
 import {
   BRING_DIRECTORY_IDS,
   BRING_TICKET_SECONDS,
+  type BringCandidate,
   type BringProblem,
   CONNECTION_REACHES_A_MINUTE,
   CONNECTION_UNDO_MINUTES,
@@ -153,6 +154,11 @@ const REACHES_WINDOW_MS = 61_000;
 const BUSY_WAIT_MS = 12_000;
 /** Together a little over the minute the box counts in. */
 const BUSY_TRIES = 6;
+/**
+ * A busy box has used the lock up by the time it says so, and each new one takes a login from the Whombat, which writes that
+ * down for its owner. So here it waits longer and seldom: these two are over the box's minute too.
+ */
+const LOGIN_WAITS_MS = [21_000, 41_000];
 const SAVE_TRIES = 6;
 const DRAFT_TRIES = 4;
 /** Two tabs that change the home at once step aside for a different moment each. */
@@ -218,6 +224,8 @@ interface Brought {
 
 const STILL_GOING: ReadonlySet<BringRowIs> = new Set(['waiting', 'working', 'undoing']);
 const TURNED: ReadonlySet<BringRowIs> = new Set(['came', 'here', 'undone']);
+/** Of what came by itself: also what the person takes back while the rest still comes. */
+const NEWS: ReadonlySet<BringRowIs> = new Set(['came', 'undoing', 'undone']);
 
 const QUIET: BringRunState = { phase: 'idle', prompt: false, problem: null, rows: [], offer: null };
 
@@ -258,6 +266,8 @@ export function createBringRun(options: BringRunOptions) {
     start: (input: BringStart) => at().start(input),
     /** Once a visit: what is new comes by itself or is offered. */
     later: (whombat: BringWhombat) => at().later(whombat),
+    /** Something of the home changed: what is offered is looked at again. */
+    offerAgain: () => at().offerAgain(),
     /** “Not now”: what was offered was left behind, so it isn't offered again. Its connector's page still has it. */
     putOffersAway: (whombat: BringKept) => at().putOffersAway(whombat),
     /** The prompt again, in a new tap. The yes that was begun is used while it lasts, so it opens at once. */
@@ -289,18 +299,31 @@ function createPersonRun(
   let state = QUIET;
   /** Somebody else signed in: whatever still goes on here asks nobody anything any more. */
   let ended = false;
-  let pending: { start: BringStart; by: BringRow['by']; yes: Yes | null } | null = null;
+  let pending: {
+    start: BringStart;
+    by: BringRow['by'];
+    yes: Yes | null;
+    /** Why there is no yes for a login. Null: nothing here takes one, or there is a yes. */
+    without: Extract<BringStep, 'passkey' | 'passkey_new'> | null;
+  } | null = null;
+  /** The rows that wait for a yes as they were, for when there is none. */
+  let before: ReadonlyMap<string, BringRow> = new Map();
   const undoing = new Map<string, Undoing>();
   const pins = new Map<string, BringKept>();
   const visited = new Set<string>();
 
   function put(patch: Partial<BringRunState>) {
     state = { ...state, ...patch };
+    if (!busy()) {
+      for (const go of waiting) go();
+      waiting.clear();
+    }
     changed();
   }
   function edit(key: string, patch: Partial<BringRow>) {
     put({ rows: state.rows.map((r) => (r.item.key === key ? { ...r, ...patch } : r)) });
   }
+  const busy = () => state.phase !== 'idle' && state.phase !== 'done';
   const rowOf = (key: string) => state.rows.find((r) => r.item.key === key);
 
   /* Asking either side */
@@ -337,23 +360,24 @@ function createPersonRun(
 
   let reaches: number[] = [];
   let pacing: Promise<unknown> = Promise.resolve();
-  function pace(count: number): Promise<void> {
+  function pace(count: number, yes: Yes): Promise<void> {
     const mine = pacing.then(async () => {
       for (;;) {
+        lasts(yes);
         reaches = reaches.filter((at) => at > now() - REACHES_WINDOW_MS);
         if (reaches.length + count <= REACHES) break;
-        await wait(Math.max(1, (reaches[0] as number) + REACHES_WINDOW_MS - now()));
+        await rest(Math.max(1, (reaches[0] as number) + REACHES_WINDOW_MS - now()), yes);
       }
       for (let i = 0; i < count; i++) reaches.push(now());
     });
-    pacing = mine;
+    pacing = mine.catch(() => {});
     return mine;
   }
 
   /* The yes */
 
-  /** Null: nothing here takes a login, or the person has no passkey on the Whombat that works where they are. */
-  async function begin(start: BringStart): Promise<Yes | null> {
+  /** Null: nothing here takes a login. `without`: the person has no passkey on the Whombat that counts where they are. */
+  async function begin(start: BringStart): Promise<Yes | { without: 'passkey' | 'passkey_new' } | null> {
     const connections = [...new Set(start.items.filter((i) => i.login !== 'none').map((i) => i.connection))];
     if (!connections.length) return null;
     const { whombat } = start;
@@ -369,7 +393,8 @@ function createPersonRun(
     } catch (error) {
       const e = homeAppError(error);
       // Without a passkey there that works here the Whombat gives no login away, whoever asks.
-      if (e?.code === 'bring' && e.problem === 'passkey_required') return null;
+      if (e?.code === 'bring' && e.problem === 'passkey_required') return { without: 'passkey' };
+      if (e?.code === 'bring' && e.problem === 'passkey_new') return { without: 'passkey_new' };
       throw new BringLost('whombat');
     }
     return {
@@ -418,14 +443,12 @@ function createPersonRun(
     put({ prompt: false });
     return true;
   }
-  function giveUp(problem: BringRunProblem): false {
+  /** Nothing comes, and everything is as it was before this was asked: also what failed before and was tried again. */
+  function giveUp(problem: BringRunProblem | null): false {
     pending = null;
-    put({
-      phase: state.rows.some((r) => r.is !== 'waiting') ? 'done' : 'idle',
-      prompt: false,
-      problem,
-      rows: state.rows.filter((r) => r.is !== 'waiting'),
-    });
+    const rows = state.rows.flatMap((r) => (r.is === 'waiting' ? (before.get(r.item.key) ?? []) : [r]));
+    before = new Map();
+    put({ phase: rows.length ? 'done' : 'idle', prompt: false, problem, rows });
     return false;
   }
 
@@ -434,7 +457,8 @@ function createPersonRun(
     const mine = pending;
     put({ phase: 'asking', prompt: false, problem: null });
     try {
-      mine.yes = await begin(mine.start);
+      const said = await begin(mine.start);
+      Object.assign(mine, said && 'without' in said ? { yes: null, ...said } : { yes: said, without: null });
     } catch {
       return pending === mine ? giveUp('whombat_away') : false;
     }
@@ -444,37 +468,41 @@ function createPersonRun(
   }
 
   async function start(input: BringStart, by: BringRow['by'] = 'person'): Promise<boolean> {
-    if (state.phase !== 'idle' && state.phase !== 'done') return false;
-    if (state.rows.some((r) => STILL_GOING.has(r.is)) || !input.items.length) return false;
+    const keys = new Set(input.items.map((i) => i.key));
+    if (!keys.size || state.rows.some((r) => keys.has(r.item.key) && r.is === 'undoing')) return false;
+    // A prompt that was dismissed on another page waits for nothing any more once the person asks for something else.
+    if (state.phase === 'touch' && !state.prompt) giveUp(null);
+    if (busy()) return false;
     if (!owner || options.person() !== owner) {
       put({ problem: 'home_away' });
       return false;
     }
-    const keys = new Set(input.items.map((i) => i.key));
     const { device, name, appliance, account, api } = input.whombat;
-    pending = { start: input, by, yes: null };
+    pending = { start: input, by, yes: null, without: null };
     for (const key of keys) pins.set(key, { appliance, account, api });
-    put({
-      rows: [
-        ...state.rows.filter((r) => !keys.has(r.item.key)),
-        ...input.items.map(
-          (item): BringRow => ({
-            item,
-            whombat: { device, name },
-            by,
-            is: 'waiting',
-            at: null,
-            step: null,
-            failed: null,
-            answered: null,
-            home: item.home,
-            things: null,
-            left: 0,
-            undo: null,
-          }),
-        ),
-      ],
+    before = new Map(state.rows.filter((r) => keys.has(r.item.key)).map((r) => [r.item.key, r]));
+    const waits = (item: BringItem): BringRow => ({
+      item,
+      whombat: { device, name },
+      by,
+      is: 'waiting',
+      at: null,
+      step: null,
+      failed: null,
+      answered: null,
+      home: item.home,
+      things: null,
+      left: 0,
+      undo: null,
     });
+    // What is tried again keeps its place.
+    const asked = new Map(input.items.map((i) => [i.key, i]));
+    const rows = state.rows.map((r) => {
+      const again = asked.get(r.item.key);
+      asked.delete(r.item.key);
+      return again ? waits(again) : r;
+    });
+    put({ rows: [...rows, ...[...asked.values()].map(waits)] });
     return ask();
   }
 
@@ -485,8 +513,9 @@ function createPersonRun(
     if (!mine) return false;
     pending = null;
     put({ phase: 'running', prompt: false, problem: null });
-    const { start: input, by, yes } = mine;
+    const { start: input, by, yes, without } = mine;
     if (input.first && !(await input.first().catch(() => false))) return giveUp('first');
+    before = new Map();
     const memory = remembering(input.whombat, input.on);
     if (input.leave?.length || input.on !== undefined)
       memory.note([...new Set(input.leave?.map((i) => i.connection))]);
@@ -503,7 +532,7 @@ function createPersonRun(
     const lane = async () => {
       for (let chain = queue.shift(); chain; chain = queue.shift())
         for (const item of chain) {
-          await one(item, input.whombat, yes);
+          await one(item, input.whombat, yes, without);
           memory.settle(item.connection);
         }
     };
@@ -513,7 +542,7 @@ function createPersonRun(
     // What came without being asked is only news when it came.
     put({
       phase: 'done',
-      rows: by === 'itself' ? state.rows.filter((r) => r.by !== 'itself' || r.is === 'came') : state.rows,
+      rows: by === 'itself' ? state.rows.filter((r) => r.by !== 'itself' || NEWS.has(r.is)) : state.rows,
     });
     return true;
   }
@@ -577,13 +606,13 @@ function createPersonRun(
     saved();
   }
 
-  async function one(item: BringItem, whombat: BringWhombat, yes: Yes | null) {
+  async function one(item: BringItem, whombat: BringWhombat, yes: Yes | null, without: BringStep | null) {
     try {
       if (isBringSingle(item.family)) {
         edit(item.key, { is: 'working', at: 'reach' });
         await inTurn(() => bySelf(item, item.family as BringSingleFamily));
       } else if (yes) await withLogin(item, item.family as BringLoginFamily, whombat, yes);
-      else oneStep('passkey');
+      else oneStep(without ?? 'passkey');
     } catch (error) {
       const end = error instanceof BringStopped ? error.end : null;
       const side = error instanceof BringLost ? error.side : null;
@@ -664,11 +693,11 @@ function createPersonRun(
 
   async function oneDraft(item: BringItem, family: BringLoginFamily, whombat: BringWhombat, yes: Yes) {
     const address = item.address as string;
-    await pace(2);
+    await pace(2, yes);
     lasts(yes);
     edit(item.key, { is: 'working', at: 'reach' });
     const renews = item.renews ? item.home : null;
-    const draft = await reach(item, family, address, renews);
+    const draft = await reach(item, family, address, renews, yes);
     if (!draft) return;
     let open: string | null = draft.draft;
     try {
@@ -684,7 +713,7 @@ function createPersonRun(
       const done = await inTurn(() =>
         save({ kind: 'save', draft: draft.draft, settings }, { family, address, renews }),
       );
-      if (done.here) return edit(item.key, { is: 'here', at: null, home: done.connection.connection });
+      if (done.here) return await isHere(item, done.connection);
       open = null;
       // By this app's own clock, as the box's may be off. Whether it is still in time, the box says when it comes to it.
       const until = new Date(now() + CONNECTION_UNDO_MINUTES * 60_000).toISOString();
@@ -711,7 +740,14 @@ function createPersonRun(
       );
       if (family === 'esphome' && !renews) {
         edit(item.key, { is: 'working', at: 'devices' });
-        await devices(item, row?.via?.push === 'esphome' ? row.via.node : null);
+        try {
+          await devices(item, row?.via?.push === 'esphome' ? row.via.node : null);
+        } catch (error) {
+          // It is connected by now, so whatever came between, choosing its devices is what is left.
+          throw error instanceof BringStopped && 'step' in error.end
+            ? error
+            : new BringStopped({ step: 'devices' });
+        }
       }
     } finally {
       // A draft with a login in it doesn't wait in the box for its quarter of an hour.
@@ -725,6 +761,7 @@ function createPersonRun(
     family: BringLoginFamily,
     address: string,
     connection: string | null,
+    yes: Yes,
   ): Promise<ConnectionDraft | null> {
     for (let i = 0; ; i++) {
       const out = await twice(() =>
@@ -734,8 +771,7 @@ function createPersonRun(
       if (out.status === 'refused') {
         // Added by another tab, or by hand, since the list was read.
         if (out.why === 'already_added') {
-          const { connection: home } = (await twin(family, address)).connection;
-          edit(item.key, { is: 'here', at: null, home });
+          await isHere(item, (await twin(family, address)).connection);
           return null;
         }
         if (out.why === 'full' || out.why === 'no_room') oneStep('full');
@@ -745,7 +781,7 @@ function createPersonRun(
       if (out.status === 'failed') {
         if (out.problem === 'too_old') oneStep('too_old');
         if (out.problem !== 'busy' || i >= BUSY_TRIES) stop(DRAFT_PROBLEMS[out.problem] ?? 'failed');
-        await wait(BUSY_WAIT_MS);
+        await rest(BUSY_WAIT_MS, yes);
       } else stop('failed');
     }
   }
@@ -777,34 +813,34 @@ function createPersonRun(
       )
         stop('lock');
       const login = await handOver(item, lock, whombat, yes);
-      const enter = () => setup({ action: 'signIn', draft: draft.draft, identity: draft.identity, login });
-      let out = await enter();
-      let waited = false;
-      // The box reaches out only so often, for everyone together. What it didn't try may go again as it is.
-      while (out.status === 'failed' && out.problem === 'busy' && waits < BUSY_TRIES) {
-        waits++;
-        waited = true;
-        await wait(BUSY_WAIT_MS);
-        out = await enter();
-      }
+      const out = await setup({ action: 'signIn', draft: draft.draft, identity: draft.identity, login });
       if (out.status === 'draft') return out.draft;
       if (out.status === 'refused') {
         if (isDraftGone(out.why)) throw new DraftGone();
-        // A used or ended lock takes no second try with the same seal: a new lock and a new seal do.
+        // A used or ended lock takes no second try with the same seal: a new lock and a new seal do, once.
         if (out.why !== 'lock') return stop('failed');
-        if (refusedLock && !waited) return stop('lock');
+        if (refusedLock) return stop('lock');
         refusedLock = true;
         continue;
       }
       if (out.status !== 'failed') return stop('failed');
       if (out.problem === 'too_old') oneStep('too_old');
-      return stop(DRAFT_PROBLEMS[out.problem] ?? 'failed');
+      const pause = out.problem === 'busy' ? LOGIN_WAITS_MS[waits++] : undefined;
+      if (pause === undefined) return stop(DRAFT_PROBLEMS[out.problem] ?? 'failed');
+      await rest(pause, yes);
     }
   }
 
   function lasts(yes: Yes) {
     if (!yes.over && now() >= yes.ends) yes.over = 'yes_ended';
     if (yes.over) stop(yes.over);
+  }
+  /** Waits for the box, unless the yes is over by then: that is said at once. */
+  async function rest(ms: number, yes: Yes) {
+    lasts(yes);
+    if (now() + ms >= yes.ends) stop('yes_ended');
+    await wait(ms);
+    lasts(yes);
   }
 
   /** The first question carries the touch. The others wait for its answer, so the Whombat checks the touch once. */
@@ -910,6 +946,12 @@ function createPersonRun(
   const savedNow = async () => (await twice(() => readBringConnections({ call: home }))).connections;
   async function savedRow(family: ConnectionFamily, address: string): Promise<ConnectionRow | null> {
     return (await savedNow()).find((r) => r.family === family && r.address === address) ?? null;
+  }
+  /** Home has it already. An ESPHome device of which nothing was chosen yet isn't done: that is the step left. */
+  async function isHere(item: BringItem, { connection: home, via }: ConnectionRow) {
+    edit(item.key, { home });
+    if (via?.push === 'esphome' && !(await endpointsOf(via.node)).length) oneStep('devices');
+    edit(item.key, { is: 'here', at: null });
   }
   /** Home says that it has something at this address: the same thing, or something of another kind that is in the way. */
   async function twin(family: ConnectionFamily, address: string): Promise<Here> {
@@ -1209,45 +1251,90 @@ function createPersonRun(
     return null;
   }
 
+  /** Resolves once nothing is going on, or this run ended. */
+  const waiting = new Set<() => void>();
+  async function quiet() {
+    while (busy() && !ended) await new Promise<void>((done) => waiting.add(done));
+  }
+
+  /** What the last visit's Whombat has, to look again at what is offered of it. */
+  let offered: { whombat: BringWhombat; theirs: readonly BringCandidate[] } | null = null;
+  /** What of it is new now: the home and what it remembers are read at this moment. Null: it isn't to come along. */
+  async function news(whombat: BringWhombat, theirs: readonly BringCandidate[]): Promise<BringItem[] | null> {
+    const [memory, ours] = await Promise.all([
+      home('assistant.choice', { action: 'read' }).then(bringMemoryOf),
+      readBringHome({ call: home }),
+    ]);
+    if (!memory.bring?.on || !isBringChosen(memory, whombat)) return null;
+    return matchBring(theirs, ours, memory.bring.handled);
+  }
+  function offer(whombat: BringWhombat, items: readonly BringItem[]) {
+    const { device, name } = whombat;
+    const offers = bringOffers(items);
+    put({ offer: offers.length ? { whombat: { device, name }, items: offers } : null });
+  }
+
   /**
    * Once a visit, with both sessions open and coming along switched on: what is new and takes no login comes by itself, and
    * what does is offered. Quiet about everything else, a box that didn't answer included.
    */
   async function later(whombat: BringWhombat): Promise<void> {
     const visit = `${whombat.appliance}|${whombat.account}`;
-    const busy = state.phase !== 'idle' && state.phase !== 'done';
-    if (!owner || !options.app() || busy || visited.has(visit)) return;
+    if (!owner || !options.app() || visited.has(visit)) return;
     visited.add(visit);
     try {
       const memory = bringMemoryOf(await home('assistant.choice', { action: 'read' }));
       if (!memory.bring?.on || !isBringChosen(memory, whombat)) return;
-      const [{ candidates: theirs }, ours] = await Promise.all([
-        whombat.api.call('bring.candidates', {}),
-        readBringHome({ call: home }),
-      ]);
-      const items = matchBring(theirs, ours, memory.bring.handled);
+      const { candidates: theirs } = await whombat.api.call('bring.candidates', {});
+      had.set(
+        visit,
+        theirs.map((c) => c.connection),
+      );
+      // The Whombat tries each of them to answer, which takes a while. What the person did meanwhile counts, so the home is
+      // read after that, and after whatever is still coming in.
+      let items: BringItem[] | null;
+      do {
+        await quiet();
+        items = await news(whombat, theirs);
+      } while (busy());
+      if (!items) return;
       // Added by hand, or by a run whose app was closed too early: once the person removes it, it stays away.
+      const all = items;
       const here = theirs
-        .map((c) => items.filter((i) => i.connection === c.connection))
-        .filter((parts) => parts.length > 0 && parts.every((i) => i.is === 'here' && !i.handled))
+        .map((c) => all.filter((i) => i.connection === c.connection))
+        .filter((parts) => parts.length > 0 && parts.every((i) => i.home && !i.handled))
         .map((parts) => (parts[0] as BringItem).connection);
-      if (here.length) await keep(whombat, here).catch(() => {});
-      const { device, name } = whombat;
-      const offers = bringOffers(items);
-      if (offers.length) put({ offer: { whombat: { device, name }, items: offers } });
+      offered = { whombat, theirs };
+      offer(whombat, items);
       const alone = bringByDefault(items).filter((i) => i.login === 'none');
       if (alone.length) await start({ whombat, items: alone }, 'itself');
+      if (here.length) await keep(whombat, here).catch(() => {});
     } catch {
       // One of the two went away: a later opening of this visit asks again.
       visited.delete(visit);
     }
   }
 
+  /** Something of the home changed: what is here by now, or was put away elsewhere, is no offer any more. */
+  async function offerAgain(): Promise<void> {
+    const about = offered;
+    if (!state.offer || !about) return;
+    const items = await news(about.whombat, about.theirs).catch(() => undefined);
+    if (items === undefined || !state.offer || offered !== about) return;
+    const still = new Set(state.offer.items.map((i) => i.key));
+    offer(
+      about.whombat,
+      (items ?? []).filter((i) => still.has(i.key)),
+    );
+  }
+
   return {
     state: () => state,
     end() {
       ended = true;
+      for (const go of waiting) go();
     },
+    offerAgain,
     use(next: { homeName: string; passkeys: BringPasskeys }) {
       ({ homeName, passkeys } = next);
     },
@@ -1281,13 +1368,8 @@ function createPersonRun(
     },
   };
 
-  /** Before anything was handed over: nothing comes, and the yes is forgotten. */
   function cancel(): false {
-    if (state.phase !== 'asking' && state.phase !== 'touch') return false;
-    pending = null;
-    const rows = state.rows.filter((r) => r.is !== 'waiting');
-    put({ phase: rows.length ? 'done' : 'idle', prompt: false, problem: null, rows });
-    return false;
+    return state.phase === 'asking' || state.phase === 'touch' ? giveUp(null) : false;
   }
 }
 

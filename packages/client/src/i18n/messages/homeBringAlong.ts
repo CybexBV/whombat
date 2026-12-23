@@ -66,6 +66,8 @@ export const HOME_BRING_ALONG_WORDS = treeCatalogs(
     },
     step: {
       passkey: 'Your Whombat only gives a login after your passkey. Add one there first.',
+      passkey_new:
+        'Your Whombat gives a login only with a passkey it has known for a day. Try again tomorrow, or fill in the login here.',
       no_login: 'Home needs a login your Whombat can’t give. Its address is filled in for you.',
       sign_in: 'Sign in to it again on your Whombat first.',
       too_old: 'It needs an update before it can come along.',
@@ -224,6 +226,8 @@ export const HOME_BRING_ALONG_WORDS = treeCatalogs(
     },
     step: {
       passkey: 'Je Whombat geeft een inlog alleen na je passkey. Voeg er daar eerst een toe.',
+      passkey_new:
+        'Je Whombat geeft een inlog alleen met een passkey die hij al een dag kent. Probeer het morgen opnieuw, of vul de inlog hier in.',
       no_login: 'Home heeft een inlog nodig die je Whombat niet kan geven. Het adres is al ingevuld.',
       sign_in: 'Log er eerst op je Whombat opnieuw in.',
       too_old: 'Het heeft eerst een update nodig.',

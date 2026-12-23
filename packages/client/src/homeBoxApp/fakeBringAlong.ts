@@ -164,6 +164,8 @@ export interface FakeBringOptions {
   endpoint: string;
   /** The person's passkeys there; none: no login leaves it. */
   passkeys?: readonly string[];
+  /** They were added today, on an account that is older: they don't count yet. */
+  passkeyIsNew?: boolean;
   now?: () => Date;
 }
 
@@ -184,6 +186,7 @@ export function createFakeBring(options: FakeBringOptions) {
     if (input.connections.some((c) => !connections.some((k) => k.candidate.connection === c)))
       return refuse({ code: 'invalid_input', paths: ['connections'] });
     if (!passkeys.length) return refuse({ code: 'bring', problem: 'passkey_required' });
+    if (options.passkeyIsNew) return refuse({ code: 'bring', problem: 'passkey_new' });
     const ticket = `bt_${base64url(randomBytes(33)).slice(0, 43)}`;
     const until = now().getTime() + BRING_TICKET_SECONDS * 1000;
     const { box } = input;

@@ -5748,6 +5748,7 @@
   "client:homeBringAlong.step.not_reached": "03adc575bb39467e",
   "client:homeBringAlong.step.other_here": "07b54c5aa1296ae2",
   "client:homeBringAlong.step.passkey": "eca739127df18018",
+  "client:homeBringAlong.step.passkey_new": "48db32e5c34d373c",
   "client:homeBringAlong.step.room": "0b053889646d0022",
   "client:homeBringAlong.step.sign_in": "565a3ceb35b52605",
   "client:homeBringAlong.step.taken": "2f636f7971003106",
