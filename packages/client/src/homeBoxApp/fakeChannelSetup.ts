@@ -800,5 +800,41 @@ export function createDemoChannelSetup(
       }
     }
   }
-  return { channels, push };
+  /** A node the owner connected in the app, with what it can do. It is there a moment after its connection is. */
+  function addNode(name: string, ready: number): string {
+    const node = `pn_${ref()}`;
+    const [plug, reading] = PUSH_EXAMPLES.candidates.output.candidates;
+    const since = now();
+    nodes.push(
+      PushNode.parse({
+        node,
+        name,
+        state: 'connected',
+        key: { key: `pk_${ref()}`, name, state: 'current' },
+        since,
+        capacity: { node, entities: 0, max: PUSH_EXAMPLES.nodes.output.nodes[0].capacity.max },
+        candidates: ready,
+      }),
+    );
+    for (let i = 0; i < ready; i++)
+      candidates.push(
+        PushCandidate.parse({
+          ...(i === 0 ? plug : reading),
+          family: 'esphome',
+          connection: null,
+          node,
+          candidate: `pd_${ref()}`,
+          name: i === 0 ? name : `${name} ${i + 1}`,
+          status: 'ready',
+          unsupported: [],
+          unsupportedMore: 0,
+          endpoint: null,
+          seen: since,
+          fresh: { availability: 'available', at: since },
+        }),
+      );
+    changed(true);
+    return node;
+  }
+  return { channels, push, addNode };
 }

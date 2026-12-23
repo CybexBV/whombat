@@ -1,0 +1,1182 @@
+/**
+ * The run that brings a person's own connections along to Whombat Home with one yes (Home API 2.62). A plain state machine
+ * for the web and the phone: the screens draw `state()` and call what is on it. What can come is `bringAlong.ts`.
+ *
+ * - **What this app sees of a login.** Never the login. It carries a seal (`SealedLogin`) from the Whombat to the Home box
+ *   in the one function that asked for it. The lock it fits is made and signed by the Home box, and the Whombat checks that
+ *   signature, so an app that changed anything on the way gets a refusal. What the app does see: each connection's name, model, address
+ *   and certificate fingerprint, whose login it is (`shared`, `made`, `own`), and which came.
+ * - **What it never keeps.** The ticket, the passkey's touch, a lock and a seal are local to the call that needs them: not
+ *   in the state below, a query cache, storage, an address or an error. An error of either box is dropped, never kept:
+ *   only what it means is.
+ * - **One yes.** `start` runs in the person's tap. With logins among them the Whombat begins, and the passkey's prompt opens
+ *   with nothing slow in between; a dismissed one can open again in the next tap while the yes lasts. Then each
+ *   connection goes its own way, and one that fails stops no other.
+ * - **It doesn't guess.** Something the person has to choose, read or put right first ends as “one step left”.
+ * - **It belongs to the app, not to a screen.** One run a Home box (`bringRunFor`): leaving the page doesn't cut it
+ *   off, and the page finds it again. Closing the app does; what was saved by then is seen as already here, and what
+ *   wasn't is offered again.
+ */
+import {
+  BRING_DIRECTORY_IDS,
+  BRING_TICKET_SECONDS,
+  type BringProblem,
+  CONNECTION_UNDO_MINUTES,
+  type ConnectionChange,
+  type ConnectionDraft,
+  type ConnectionFamily,
+  type ConnectionLock,
+  type ConnectionRow,
+  type ConnectionSettings,
+  type ConnectionsSetupInput,
+  type ConnectionsSetupOutput,
+  type HomeCallInput,
+  type HomeCallName,
+  type HomeCallOutput,
+  type PasskeyAssertion,
+  PUSH_CHANGE_MAX,
+  PUSH_PAGE_MAX,
+  type PushCandidate,
+  type PushChange,
+  type PushNodeRef,
+  type SealedLogin,
+} from '@whombat/home-api/v2';
+import { passkeyBringChallengeBase64url } from '@whombat/protocol/session';
+import { newControlRequest } from '../homeBox/control';
+import {
+  canonicalAssertion,
+  PasskeyCancelled,
+  type PasskeyPlatform,
+  type PasskeyRequestOptionsJSON,
+} from '../managed/passkeys';
+import { homeAgentChoicesFor } from './agentChoice';
+import { homeAppError, homeConnectionApi } from './api';
+import {
+  BRING_PAGES,
+  type BringAsks,
+  type BringFailure,
+  type BringItem,
+  BringLost,
+  type BringPin,
+  type BringRow,
+  type BringRowIs,
+  type BringRunProblem,
+  type BringRunState,
+  type BringSingleFamily,
+  type BringStep,
+  type BringUndoState,
+  type BringWhombat,
+  bringByDefault,
+  bringMemoryOf,
+  bringOffers,
+  isBringChosen,
+  isBringLost,
+  isBringSingle,
+  keepBring,
+  matchBring,
+  readBringConnections,
+  readBringHome,
+  readBringSingles,
+  withHandled,
+} from './bringAlong';
+import type { HomeConnection } from './connection';
+import { connectionNeedsUnderstood, connectionSavedChoice, isCameraFamily } from './connectionsSetup';
+
+type BringLoginFamily = Exclude<BringItem['family'], BringSingleFamily>;
+
+export interface BringStart {
+  whombat: BringWhombat;
+  items: readonly BringItem[];
+  /** Shown and not ticked: they don't come by themselves later. */
+  leave?: readonly BringItem[];
+  /** Whether later connections come along too. Left out: as it is. */
+  on?: boolean;
+  /** After the yes and before anything reaches Home, such as choosing this Whombat. False: nothing comes. */
+  first?: () => Promise<boolean>;
+}
+
+export interface BringPasskeys {
+  /** Null where this device can't use passkeys. */
+  platform: Pick<PasskeyPlatform, 'get'> | null;
+  /** The site or app the passkey is kept under here. */
+  rpId?: 'app.whombat.com' | 'whombat.app';
+}
+
+export interface BringRunOptions {
+  /** The Home box's PeerId: every lock has to be its. */
+  box: string;
+  app: () => BringAsks | null;
+  /** The person whose session it is now. Another one's ends the run. */
+  person: () => string | null;
+  /** The box's memory of this choice was written, so what the app read of the choice before is old. */
+  remembered?: () => void;
+  now?: () => number;
+  wait?: (ms: number) => Promise<void>;
+}
+
+class BringStopped extends Error {
+  constructor(readonly end: { step: BringStep } | { failed: BringFailure }) {
+    super('Stopped');
+  }
+}
+/** The box let the draft go: it keeps only a few, and another tab may have needed the room. */
+class DraftGone extends Error {}
+const isDraftGone = (why: SetupOut<'refused'>['why']) => why === 'expired' || why === 'unknown_ref';
+
+function stop(failed: BringFailure): never {
+  throw new BringStopped({ failed });
+}
+function oneStep(step: BringStep): never {
+  throw new BringStopped({ step });
+}
+/** The box keeps four drafts for the whole home, so two tabs fit, or one and a guide the person has open. */
+const LANES = 2;
+/** The box reaches only so many addresses a minute and answers `busy` past it. Reaching and signing in are one each. */
+const PROBES = 9;
+const PROBE_WINDOW_MS = 61_000;
+const BUSY_WAIT_MS = 12_000;
+const BUSY_TRIES = 4;
+const SAVE_TRIES = 6;
+const DRAFT_TRIES = 4;
+/** Two tabs that change the home at once step aside for a different moment each. */
+const STEP_ASIDE_MS = 700;
+/** A node connects and lists its parts in its own time. */
+const NODE_WAIT_MS = 1_500;
+const NODE_TRIES = 14;
+/** Stop asking a little before the Whombat does. */
+const YES_MARGIN_MS = 10_000;
+
+type SetupOut<S extends ConnectionsSetupOutput['status']> = Extract<ConnectionsSetupOutput, { status: S }>;
+
+const DRAFT_PROBLEMS: Partial<Record<SetupOut<'failed'>['problem'], BringFailure>> = {
+  unreachable: 'unreachable',
+  timeout: 'unreachable',
+  wrong_device: 'wrong_device',
+  certificate: 'certificate',
+  changed: 'certificate',
+  login_refused: 'login_refused',
+  login_too_narrow: 'login_refused',
+  nothing_found: 'nothing',
+  busy: 'busy',
+};
+const HANDED: Record<BringProblem, { step: BringStep } | { failed: BringFailure }> = {
+  not_connected: { failed: 'gone' },
+  lock: { failed: 'lock' },
+  moved: { failed: 'moved' },
+  unreachable: { step: 'not_reached' },
+  sign_in: { step: 'sign_in' },
+  refused: { failed: 'refused' },
+  no_login: { step: 'no_login' },
+  too_old: { step: 'too_old' },
+};
+
+/** One yes at the Whombat, for exactly these connections. Lives in this file's closures only. */
+interface Yes {
+  ticket: string;
+  ends: number;
+  connections: readonly string[];
+  options: PasskeyRequestOptionsJSON | null;
+  touch: PasskeyAssertion | null;
+  /** The touch went out once and no answer came: the Whombat may have checked it. */
+  touchSent: boolean;
+  over: Extract<BringFailure, 'yes_ended' | 'passkey'> | null;
+}
+type Undoing =
+  | { kind: 'connection'; undo: string; connection: string; node: PushNodeRef | null }
+  | { kind: 'device'; device: string };
+
+const STILL_GOING: ReadonlySet<BringRowIs> = new Set(['waiting', 'working', 'undoing']);
+const TURNED: ReadonlySet<BringRowIs> = new Set(['came', 'here', 'undone']);
+
+export function createBringRun(options: BringRunOptions) {
+  const now = options.now ?? Date.now;
+  const wait = options.wait ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
+  const listeners = new Set<() => void>();
+  const savedListeners = new Set<() => void>();
+  let state: BringRunState = { phase: 'idle', prompt: false, problem: null, rows: [], offer: null };
+  /** Whose run this is; another person's session doesn't go on with it. */
+  let owner: string | null = null;
+  let pending: { start: BringStart; by: BringRow['by']; yes: Yes | null } | null = null;
+  const undoing = new Map<string, Undoing>();
+  const pins = new Map<string, BringPin>();
+  const visited = new Set<string>();
+
+  function put(patch: Partial<BringRunState>) {
+    state = { ...state, ...patch };
+    for (const l of [...listeners]) l();
+  }
+  function edit(key: string, patch: Partial<BringRow>) {
+    put({ rows: state.rows.map((r) => (r.item.key === key ? { ...r, ...patch } : r)) });
+  }
+  const rowOf = (key: string) => state.rows.find((r) => r.item.key === key);
+  const saved = () => {
+    for (const l of [...savedListeners]) l();
+  };
+
+  /* Asking either side */
+
+  async function home<N extends HomeCallName>(call: N, input: HomeCallInput<N>): Promise<HomeCallOutput<N>> {
+    const app = options.app();
+    if (!app || options.person() !== owner) throw new BringLost('home');
+    try {
+      return await app.call(call, input);
+    } catch (error) {
+      if (isBringLost(error)) throw new BringLost('home');
+      throw new BringStopped({ failed: 'failed' });
+    }
+  }
+  const setup = (input: ConnectionsSetupInput) => home('connections.setup', input);
+  /** For what changes nothing: a lost answer is simply asked for again, once. */
+  async function twice<T>(ask: () => Promise<T>): Promise<T> {
+    try {
+      return await ask();
+    } catch (error) {
+      if (!(error instanceof BringLost)) throw error;
+      await wait(NODE_WAIT_MS);
+      return ask();
+    }
+  }
+
+  /** One change of the home at a time: each preview has to name the revision the last one left. */
+  let turn: Promise<unknown> = Promise.resolve();
+  function inTurn<T>(run: () => Promise<T>): Promise<T> {
+    const mine = turn.then(run, run);
+    turn = mine.catch(() => {});
+    return mine;
+  }
+
+  let probes: number[] = [];
+  let pacing: Promise<unknown> = Promise.resolve();
+  function pace(count: number): Promise<void> {
+    const mine = pacing.then(async () => {
+      for (;;) {
+        probes = probes.filter((at) => at > now() - PROBE_WINDOW_MS);
+        if (probes.length + count <= PROBES) break;
+        await wait(Math.max(1, (probes[0] as number) + PROBE_WINDOW_MS - now()));
+      }
+      for (let i = 0; i < count; i++) probes.push(now());
+    });
+    pacing = mine;
+    return mine;
+  }
+
+  /* The yes */
+
+  async function begin(start: BringStart): Promise<Yes | null> {
+    const connections = [...new Set(start.items.filter((i) => i.login !== 'none').map((i) => i.connection))];
+    if (!connections.length) return null;
+    const { whombat } = start;
+    const asked = now();
+    let begun: HomeCallOutput<'bring.begin'>;
+    try {
+      begun = await whombat.api.call('bring.begin', {
+        box: options.box,
+        home: homeName.trim().slice(0, 80).trim() || 'Home',
+        connections,
+        ...(passkeys.rpId && { rpId: passkeys.rpId }),
+      });
+    } catch {
+      throw new BringLost('whombat');
+    }
+    return {
+      ticket: begun.ticket,
+      // This device's clock may be off, so the time counts from the question and not to the Whombat's own hour.
+      ends: asked + BRING_TICKET_SECONDS * 1000 - YES_MARGIN_MS,
+      connections,
+      options: begun.passkey as PasskeyRequestOptionsJSON | null,
+      touch: null,
+      touchSent: false,
+      over: null,
+    };
+  }
+  let homeName = '';
+  let passkeys: BringPasskeys = { platform: null };
+
+  /** Opens the prompt for exactly this yes. A challenge for anything else is never signed. */
+  async function prompt(): Promise<boolean> {
+    const yes = pending?.yes;
+    if (!pending || !yes?.options) return false;
+    let expected: string | null = null;
+    try {
+      expected = passkeyBringChallengeBase64url({
+        ticket: yes.ticket,
+        endpoint: pending.start.whombat.endpoint,
+        box: options.box,
+        connections: yes.connections,
+      });
+    } catch {}
+    if (!expected || yes.options.challenge !== expected) return giveUp('challenge');
+    if (!passkeys.platform) return giveUp('passkey_here');
+    put({ phase: 'touch', prompt: true, problem: null });
+    const mine = pending;
+    let touch: PasskeyAssertion;
+    try {
+      const raw = await passkeys.platform.get({ ...yes.options, userVerification: 'required' });
+      touch = canonicalAssertion(raw) as PasskeyAssertion;
+    } catch (error) {
+      if (pending === mine)
+        put({ prompt: false, problem: error instanceof PasskeyCancelled ? null : 'passkey' });
+      return false;
+    }
+    if (pending !== mine) return false;
+    yes.touch = touch;
+    yes.options = null;
+    put({ prompt: false });
+    return true;
+  }
+  function giveUp(problem: BringRunProblem): false {
+    pending = null;
+    put({
+      phase: state.rows.some((r) => r.is !== 'waiting') ? 'done' : 'idle',
+      prompt: false,
+      problem,
+      rows: state.rows.filter((r) => r.is !== 'waiting'),
+    });
+    return false;
+  }
+
+  async function ask(): Promise<boolean> {
+    if (!pending) return false;
+    const mine = pending;
+    put({ phase: 'asking', prompt: false, problem: null });
+    try {
+      mine.yes = await begin(mine.start);
+    } catch {
+      return pending === mine ? giveUp('whombat_away') : false;
+    }
+    if (pending !== mine) return false;
+    if (!mine.yes) return go();
+    if (mine.yes.options) return (await prompt()) && go();
+    put({ phase: 'dialog' });
+    return true;
+  }
+
+  async function start(input: BringStart, by: BringRow['by'] = 'person'): Promise<boolean> {
+    if (state.phase !== 'idle' && state.phase !== 'done') return false;
+    if (state.rows.some((r) => STILL_GOING.has(r.is)) || !input.items.length) return false;
+    owner = options.person();
+    if (!owner) {
+      put({ problem: 'home_away' });
+      return false;
+    }
+    const keys = new Set(input.items.map((i) => i.key));
+    const { device, name, appliance, account } = input.whombat;
+    pending = { start: input, by, yes: null };
+    for (const key of keys) pins.set(key, { appliance, account });
+    put({
+      rows: [
+        ...state.rows.filter((r) => !keys.has(r.item.key)),
+        ...input.items.map(
+          (item): BringRow => ({
+            item,
+            whombat: { device, name },
+            by,
+            is: 'waiting',
+            at: null,
+            step: null,
+            failed: null,
+            answered: null,
+            home: item.home,
+            things: null,
+            left: 0,
+            undo: null,
+          }),
+        ),
+      ],
+    });
+    return ask();
+  }
+
+  /* Bringing them */
+
+  async function go(): Promise<boolean> {
+    const mine = pending;
+    if (!mine) return false;
+    pending = null;
+    put({ phase: 'running', prompt: false, problem: null });
+    const { start: input, by, yes } = mine;
+    if (input.first && !(await input.first().catch(() => false))) return giveUp('first');
+    const memory = remembering(input.whombat, input.on);
+    if (input.leave?.length || input.on !== undefined)
+      memory.note([...new Set(input.leave?.map((i) => i.connection))]);
+    // Once it is on its way it is no offer any more.
+    const left = state.offer?.items.filter((o) => !input.items.some((i) => i.key === o.key));
+    if (state.offer) put({ offer: left?.length ? { ...state.offer, items: left } : null });
+    // Whatever shares an address is one after the other, so nothing is reached or added twice at once.
+    const chains = new Map<string, BringItem[]>();
+    for (const item of input.items) {
+      const at = item.address ?? item.key;
+      chains.set(at, [...(chains.get(at) ?? []), item]);
+    }
+    const queue = [...chains.values()];
+    const lane = async () => {
+      for (let chain = queue.shift(); chain; chain = queue.shift())
+        for (const item of chain) {
+          await one(item, input.whombat, yes);
+          memory.settle(item.connection);
+        }
+    };
+    await Promise.all(Array.from({ length: LANES }, lane));
+    if (yes) yes.touch = null;
+    await memory.written();
+    // What came without being asked is only news when it came.
+    put({
+      phase: 'done',
+      rows: by === 'itself' ? state.rows.filter((r) => r.by !== 'itself' || r.is === 'came') : state.rows,
+    });
+    return true;
+  }
+
+  /** What the box remembers, a write at a time: whatever was noted meanwhile goes with the next one. */
+  function remembering(whombat: BringWhombat, on: boolean | undefined) {
+    let waiting: string[] = [];
+    let switching = on !== undefined;
+    let writing: Promise<void> | null = null;
+    const write = async () => {
+      while (waiting.length || switching) {
+        const more = waiting;
+        waiting = [];
+        switching = false;
+        await keep(whombat, more, on).catch(() => {
+          // It is noted again on a later visit, when it is seen to be here.
+        });
+      }
+      writing = null;
+    };
+    const note = (more: readonly string[]) => {
+      waiting.push(...more);
+      writing ??= write();
+    };
+    return {
+      note,
+      /** Once every part of a connection had its turn. ESPHome is one connection with many devices. */
+      settle(connection: string) {
+        const parts = state.rows.filter((r) => r.item.connection === connection);
+        if (parts.every((r) => TURNED.has(r.is))) note([connection]);
+      },
+      written: async () => {
+        while (writing) await writing;
+      },
+    };
+  }
+  async function keep(whombat: BringPin, more: readonly string[], on?: boolean) {
+    const app = options.app();
+    if (!app || options.person() !== owner) return;
+    const there = state.rows.map((r) => r.item.connection);
+    await keepBring(app, whombat, (was) => ({
+      on: on ?? was.on,
+      handled: withHandled(was.handled, more, there),
+    }));
+    options.remembered?.();
+    saved();
+  }
+
+  async function one(item: BringItem, whombat: BringWhombat, yes: Yes | null) {
+    try {
+      if (isBringSingle(item.family)) {
+        edit(item.key, { is: 'working', at: 'reach' });
+        await inTurn(() => bySelf(item, item.family as BringSingleFamily));
+      } else if (yes) await withLogin(item, item.family as BringLoginFamily, whombat, yes);
+      else throw new BringStopped({ failed: 'yes_ended' });
+    } catch (error) {
+      const end = error instanceof BringStopped ? error.end : null;
+      const side = error instanceof BringLost ? error.side : null;
+      edit(item.key, {
+        at: null,
+        ...(end && 'step' in end
+          ? { is: 'step', step: end.step }
+          : {
+              is: 'failed',
+              failed:
+                end?.failed ??
+                (side === 'whombat' ? 'whombat_away' : side === 'home' ? 'home_away' : 'failed'),
+            }),
+      });
+    }
+  }
+
+  function came(item: BringItem, row: Partial<BringRow>, undo: Undoing | null, until: string | null) {
+    if (undo && until) undoing.set(item.key, undo);
+    edit(item.key, {
+      is: 'came',
+      at: null,
+      ...row,
+      undo: undo && until ? { until, problem: null, uses: [] } : null,
+    });
+    saved();
+  }
+
+  /* A GX or a charger: only an address */
+
+  async function bySelf(item: BringItem, family: BringSingleFamily) {
+    const address = item.address as string;
+    const look = async () => {
+      const rows = (await readBringSingles({ call: home })).filter(
+        (r) => r.family === BRING_DIRECTORY_IDS[family],
+      );
+      return { same: rows.find((r) => r.address === address), other: rows.some((r) => r.address) };
+    };
+    const { same, other } = await twice(look);
+    if (same) return edit(item.key, { is: 'here', at: null, home: same.id });
+    if (other) return oneStep('other_here');
+    const until = new Date(now() + CONNECTION_UNDO_MINUTES * 60_000).toISOString();
+    let device: string | null = null;
+    try {
+      const out = await home('discovery.addManual', { maker: family, address, testOnly: false });
+      if (!out.reachable)
+        return out.problem === 'modbus_disabled'
+          ? oneStep('modbus')
+          : stop(out.problem === 'wrong_device' ? 'wrong_device' : 'unreachable');
+      device = out.device?.id ?? null;
+    } catch (error) {
+      if (!(error instanceof BringLost)) throw error;
+      // It may have been added all the same: Home's own list says.
+      const there = (await twice(look)).same;
+      if (!there) throw error;
+      device = there.deviceIds[0] ?? null;
+    }
+    came(item, { things: 1 }, device ? { kind: 'device', device } : null, until);
+  }
+
+  /* One with a login */
+
+  async function withLogin(item: BringItem, family: BringLoginFamily, whombat: BringWhombat, yes: Yes) {
+    for (let i = 1; ; i++) {
+      try {
+        return await oneDraft(item, family, whombat, yes);
+      } catch (error) {
+        if (!(error instanceof DraftGone)) throw error;
+        // From the start, with a new lock and a new seal. A login the Whombat makes would be made twice that way.
+        if (i >= DRAFT_TRIES || item.login === 'made') stop('busy');
+        await aside();
+      }
+    }
+  }
+  const aside = () => wait(Math.ceil(Math.random() * STEP_ASIDE_MS));
+
+  async function oneDraft(item: BringItem, family: BringLoginFamily, whombat: BringWhombat, yes: Yes) {
+    const address = item.address as string;
+    await pace(2);
+    lasts(yes);
+    edit(item.key, { is: 'working', at: 'reach' });
+    const renews = item.renews ? item.home : null;
+    const draft = await reach(item, family, address, renews);
+    if (!draft) return;
+    let open: string | null = draft.draft;
+    try {
+      edit(item.key, { answered: draft.identity, at: 'login' });
+      const seen = draft.identity.kind === 'certificate' ? draft.identity.fingerprint : null;
+      // The Whombat pins a certificate there and another one answers Home: no lock is asked for and no login leaves.
+      if (item.certificate !== null && seen !== item.certificate) stop('certificate');
+      if (draft.identityChanged) oneStep('identity');
+      const signedIn = await signIn(item, draft, seen, whombat, yes);
+      edit(item.key, { at: 'check' });
+      const settings = renews ? await asBefore(renews, signedIn) : chosen(signedIn);
+      edit(item.key, { at: 'save' });
+      const done = await inTurn(() =>
+        save({ kind: 'save', draft: draft.draft, settings }, { family, address, renews }),
+      );
+      if (done.here)
+        return edit(item.key, { is: 'here', at: null, home: done.connection?.connection ?? null });
+      open = null;
+      const row = done.connection ?? (await savedRow(family, address));
+      const cameras = settings.items.length;
+      // The old login is no use to go back to, and taking the connection away would be more than undoing this.
+      const undo: Undoing | null =
+        renews || !row || !done.undo
+          ? null
+          : {
+              kind: 'connection',
+              undo: done.undo.undo,
+              connection: row.connection,
+              node: row.via?.push === 'esphome' ? row.via.node : null,
+            };
+      const until = done.undo?.until ?? null;
+      came(
+        item,
+        { home: row?.connection ?? null, things: isCameraFamily(family) ? cameras : null },
+        undo,
+        until,
+      );
+      if (family === 'esphome' && !renews) {
+        edit(item.key, { is: 'working', at: 'devices' });
+        await devices(item, row?.via?.push === 'esphome' ? row.via.node : null);
+      }
+    } finally {
+      // A draft with a login in it doesn't wait in the box for its quarter of an hour.
+      if (open) void setup({ action: 'cancel', draft: open }).catch(() => {});
+    }
+  }
+
+  /** Home reaches the address and says who answers. No secret goes anywhere. Null: Home has it already. */
+  async function reach(
+    item: BringItem,
+    family: BringLoginFamily,
+    address: string,
+    connection: string | null,
+  ): Promise<ConnectionDraft | null> {
+    for (let i = 0; ; i++) {
+      const out = await twice(() =>
+        setup({ action: 'begin', target: { family, address }, ...(connection && { connection }) }),
+      );
+      if (out.status === 'draft') return out.draft;
+      if (out.status === 'refused') {
+        // Added by another tab, or by hand, since the list was read.
+        if (out.why === 'already_added') {
+          const row = await savedRow(family, address);
+          edit(item.key, { is: 'here', at: null, home: row?.connection ?? null });
+          return null;
+        }
+        if (out.why === 'full' || out.why === 'no_room') oneStep('full');
+        if (out.why === 'not_offered') oneStep('not_offered');
+        stop(out.why === 'paused_restore' ? 'restoring' : 'failed');
+      }
+      if (out.status === 'failed') {
+        if (out.problem === 'too_old') oneStep('too_old');
+        if (out.problem !== 'busy' || i >= BUSY_TRIES) stop(DRAFT_PROBLEMS[out.problem] ?? 'failed');
+        await wait(BUSY_WAIT_MS);
+      } else stop('failed');
+    }
+  }
+
+  /** The box's lock, the Whombat's seal for it, and the sign-in. The seal is in these lines and nowhere else. */
+  async function signIn(
+    item: BringItem,
+    draft: ConnectionDraft,
+    seen: string | null,
+    whombat: BringWhombat,
+    yes: Yes,
+  ): Promise<ConnectionDraft> {
+    for (let round = 0; ; round++) {
+      lasts(yes);
+      const locked = await twice(() => setup({ action: 'lock', draft: draft.draft }));
+      if (locked.status !== 'lock') {
+        if (locked.status === 'refused' && isDraftGone(locked.why)) throw new DraftGone();
+        return stop('failed');
+      }
+      const { lock } = locked;
+      // The Whombat checks all of this and the signature too. A lock that is off here isn't even shown to it.
+      if (
+        lock.box !== options.box ||
+        lock.family !== draft.family ||
+        lock.address !== draft.address ||
+        lock.certificate !== seen
+      )
+        stop('lock');
+      const sealed = await handOver(item, lock, whombat, yes);
+      const out = await setup({
+        action: 'signIn',
+        draft: draft.draft,
+        identity: draft.identity,
+        login: sealed,
+      });
+      if (out.status === 'draft') return out.draft;
+      if (out.status === 'refused' && isDraftGone(out.why)) throw new DraftGone();
+      const lockGone = out.status === 'refused' && out.why === 'lock';
+      const busy = out.status === 'failed' && out.problem === 'busy';
+      // A used or ended lock takes no second try with the same seal: a new lock and a new seal do. Not where the Whombat
+      // makes a login for it, or it would make two.
+      if ((lockGone || busy) && round === 0 && item.login !== 'made') {
+        if (busy) await wait(BUSY_WAIT_MS);
+        continue;
+      }
+      if (lockGone) stop('lock');
+      if (out.status === 'failed') {
+        if (out.problem === 'too_old') oneStep('too_old');
+        stop(DRAFT_PROBLEMS[out.problem] ?? 'failed');
+      }
+      return stop('failed');
+    }
+  }
+
+  function lasts(yes: Yes) {
+    if (!yes.over && now() >= yes.ends) yes.over = 'yes_ended';
+    if (yes.over) stop(yes.over);
+  }
+
+  /** The first question carries the touch. The others wait for its answer, so the Whombat checks the touch once. */
+  let gate: Promise<void> | null = null;
+  async function handOver(
+    item: BringItem,
+    lock: ConnectionLock,
+    whombat: BringWhombat,
+    yes: Yes,
+  ): Promise<SealedLogin> {
+    const send = (touch: PasskeyAssertion | null) =>
+      whombat.api.call('bring.handOver', {
+        ticket: yes.ticket,
+        ...(touch && { touch }),
+        items: [{ connection: item.connection, ...(item.device && { device: item.device }), lock }],
+      });
+    const question = async (touch: PasskeyAssertion | null): ReturnType<typeof send> => {
+      try {
+        const out = await send(touch);
+        if (touch) yes.touch = null;
+        return out;
+      } catch (error) {
+        const e = homeAppError(error);
+        if (e?.code === 'bring') {
+          if (touch && yes.touchSent && e.problem === 'passkey_failed') {
+            // An earlier question took the touch along and only its answer got lost.
+            yes.touch = null;
+            return question(null);
+          }
+          yes.over = e.problem === 'expired' ? 'yes_ended' : 'passkey';
+          return stop(yes.over);
+        }
+        if (touch) yes.touchSent = true;
+        if (!isBringLost(error)) return stop('failed');
+        // It may have gone through at the Whombat. Nothing is saved here, so it is asked again only by the person.
+        throw new BringLost('whombat');
+      }
+    };
+    while (yes.touch && gate) await gate;
+    lasts(yes);
+    let out: HomeCallOutput<'bring.handOver'>;
+    if (yes.touch) {
+      let opened = () => {};
+      gate = new Promise((done) => {
+        opened = done;
+      });
+      try {
+        out = await question(yes.touch);
+      } finally {
+        gate = null;
+        opened();
+      }
+    } else out = await question(null);
+    const mine = out.items[0];
+    if (mine?.status === 'problem') throw new BringStopped(HANDED[mine.problem]);
+    if (mine?.status !== 'sealed' || mine.login.lock !== lock.lock) return stop('lock');
+    return mine.login;
+  }
+
+  /** The setup guide's own start: what the box suggests. Cameras with their events, and pictures for nobody. */
+  function chosen(draft: ConnectionDraft): ConnectionSettings {
+    const { suggested, protection, family } = draft;
+    if (!suggested) return stop('failed');
+    if (connectionNeedsUnderstood(protection)) oneStep('understood');
+    if (suggested.items.some((i) => i.kind === 'player')) oneStep('room');
+    if (isCameraFamily(family) && !suggested.items.length) oneStep('choose');
+    if (family === 'frigate' && !suggested.broker) oneStep('broker');
+    const names = new Set<string>();
+    const items = suggested.items.flatMap((i) => {
+      if (i.kind !== 'camera') return [];
+      // Two cameras with one name are told apart by a number, as Home takes each name once.
+      let name = i.name.trim();
+      for (let n = 2; names.has(name.toLocaleLowerCase()); n++) name = `${i.name.trim().slice(0, 74)} ${n}`;
+      names.add(name.toLocaleLowerCase());
+      return [{ ...i, name, snapshot: false, stream: [], liveView: [] }];
+    });
+    return { ...suggested, on: true, items };
+  }
+
+  /** A login that stopped working is replaced and nothing else changes: the choices stay the saved ones. */
+  async function asBefore(connection: string, draft: ConnectionDraft): Promise<ConnectionSettings> {
+    if (connectionNeedsUnderstood(draft.protection)) oneStep('understood');
+    const items: ConnectionSettings['items'] = [];
+    let settings: SetupOut<'connection'>['settings'] | null = null;
+    let after: string | undefined;
+    for (let i = 0; i < BRING_PAGES; i++) {
+      const out = await twice(() => setup({ action: 'connection', connection, ...(after && { after }) }));
+      if (out.status !== 'connection') return stop('failed');
+      ({ settings } = out);
+      items.push(...out.items.map(connectionSavedChoice));
+      after = out.next ?? undefined;
+      if (!after) break;
+    }
+    if (!settings) return stop('failed');
+    const still = new Set(draft.suggested?.items.map((i) => i.item));
+    const kept = items.filter((i) => still.has(i.item));
+    if (items.length && !kept.length) oneStep('choose');
+    return { ...settings, items: kept };
+  }
+
+  const savedNow = async () => (await twice(() => readBringConnections({ call: home }))).connections;
+  async function savedRow(family: ConnectionFamily, address: string): Promise<ConnectionRow | null> {
+    return (await savedNow()).find((r) => r.family === family && r.address === address) ?? null;
+  }
+
+  /**
+   * One change, previewed and confirmed. The box looks for a twin only when a draft begins, so another tab may have saved
+   * the same one since: the list is read first, and the save names that list's revision, which the box refuses once anything
+   * changed. When the confirmation's answer is lost, the list says whether it was saved, and the same request goes once
+   * more: the box does a request once and answers it the same.
+   */
+  async function save(
+    change: ConnectionChange,
+    at: { family: ConnectionFamily; address: string; renews: string | null },
+  ): Promise<{
+    here?: true;
+    connection: ConnectionRow | null;
+    undo: { undo: string; until: string } | null;
+  }> {
+    const look = async () => {
+      const { connections, revision } = await twice(() => readBringConnections({ call: home }));
+      const row = connections.find((r) => r.family === at.family && r.address === at.address) ?? null;
+      return { row, revision };
+    };
+    for (let i = 0; i < SAVE_TRIES; i++) {
+      const { row, revision } = await look();
+      if (row && !at.renews) return { here: true, connection: row, undo: null };
+      const shown = await twice(() => setup({ action: 'preview', revision, change }));
+      if (shown.status === 'refused') {
+        if (shown.why === 'stale') continue;
+        if (isDraftGone(shown.why)) throw new DraftGone();
+        if (shown.why === 'needs_understood') oneStep('understood');
+        if (shown.why === 'invalid_choice') oneStep('choose');
+        if (shown.why === 'full' || shown.why === 'no_room') oneStep('full');
+        return stop(shown.why === 'paused_restore' ? 'restoring' : 'failed');
+      }
+      if (shown.status !== 'preview') return stop('failed');
+      const confirm = {
+        action: 'confirm',
+        confirm: shown.confirm,
+        request: newControlRequest(),
+      } as const;
+      let out: ConnectionsSetupOutput;
+      let there: ConnectionRow | null = null;
+      try {
+        out = await setup(confirm);
+      } catch (error) {
+        if (!(error instanceof BringLost)) throw error;
+        await wait(NODE_WAIT_MS);
+        // A renewed one was there before too, so the list says nothing about it.
+        if (!at.renews) there = (await look()).row;
+        try {
+          out = await setup(confirm);
+        } catch (again) {
+          if (there) return { connection: there, undo: null };
+          throw again;
+        }
+      }
+      if (out.status === 'saved')
+        return {
+          connection: out.connection ?? there,
+          undo: { undo: out.undo, until: out.undoUntil },
+        };
+      if (out.status !== 'refused') return stop('failed');
+      if (there) return { connection: there, undo: null };
+      // Somebody else previewed or changed something in this moment: show it to the box again.
+      if (out.why !== 'stale' && out.why !== 'unknown_confirm' && out.why !== 'expired')
+        return stop('failed');
+      await aside();
+    }
+    return stop('busy');
+  }
+
+  /* What an ESPHome device has */
+
+  /**
+   * Everything on it that Home can use as it is: readings, and what can be switched at Ask me, the least that can be used
+   * at all. What is unclear, or more than Home has room for, is the person's to choose.
+   */
+  async function devices(item: BringItem, node: PushNodeRef | null) {
+    if (!node) return oneStep('devices');
+    let found: PushCandidate[] = [];
+    for (let i = 0; i < NODE_TRIES; i++) {
+      found = (await candidates(node)).rows;
+      if (found.some((c) => c.status !== 'unavailable' && c.status !== 'stale')) break;
+      if (i < NODE_TRIES - 1) await wait(NODE_WAIT_MS);
+    }
+    const unclear = found.filter((c) => c.status === 'ambiguous').length;
+    const ready = found.filter((c) => c.status === 'ready');
+    if (!ready.length) return oneStep('devices');
+    for (let i = 0; i < ready.length; i += PUSH_CHANGE_MAX)
+      await inTurn(() => add(node, ready.slice(i, i + PUSH_CHANGE_MAX)));
+    edit(item.key, { is: 'came', at: null, things: ready.length, left: unclear });
+    saved();
+  }
+
+  async function candidates(node: PushNodeRef) {
+    const rows: PushCandidate[] = [];
+    let revision = 0;
+    let after: string | undefined;
+    for (let i = 0; i < BRING_PAGES; i++) {
+      const out = await twice(() =>
+        home('push.setup', {
+          action: 'candidates',
+          family: 'esphome',
+          node,
+          limit: PUSH_PAGE_MAX,
+          ...(after && { after }),
+        }),
+      );
+      if (out.status !== 'candidates') break;
+      rows.push(...out.candidates);
+      ({ revision } = out);
+      after = out.next ?? undefined;
+      if (!after) break;
+    }
+    return { rows, revision };
+  }
+
+  const add = (node: PushNodeRef, ready: readonly PushCandidate[]) =>
+    push(
+      {
+        kind: 'add',
+        candidates: ready.map((c) => ({ candidate: c.candidate, write: c.canWrite })),
+      },
+      async () => (await candidates(node)).revision,
+    );
+
+  /** One change of push devices, previewed and confirmed once. A request without an answer goes again as it was. */
+  async function push(change: PushChange, revisionNow: () => Promise<number>) {
+    let revision = await revisionNow();
+    for (let i = 0; i < SAVE_TRIES; i++) {
+      const at = revision;
+      const shown = await twice(() => home('push.setup', { action: 'preview', revision: at, change }));
+      if (shown.status === 'refused' && shown.why === 'stale') {
+        ({ revision } = shown);
+        continue;
+      }
+      if (shown.status !== 'preview') return oneStep('devices');
+      if (!shown.confirm) return oneStep('devices_full');
+      const confirm = {
+        action: 'confirm',
+        confirm: shown.confirm,
+        request: newControlRequest(),
+      } as const;
+      const out = await twice(() => home('push.setup', confirm));
+      if (out.status === 'saved') return;
+      if (out.status !== 'refused') break;
+      ({ revision } = out);
+    }
+    return oneStep('devices');
+  }
+
+  /* Taking it back */
+
+  async function takeBack(key: string): Promise<boolean> {
+    const row = rowOf(key);
+    const how = undoing.get(key);
+    if (!row?.undo || !how || row.is === 'undoing' || row.is === 'working') return false;
+    const was = row.is;
+    const keepUndo = (problem: BringUndoState['problem'], uses: readonly string[] = []) => {
+      edit(key, { is: was, undo: { ...(row.undo as BringUndoState), problem, uses } });
+      return false;
+    };
+    if (Date.parse(row.undo.until) <= now()) return keepUndo('expired');
+    edit(key, { is: 'undoing', undo: { ...row.undo, problem: null, uses: [] } });
+    try {
+      const uses = await inTurn(() => (how.kind === 'device' ? forget(how.device) : back(how)));
+      if (uses) return keepUndo('in_use', uses);
+    } catch (error) {
+      const expired = error instanceof BringStopped && 'failed' in error.end && error.end.failed === 'gone';
+      return keepUndo(expired ? 'expired' : 'failed');
+    }
+    undoing.delete(key);
+    edit(key, { is: 'undone', undo: null, home: null, step: null, left: 0 });
+    saved();
+    // Also when others of the same connection failed: the person said no to it.
+    const pin = pins.get(key);
+    if (pin) await keep(pin, [row.item.connection]).catch(() => {});
+    return true;
+  }
+
+  /** A device added by its address. Null: gone. Else what in the home rests on it by now, which is then left alone. */
+  async function forget(device: string): Promise<readonly string[] | null> {
+    const impact = await twice(() => home('devices.impact', { device })).catch(() => null);
+    if (impact && (impact.rules.length || impact.scenes.length)) return [];
+    try {
+      await home('devices.delete', { device });
+    } catch (error) {
+      // Maybe it went and only the answer didn't come, or somebody else removed it.
+      const rows = await twice(() => readBringSingles({ call: home }));
+      if (rows.some((r) => r.deviceIds.includes(device))) throw error;
+    }
+    return null;
+  }
+
+  /**
+   * A saved connection. The box takes an undo only while nothing else changed since, so with several that came it holds for
+   * the last alone. The others are removed, which comes to the same for something that wasn't here before, and only while
+   * nothing in the home rests on it.
+   */
+  async function back(how: Extract<Undoing, { kind: 'connection' }>): Promise<readonly string[] | null> {
+    const gone = async () => !(await savedNow()).some((r) => r.connection === how.connection);
+    if (how.node) await dropEndpoints(how.node);
+    let out: ConnectionsSetupOutput;
+    try {
+      out = await setup({ action: 'undo', undo: how.undo });
+    } catch (error) {
+      if (!(error instanceof BringLost)) throw error;
+      if (await gone()) return null;
+      out = await setup({ action: 'undo', undo: how.undo });
+    }
+    if (out.status === 'undone') return null;
+    if (out.status !== 'refused') return stop('failed');
+    if (await gone()) return null;
+    if (out.why === 'expired') return stop('gone');
+    let { revision } = out;
+    const change = { kind: 'remove', connection: how.connection } as const;
+    for (let i = 0; i < SAVE_TRIES; i++) {
+      const at = revision;
+      const shown: ConnectionsSetupOutput = await twice(() =>
+        setup({ action: 'preview', revision: at, change }),
+      );
+      if (shown.status === 'refused' && shown.why === 'stale') {
+        ({ revision } = shown);
+        continue;
+      }
+      if (shown.status !== 'preview') return stop('failed');
+      if (shown.uses.length || shown.usesMore) return shown.uses.map((u) => u.name);
+      const confirm = {
+        action: 'confirm',
+        confirm: shown.confirm,
+        request: newControlRequest(),
+      } as const;
+      const done = await twice(() => setup(confirm));
+      if (done.status === 'saved' || (await gone())) return null;
+      if (done.status !== 'refused') break;
+      ({ revision } = done);
+    }
+    return stop('failed');
+  }
+
+  async function dropEndpoints(node: PushNodeRef) {
+    const out = await twice(() =>
+      home('push.setup', { action: 'endpoints', family: 'esphome', node, limit: PUSH_PAGE_MAX }),
+    );
+    if (out.status !== 'endpoints' || !out.endpoints.length) return;
+    const { revision } = out;
+    const endpoints = out.endpoints.map((e) => e.endpoint).slice(0, PUSH_CHANGE_MAX);
+    await push({ kind: 'remove', endpoints }, async () => revision);
+    if (out.next || out.endpoints.length > PUSH_CHANGE_MAX) await dropEndpoints(node);
+  }
+
+  /**
+   * Once a visit, with both sessions open and coming along switched on: what is new and takes no login comes by itself, and
+   * what does is offered. Quiet about everything else, a box that didn't answer included.
+   */
+  async function later(whombat: BringWhombat): Promise<void> {
+    const person = options.person();
+    const app = options.app();
+    const visit = `${person}|${whombat.appliance}|${whombat.account}`;
+    const busy = state.phase !== 'idle' && state.phase !== 'done';
+    if (!person || !app || busy || visited.has(visit)) return;
+    visited.add(visit);
+    owner = person;
+    try {
+      const memory = bringMemoryOf(await home('assistant.choice', { action: 'read' }));
+      if (!memory.bring?.on || !isBringChosen(memory, whombat)) return;
+      const [{ candidates: theirs }, ours] = await Promise.all([
+        whombat.api.call('bring.candidates', {}),
+        readBringHome({ call: home }),
+      ]);
+      const items = matchBring(theirs, ours, memory.bring.handled);
+      // Added by hand, or by a run whose app was closed too early: once the person removes it, it stays away.
+      const here = theirs
+        .map((c) => items.filter((i) => i.connection === c.connection))
+        .filter((parts) => parts.length > 0 && parts.every((i) => i.is === 'here' && !i.handled))
+        .map((parts) => (parts[0] as BringItem).connection);
+      if (here.length) await keep(whombat, here).catch(() => {});
+      const { device, name } = whombat;
+      const offers = bringOffers(items);
+      if (offers.length) put({ offer: { whombat: { device, name }, items: offers } });
+      const alone = bringByDefault(items).filter((i) => i.login === 'none');
+      if (alone.length) await start({ whombat, items: alone }, 'itself');
+    } catch {
+      // One of the two went away: a later opening of this visit asks again.
+      visited.delete(visit);
+    }
+  }
+
+  return {
+    state: () => state,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    /** Something of the home or of what it remembers changed. */
+    onSaved(listener: () => void) {
+      savedListeners.add(listener);
+      return () => {
+        savedListeners.delete(listener);
+      };
+    },
+    /** The home's name, for the login a Whombat makes, and this device's passkeys. Set before `start`. */
+    use(next: { homeName: string; passkeys: BringPasskeys }) {
+      ({ homeName, passkeys } = next);
+    },
+    /** The person's yes. Call it in their tap: the passkey's prompt opens from here. */
+    start: (input: BringStart) => start(input),
+    later,
+    /** “Not now”: what was offered was left behind, so it isn't offered again. Its connector's page still has it. */
+    async putOffersAway(whombat: BringPin): Promise<void> {
+      const { offer } = state;
+      if (!offer) return;
+      put({ offer: null });
+      owner ??= options.person();
+      await keep(whombat, [...new Set(offer.items.map((i) => i.connection))]).catch(() => {});
+    },
+    /** The prompt again, in a new tap. The yes that was begun is used while it lasts, so it opens at once. */
+    async touch(): Promise<boolean> {
+      if (state.phase !== 'touch' || state.prompt || !pending) return false;
+      if (pending.yes && now() < pending.yes.ends) return (await prompt()) && go();
+      return ask();
+    },
+    /** The dialog's answer, for a person without a passkey there. */
+    async answer(yes: boolean): Promise<boolean> {
+      if (state.phase !== 'dialog' || !pending) return false;
+      if (!yes) return cancel();
+      return pending.yes && now() < pending.yes.ends ? go() : ask();
+    },
+    cancel,
+    undo: takeBack,
+    /** Everything that came, the last one first. */
+    async undoAll(keys?: readonly string[]): Promise<void> {
+      const rows = state.rows.filter((r) => r.undo && (!keys || keys.includes(r.item.key)));
+      for (const r of rows.reverse()) await takeBack(r.item.key);
+    },
+    /** What the person saw and put away. What came can't be undone from here any more. */
+    clear(keys?: readonly string[]) {
+      const goes = (r: BringRow) => !STILL_GOING.has(r.is) && (!keys || keys.includes(r.item.key));
+      for (const r of state.rows) if (goes(r)) undoing.delete(r.item.key);
+      const rows = state.rows.filter((r) => !goes(r));
+      put({ rows, problem: null, ...(state.phase === 'done' && !rows.length && { phase: 'idle' }) });
+    },
+    /** Adds to what never comes or is offered by itself, or switches coming along on and off. */
+    async remember(whombat: BringPin, change: { handled?: readonly string[]; on?: boolean }) {
+      owner ??= options.person();
+      await keep(whombat, change.handled ?? [], change.on);
+    },
+  };
+
+  /** Before anything was handed over: nothing comes, and the yes is forgotten. */
+  function cancel(): false {
+    if (state.phase !== 'asking' && state.phase !== 'touch' && state.phase !== 'dialog') return false;
+    pending = null;
+    const rows = state.rows.filter((r) => r.is !== 'waiting');
+    put({ phase: rows.length ? 'done' : 'idle', prompt: false, problem: null, rows });
+    return false;
+  }
+}
+export type BringRun = ReturnType<typeof createBringRun>;
+
+const runs = new WeakMap<HomeConnection, BringRun>();
+/** The one run of a Home box in this app, whichever page looks at it. */
+export function bringRunFor(connection: HomeConnection): BringRun {
+  let run = runs.get(connection);
+  if (!run) {
+    const app = homeConnectionApi(connection);
+    const person = () => {
+      const state = connection.state();
+      return state.phase === 'open' ? state.you.person : null;
+    };
+    run = createBringRun({
+      box: connection.box,
+      app: () => app,
+      person,
+      // The page's own copy of the choice names a revision the box just replaced.
+      remembered: () => {
+        const who = person();
+        if (who) homeAgentChoicesFor(connection).refresh(who);
+      },
+    });
+    runs.set(connection, run);
+  }
+  return run;
+}

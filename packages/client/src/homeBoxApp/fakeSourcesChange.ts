@@ -13,7 +13,7 @@ export function createFakeChanges<Change, Body extends object>(
   let revision = 1;
   let pending: { person: string; confirm: string; until: number; change: Change } | null = null;
   const done = new Map<string, { confirm: string; body: Body; undo: string; undoUntil: string }>();
-  const undos = new Map<string, { person: string; until: number; back: () => void }>();
+  const undos = new Map<string, { person: string; until: number; at: number; back: () => void }>();
   const refuse = <W extends string>(why: W) => ({ status: 'refused' as const, why, revision });
   return {
     revision: () => revision,
@@ -58,7 +58,7 @@ export function createFakeChanges<Change, Body extends object>(
       const { body, back } = apply(change);
       const undo = fakeRef('undo');
       const undoAt = now().getTime() + UNDO_MS;
-      undos.set(undo, { person, until: undoAt, back });
+      undos.set(undo, { person, until: undoAt, at: revision, back });
       const saved = { confirm: input.confirm, body, undo, undoUntil: new Date(undoAt).toISOString() };
       done.set(key, saved);
       return { status: 'saved' as const, again: false, ...said(saved), ...body };
@@ -66,8 +66,10 @@ export function createFakeChanges<Change, Body extends object>(
     undo(person: string, undo: string) {
       const u = undos.get(undo);
       if (!u || u.person !== person) return refuse('unknown_ref');
-      undos.delete(undo);
       if (u.until <= now().getTime()) return refuse('expired');
+      // It holds only while nothing else changed since, as on a real box.
+      if (u.at !== revision) return refuse('stale');
+      undos.delete(undo);
       u.back();
       revision++;
       return { status: 'undone' as const, revision };

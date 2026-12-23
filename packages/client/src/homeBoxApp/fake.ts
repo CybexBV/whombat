@@ -303,6 +303,8 @@ export interface FakeHomeApp {
   tellEnergySetup(setup: FakeEnergySetupSetup): void;
   /** Its safety sensors (Home API 2.59), to set one off. */
   readonly safety: ReturnType<typeof createDemoSafety>;
+  /** What became of a connection the owner made (Home API 2.60): its login stopped working, say. */
+  readonly connectionBecame: ReturnType<typeof createDemoSetup>['became'];
   /** Remote help (Home API 2.7): support connects, works and leaves. */
   readonly remoteHelp: FakeHomeRemoteHelp['support'];
 }
@@ -1281,7 +1283,11 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         );
         if (!told.ok) return refuse(told.error);
         if (told.changed) emit({ kind: 'changed', what: ['you'] });
-        return homeAnswerOutput(call, told.output) as HomeCallOutput<N>;
+        return answerForMinor(
+          call,
+          homeAnswerOutput(call, told.output),
+          reportedApi.minor,
+        ) as HomeCallOutput<N>;
       }
       if (call === 'app.sensors' || call === 'migration.entities') {
         const way = youWays().find((w) => w.thisOne);
@@ -1740,6 +1746,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       charger = makeCharger();
       emit({ kind: 'changed', what: ['devices', 'settings'] });
     },
+    connectionBecame: setup.became,
     remoteHelp: remoteHelp.support,
   };
 }

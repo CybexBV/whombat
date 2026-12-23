@@ -101,6 +101,7 @@ export function createFakeConnectorBox(home: FakeHomeBox, options: Options) {
           weather: true,
           events: true,
           address: true,
+          bring: true,
         } as const));
   const legacy = createFakeDeviceSetup({
     home: state,

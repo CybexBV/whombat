@@ -25,7 +25,7 @@ import {
   WeatherSetupInput,
   workshopRouteAllowed,
 } from '@whombat/home-api/v2';
-import { PUSH_EXAMPLES, PUSH_REFS } from '@whombat/home-api/v2/examples';
+import { HOME_BOX, PUSH_EXAMPLES, PUSH_REFS } from '@whombat/home-api/v2/examples';
 import type { FakeHomeBox } from '../homeBox/fake';
 import { createDemoChannelSetup } from './fakeChannelSetup';
 import { createFakeConnections, type FakeConnectionsStart } from './fakeConnections';
@@ -99,6 +99,7 @@ export function createDemoSetup(
     valueName: (value) =>
       home.homeState?.devices.find((d) => value.startsWith(`${d.id}.`))?.name ?? value.split('.')[0] ?? value,
     push: { connection: PUSH_REFS.broker, node: PUSH_REFS.kitchenNode },
+    node: setup.addNode,
   });
   const weather = createFakeWeatherSetup(clock, owned, options.sources?.weather);
   const events = createFakeEventsSetup(clock, owned, {
@@ -116,6 +117,8 @@ export function createDemoSetup(
     minor = HOME_API.minor,
     /** The app session a draft belongs to. */
     session: symbol | null = null,
+    /** Its PeerId, which a login's lock names. */
+    box: string = HOME_BOX.key,
   ): Promise<Result> => {
     if (!routes[call](route))
       return {
@@ -129,7 +132,7 @@ export function createDemoSetup(
       case 'connections.setup':
         return {
           ok: true,
-          output: connections.answer(ConnectionsSetupInput.parse(input), person.person, session),
+          output: await connections.answer(ConnectionsSetupInput.parse(input), person.person, session, box),
         };
       case 'weather.setup':
         return { ok: true, output: weather.answer(WeatherSetupInput.parse(input), person.person) };
@@ -182,5 +185,6 @@ export function createDemoSetup(
   return Object.assign(answer, {
     endpoints,
     connections: (): ConnectorConnection[] => connections.directory(),
+    became: connections.became,
   });
 }

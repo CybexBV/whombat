@@ -11,6 +11,7 @@ import {
   assistantChoiceKept,
   assistantChoiceSetCheck,
   assistantChoiceWhere,
+  assistantChoiceWithBring,
   HOME_ASSISTANT_CHOICE_MINOR,
   type HomeCallOutput,
   type HomeError,
@@ -83,7 +84,10 @@ export function createFakeAssistantChoices(options: {
         return { ok: true, output: { status: 'stale', ...now }, changed: false };
       const next: Kept = {
         revision: revision(),
-        choice: assistantChoiceKept(input.choice, options.now().toISOString()),
+        choice: assistantChoiceKept(
+          assistantChoiceWithBring(input.choice, now.choice),
+          options.now().toISOString(),
+        ),
       };
       kept.set(asker.person, next);
       save();

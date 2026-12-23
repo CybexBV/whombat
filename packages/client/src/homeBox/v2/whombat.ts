@@ -18,6 +18,7 @@ import {
   homeAnswerOutput,
 } from '@whombat/home-api/v2';
 import {
+  HOME_CONNECTOR_HELP_MINOR,
   HOME_HA_FOLDER_MINOR,
   HOME_HA_OWN_WHOMBATS_MINOR,
   HOME_V2_MINOR,
@@ -39,7 +40,10 @@ export type WhombatHomeCallName =
   | 'backups'
   | 'backups.delete'
   | 'ha.candidates'
-  | 'ha.handOver';
+  | 'ha.handOver'
+  | 'bring.candidates'
+  | 'bring.begin'
+  | 'bring.handOver';
 
 /** A refusal of a Home API 2 call (`not_linked`, `not_allowed`, `tunnel`, …). */
 export class HomeBoxV2Error extends Error {
@@ -74,6 +78,14 @@ export function whombatSpeaksHaHandOver(protocol: ProtocolVersion | null | undef
  */
 export function whombatReadsHaFolder(protocol: ProtocolVersion | null | undefined): boolean {
   return protocolAtLeast(protocol, HOME_HA_FOLDER_MINOR);
+}
+
+/**
+ * Whether a Whombat at `protocol` names what it is connected to for Home (`bring.*`, Home API 2.62) and answers help on a
+ * connector's own page: both came with session minor 145, so an older one is asked neither.
+ */
+export function whombatSpeaksBring(protocol: ProtocolVersion | null | undefined): boolean {
+  return protocolAtLeast(protocol, HOME_CONNECTOR_HELP_MINOR);
 }
 
 /** Why a Whombat couldn't hand over Home Assistant's folder: its own words (`HaFilesProblem`), or more. */
