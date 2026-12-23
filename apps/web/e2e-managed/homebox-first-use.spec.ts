@@ -23,7 +23,7 @@
  */
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { homeRuleEditorWords } from '@whombat/client/home-box';
-import { homeDeviceSetupWords, homeEverydayWords } from '@whombat/client/home-box-app';
+import { connectorPageWords, homeDeviceSetupWords, homeEverydayWords } from '@whombat/client/home-box-app';
 import { claimFresh, claimHomeByLink, connectorFamily, fake, fresh, homeBox, signIn } from './support';
 
 interface Variant {
@@ -61,9 +61,21 @@ async function place(page: Page, id: 'home' | 'rooms') {
 
 async function chooseConnector(page: Page, maker: 'matter' | 'zigbee') {
   await (await connectorFamily(page, maker)).click();
+  const detail = page.locator(`[data-home-connector-detail="${maker}"]`);
+  const join = detail.locator('[data-home-connector-action="device"], [data-connect-another]').first();
+  const stick = detail.locator('[data-home-connector-action="discovery"]').first();
+  await expect(join.or(stick).first()).toBeVisible({ timeout: 20_000 });
+  if (!(await stick.isVisible())) return join.click();
+  // The stick itself first, in the same card. What joins it is next.
+  await stick.click();
   await page
-    .locator(`[data-home-connector-detail="${maker}"] header [data-home-connector-action="device"]`)
+    .locator('[data-connect-card] button', { hasText: /^(Add Zigbee devices|Zigbee-apparaten toevoegen)$/ })
     .click();
+}
+/** From a setup in its connector's card to “Add a device”. */
+async function backToAll(page: Page) {
+  for (let i = 0; i < 2; i += 1) await page.locator('[data-home-connector-back]').click();
+  await expect(page.locator('[data-connect-add]')).toBeVisible();
 }
 
 /** Nothing on the page is wider than the screen. */
@@ -256,13 +268,8 @@ async function switchOn(page: Page, rule: string) {
 
 /** Back through the browser's history to `path`: the pages a person came through, without loading the app again. */
 async function backTo(page: Page, path: RegExp) {
-  for (let i = 0; i < 6 && !path.test(new URL(page.url()).pathname); i += 1) await page.goBack();
+  for (let i = 0; i < 16 && !path.test(new URL(page.url()).pathname); i += 1) await page.goBack();
   await expect(page).toHaveURL(path);
-}
-
-/** Add a device's dialog: its close button by its name, as a screen reader finds it. */
-function dialogClose(page: Page, label: string): Locator {
-  return page.getByRole('dialog').getByRole('button', { name: label, exact: true });
 }
 
 for (const v of VARIANTS) {
@@ -273,6 +280,7 @@ for (const v of VARIANTS) {
     test.setTimeout(300_000);
     const tag = v.lang === 'nl' ? 'nl-NL' : 'en-GB';
     const dw = homeDeviceSetupWords(tag);
+    const cw = connectorPageWords(tag);
     const ew = homeRuleEditorWords(tag);
     const everyday = homeEverydayWords(tag);
     const routineName = v.lang === 'nl' ? 'Avondlamp' : 'Evening lamp';
@@ -379,12 +387,11 @@ for (const v of VARIANTS) {
       await expect(page.locator('[data-home-matter-problem="ble_only"]')).toBeVisible({ timeout: 20_000 });
       await expect(guide).toHaveAttribute('data-home-everyday-matter', 'open');
       await expect(page.locator('[data-home-matter="done"]')).toHaveCount(0);
-      await fits(page, 'the Matter dialog');
-      await dialogClose(page, dw.add.close).click();
+      await fits(page, 'adding a Matter device');
+      await backToAll(page);
     });
 
     await test.step('Zigbee finds a colour bulb, a door sensor and a plug, each only once; the plug goes in the study', async () => {
-      await page.locator('[data-home-connector-back]').click();
       await chooseConnector(page, 'zigbee');
       await page.locator('[data-home-zigbee-join]').click();
       await expect(page.locator('[data-home-zigbee-open]')).toBeVisible();
@@ -395,11 +402,12 @@ for (const v of VARIANTS) {
       await plug.getByLabel(dw.add.room, { exact: true }).selectOption('study');
       await plug.locator('button[type="submit"]').click();
       await expect(page.getByText(dw.add.saved, { exact: true })).toBeVisible({ timeout: 20_000 });
-      await fits(page, 'the Zigbee dialog');
+      await fits(page, 'adding Zigbee devices');
       await shot(page, 'zigbee-joined');
       await page.locator('[data-home-zigbee-open]').getByRole('button').click();
       await expect(page.locator('[data-home-zigbee-join]')).toBeVisible();
-      await dialogClose(page, dw.add.close).click();
+      await page.getByRole('button', { name: cw.done.button, exact: true }).click();
+      await expect(page.locator('[data-connect-card="done"]')).toBeVisible();
       await place(page, 'home');
       await expect(step(page, 'lamp')).toHaveAttribute('data-state', 'done', { timeout: 20_000 });
       await expect(step(page, 'lamp')).toContainText('Colour bulb');
@@ -534,8 +542,9 @@ for (const v of VARIANTS) {
       await lamp.getByLabel(dw.add.room, { exact: true }).selectOption('bedroom');
       await lamp.locator('button[type="submit"]').click();
       await expect(page.getByText(dw.add.saved, { exact: true })).toBeVisible({ timeout: 20_000 });
-      await page.locator('[data-home-zigbee-open]').getByRole('button').click();
-      await dialogClose(page, dw.add.close).click();
+      // Done closes the window Home listens in as well.
+      await page.getByRole('button', { name: cw.done.button, exact: true }).click();
+      await expect(page.locator('[data-connect-card="done"]')).toContainText(/bedside lamp/i);
       await place(page, 'rooms');
       await expect(page.locator(`a[href="${base}/rooms/bedroom"]`)).toBeVisible({ timeout: 20_000 });
     });

@@ -1,6 +1,7 @@
 /** A connector suggestion in ordinary Chat has no Home question or access to a home.
  * Open the persisted thread as a fresh visit, then keep the review and the handoff in that tab. */
 import { expect, type Page, type TestInfo, test } from '@playwright/test';
+import { connectorHelpWords } from '@whombat/client/home-box-app';
 import type { FakeHomeAskControls } from '../src/managed/fake/homeAsk';
 import { claimFresh, claimHomeByLink, connectorFamily, fake, fresh, homeBox, signIn } from './support';
 
@@ -40,9 +41,7 @@ async function shots(page: Page, info: TestInfo, part: string) {
 for (const language of ['en', 'nl'] as const) {
   test.describe(language, () => {
     const nl = language === 'nl';
-    const downstairs = nl ? /Bridge controleren.*downstairs/i : /Check bridge.*downstairs/i;
-    const upstairs = nl ? /Bridge controleren.*upstairs/i : /Check bridge.*upstairs/i;
-    const pairing = nl ? 'Verder met koppelen' : 'Continue to pairing';
+    const hw = connectorHelpWords(language);
     const proceed = nl ? 'Verder in Home' : 'Continue in Home';
 
     test('a private Chat suggestion opens the selected home without putting the query in its address', async ({
@@ -85,89 +84,76 @@ for (const language of ['en', 'nl'] as const) {
       await expect(page.locator('[data-homebox-me]')).toHaveAttribute('data-role', 'owner', {
         timeout: 30_000,
       });
-      await expect(page.getByText('Connectors', { exact: true }).first()).toBeVisible();
+      await expect(page.locator('[data-connect-add]')).toBeVisible();
       const directory = page.locator('[data-home-connectors]');
       await expect(directory.getByRole('searchbox')).toHaveValue('Hue');
-      await expect(directory.locator('[data-home-connector-family="hue"]')).toBeVisible();
+      const tile = directory.locator('[data-connect-tile="c-philips-hue"]');
+      await expect(tile).toBeVisible();
       expect(await page.evaluate(() => JSON.stringify(window.history.state))).not.toContain('Hue');
       await shots(page, info, 'directory');
-      await directory.locator('[data-home-connector-family="hue"]').click();
-      await directory
-        .locator('[data-home-connector-detail="hue"] header [data-home-connector-action="hue"]')
-        .click();
-      const guide = page.locator('[data-home-hue]');
-      await expect(guide.getByRole('button', { name: downstairs })).toBeVisible();
-      await expect(guide.getByRole('button', { name: upstairs })).toBeVisible();
-      await expect(guide.getByRole('button', { name: pairing })).toHaveCount(0);
+      await tile.click();
+      // Nothing picks one of the two for the person, and nothing is paired.
+      const found = directory.locator('[data-connector="c-philips-hue"] [data-connect-row="found"]');
+      await expect(found.filter({ hasText: /downstairs/i })).toHaveCount(1);
+      await expect(found.filter({ hasText: /upstairs/i })).toHaveCount(1);
+      await expect(page.locator('[data-home-hue]')).toHaveCount(0);
     });
 
-    test('asking Home shares the Hue match count only after review and keeps the bridge choice local', async ({
+    test('help on a connector’s page answers there, and its thread leads back to Home', async ({
       page,
     }, info) => {
       test.setTimeout(150_000);
       const { key } = await ownerWithHome(page);
       await page.evaluate(() => (window as unknown as World).__WHOMBAT_FAKE__.homeAsk.on());
-      await page.goto(`/homebox/${key}/connectors?lang=${language}`);
-      await (await connectorFamily(page, 'hue')).click();
-      const detail = page.locator('[data-home-connector-detail="hue"]');
-      await detail.getByRole('combobox').selectOption('start');
-      await detail.locator('[data-home-ask]').click();
-      const question = page.locator('[data-home-question]');
-      const send = question.getByRole('button', { name: nl ? 'Delen en vragen' : 'Share and ask' });
-      await expect(send).toBeEnabled({ timeout: 30_000 });
-      await expect(question).toContainText('Philips Hue');
-      await expect(question).toContainText(nl ? 'Gevonden in Home · 2' : 'Matches in Home · 2');
-      await expect(question).not.toContainText(/downstairs|upstairs|10\.100\./i);
+      await page.goto(`/homebox/${key}/connectors?connector=c-philips-hue&lang=${language}`);
+      const hue = page.locator('[data-connector="c-philips-hue"]');
+      await expect(hue.locator('[data-connect-row="found"]')).toHaveCount(2, { timeout: 30_000 });
+      const address = page.url();
+      await hue.locator('[data-connect-ask]').click();
+      const help = page.locator('[data-connect-help]');
+      const typed = nl ? 'Moet de bridge op stroom blijven?' : 'Does the bridge have to stay powered?';
+      await help.locator('[data-connect-question]').fill(typed);
       const threads = () =>
         page.evaluate(() => (window as unknown as World).__WHOMBAT_FAKE__.homeAsk.threads());
       expect(await threads()).toEqual([]);
-      await shots(page, info, 'ask');
-      await send.click();
-      const card = page.locator('[data-home-connector-chat]');
-      await expect(card).toBeVisible({ timeout: 30_000 });
+      await help.getByRole('button', { name: hw.send, exact: true }).click();
+      await expect(help.getByRole('log')).toContainText(typed);
+      const inChat = help.getByRole('link', { name: hw.chat });
+      await expect(inChat).toBeVisible({ timeout: 30_000 });
+      await expect(inChat).toHaveAttribute('target', '_blank');
+      await shots(page, info, 'help');
+      // It never led away, and what was found went along without a name or an address.
+      expect(page.url()).toBe(address);
       const sent = await threads();
       expect(sent).toHaveLength(1);
-      expect(sent[0]?.request).toMatchObject({ intent: 'start', family: 'Philips Hue', matches: 2 });
       expect(JSON.stringify(sent)).not.toMatch(/downstairs|upstairs|10\.100\./i);
+
+      // The thread's own card leads back to the connector. It names no bridge: none was told.
+      await page.goto((await inChat.getAttribute('href')) ?? '');
+      const card = page.locator('[data-home-connector-chat]');
+      await expect(card).toBeVisible({ timeout: 30_000 });
       await card.getByRole('button', { name: 'Open in Home' }).click();
-      const review = page.locator('[data-home-connector-review]');
-      await expect(review.getByRole('radio')).toHaveCount(2);
-      const confirm = review.getByRole('button', { name: proceed });
-      await expect(confirm).toBeDisabled();
-      await review.getByRole('radio', { name: /downstairs/i }).check();
-      await expect(confirm).toBeEnabled();
-      await shots(page, info, 'choice');
-      await confirm.click();
-      await expect(page).toHaveURL(`/homebox/${key}/connectors`);
-      await expect(detail).toBeVisible({ timeout: 30_000 });
-      await expect(page.locator('[data-home-hue]')).toHaveCount(0);
-      expect(await page.evaluate(() => JSON.stringify(window.history.state))).not.toMatch(
-        /downstairs|10\.100\./i,
-      );
-      const selected = detail
-        .locator('[data-home-connector-found]')
-        .filter({ hasText: nl ? 'Voorgesteld in Chat' : 'Suggested in Chat' });
-      await expect(selected).toHaveCount(1);
-      await expect(selected).toContainText('Hue Bridge downstairs');
-      await selected.locator('[data-home-connector-action="hue"]').click();
+      const go = page.getByRole('dialog');
+      await expect(go).toContainText('Philips Hue');
+      await expect(go.getByRole('radio')).toHaveCount(0);
+      await go.getByRole('button', { name: 'Open in Home' }).click();
+      await expect(page).toHaveURL(new RegExp(`/homebox/${key}/connectors`), { timeout: 30_000 });
+      await (await connectorFamily(page, 'hue')).click();
+      const chosen = page.locator('[data-connect-row="found"]').filter({ hasText: 'Hue Bridge downstairs' });
+      await chosen.locator('[data-home-connector-action="hue"]').click();
       const guide = page.locator('[data-home-hue]');
-      const check = guide.getByRole('button', { name: downstairs });
-      const approve = guide.getByRole('button', { name: pairing });
-      await expect(check).toBeVisible();
-      await expect(guide).not.toContainText(/upstairs/i);
-      await expect(approve).toHaveCount(0);
-      await check.click();
       await expect(
         guide.getByRole('heading', { name: nl ? 'Deze Hue Bridge koppelen?' : 'Pair this Hue Bridge?' }),
       ).toBeVisible();
       await expect(guide).toContainText('Hue Bridge downstairs');
-      await expect(guide).toContainText(nl ? 'bewaart' : 'saves');
-      await approve.click();
+      await expect(guide).not.toContainText(/upstairs/i);
+      expect(await page.evaluate(() => JSON.stringify(window.history.state))).not.toMatch(
+        /downstairs|10\.100\./i,
+      );
+      await guide.getByRole('button', { name: nl ? 'Verder met koppelen' : 'Continue to pairing' }).click();
       await expect(
         guide.getByRole('heading', { name: nl ? 'Verbonden' : 'Connected', exact: true }),
-      ).toBeVisible();
-      await expect(guide).toContainText('Hue Bridge downstairs');
-      await expect(page).toHaveURL(`/homebox/${key}/connectors`);
+      ).toBeVisible({ timeout: 30_000 });
       expect(await threads()).toEqual(sent);
     });
   });

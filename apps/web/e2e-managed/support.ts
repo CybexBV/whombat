@@ -276,10 +276,10 @@ export async function claimHomeByLink(page: Page, name = 'Mara Okafor'): Promise
   return decodeURIComponent(/\/homebox\/([^/?#]+)/.exec(page.url())?.[1] ?? '');
 }
 
-/** A brand's row among those a home can add: behind Add connector once the home has some. */
+/** A connector's tile among those a home can add: behind Add a device once the home has some. */
 export async function connectorFamily(page: Page, maker: string): Promise<Locator> {
   const family = page.locator(`[data-home-connector-family="${maker}"]`);
-  const add = page.getByRole('button', { name: /^(Add connector|Connector toevoegen)$/ });
+  const add = page.getByRole('button', { name: /^(Add a device|Apparaat toevoegen)$/ });
   await expect(family.or(add).first()).toBeVisible({ timeout: 30_000 });
   if (!(await family.isVisible())) await add.click();
   return family;
