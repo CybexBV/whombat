@@ -10,7 +10,6 @@ import {
   type ConnectorPage,
   connectorHelpWords,
   connectorQuestions,
-  connectorStoryGuide,
   type StoryQuestion,
   storyStepAt,
 } from '@whombat/client/home-box-app';
@@ -97,7 +96,6 @@ export function ConnectorStage({
       familyId: page.family,
       title: page.name,
       step,
-      guide: story ? connectorStoryGuide(story, step) : [],
       found: page.helpFound,
       problem,
       answers: questions.map((one) => ({ q: one.ask, a: one.answer, action: one })),

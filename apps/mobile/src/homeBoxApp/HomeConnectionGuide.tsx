@@ -8,6 +8,7 @@ import {
   CONNECTION_LOGINS,
   type ConnectionFamily,
   type ConnectionGuideStart,
+  type ConnectionLoginProblem,
   type ConnectionRow,
   type ConnectionSettings,
   type ConnectionsWords,
@@ -344,7 +345,7 @@ function Identity({ g, w, o, busy }: Step) {
 function SignIn({ family, g, w, busy }: Step) {
   const login = useLoginFields();
   const how = useStagePage()?.story?.login?.steps ?? null;
-  const [wrong, setWrong] = useState<'both' | 'badKey' | null>(null);
+  const [wrong, setWrong] = useState<ConnectionLoginProblem | null>(null);
   useHidden(login.hide);
   if (CONNECTION_LOGINS[family].kind === 'none')
     return (

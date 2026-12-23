@@ -275,7 +275,9 @@ describe('a login', () => {
     const none = { username: '', secret: '' };
     expect(connectionLoginOf('mqtt', none)).toEqual({ login: { kind: 'none' } });
     expect(connectionLoginOf('pjlink', none)).toEqual({ login: { kind: 'none' } });
-    expect(connectionLoginOf('unifi_protect', none)).toEqual({ problem: 'both' });
+    // Each says what is missing there: a page with one field for a key has no username.
+    expect(connectionLoginOf('unifi_protect', none)).toEqual({ problem: 'noKey' });
+    expect(connectionLoginOf('frigate', none)).toEqual({ problem: 'both' });
     expect(connectionLoginOf('mqtt', { username: 'home', secret: '' })).toEqual({ problem: 'both' });
     expect(connectionLoginOf('esphome', { username: '', secret: 'short' })).toEqual({ problem: 'badKey' });
     expect(connectionLoginOf('esphome', { username: '', secret: ` ${S.noiseKey}\n` })).toEqual({
