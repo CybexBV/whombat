@@ -255,9 +255,8 @@ export function matchInventory(inventory: Inventory, lists: Lists): Match[] {
     }
     for (const c of s.containers) {
       const sw = softwareOfImage(c.image);
-      const tag = imageParts(c.image).tag;
       // “postgres:16” is a release line, not a version: only one with a dot can be compared.
-      const version = c.version || (tag && /^v?\d+\.\d+/.test(tag) ? tag : null);
+      const version = [c.version, imageParts(c.image).tag].find((v) => v && /^v?\d+\.\d+/.test(v));
       if (!sw || !version) continue;
       seen.add(`${s.id}|${sw.key}`);
       loose(sw, version, {

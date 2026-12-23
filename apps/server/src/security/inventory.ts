@@ -77,8 +77,12 @@ type ServerRead = { server: ServerInventory | null; place: SecurityPlaceRow; who
 async function readServer(services: Services, id: string, now: Date): Promise<ServerRead> {
   const hosts = hostsFor(services);
   const thing = thingId('server', id);
+  // What is installed is an operator's to read, as every view the hub asks a server's helper for.
   const at = (path: string) =>
-    hosts.call<unknown>({ path: `${HOSTS_API}/servers/${seg(id)}${path}`, actor: WHOMBAT_ACTOR });
+    hosts.call<unknown>({
+      path: `${HOSTS_API}/servers/${seg(id)}${path}`,
+      actor: { ...WHOMBAT_ACTOR, role: 'operator' },
+    });
   let detail: ReturnType<typeof toHostServerDetail>;
   try {
     detail = toHostServerDetail(await at(''), [], null, now);
@@ -115,17 +119,22 @@ async function readServer(services: Services, id: string, now: Date): Promise<Se
     packages: null,
     waiting: null,
   };
-  let why: ReturnType<typeof whyNot> | 'offline' = null;
+  let why: ReturnType<typeof whyNot> | 'failed' = null;
   try {
     server.packages = packagesOf(await at('/inspect/packages'));
   } catch (err) {
-    why = whyNot(err) ?? 'offline';
+    why = whyNot(err) ?? 'failed';
+    if (why === 'failed')
+      services.log.warn(
+        { err: String(err).slice(0, 200), serverId: id },
+        'security: what is installed on a server was not read',
+      );
   }
   // A system without advisories Whombat can compare: what its own package manager calls a security update.
   if (!debianRelease(server) && why !== 'containers' && why !== 'off')
     server.waiting = await at('/inspect/updates').then(waitingOf, () => null);
   if (why === 'containers') return { server, place: place('partly', 'containers'), whole: true };
-  if (why) return { server, place: place(why === 'offline' ? 'unread' : 'partly', why), whole: false };
+  if (why) return { server, place: place(why === 'failed' ? 'unread' : 'partly', why), whole: false };
   if (!debianRelease(server))
     return { server, place: place('partly', 'updates'), whole: server.waiting !== null };
   return { server, place: place('read', 'packages', server.packages?.length ?? 0), whole: true };

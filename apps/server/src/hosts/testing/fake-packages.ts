@@ -102,7 +102,7 @@ export class FakePackages {
     const s = (p: string[]) => p[0] as string;
     return [
       { method: 'GET', path: `${S}/inspect/updates`, handler: (r, p) => this.#list(r, s(p)) },
-      { method: 'GET', path: `${S}/inspect/packages`, handler: (_r, p) => this.#installed(s(p)) },
+      { method: 'GET', path: `${S}/inspect/packages`, handler: (r, p) => this.#installed(r, s(p)) },
       { method: 'POST', path: `${S}/packages/check`, handler: (r, p) => this.#start(r, s(p), 'check') },
       { method: 'POST', path: `${S}/packages/install`, handler: (r, p) => this.#start(r, s(p), 'install') },
     ];
@@ -121,15 +121,17 @@ export class FakePackages {
     system.security_updates = list.filter((u) => u.security).length;
   }
 
-  #installed(server: string): FakeAnswer {
+  #installed(r: FakeRequest, server: string): FakeAnswer {
     if (!this.host.serverExists(server)) return problem(404, 'server_not_found', 'No such server.');
+    if (r.role === 'viewer') return problem(403, 'insufficient_role', 'Your role does not allow this.');
     const items = this.installed.get(server);
     if (!items) return problem(501, 'unsupported', 'unknown inspect kind');
     return ok({ kind: 'packages', as_of: new Date().toISOString(), truncated: false, items });
   }
 
-  #list(_r: FakeRequest, server: string): FakeAnswer {
+  #list(r: FakeRequest, server: string): FakeAnswer {
     if (!this.host.serverExists(server)) return problem(404, 'server_not_found', 'No such server.');
+    if (r.role === 'viewer') return problem(403, 'insufficient_role', 'Your role does not allow this.');
     const rc = this.host.switchesOf(server);
     // SWU-11: diagnose or console lets the list be read.
     if (rc && rc.diagnose === false && rc.console === false)
