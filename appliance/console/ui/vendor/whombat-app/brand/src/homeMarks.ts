@@ -76,6 +76,8 @@ const HOME_BRAND_TO_MARK: Readonly<Record<string, BrandMarkName>> = {
   'home-assistant': 'homeassistant',
   homeassistant: 'homeassistant',
   esphome: 'esphome',
+  'unifi-protect': 'unifi_protect',
+  frigate: 'frigate',
   'philips-hue': 'philips_hue',
   hue: 'philips_hue',
   sonos: 'sonos',

@@ -50,11 +50,22 @@ export function threadsOnTheWay(
   return new Set(linked.flatMap((c) => (c.thread && top.get(c.thread)) || []));
 }
 
-/** A coding thread that looks into the night's full check says so in its title: Whombat asks for that when it starts one. */
-const NIGHT_THREAD = /\bfull check\b|\bnightly\b/i;
+/**
+ * A coding thread started to fix the night's full check has this title, in every language: the screen's button asks for
+ * it. A thread that only speaks of the check (“Why does the full check fail?”) fixes nothing.
+ */
+const NIGHT_THREAD = /^\s*fix last night[’']s full check\b/i;
+/** The words of that title T3 Code is asked for: an apostrophe may be typed either way. */
+const NIGHT_WORDS = 'full check';
 
 /**
- * Whether someone is on last night's failed check: a thread at work named after it, or one started since that is done.
+ * What `t3_thread_list` is asked for the threads on last night's check. Asked by title: a finished one soon leaves the
+ * list of the latest threads the page reads, and the card would call for a fix that is already there.
+ */
+export const NIGHT_THREADS = { allProjects: true, titleContains: NIGHT_WORDS, limit: 20 } as const;
+
+/**
+ * Whether someone is on last night's failed check: a thread at work with its title, or one started since that is done.
  * Tonight's check then says whether it helped.
  */
 export function nightFix(
