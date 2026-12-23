@@ -6,15 +6,30 @@
  * in `connectionMarks.ts`. Here we add Shelly, Philips Hue, Sonos, and Zigbee from Simple Icons 16 (CC0-1.0,
  * unchanged 24-unit geometry; trademarks stay their owners'). Matter's symbol comes from the Connectivity Standards
  * Alliance's logo (black, so `currentColor`) and HomeWizard's bolt from homewizard.com's own logo (its lime-to-blue
- * gradient as one colour, since a mark holds no gradient). KNX and Menerga resolve to `null` until their brand
- * trademark terms are cleared, and a P1 meter port has no maker, so the apps render the meter's plain icon instead.
- * Home Connect, the online accounts' provider, has no mark on purpose: its maker allows its logo in an app only with
- * written consent Whombat doesn't have, so an account shows its status icon and names Home Connect in words
- * (`assets/marks/SOURCES.md`, “Not drawn”, keeps the evidence). Draw it only once that consent is given.
+ * gradient as one colour, since a mark holds no gradient). MQTT is Simple Icons' too. NIBE's, Menerga's and Orcon's come
+ * from the makers' own files, and WLED's from its project, whose strokes of one pixel are drawn as filled pixels.
+ *
+ * Some makers allow their logo only with a written consent Whombat doesn't have: KNX, SolarEdge, Motion Blinds
+ * (Coulisse), HEOS, Denon and Marantz (HARMAN), and Home Connect. Those have no mark on purpose and resolve to `null`, so
+ * the apps show a fitting icon and the name in words. `assets/marks/SOURCES.md`, “Not drawn”, keeps the evidence for
+ * each; draw one only once that consent is given. What nobody makes (a P1 port, an AV receiver, a projector, a screen on
+ * a switch) has an icon too.
  */
 import type { BrandMarkDefinition, BrandMarkName } from './marks.js';
 
-export const HOME_MARKS = ['shelly', 'philips_hue', 'sonos', 'zigbee', 'matter', 'homewizard'] as const;
+export const HOME_MARKS = [
+  'shelly',
+  'philips_hue',
+  'sonos',
+  'zigbee',
+  'matter',
+  'homewizard',
+  'mqtt',
+  'nibe',
+  'menerga',
+  'orcon',
+  'wled',
+] as const;
 export type HomeMarkName = (typeof HOME_MARKS)[number];
 
 const simpleMark = (name: string, fill: string, d: string): BrandMarkDefinition => ({
@@ -65,6 +80,108 @@ export const HOME_MARK_DEFINITIONS: Record<HomeMarkName, BrandMarkDefinition> = 
       },
     ],
   },
+  mqtt: simpleMark(
+    'MQTT',
+    '#660066',
+    'M10.657 23.994h-9.45A1.212 1.212 0 0 1 0 22.788v-9.18h.071c5.784 0 10.504 4.65 10.586 10.386Zm7.606 0h-4.045C14.135 16.246 7.795 9.977 0 9.942V6.038h.071c9.983 0 18.121 8.044 18.192 17.956Zm4.53 0h-.97C21.754 12.071 11.995 2.407 0 2.372v-1.16C0 .55.544.006 1.207.006h7.64C15.733 2.49 21.257 7.789 24 14.508v8.291c0 .663-.544 1.195-1.207 1.195ZM16.713.006h6.092A1.19 1.19 0 0 1 24 1.2v5.914c-.91-1.242-2.046-2.65-3.158-3.762C19.588 2.11 18.122.987 16.714.005Z',
+  ),
+  nibe: {
+    name: 'NIBE',
+    viewBox: '0 -95.6 247.4 247.4',
+    shapes: [
+      {
+        fill: '#A81A1A',
+        d: 'M242.898 36.789c-4.482 14.529-10.958 16.95-17.151 16.95h-5.541V29.908h1.83c2.527 0 7.699-.137 8.431 8.615h2.778V17.935h-2.778c-.732 8.268-5.986 8.175-8.514 8.175h-1.747V2.582h4.971c8.88 0 14.422 6.523 16.703 15.353h2.65L244.163.341h-54.682v2.241h6.032v51.16h-6.032v2.232h55.416l.371-19.185h-2.37zM157.891 45.092c0 2.248-.163 7.656-6.356 7.656h-2.769V29.189h1.953c4.074 0 7.172 1.206 7.172 7.385v8.518zm-9.125-41.51h1.873c4.154 0 6.273 1.765 6.273 5.941v9.156c0 3.614-1.467 6.264-4.645 6.264h-3.501V3.582zm19.962 24.607c-1.709-.16-3.504-.32-5.214-.4v-1.606c7.986-.162 18.824-2.73 18.824-12.523 0-10.274-11.627-13.301-20.02-13.301L117.677.345l.006 2.237h6.143v51.171h-6.14l.004 2.225 35.863.006c11.328 0 30.171 1.103 30.171-14.791 0-8.507-7.416-12.281-14.996-13.004zM72.666 2.582h6.193v51.17h-6.193v2.222h37.65v-2.221h-6.194V2.582h6.194V.341h-37.65v2.241zM46.397 2.509h1.63c3.015 0 5.196.613 5.196 3.93v23.219L31.484.341H.036v2.088h1.702c2.527 0 3.448 1.819 4.997 3.825v39.859c0 3.693-.677 7.691-4.181 7.691H0v2.17h19.305v-2.17h-2.609c-3.911 0-4.243-3.998-4.243-7.691V13.994l30.439 41.98h16.131V12.191c0-5.968-.52-9.682 3.716-9.682h2.743V.341H46.397v2.168z',
+      },
+    ],
+  },
+  menerga: {
+    name: 'Menerga',
+    viewBox: '-0.4 0 118 118',
+    shapes: [
+      {
+        fill: '#004996',
+        fillRule: 'evenodd',
+        d: 'M55.377 116.608 1.266 62.18C.633 61.547.316 60.915 0 60.282h22.467c.95 19.303 16.772 34.492 36.074 34.492 19.303 0 35.442-15.506 36.074-34.492h23.1c-.316.633-.632 1.266-1.265 1.898l-54.111 54.428c-1.9 1.899-5.063 1.899-6.962 0M0 57.434c.316-.633.633-1.266 1.266-1.899l54.11-54.111c1.9-1.899 4.748-1.899 6.646 0l54.428 54.428c.633.632.949 1.265 1.265 1.898h-23.1c-.949-19.303-16.77-34.492-36.074-34.492-19.302 0-35.44 15.506-36.074 34.492H0z',
+      },
+      {
+        fill: '#0093D5',
+        fillRule: 'evenodd',
+        d: 'M26.581 51.421c3.48-14.556 16.455-25.315 31.96-25.315 12.658 0 23.417 6.962 29.113 17.404zM26.581 66.61c3.48 14.557 16.455 25.316 31.96 25.316 12.658 0 23.417-6.962 29.113-17.404z',
+      },
+    ],
+  },
+  orcon: {
+    name: 'Orcon',
+    viewBox: '0 -307.2 738 738',
+    shapes: [
+      {
+        fill: '#00ACE9',
+        d: 'M77.4 123.5C25.4 123.5 -0.1 100.3 -0.1 63.3C-0.1 23.9 37.5 0.2 83.2 0.2C128.7 0.2 160.7 19.3 160.7 60.2C160.7 99.6 123.6 123.5 77.4 123.5M80.2 20.9C56.7 20.9 35 34 35 60.9C35 86.2 49.1 102.6 79.7 102.6C101.9 102.6 125.6 90.6 125.6 61.9C125.6 35.4 109.5 20.9 80.2 20.9M252.4 116.6C252.4 116.6 215.5 76.9 212.8 74.1C210.1 71.3 208.2 72.2 208.2 72.2L208 121.5L185.5 121.5C185.5 121.5 175 122.6 175 112.9C175.1 102.7 175.2 84.4 175.2 63.6C175.2 41.5 175.4 28.4 175.4 17.5C175.4 7.5 182.7 1.9 192.4 1.9C204.5 1.6 207.4 1.4 224.4 1.4C262 1.4 286.3 10.6 286.3 35C286.3 51.6 270.3 63.9 248.7 67.7C247.3 67.9 244.2 68.3 249.3 73C252.4 75.8 255.4 78.6 258 81.4L296.4 121.5L262.6 121.5C256.3 121.5 252.4 116.6 252.4 116.6M221.1 20.2C217.9 20.2 218.5 20.3 215.8 20.4C207.9 20.4 208.2 26.2 208.2 26.2L208.2 55.2C210.5 55.4 215.1 55.6 220.1 55.6C239.8 55.6 251.9 48.5 251.9 37.3C251.9 25.8 241.8 20.2 221.1 20.2M376 122.9C316.4 122.9 297.2 95.3 297.2 65.6C297.2 27.8 325.5 1.1 382.5 1.1C394.7 1.1 415.7 2.1 426.1 9C426.1 9 418.9 13.5 412.9 21.8C410.9 25 408.1 25.4 405.5 24.5C399.2 22.3 390.3 21.6 380.8 21.6C349 21.6 333.3 38.4 333.3 61.7C333.3 87.6 348.7 102.1 383 102.1C391.6 102.1 396.9 100.7 403.5 98.6C404.9 98.1 408.5 98.7 409.9 101C412 104.6 415.6 110 420.4 113.6C416.4 117.7 391.9 122.9 376 122.9M498.5 123.5C446.5 123.5 421 100.3 421 63.3C421 23.9 458.6 0.2 504.3 0.2C549.8 0.2 581.9 19.3 581.9 60.2C581.9 99.6 544.8 123.5 498.5 123.5M501.3 20.9C477.8 20.9 456.1 34 456.1 60.9C456.1 68.4 457.4 75.2 460 81C466.1 94.5 479.4 102.6 500.8 102.6C523 102.6 546.8 90.6 546.8 61.9C546.8 35.4 530.6 20.9 501.3 20.9M690.7 115.8C675.4 97.2 628.5 39.5 628.5 37.8C628.5 49.5 628.4 64.6 628.4 78.9L628.4 109.9C628.4 121.5 621.7 121.5 621.7 121.5L596.6 121.5L596.6 15.6C596.6 15.6 594.4 2.1 608.5 2.1L628.7 2.1C628.7 2.1 638.6 2.4 645.4 9.4C649.9 13.9 700.9 75.6 706.3 85.1C705.7 84 705.8 33.4 705.9 13C705.9 2.1 715.7 2.1 715.7 2.1L728.2 2.1C728.2 2.1 737.7 2.1 737.7 13.9L737.7 121.5L701.6 121.5C701.6 121.5 695.3 121.5 690.7 115.8',
+      },
+    ],
+  },
+  wled: {
+    name: 'WLED',
+    viewBox: '1 -39 110 110',
+    shapes: [
+      {
+        fill: '#18BCF2',
+        d: 'M12 9H14V7H16V5H18V3H19V5H20V3H21V5H22V6H24V8H26V9H27V14H28V18H12zM13 10V14H14V10zM15 10V14H16V13H18V9H16V10zM18 15V16H20V15zM19 9V14H20V9zM21 9V14H22V13H24V9zM25 10V14H26V10z',
+      },
+      {
+        fill: '#808080',
+        d: 'M2 16H6V17H2zM6 17H8V18H7V20H6zM8 19H9V21H10V22H12V21H14V22H12V23H8zM18 20H19V30H18zM22 20H23V28H22zM26 21H28V22H26zM28 22H30V23H32V21H34V22H33V24H34V25H32V24H28zM34 20H36V21H34zM38 20H39V30H38zM42 20H43V28H42zM44 20H46V21H44zM46 22H47V23H50V21H52V20H54V21H52V22H51V24H52V25H50V24H46zM56 20H57V30H56zM60 20H61V28H60zM62 20H64V21H62zM64 22H65V23H68V21H70V22H69V24H70V25H68V24H64zM70 20H72V21H70zM74 20H75V30H74zM78 20H79V28H78zM80 20H82V21H80zM82 22H83V23H86V21H88V20H90V21H88V22H87V24H88V25H86V24H82zM92 20H93V30H92zM96 20H97V28H96zM98 20H100V21H98zM100 22H102V21H104V17H106V18H105V22H104V23H100zM106 16H110V17H106z',
+      },
+      {
+        fill: '#686868',
+        d: 'M4 17H6V18H4zM6 20H8V21H6zM8 23H12V24H8zM12 19H14V21H12zM16 19H17V30H16zM20 19H21V28H20zM24 19H26V21H24zM26 22H28V23H26zM28 24H30V25H28zM32 22H34V23H32zM34 19H37V30H36V20H34zM40 19H41V28H40zM44 19H46V20H44zM44 21H46V22H44zM46 24H48V25H46zM50 22H52V23H50zM52 19H55V30H54V20H52zM58 19H59V28H58zM62 19H64V20H62zM62 21H64V22H62zM64 24H66V25H64zM68 22H70V23H68zM70 19H73V30H72V20H70zM76 19H77V28H76zM80 19H82V20H80zM80 21H82V22H80zM82 24H84V25H82zM86 22H88V23H86zM88 19H91V30H90V20H88zM94 19H95V28H94zM98 19H100V20H98zM98 21H100V22H98zM100 23H104V24H100zM104 20H106V21H104zM106 17H108V18H106z',
+      },
+      {
+        fill: '#FF6B00',
+        d: 'M50 18H64V19H50zM52 5H53V16H54V14H56V10H57V14H56V16H62V5H63V16H64V17H52zM54 4H55V10H54zM56 2H57V6H56zM58 3H59V14H58zM60 4H61V14H60z',
+      },
+      {
+        fill: '#DF1B3B',
+        d: 'M2 11H3V12H4V13H2zM4 11H6V12H4zM4 13H6V14H4zM32 18H46V19H32zM34 5H36V4H38V2H39V3H42V4H44V5H45V14H46V17H34zM35 6V14H36V6zM36 14V16H38V6H37V14zM39 6V16H40V6zM41 6V16H42V6zM43 6V14H44V6zM106 11H107V12H108V11H110V12H108V13H110V14H108V13H106z',
+      },
+      {
+        fill: '#E4C020',
+        d: 'M68 18H82V19H68zM70 5H71V16H72V14H74V12H78V10H74V8H72V4H74V2H76V3H78V4H80V5H81V16H82V17H70zM74 6V8H80V6zM74 14V16H80V14z',
+      },
+      {
+        fill: '#4ECA3E',
+        d: 'M86 18H100V19H86zM88 5H90V4H92V2H93V3H96V4H98V5H99V14H100V17H88zM89 6V16H90V6zM91 6V16H96V6zM92 8H93V14H92zM94 8H95V14H94zM97 6V14H98V6z',
+      },
+      {
+        fill: '#EAEAEA',
+        d: 'M14 10H15V12H18V13H15V14H14zM20 10H21V12H24V13H21V14H20zM34 8H35V13H36V14H34zM36 6H37V7H38V8H36zM36 14H37V15H38V16H36zM38 10H39V13H40V14H38zM40 6H41V7H42V8H40zM40 14H41V15H42V16H40zM42 8H43V13H44V14H42zM54 10H55V13H56V14H54zM56 6H57V9H58V10H56zM56 14H57V15H62V16H56zM72 8H73V13H74V14H72zM74 6H75V7H80V8H74zM74 11H78V12H74zM74 14H75V15H80V16H74zM88 8H89V9H90V10H88zM90 6H91V7H96V8H93V14H92V8H90zM90 14H91V15H96V16H90zM96 8H97V13H98V14H96z',
+      },
+      {
+        fill: '#FFF',
+        d: 'M16 9H17V12H16zM18 10H19V14H18zM18 15H20V16H18zM22 9H23V12H22zM24 10H25V14H24zM36 8H37V13H36zM40 10H41V13H40zM44 8H45V13H44zM54 10H55V13H54zM56 6H57V9H56zM56 14H62V15H56zM72 8H73V10H78V11H73V13H72zM74 6H80V7H74zM74 14H80V15H74zM92 6H96V7H95V14H96V15H92V14H94V7H92zM98 8H99V13H98z',
+      },
+      {
+        fill: '#E64862',
+        d: 'M4 12H6V13H4zM32 17H46V7H47V17H48V18H47V19H46V18H32zM40 2H42V3H40zM42 3H44V4H42zM44 5H45V7H44zM108 12H110V13H108z',
+      },
+      { fill: '#FF8732', d: 'M50 17H64V7H65V17H66V19H64V18H50zM58 2H60V3H58zM60 3H62V4H60zM62 5H63V7H62z' },
+      { fill: '#E9CC4B', d: 'M68 17H82V7H83V17H84V19H82V18H68zM76 2H78V3H76zM78 3H80V4H78zM80 5H81V7H80z' },
+      { fill: '#72D464', d: 'M86 17H100V7H101V17H102V19H100V18H86zM94 2H96V3H98V4H96V3H94zM98 5H99V7H98z' },
+      { fill: '#14A1CC', d: 'M10 10H11V18H10zM12 8H14V9H12zM12 18H28V19H12zM14 6H16V7H14zM16 4H18V5H16z' },
+      {
+        fill: '#BB1630',
+        d: 'M2 12H3V14H2zM4 14H5V15H4zM32 7H33V19H32zM34 4H35V7H34zM36 3H37V4H36zM38 2H39V3H38zM106 12H107V14H106zM108 14H109V15H108z',
+      },
+      { fill: '#D65A00', d: 'M50 7H51V19H50zM52 4H54V5H53V7H52zM54 3H56V4H54z' },
+      { fill: '#C0A21B', d: 'M68 7H69V19H68zM70 4H72V5H71V7H70zM72 3H74V4H72z' },
+      { fill: '#42AA35', d: 'M86 7H87V19H86zM88 4H90V5H89V7H88zM90 3H92V4H90z' },
+      {
+        fill: '#44CBF4',
+        d: 'M18 2H20V3H22V4H20V3H18zM22 5H24V6H22zM24 7H26V8H24zM26 9H28V10H29V18H28V10H26z',
+      },
+    ],
+  },
 };
 
 const HOME_BRAND_TO_MARK: Readonly<Record<string, BrandMarkName>> = {
@@ -76,6 +193,10 @@ const HOME_BRAND_TO_MARK: Readonly<Record<string, BrandMarkName>> = {
   'home-assistant': 'homeassistant',
   homeassistant: 'homeassistant',
   esphome: 'esphome',
+  'victron-gx': 'victron',
+  // One maker, three names: a found gateway, an older box's Protect, and today's.
+  unifi: 'unifi_protect',
+  ubiquiti: 'unifi_protect',
   'unifi-protect': 'unifi_protect',
   frigate: 'frigate',
   'philips-hue': 'philips_hue',
@@ -84,11 +205,16 @@ const HOME_BRAND_TO_MARK: Readonly<Record<string, BrandMarkName>> = {
   zigbee: 'zigbee',
   matter: 'matter',
   homewizard: 'homewizard',
+  mqtt: 'mqtt',
+  nibe: 'nibe',
+  menerga: 'menerga',
+  orcon: 'orcon',
+  wled: 'wled',
 };
 
 /**
  * Resolve a Home API `brand` slug (or legacy `maker`) to a bundled `@whombat/brand` mark name, or `null` when the
- * app should show a clean device icon + text badge instead (e.g. `knx`, `menerga`, or an unknown future brand).
+ * app should show a fitting icon and the name instead (`knx`, or an unknown future brand).
  */
 export function homeBrandMarkName(brand?: string | null, maker?: string | null): BrandMarkName | null {
   if (brand) {
@@ -101,3 +227,6 @@ export function homeBrandMarkName(brand?: string | null, maker?: string | null):
   }
   return null;
 }
+
+/** Marks that are a word as wide as their box. On a tile they need more of its width than a symbol to stay readable. */
+export const HOME_WORDMARKS: ReadonlySet<BrandMarkName> = new Set(['nibe', 'orcon', 'wled', 'sonos']);

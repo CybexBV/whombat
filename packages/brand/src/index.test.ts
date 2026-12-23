@@ -3,6 +3,7 @@ import { CATALOG_CONNECTABLE, HOST_OS_MARKS } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
   BRAND_MARKS,
+  brandMarkColor,
   buildLogo,
   HOME_MARKS,
   HOME_SYMBOL_PATH,
@@ -64,9 +65,39 @@ describe('marks', () => {
     expect(homeBrandMarkName('home-assistant')).toBe('homeassistant');
     expect(homeBrandMarkName('philips-hue')).toBe('philips_hue');
     expect(homeBrandMarkName('sonos')).toBe('sonos');
-    expect(homeBrandMarkName('knx')).toBeNull();
-    expect(homeBrandMarkName('menerga')).toBeNull();
+    expect(homeBrandMarkName('menerga')).toBe('menerga');
     expect(homeBrandMarkName('unknown-vendor')).toBeNull();
+  });
+
+  it('draws Ubiquiti’s mark for UniFi Protect, whichever of its names a Home box says', () => {
+    for (const slug of ['ubiquiti', 'unifi', 'unifi-protect'])
+      expect(homeBrandMarkName(slug)).toBe('unifi_protect');
+  });
+
+  it('gives a maker’s own colour, and none for a mark that follows the text', () => {
+    expect(brandMarkColor('philips_hue')).toBe('#0065D3');
+    expect(brandMarkColor('unifi_protect')).toBe('#0559C9');
+    expect(brandMarkColor('matter')).toBeNull();
+    for (const mark of BRAND_MARKS) expect(brandMarkColor(mark) ?? '#ABCDEF').toMatch(/^#[\dA-F]{6}$/);
+  });
+
+  it('draws no mark whose maker allows it only with written consent, and keeps the evidence of each', () => {
+    const sources = readFileSync(new URL('../assets/marks/SOURCES.md', import.meta.url), 'utf8');
+    const notDrawn = sources.slice(sources.indexOf('## Not drawn'));
+    for (const [slug, terms] of [
+      ['knx', 'https://www.knx.org/legal-notice'],
+      ['solaredge', 'https://www.solaredge.com/en/terms-and-conditions'],
+      ['denonavr', 'https://www.denon.com/en-us/support/terms-of-use.html'],
+      ['heos', 'https://www.marantz.com/en-us/support/terms-of-use.html'],
+      ['motion-blinds', 'https://motionblinds.com/disclaimer'],
+    ] as const) {
+      expect(homeBrandMarkName(slug), slug).toBeNull();
+      expect(notDrawn).toContain(`\`${slug}\``);
+      expect(notDrawn).toContain(`<${terms}>`);
+    }
+    expect(BRAND_MARKS.filter((m) => /knx|solaredge|denon|marantz|heos|motion|coulisse/i.test(m))).toEqual(
+      [],
+    );
   });
 
   it('draws no Home Connect mark, whose maker allows its logo only with written consent, and keeps the evidence', () => {

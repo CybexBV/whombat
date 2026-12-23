@@ -9,8 +9,8 @@ and 16.35.0 (the operating systems', Gmail, MCP, and the connections of Whombat 
 column is Simple Icons' record for the mark. The TrueNAS connection draws `truenas.svg`, the operating system's. A
 connection always shows its maker's own logo: GPL artwork (SABnzbd, NZBHydra2, Sonarr, Radarr) is carried under Whombat's AGPL-3.0, and a
 Lucide icon stands only where nobody makes the thing (an AI gateway, an API, a website) or its maker doesn't allow its
-logo there (Apple's for a Mac and Find My, Windows' for a PC; Home Connect's is not drawn at all, “Not drawn”
-below). Pterodactyl's and QNAP's navy vanished on the dark theme, so they are drawn in `currentColor` like CentOS's;
+logo there (Apple's for a Mac and Find My, Windows' for a PC; Home Connect's, KNX's, SolarEdge's and others are not drawn at
+all, “Not drawn” below). Pterodactyl's and QNAP's navy vanished on the dark theme, so they are drawn in `currentColor` like CentOS's;
 Synology publishes its wordmark black, so it is too; T3 Code's logo, white letters on a black tile, is drawn as its letters alone, in
 `currentColor`; Link's white bubble is drawn in `currentColor` too, so the glyph reads on a light tile. The marks and
 names are trademarks of their owners; showing them names the service or system and
@@ -81,12 +81,15 @@ implies no endorsement.
 | `manjaro.svg` | Manjaro | Simple Icons `manjaro` (<https://manjaro.org>) | CC0-1.0 |
 | `matter.svg` | Matter | the symbol of the Connectivity Standards Alliance's Matter logo (<https://commons.wikimedia.org/wiki/File:Logo_of_Matter_connectivity_standard.svg>, from buildwithmatter.com), black so drawn in `currentColor` | CSA brand |
 | `meta.svg` | Meta | LobeHub Icons `meta` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>), its blue gradients drawn as flat blues | MIT (LobeHub) |
+| `menerga.svg` | Menerga | the symbol of menerga.com's own logo (`/assets/brand/menerga/logo.svg`, fetched 23 December 2026), without the name beside it | Menerga brand |
 | `microsoft.svg` | Microsoft | Microsoft's logo (four squares) | Microsoft brand terms |
 | `mollie.svg` | Mollie | the “m” of docs.mollie.com `Mollie-Logo-Black-2023-Clearspace.svg`, on its app icon’s tile | Mollie brand |
 | `moneybird.svg` | Moneybird | moneybird.nl `/assets/images/moneybird-logo-mark-blue.svg` | Moneybird brand |
+| `mqtt.svg` | MQTT | Simple Icons `mqtt` (<https://mqtt.org>) | CC0-1.0 |
 | `netbsd.svg` | NetBSD | Simple Icons `netbsd` (<https://www.netbsd.org>) | CC0-1.0 |
 | `nextcloud.svg` | Nextcloud | Simple Icons `nextcloud` (<https://nextcloud.com/press/>) | CC0-1.0 |
 | `nginx_proxy_manager.svg` | Nginx Proxy Manager | Simple Icons `nginxproxymanager` (<https://github.com/NginxProxyManager/nginx-proxy-manager/blob/2a06384a4aa597777931d38cef49cf89540392e6/docs/.vuepress/public/logo.svg>) | CC0-1.0 |
+| `nibe.svg` | NIBE | the wordmark on nibe.eu (`nibe-logo-web.svg`, its header logo, fetched 23 December 2026), in its own red | NIBE brand |
 | `nixos.svg` | NixOS | Simple Icons `nixos` (<https://brand.nixos.org/logos/nixos-logomark-black-flat-minimal.svg>) | CC-BY-4.0 |
 | `nobaralinux.svg` | Nobara Linux | Simple Icons `nobaralinux` (<https://wiki.nobaraproject.org>) | CC0-1.0 |
 | `notion.svg` | Notion | Simple Icons `notion` (<https://www.notion.so>) | CC0-1.0 |
@@ -98,6 +101,7 @@ implies no endorsement.
 | `opensuse.svg` | openSUSE | Simple Icons `opensuse` (<https://github.com/openSUSE/artwork/blob/33e94aa76837c09f03d1712705949b71a246a53b/logos/buttons/button-colour.svg>) | CC0-1.0 |
 | `openwrt.svg` | OpenWrt | Simple Icons `openwrt` (<https://openwrt.org/docs/guide-graphic-designer/openwrt-logo>) | CC0-1.0 |
 | `opnsense.svg` | OPNsense | Simple Icons `opnsense` (<https://github.com/opnsense/core/blob/f4b69b9b565d2747eb40d7d23e060f4a3c81a071/src/opnsense/www/themes/opnsense/build/images/icon-logo.svg>) | CC0-1.0 |
+| `orcon.svg` | Orcon | Orcon's wordmark as Groupe Atlantic Nederland, which owns it, draws it in the terms on orcon.nl (<https://orcon.nl/download/9836/>, fetched 23 December 2026), in the blue of the site's own `Orcon-Logo_DEF_4.png` | Orcon brand |
 | `overseerr.svg` | Overseerr | Overseerr's `public/os_icon.svg` (<https://github.com/sct/overseerr>), its gradient drawn as one colour | MIT (sct) |
 | `paperless.svg` | Paperless-ngx | Simple Icons `paperlessngx` (<https://github.com/paperless-ngx/paperless-ngx/blob/e16645b146da24f07004eb772a455450354a37a7/resources/logo/web/svg/square.svg>) | CC0-1.0 |
 | `parrotsecurity.svg` | Parrot Security | Simple Icons `parrotsecurity` (<https://gitlab.com/parrotsec/project/documentation/-/blob/d1d426b9cb3ea0efd16a2b34056c1ebb21bb9af9/static/img/parrot-logo.svg>) | CC0-1.0 |
@@ -149,6 +153,7 @@ implies no endorsement.
 | `victron.svg` | Victron Energy | the coil of Victron Energy's logo on victronenergy.com (its header logo and app icon), in Victron's blue `#005FBE`, centred on a square box | Victron Energy brand |
 | `victron_evcs.svg` | Victron EV Charging Station | Victron Energy's coil, as `victron.svg` (a Victron product) | Victron Energy brand |
 | `voidlinux.svg` | Void Linux | Simple Icons `voidlinux` (<https://alpha.de.repo.voidlinux.org/logos/void-dark2.svg>) | CC0-1.0 |
+| `wled.svg` | WLED | the project's own logo (<https://s.wled.me/logo.svg>, the one its README shows, fetched 23 December 2026), each run of one-pixel strokes drawn as filled pixels | EUPL-1.2 (the WLED project) |
 | `xai.svg` | Grok | LobeHub Icons `grok` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>) | MIT (LobeHub) |
 | `xubuntu.svg` | Xubuntu | Simple Icons `xubuntu` (<https://commons.wikimedia.org/wiki/File:Xubuntu_Icon.svg>) | CC0-1.0 |
 | `zigbee.svg` | Zigbee | Simple Icons `zigbee` (<https://csa-iot.org>) | CC0-1.0 |
@@ -167,3 +172,20 @@ or the status they would show anyway and name the maker in words.
   Icons 16.35.0 has no Home Connect mark, and the press logos on home-connect.com come with no licence for an app.
   Whombat has no such consent, so an account shows its status icon and says “Home Connect” in its text. Checked 17
   December 2026; draw the logo only once Home Connect GmbH has given that consent in writing.
+- **KNX** (Whombat Home's `knx`). “‘KNX’ and the KNX logo are registered trademarks of KNX Association. They may only be used
+  in accordance with the KNX trademark rules, including the KNX Trademark License Agreement for member companies”
+  (<https://www.knx.org/legal-notice>), and only members may certify a product and then use the logo
+  (<https://buildwithknxiot.knx.org/public-projects/knx-iot-docs/certification/introduction/>). Whombat is no member. Checked
+  23 December 2026; the name in words stays.
+- **SolarEdge** (`solaredge`). Its name, tagline, product names and logos “may not be used without prior written permission
+  from SolarEdge” (<https://www.solaredge.com/en/terms-and-conditions>). Simple Icons 16.35.0 has no SolarEdge mark. Checked
+  23 December 2026.
+- **Denon, Marantz and HEOS** (`denonavr`, `heos`; HARMAN). “Our name, the terms, logos, trademarks, and all related names,
+  logos, product and service names, designs and slogans are our trademarks (or our affiliates or licensors’ trademarks). You
+  must not use such marks without our prior written permission”
+  (<https://www.denon.com/en-us/support/terms-of-use.html>, the same text at
+  <https://www.marantz.com/en-us/support/terms-of-use.html>). Simple Icons 16.35.0 has a Denon mark, but its licence covers the
+  drawing, not the trademark, and it points to these same terms. Checked 23 December 2026.
+- **Motion Blinds** (`motion-blinds`; Coulisse). It is “not permitted to copy, distribute, process or otherwise use this
+  information, in any way other than to consult it through and on the website, unless otherwise agreed in writing by Coulisse
+  B.V.” (<https://motionblinds.com/disclaimer>), and the site offers no logo for others to use. Checked 23 December 2026.

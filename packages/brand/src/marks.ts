@@ -465,3 +465,19 @@ export function buildBrandMark(mark: MarkLike, size: number): LogoNode {
     })),
   };
 }
+
+/**
+ * The maker's own colour as its mark has it, for a surface that takes a little of it (the top of a connector's page).
+ * Null for a mark that follows the text, or that is only black, white and grey.
+ */
+export function brandMarkColor(mark: BrandMarkName): string | null {
+  for (const { fill, stroke } of BRAND_MARK_DEFINITIONS[mark].shapes) {
+    for (const paint of [fill, stroke]) {
+      const hex = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(paint ?? '');
+      if (!hex) continue;
+      const rgb = hex.slice(1).map((pair) => Number.parseInt(pair, 16));
+      if (Math.max(...rgb) - Math.min(...rgb) > 40) return (hex[0] as string).toUpperCase();
+    }
+  }
+  return null;
+}
