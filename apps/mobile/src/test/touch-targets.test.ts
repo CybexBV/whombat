@@ -80,17 +80,34 @@ function hitSlop(props: string): { top: number; bottom: number; left: number; ri
   }
   const obj = /hitSlop=\{\{([^}]*)\}\}/.exec(props);
   if (obj) {
-    return {
+    const edges = {
       top: numberProp(obj[1] ?? '', 'top') ?? 0,
       bottom: numberProp(obj[1] ?? '', 'bottom') ?? 0,
       left: numberProp(obj[1] ?? '', 'left') ?? 0,
       right: numberProp(obj[1] ?? '', 'right') ?? 0,
     };
+    // `[first ? 'left' : 'right']: 4`: one of a pair grows on its own side only. Whichever it is, that axis gets it.
+    const either =
+      /\[[^\]]*\?\s*'(left|right|top|bottom)'\s*:\s*'(left|right|top|bottom)'\s*\]:\s*(\d+(?:\.\d+)?)/.exec(
+        obj[1] ?? '',
+      );
+    const [one, other] = [either?.[1], either?.[2]] as (keyof typeof edges | undefined)[];
+    const across = (side: string | undefined) => side === 'left' || side === 'right';
+    if (one && other && across(one) === across(other)) edges[one] += Number(either?.[3]);
+    return edges;
   }
   return zero;
 }
 
 describe('mobile touch targets', () => {
+  it('reads a hitSlop that grows one of a pair on its own side', () => {
+    const slop = (key: string) => hitSlop(`hitSlop={{ top: 4, bottom: 4, [${key}]: 4 }}`);
+    expect(slop("first ? 'left' : 'right'")).toEqual({ top: 4, bottom: 4, left: 4, right: 0 });
+    // Sides of different axes: neither is sure to get it.
+    expect(slop("first ? 'left' : 'top'")).toEqual({ top: 4, bottom: 4, left: 0, right: 0 });
+    expect(slop('side')).toEqual({ top: 4, bottom: 4, left: 0, right: 0 });
+  });
+
   it('reaches 44dp (size + hitSlop) wherever a call site declares an explicit pixel size', () => {
     const failures: string[] = [];
     for (const path of FILES) {
