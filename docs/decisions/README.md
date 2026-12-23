@@ -151,7 +151,7 @@ them. How the split was made: `docs.md`.
 - `notifications.md` — push through control, the box's own transports, live activities (*in part*).
 - `push-words.md` — what a security push says and opens.
 - `rich-messages.md` — light Markdown, quick replies, the digest card.
-- `reply-fold.md` — a long agent reply folds to its lead with “Show more”; answers to “More detail” are marked and show whole.
+- `reply-fold.md` — a long reply the agent posts by itself folds to its lead with “Show more”; an answer to a person is marked and shows whole.
 - `visual-replies.md` — pages, charts and diagrams in a message: the app's theme, fit to height, `page_preview`, Mermaid on the phone.
 - `schedule-checks.md` — a repeating schedule Whombat looks at by itself first: one read of a connection, when it wakes the assistant.
 - `report-threads.md` — a recurring report the agent schedules: its own thread in Chat, a chart every run, no 90 days, Chat's rows without chart code.

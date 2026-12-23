@@ -392,7 +392,7 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
       [
         assistantId,
         at('10:31', -5),
-        // A long reply, as agents still write them: the app folds it to its first paragraph (reply-fold.md).
+        // A long answer to what the person asked: it shows whole (reply-fold.md).
         [
           'Fixed: the login page sent you back to the home page instead of where you were. The pull request is ready for you.',
           '',
@@ -404,6 +404,7 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
           '## How I checked it',
           'I signed in from the shop, the invoices page with a filter, and a link from a password reset email, on a phone and a computer. Each one came back where it started. The pull request has the details.',
         ].join('\n'),
+        { detail: true },
       ],
     ],
   );

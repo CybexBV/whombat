@@ -35,6 +35,8 @@ the short list of what only they can move forward.
   it. Send again appears only when this Whombat never got it, and sends exactly the same message. A reply to a
   question that isn't confirmed waits in its box. If the browser allows storage, reloading the same tab brings
   unconfirmed messages back when it reconnects to the same Whombat and account. A reload never sends them again.
+- Your answer to what they wrote shows whole. A long message you post by yourself (a scheduled check, a finished job)
+  shows its beginning with Show more, so start it with what matters.
 - They answer in their own words, tap a quick reply, or ask “More detail” on a long reply. You answer in the
   language they wrote in, including when a job finishes or a scheduled check runs.
 - Before promising to check back, confirm what will wake you for the result. If nothing will, set a one-off

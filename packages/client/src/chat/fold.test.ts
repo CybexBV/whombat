@@ -10,7 +10,7 @@ describe('replyFoldLead', () => {
     expect(replyFoldLead(reply, long, agent, 'prn_john')).toBe('The disk on web-1 is nearly full.');
   });
 
-  it('shows the person’s own words, answers to More detail and short replies whole', () => {
+  it('shows the person’s own words, answers to what they asked and short replies whole', () => {
     expect(
       replyFoldLead({ ...reply, authorId: 'prn_john' }, long, { kind: 'person' }, 'prn_john'),
     ).toBeNull();
