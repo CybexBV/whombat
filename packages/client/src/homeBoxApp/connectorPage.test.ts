@@ -102,6 +102,8 @@ describe('a connector’s page', () => {
     expect(protect.found).toEqual([]);
     expect(protect.maybe.length).toBeGreaterThan(0);
     expect(protect.maybe[0]?.action).toMatchObject({ kind: 'connection', family: 'unifi_protect' });
+    // With several of one maker around, only the address says which is which.
+    for (const row of protect.maybe) expect(row.detail).toBe(row.source.item.address);
     expect(protect.text).toBe(protect.story?.ask?.text);
     expect(protect.start).toMatchObject({ how: 'address', look: true, why: null });
     expect(connectorStartAt(protect.start, '192.168.20.10')).toMatchObject({

@@ -31,6 +31,7 @@ describe('the connectors of the made-up home', () => {
     expect(found.find((c) => c.family === 'c-unifi-protect')?.fit).toBe('maybe');
     expect(found.map((c) => c.family)).toEqual(expect.arrayContaining(['c-av-receiver', 'esphome']));
     expect(learn && notYet).toBeTruthy();
+    expect(notYet?.text).not.toContain('Hue');
     expect(data.discovery?.networks).toHaveLength(1);
     expect(data.discovery?.items.some((i) => i.family)).toBe(true);
 

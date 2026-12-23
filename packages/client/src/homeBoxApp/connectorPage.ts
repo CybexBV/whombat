@@ -15,6 +15,7 @@
  * connector. An app shows the rows in the order above: what is connected or half set up comes first.
  */
 import type { HomeConnectorHelp, HomeConnectorStep } from '@whombat/core';
+import { homeList } from '../homeBox/views';
 import { type HomeViewOptions, homeSince } from '../homeBox/when';
 import { clientTree } from '../i18n/catalog';
 import { HOME_CONNECTOR_PAGE_WORDS } from '../i18n/messages/homeConnectorPage';
@@ -123,8 +124,8 @@ function rows<T>(all: readonly T[], read: (one: T) => Omit<ConnectorRow<T>, 'sou
   const read_ = all.map((source) => ({ ...read(source), source }));
   const twice = (name: string) => read_.filter((r) => r.name === name).length > 1;
   return read_.map(({ model, address, ...row }): ConnectorRow<T> => {
-    const parts = [model && model !== row.name ? model : null, twice(row.name) ? address : null];
-    return { ...row, detail: parts.filter(Boolean).join(' · ') || null };
+    const parts = new Set([model && model !== row.name ? model : null, twice(row.name) ? address : null]);
+    return { ...row, detail: [...parts].filter(Boolean).join(' · ') || null };
   });
 }
 interface Detail {
@@ -150,19 +151,21 @@ function technical(
   family: ConnectorDirectoryFamily,
   networks: readonly string[],
   w: ConnectorPageWords,
+  locale?: string | null,
 ): ConnectorPage['technical'] {
   const facts = family.family;
   const t = w.technical;
   const out: ConnectorPage['technical'] = [];
   if (family.protocols.length) out.push([t.talks, family.protocols.join(', ')]);
   if (facts?.tried) out.push([t.tried, facts.tried === 'real' ? t.triedReal : t.triedSimulated]);
-  if (family.models.length)
-    out.push([
-      t.models,
-      family.models
-        .map(({ model, evidence }) => (evidence === 'hardware' ? model : fillWords(t.simulated, { model })))
-        .join(', '),
-    ]);
+  const checked = (evidence: 'hardware' | 'simulated') =>
+    homeList(
+      family.models.filter((m) => m.evidence === evidence).map((m) => m.model),
+      locale,
+    );
+  const [real, made] = [checked('hardware'), checked('simulated')];
+  if (real || made)
+    out.push([t.models, [real, made && fillWords(t.simulated, { model: made })].filter(Boolean).join('. ')]);
   out.push([t.source, family.originLabel]);
   if (networks.length) out.push([t.networks, networks.join(', ')]);
   return out;
@@ -226,7 +229,8 @@ export function connectorPage({
     : rows(family.maybe, ({ item, note, action }) => ({
         key: item.id,
         name: item.name,
-        model: item.model,
+        // Known by its network card only, whose maker says nothing about which one it is. Its address does.
+        model: item.via === 'dhcp' ? item.address : item.model,
         address: item.address,
         note,
         action,
@@ -324,7 +328,7 @@ export function connectorPage({
     gets: facts.gets,
     know: story?.know ?? family.limits,
     after: story?.after ?? [],
-    technical: technical(family, view.networks, w),
+    technical: technical(family, view.networks, w, o.locale),
     helpFound: helpFound[next],
   };
 }

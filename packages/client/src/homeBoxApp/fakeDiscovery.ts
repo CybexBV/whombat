@@ -283,6 +283,9 @@ export function createFakeHomeDiscovery(options: {
   if (options.busy) {
     const here = new Set(seedDiscovered.map((d) => d.maker));
     const more = answers.discovery.items as unknown as DiscoveredDevice[];
+    // How a box from before it could pair one saw a Hue Bridge. No box today says that.
+    const old = seedDiscovered.findIndex((d) => d.id === 'unsupported:hue-10.100.20.80');
+    if (old >= 0) seedDiscovered.splice(old, 1);
     seedDiscovered.push(...more.filter((d) => !d.maker || !here.has(d.maker)));
   }
 

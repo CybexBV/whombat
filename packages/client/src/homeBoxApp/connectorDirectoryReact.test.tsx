@@ -277,6 +277,24 @@ describe('the signed-in directory', () => {
     expect(h.calls.filter((c) => c === 'discovery.scan')).toHaveLength(1);
   });
 
+  it.each([
+    [62, { family: 'c-unifi-protect' }],
+    [61, {}],
+  ] as const)('looks for one connector where the box can (2.%i)', async (minor, asked) => {
+    const h = home('owner', minor);
+    const scans: unknown[] = [];
+    h.state.answer = (name, input) => {
+      if (name === 'discovery.scan') scans.push(input);
+      return undefined;
+    };
+    const { result } = h.render();
+    await waitFor(() => expect(result.current.access).toBe('ready'));
+    await act(async () => {
+      await result.current.scan('c-unifi-protect');
+    });
+    expect(scans).toEqual([asked]);
+  });
+
   it('never narrows an ambiguous discovery page to a single setup choice', async () => {
     const h = home();
     h.state.items = [first, { ...first, hardwareId: second.hardwareId }];
