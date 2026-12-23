@@ -3,7 +3,7 @@
  * size limits, fuzzy patching, threat scanning with atomic rollback, atomic multi-op batches, and cross-process
  * `flock` locking under `<profile>/skills/.locks/<sha256(basename)>.lock`.
  *
- * Refuses to modify Whombat's own four plugin skills, shared built-in skills tracked in `.bundled_manifest`,
+ * Built-in skills (tracked in `.bundled_manifest`) may be improved, never deleted. Refuses to modify Whombat's own skills,
  * skills switched off by the person, or user-locked skills.
  */
 import { createHash, randomBytes } from 'node:crypto';
@@ -462,7 +462,7 @@ export class SkillManager {
     return disabled;
   }
 
-  async #protectedBuiltins(): Promise<Set<string>> {
+  async #builtinNames(): Promise<Set<string>> {
     const names = await readBundledBuiltinNames(this.profileSkillsDir);
     for (const extra of this.#extraProtectedBuiltins) names.add(extra);
     return names;
@@ -520,17 +520,22 @@ export class SkillManager {
       };
     }
 
-    // 2. Shared built-in skills (`.bundled_manifest`, `hermes-agent`, or configured built-ins) are read-only.
-    const builtins = await this.#protectedBuiltins();
+    // 2. Built-in skills (`.bundled_manifest`, or configured ones) may be improved, as in Hermes: an update leaves a
+    // changed one alone and Settings → Skills puts the original back. Deleting one, or taking the name of one the person
+    // removed, stays theirs. The manual (`hermes-agent`) isn't offered at all.
+    const builtins = await this.#builtinNames();
     const existing = await this.#findSkill(name);
-    if (
+    const isBuiltin =
       builtins.has(name) ||
       builtins.has(leaf) ||
-      (existing && (builtins.has(existing.folderName) || builtins.has(existing.declaredName)))
-    ) {
+      (existing !== null && (builtins.has(existing.folderName) || builtins.has(existing.declaredName)));
+    if (isBuiltin && (action === 'delete' || !existing)) {
       return {
         success: false,
-        error: `Skill '${name}' is a shared built-in skill and cannot be modified or deleted with skill_manage.`,
+        error:
+          action === 'delete'
+            ? `Skill '${name}' is built in: it can be improved, not deleted. The person can switch it off in Settings → Skills.`
+            : `'${name}' is the name of a built-in skill that isn't here. Choose another name.`,
       };
     }
 
@@ -753,7 +758,9 @@ export class SkillManager {
     let baseline: Map<string, number> | null = null;
     let scanScope: string[] | undefined;
 
-    if (needScan && origin === 'background_review' && original !== null) {
+    // An edit is judged on what it brings in: a built-in skill may already hold a line the scan minds (a `sudo`, a
+    // download), and refusing a fix elsewhere in it for that would keep it wrong.
+    if (needScan && original !== null) {
       try {
         scanScope = [target];
         baseline = await captureSkillScanBaseline(skillDir, scanScope);

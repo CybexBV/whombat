@@ -6,7 +6,8 @@
  *
  * - `api/hello` (Claude Code's reachability ping) answers 200 here, without a key and without reaching the gateway.
  * - The key (`Authorization: Bearer` or `x-api-key`) is the dispatch's agent token: 401 when it isn't one (unknown or
- *   expired), 409 when its turn isn't running any more, 403 when the turn doesn't go through the gateway or for another
+ *   expired), 409 when its turn isn't running any more (but for the look-back after an answered turn,
+ *   `reviewMayAsk`), 403 when the turn doesn't go through the gateway or for another
  *   provider (`dispatches.gateway_provider`, set at claim), 404 for any path outside the provider's allow list. A
  *   Finance document read's turn is relayed only through the connection and address its owner agreed to (403 else).
  * - Upstream: the connection's base URL with the path below `/ai-gateway/<provider>` and the query as sent, under the
@@ -25,7 +26,12 @@
  */
 import http, { type ClientRequest, type IncomingMessage } from 'node:http';
 import https from 'node:https';
-import { AI_GATEWAY_RELAY_PREFIX, aiGatewayRelayRoute, type GatewayProvider } from '@whombat/core';
+import {
+  AI_GATEWAY_RELAY_PREFIX,
+  aiGatewayRelayRoute,
+  type GatewayProvider,
+  TURN_REVIEW_WINDOW_MS,
+} from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { agentTokenDispatch, slideAgentToken } from '../auth/agent-tokens';
@@ -52,6 +58,26 @@ import { gatewayConnectionOf, gatewayKeyOf, gatewayName, isGatewayCatalogId } fr
 export const AI_GATEWAY_RELAY_ROUTE = `${AI_GATEWAY_RELAY_PREFIX}/:provider/*`;
 
 const LIVE = new Set(['claimed', 'running']);
+
+/** The runner counts the window from when it let go of the turn, a moment after the turn was marked done here. */
+const REVIEW_GRACE_MS = 15_000;
+
+/**
+ * Whether an ended turn may still ask the model: its look-back (the review that saves memory and skills) starts at the
+ * answer and goes on after the turn is marked done. Only a turn that ended answered, only for the review's window, and
+ * only here: Whombat's tools stop taking the token the moment the turn ends. A Finance document read has no review.
+ */
+export function reviewMayAsk(
+  dispatch: Pick<typeof dispatches.$inferSelect, 'state' | 'trigger' | 'finishedAt'>,
+  now: Date,
+): boolean {
+  return (
+    dispatch.state === 'done' &&
+    dispatch.trigger !== 'finance_read' &&
+    dispatch.finishedAt !== null &&
+    now.getTime() - dispatch.finishedAt.getTime() <= TURN_REVIEW_WINDOW_MS + REVIEW_GRACE_MS
+  );
+}
 
 /** The CLI's key: `Authorization: Bearer …` (Codex, Claude Code's `apiKeyHelper`) or `x-api-key` (Claude Code). */
 function presentedKey(req: FastifyRequest): string | null {
@@ -124,7 +150,8 @@ async function relay(services: Services, req: FastifyRequest, reply: FastifyRepl
   const dispatch = key ? await agentTokenDispatch(services, key) : null;
   if (!dispatch)
     return refuse(reply, provider, 401, 'Whombat didn’t accept this key: it isn’t a running turn’s.');
-  if (!LIVE.has(dispatch.state)) return refuse(reply, provider, 409, 'This turn isn’t running any more.');
+  if (!LIVE.has(dispatch.state) && !reviewMayAsk(dispatch, services.clock()))
+    return refuse(reply, provider, 409, 'This turn isn’t running any more.');
   if (dispatch.gatewayProvider !== provider)
     return refuse(
       reply,

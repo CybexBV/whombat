@@ -92,6 +92,9 @@ decision gets a row in the section it belongs to.
 | CDS-01…CDS-03, CDS-05, DGR-81 | Claude subscriptions and the Claude gateway use Digger’s DirectSDK implementation and the signed Claude Code client. (`digger.md`) |
 | DGR-83 | The signed channel follows Anthropic’s latest Claude Code when the runtime and Digger suites pass with the real executable. (`digger.md`) |
 | DGR-84 | Digger compacts context with the provider’s fast small model (falling back to the main model), caps summary output at 8,192 tokens, and uses the catalog’s real context window. (`digger.md`) |
+| DGR-86, DGR-87 | The look-back after an answer may ask the model for two minutes after its turn ended, through the AI gateway too; schedule and automation turns have none. (`digger.md`) |
+| DGR-88, DGR-89 | Digger saves skills in the profile, built-in ones included; Whombat's own stay fixed and commands only read them. (`digger.md`) |
+| DGR-90, DGR-91 | Web searches keep to the key's limit by waiting; the engine's own log lines reach the journal. (`digger.md`) |
 | DGR-85 | Whatever a compaction or a cut tool output keeps goes out without Claude's signed thinking; Digger keeps its own compaction rather than each provider's. (`digger.md`) |
 | CDS-06 | Claude runs as on anyone's computer: its own caller name, its reporting on, and never paid extra usage. (`claude-directsdk.md`) |
 | HN-02, HN-03 | ChatGPT uses the existing profile and sign-in lock. Whombat handles sign-in, model listing and plan usage. (`digger.md`) |
@@ -610,6 +613,7 @@ decision gets a row in the section it belongs to.
 | RPF-01…RPF-11 | A long agent reply folds to its lead with “Show more”; nothing is cut from the message. (`reply-fold.md`) |
 | PRS-01…PRS-03 | Preview pages use only embedded assets; signing out of the box's page removes its key. (`preview-security.md`) |
 | VR-01…VR-12 | The agent shows what is easier seen than read as a page or a diagram in a message. (`visual-replies.md`) |
+| SCK-01…SCK-07 | A repeating schedule can carry a check Whombat reads without the AI; a turn starts only when it changed or its condition came true. (`schedule-checks.md`) |
 | RPT-01…RPT-14 | A recurring report has a thread of its own whose card Whombat keeps up to date with its chart; it writes only when something stands out. (`report-threads.md`) |
 | PG-19, PG-20 | **No upload limits but the disk's**: no hourly limit on uploads by default, and files are kept while the disk keeps a reserve free (5 %, at least 5 GiB) unless a fixed quota is set. (`page-sets.md`) |
 | PG-01…PG-12 | A folder of pages is shown as one file on a message (`show_pages`). (`page-sets.md`) |

@@ -11,7 +11,7 @@ import type { AutomationListRow, AutomationStateTone, AutomationTileView, RunBar
 import { useWhombat } from '@whombat/client/react';
 import {
   type AgentScheduleView,
-  describeScheduleWhen,
+  describeScheduleRuns,
   formatRecent,
   schedulePromptLine,
 } from '@whombat/core';
@@ -144,7 +144,7 @@ const SCHEDULE_TILE: AutomationTileView = { source: 'schedule', owner: null, lab
 
 /** A schedule's words: its first line as the name, when it runs, and when next. */
 export function scheduleRowWords(schedule: AgentScheduleView, timeZone: string, now: Date) {
-  const when = describeScheduleWhen(schedule.when, timeZone, now);
+  const when = describeScheduleRuns(schedule, timeZone, now);
   return {
     name: schedulePromptLine(schedule.prompt, 120),
     when,

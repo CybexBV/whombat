@@ -9,6 +9,8 @@
  * Tests replace the seam via `useAheadWebForTests` (refused outside `NODE_ENV=test`).
  */
 
+import { setTimeout as sleep } from 'node:timers/promises';
+import { SEARCH_RETRIES, SearchPace } from '@whombat/core';
 import { htmlToText } from '../connectors/mime';
 import { outboundErrorOf, outboundRequest } from '../lib/outbound';
 import type { Services } from '../services';
@@ -76,6 +78,9 @@ export interface SearchResult {
 const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 const plain = (s: unknown) => (typeof s === 'string' ? htmlToText(s).replace(/\s+/g, ' ').trim() : '');
 
+/** The key's own limit per second, for the searches that start together here (`SearchPace`). */
+const pace = new SearchPace();
+
 /** A Brave search with the person's key (including extra_snippets when Brave provides them). */
 export async function braveSearch(services: Services, key: string, query: string): Promise<SearchResult[]> {
   const url = `${BRAVE_SEARCH_URL}?${new URLSearchParams({
@@ -84,10 +89,20 @@ export async function braveSearch(services: Services, key: string, query: string
     extra_snippets: 'true',
   })}`;
   let answer: WebAnswer;
-  try {
-    answer = await requestOf(services)(url, { 'X-Subscription-Token': key, Accept: 'application/json' });
-  } catch (err) {
-    throw new WebRefusal(`The search didn’t answer: ${outboundErrorOf(err).message}`);
+  for (let tries = 0; ; tries++) {
+    const wait = pace.reserve(Date.now());
+    if (wait > 0) await sleep(wait);
+    try {
+      answer = await requestOf(services)(url, { 'X-Subscription-Token': key, Accept: 'application/json' });
+    } catch (err) {
+      throw new WebRefusal(`The search didn’t answer: ${outboundErrorOf(err).message}`);
+    }
+    const { headers } = answer;
+    const of = (name: string) => header(headers, name) || null;
+    pace.learn(of);
+    const again = answer.status === 429 && tries < SEARCH_RETRIES ? pace.retryMs(of) : null;
+    if (again === null) break;
+    await sleep(again);
   }
   if (answer.status === 402 || answer.status === 429)
     throw new WebRefusal('The Brave Search key has no searches left right now.');

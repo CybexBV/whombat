@@ -135,7 +135,7 @@ Digger (`packages/digger`, TypeScript on Node 24) runs every turn on the applian
     at their start by a browser-wide watch until their check is in place), secret redaction, Vault login fill and
     immediate abort on Stop;
   - Brave web search (`web_search`) when `turn.start.braveApiKey` is valid and the turn is not an outsider or
-    assessment turn;
+    assessment turn, at the pace the key allows (`SearchPace`), a refusal for too many a second tried again;
   - `vision_analyze`, `todo_list` (persisted per session and re-injected after compaction), `session_search` (reading
     both Digger JSONL logs and Hermes `state.db` read-only, off for outsiders, and refused by the turn's policy when
     the member who asked doesn't see every channel), and `delegate_task` (isolated child loops at max depth 1 sharing
@@ -180,7 +180,9 @@ Digger (`packages/digger`, TypeScript on Node 24) runs every turn on the applian
   immediately whenever a live turn starts on that session.
 - **Post-answer review**: `DiggerTurnRunner` runs `createPostTurnReviewer` (`packages/digger/src/review/`) after the
   loop emits `final` and `answered` without delaying the answer. The review offers the chat's own tool list (so it
-  reuses the chat's prompt cache) and refuses any tool outside its own when called; its token budget is 75% of the
+  reuses the chat's prompt cache) and refuses any tool outside its own when called. It may ask the model for two
+  minutes after the turn ended, through the AI gateway too (`TURN_REVIEW_WINDOW_MS`: the runner keeps the credential
+  and the server's relay takes it that long). Schedule and automation turns have none (`review: false`); its token budget is 75% of the
   model's known window, at most 600k (120k when unknown), and counts only input the model hadn't cached, so replaying
   a long chat from the cache leaves it room to save. `beginTurn` cancels any running review for the same
   session, `forgetSession` and engine `close` stop active reviews, and review usage is logged and recorded as session
@@ -194,7 +196,9 @@ Digger (`packages/digger`, TypeScript on Node 24) runs every turn on the applian
   the profile's `skills/<name>/SKILL.md` layout (honouring `disabledSkills`) plus Whombat's three own skills
   (`settings`, `connection-pages`, `expert`; in a release a copy beside `digger.mjs` in
   `app/whombat-skills`, in source `packages/agent-runtime/whombat-skills`), and `SkillManager` handles atomic, scanned, locked
-  skill updates in `<profile>/skills/` while keeping built-in and Whombat skills read-only.
+  skill updates in `<profile>/skills/`, built-in skills included (never deleted; Settings → Skills restores the
+  original), while keeping Whombat's own read-only. The engine's view of that folder is writable; the commands it runs
+  get it read-only.
   Settings uses the runner for catalog sync, comparisons, restore and the skill hub. Digger's scanner
   checks edits and installs. The runner reads the release's pinned skill files from `WHOMBAT_SKILL_CATALOG`.
   Skill headers are read as

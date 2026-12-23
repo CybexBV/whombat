@@ -15,11 +15,11 @@ import {
   DEFAULT_AGENT_IDENTITY,
   EXECUTION_GUIDANCE_MODELS,
   executionGuidanceText,
+  FOLLOW_UP_NOTE,
   GOOGLE_MODEL_OPERATIONAL_GUIDANCE,
   PARALLEL_TOOL_CALL_GUIDANCE,
   SESSION_SEARCH_GUIDANCE,
   SKILLS_GUIDANCE,
-  STEER_CHANNEL_NOTE,
   TASK_COMPLETION_GUIDANCE,
   TOOL_USE_ENFORCEMENT_GUIDANCE,
   TOOL_USE_ENFORCEMENT_MODELS,
@@ -266,7 +266,7 @@ export function buildSystemPrompt(input: SystemPromptInput): BuiltSystemPrompt {
   }
 
   if (hasTools && input.steeringEnabled !== false) {
-    stableParts.push(STEER_CHANNEL_NOTE);
+    stableParts.push(FOLLOW_UP_NOTE);
   }
 
   if (hasTools) {

@@ -2,12 +2,14 @@
  * Built-in `web_search` tool for Digger backed by the turn's Brave Search API key
  * (`turn.start.braveApiKey`), matching Whombat's `whombat-brave` Hermes backend.
  *
- * - Read-only and parallel-safe when the turn policy allows it directly.
+ * - Read-only and parallel-safe when the turn policy allows it directly; searches that start together go out at the
+ *   pace the key allows (`SearchPace`), and one Brave turns away for that is tried again.
  * - Gated by `web.browse` keyed asks through `ToolRegistry` when policy is set to Ask.
  * - Omitted from the turn's tool list when no valid Brave API key is provided (`createWebSearchTool`
  *   returns null, `webSearchToolsForTurn` returns `[]`).
  * - Never reads ambient environment variables and never leaks the API key into tool outputs or errors.
  */
+import { SEARCH_RETRIES, SearchPace } from '@whombat/core';
 import { makeToolResult } from './output';
 import type { DiggerTool, ToolResult } from './types';
 
@@ -61,6 +63,26 @@ export interface WebSearchToolOptions {
   timeoutMs?: number;
   /** Optional `fetch` override (defaults to global `fetch`). */
   fetchImpl?: typeof fetch;
+  /** The key's pace (default: the engine's own, shared by every turn). Tests pass one that never waits. */
+  pace?: SearchPace;
+  /** Waits (tests replace it); ends early when `signal` aborts. */
+  sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+}
+
+/** Every turn's searches share the key's limit, so they share its pace. */
+const enginePace = new SearchPace();
+
+function sleepUnlessAborted(ms: number, signal: AbortSignal): Promise<void> {
+  if (ms <= 0 || signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener('abort', done, { once: true });
+  });
 }
 
 type Obj = Record<string, unknown>;
@@ -198,6 +220,102 @@ export function createWebSearchTool(options: WebSearchToolOptions): DiggerTool |
       ? Math.floor(options.timeoutMs)
       : DEFAULT_WEB_SEARCH_TIMEOUT_MS;
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const pace = options.pace ?? enginePace;
+  const sleep = options.sleep ?? sleepUnlessAborted;
+
+  /** One try: its own time limit, counted from when it goes out and not while it waits its turn. */
+  const once = async (
+    url: URL,
+    limit: number,
+    signal: AbortSignal,
+    lastTry: boolean,
+  ): Promise<ToolResult | number> => {
+    const controller = new AbortController();
+    let timedOut = false;
+    const onOuterAbort = () => controller.abort();
+    signal.addEventListener('abort', onOuterAbort, { once: true });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+    timer.unref?.();
+
+    try {
+      const response = await fetchImpl(url.toString(), {
+        method: 'GET',
+        headers: {
+          'X-Subscription-Token': apiKey,
+          Accept: 'application/json',
+        },
+        redirect: 'manual',
+        signal: controller.signal,
+      });
+
+      const header = (name: string) => response.headers.get(name);
+      pace.learn(header);
+      if (response.status < 200 || response.status >= 300) {
+        await response.body?.cancel().catch(() => {});
+        // Too many a second: the caller waits this long and tries again.
+        const again = response.status === 429 && !lastTry ? pace.retryMs(header) : null;
+        if (again !== null) return again;
+        return failResult(plainHttpError(response.status), apiKey, 'error');
+      }
+
+      const body = await readBoundedText(response, MAX_BRAVE_RESPONSE_BYTES);
+      if (!body.ok) {
+        return failResult(
+          'Web search received a response from Brave Search that was too large to read.',
+          apiKey,
+          'error',
+        );
+      }
+
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(body.text);
+      } catch {
+        return failResult('Web search received an unreadable response from Brave Search.', apiKey, 'error');
+      }
+
+      const data = asObject(parsed);
+      if (!data) {
+        return failResult('Web search received an unreadable response from Brave Search.', apiKey, 'error');
+      }
+
+      const payload: WebSearchSuccessPayload = {
+        success: true,
+        data: {
+          web: normalizeHits(data, limit),
+        },
+      };
+      const output = JSON.stringify(payload, null, 2);
+      const includeStructured = Buffer.byteLength(output, 'utf8') <= MAX_STRUCTURED_BYTES;
+      return makeToolResult({
+        ok: true,
+        output,
+        ...(includeStructured ? { structured: payload as unknown as Record<string, unknown> } : {}),
+      });
+    } catch {
+      if (signal.aborted) {
+        return failResult('Web search was cancelled.', apiKey, 'cancelled');
+      }
+      if (timedOut) {
+        return failResult(
+          'Web search timed out waiting for Brave Search. Try again in a moment.',
+          apiKey,
+          'error',
+        );
+      }
+      return failResult(
+        'Web search couldn’t reach Brave Search. Check the connection and try again.',
+        apiKey,
+        'error',
+      );
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onOuterAbort);
+    }
+  };
 
   return {
     name: 'web_search',
@@ -254,85 +372,12 @@ export function createWebSearchTool(options: WebSearchToolOptions): DiggerTool |
       url.searchParams.set('q', query);
       url.searchParams.set('count', String(limit));
 
-      const controller = new AbortController();
-      let timedOut = false;
-      const onOuterAbort = () => controller.abort();
-      ctx.signal.addEventListener('abort', onOuterAbort, { once: true });
-      const timer = setTimeout(() => {
-        timedOut = true;
-        controller.abort();
-      }, timeoutMs);
-      timer.unref?.();
-
-      try {
-        const response = await fetchImpl(url.toString(), {
-          method: 'GET',
-          headers: {
-            'X-Subscription-Token': apiKey,
-            Accept: 'application/json',
-          },
-          redirect: 'manual',
-          signal: controller.signal,
-        });
-
-        if (response.status < 200 || response.status >= 300) {
-          await response.body?.cancel().catch(() => {});
-          return failResult(plainHttpError(response.status), apiKey, 'error');
-        }
-
-        const body = await readBoundedText(response, MAX_BRAVE_RESPONSE_BYTES);
-        if (!body.ok) {
-          return failResult(
-            'Web search received a response from Brave Search that was too large to read.',
-            apiKey,
-            'error',
-          );
-        }
-
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(body.text);
-        } catch {
-          return failResult('Web search received an unreadable response from Brave Search.', apiKey, 'error');
-        }
-
-        const data = asObject(parsed);
-        if (!data) {
-          return failResult('Web search received an unreadable response from Brave Search.', apiKey, 'error');
-        }
-
-        const payload: WebSearchSuccessPayload = {
-          success: true,
-          data: {
-            web: normalizeHits(data, limit),
-          },
-        };
-        const output = JSON.stringify(payload, null, 2);
-        const includeStructured = Buffer.byteLength(output, 'utf8') <= MAX_STRUCTURED_BYTES;
-        return makeToolResult({
-          ok: true,
-          output,
-          ...(includeStructured ? { structured: payload as unknown as Record<string, unknown> } : {}),
-        });
-      } catch {
-        if (ctx.signal.aborted) {
-          return failResult('Web search was cancelled.', apiKey, 'cancelled');
-        }
-        if (timedOut) {
-          return failResult(
-            'Web search timed out waiting for Brave Search. Try again in a moment.',
-            apiKey,
-            'error',
-          );
-        }
-        return failResult(
-          'Web search couldn’t reach Brave Search. Check the connection and try again.',
-          apiKey,
-          'error',
-        );
-      } finally {
-        clearTimeout(timer);
-        ctx.signal.removeEventListener('abort', onOuterAbort);
+      for (let tries = 0; ; tries += 1) {
+        await sleep(pace.reserve(Date.now()), ctx.signal);
+        if (ctx.signal.aborted) return failResult('Web search was cancelled.', apiKey, 'cancelled');
+        const result = await once(url, limit, ctx.signal, tries >= SEARCH_RETRIES);
+        if (typeof result !== 'number') return result;
+        await sleep(result, ctx.signal);
       }
     },
   };

@@ -10,7 +10,7 @@ import { AgentFace, AgentProvider, AgentRuntime } from '../domain/agent.js';
 import { Approval } from '../domain/approval.js';
 import { AutomationRunId } from '../domain/automation.js';
 import { CareStepId, ChangeWindow } from '../domain/care-plan.js';
-import { Count, Timestamp } from '../domain/common.js';
+import { Timestamp } from '../domain/common.js';
 import {
   ConnectionAccessLevel,
   ConnectionHandle,
@@ -47,9 +47,7 @@ import { AGENT_NOTES_MAX } from '../domain/memory.js';
 import { Message } from '../domain/message.js';
 import { ModelContextWindow, ModelFallbackReport, ModelId, TurnRanReport } from '../domain/models.js';
 import { RunnerStatus } from '../domain/providers.js';
-import { REPORT_CONTEXT_POINTS, ReportPoint, ReportSeries } from '../domain/report-numbers.js';
 import { Run } from '../domain/run.js';
-import { SCHEDULE_PROMPT_MAX, ScheduleWhen } from '../domain/schedules.js';
 import { SearchResult } from '../domain/search.js';
 import { SpendUsage } from '../domain/spend.js';
 import {
@@ -66,7 +64,6 @@ import { USAGE_PLAN_MAX, USAGE_WINDOWS_MAX, UsageProvider, UsageWindow } from '.
 import { LanguageCode, LocaleTag } from '../i18n/schema.js';
 import {
   AccountId,
-  AgentScheduleId,
   AnswerId,
   ApprovalId,
   ChangeId,
@@ -112,6 +109,7 @@ import {
 } from './runner-sessions.js';
 import { signInEndpoints } from './runner-signin.js';
 import { T3_HANDOFFS_MAX, T3_THREADS_MAX, T3HandoffContext, T3ThreadUpdate } from './runner-t3.js';
+import { ScheduleDispatchContext } from './schedule-dispatch.js';
 import { VaultDispatchContext } from './vault.js';
 
 export {
@@ -404,33 +402,6 @@ export const GhDispatchContext = z.object({
   defaultRepo: z.string().min(3).max(200).nullable(),
 });
 export type GhDispatchContext = z.infer<typeof GhDispatchContext>;
-
-/**
- * `DispatchContext.schedule` (trigger `schedule`, Whombat resourceful-agents.md RA-30, 0.44.0): the schedule this turn
- * runs, what the agent told itself to do then, when it runs, how many turns it started (this one included) and the next.
- */
-export const ScheduleDispatchContext = z.object({
-  id: AgentScheduleId,
-  prompt: z.string().max(SCHEDULE_PROMPT_MAX),
-  when: ScheduleWhen,
-  runs: Count,
-  nextAt: Timestamp.nullable().optional(),
-  /** A report's title: the schedule posts in a thread of its own (Whombat report-threads.md); absent for any other. */
-  report: z.string().nullable().optional(),
-  /**
-   * What a report's earlier runs recorded (`schedule` action `record`): its series and its newest points, at most
-   * `REPORT_CONTEXT_POINTS`. Null or absent: nothing yet (or not a report).
-   */
-  recorded: z
-    .object({
-      bars: ReportSeries,
-      line: ReportSeries.nullable(),
-      points: z.array(ReportPoint).max(REPORT_CONTEXT_POINTS),
-    })
-    .nullable()
-    .optional(),
-});
-export type ScheduleDispatchContext = z.infer<typeof ScheduleDispatchContext>;
 
 /**
  * `DispatchContext.notify` (trigger `notify`, RA-31): what a background job of the agent's said (`whombat notify`,
