@@ -365,12 +365,26 @@ describe('the target schema and its floors (MD-12): what a rollback after migrat
     });
   });
 
-  it('the shipped 0150_security_findings is expand-only so 0149_schedule_checks keeps read-write access', () => {
+  it('the shipped 0150_passkey_wait is expand-only so 0149_schedule_checks keeps read-write access', () => {
     const prev = shippedUpTo('0149_schedule_checks');
-    const next = shippedUpTo('0150_security_findings');
+    const next = shippedUpTo('0150_passkey_wait');
     expect(evaluateSchema(stateOf(prev), next)).toMatchObject({
       verdict: 'migration_required',
-      pending: ['0150_security_findings'],
+      pending: ['0150_passkey_wait'],
+      needsCheckpoint: [],
+    });
+    expect(evaluateSchema(stateOf(next), prev)).toMatchObject({
+      verdict: 'newer_compatible',
+      access: 'read-write',
+    });
+  });
+
+  it('the shipped 0151_security_findings is expand-only so 0150_passkey_wait keeps read-write access', () => {
+    const prev = shippedUpTo('0150_passkey_wait');
+    const next = shippedUpTo('0151_security_findings');
+    expect(evaluateSchema(stateOf(prev), next)).toMatchObject({
+      verdict: 'migration_required',
+      pending: ['0151_security_findings'],
       needsCheckpoint: [],
     });
     expect(evaluateSchema(stateOf(next), prev)).toMatchObject({

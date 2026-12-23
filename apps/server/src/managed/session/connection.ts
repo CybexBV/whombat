@@ -841,6 +841,8 @@ export class SessionConnection {
     this.scope.claimProof = null;
     this.scope.localStart = null;
     this.scope.passkeyBegin = null;
+    this.scope.passkeyConfirmBegin = null;
+    this.scope.passkeyConfirmed = null;
     this.scope.screenBegin = null;
     this.scope.remoteHelpBegin = null;
     this.clearUnenrolledTimers();

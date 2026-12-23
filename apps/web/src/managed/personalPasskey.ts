@@ -50,6 +50,7 @@ export interface PersonalSetup {
 }
 
 const PROMPTS: Record<PersonalPasskeyStep, () => string> = {
+  confirm: () => PERSONAL_PASSKEY_TEXT.prompts.confirm,
   find: () => PERSONAL_PASSKEY_TEXT.prompts.find,
   create: () => PERSONAL_PASSKEY_TEXT.prompts.create,
   unlock: () => PERSONAL_PASSKEY_TEXT.prompts.unlock,

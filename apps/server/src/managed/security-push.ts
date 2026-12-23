@@ -48,6 +48,7 @@ export const REMOTE_HELP_HREF = '/settings?tab=appliance&section=about#remote-he
 type FixedNotice =
   | 'passkeyEnrolled'
   | 'passkeyRegistered'
+  | 'passkeyRemoved'
   | 'connectionsShared'
   | 'screenEnrolled'
   | 'screenBackoff'
@@ -74,6 +75,7 @@ function fixed(name: FixedNotice, path: string): SecurityNotice {
 export const SECURITY_NOTICES = {
   passkeyEnrolled: fixed('passkeyEnrolled', DEVICES),
   passkeyRegistered: fixed('passkeyRegistered', DEVICES),
+  passkeyRemoved: fixed('passkeyRemoved', DEVICES),
   connectionsShared: fixed('connectionsShared', AUDIT),
   screenEnrolled: fixed('screenEnrolled', DEVICES),
   screenBackoff: fixed('screenBackoff', DEVICES),

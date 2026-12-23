@@ -583,6 +583,8 @@ describe('one shared passkey everywhere', () => {
       invoke: async (op: string, input: Record<string, unknown>) => {
         if (op === 'passkeys.list')
           return { status: 200, body: { passkeys: localPasskeys, policy: { deviceBoundOnly: false } } };
+        if (op === 'passkey.confirm.begin')
+          return { status: 200, body: { ask: 'nothing', nonce: null, options: null, until: null } };
         if (op === 'personalPasskey.begin')
           return {
             status: 200,

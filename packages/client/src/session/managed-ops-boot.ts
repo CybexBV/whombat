@@ -69,12 +69,17 @@ import {
   OwnAddressRenameInput,
   OwnAddressRenameOutput,
   OwnAddressStatusOutput,
+  type PasskeyChange,
+  PasskeyConfirmBeginInput,
+  PasskeyConfirmBeginOutput,
+  PasskeyConfirmInput,
   PasskeyLinkInput,
   PasskeyRegisterBeginInput,
   PasskeyRegisterBeginOutput,
   PasskeyRegisterInput,
   PasskeyRegisterOutput,
   PasskeyRemoveInput,
+  PasskeyRemoveOutput,
   PasskeysListOutput,
   PasskeysPolicyInput,
   PersonalPasskeyBeginOutput,
@@ -453,7 +458,15 @@ export const bootSessionOps = {
   /** The person's passkeys and the device-bound setting; a security view, read strictly. */
   passkeysList: (s: ApplianceSession, o?: CallOptions) => run(s, 'passkeys.list', {}, PasskeysListOutput, o),
   passkeyRemove: (s: ApplianceSession, id: string, o?: CallOptions) =>
-    run(s, 'passkey.remove', PasskeyRemoveInput.parse({ id }), OkOutput, o),
+    run(s, 'passkey.remove', PasskeyRemoveInput.parse({ id }), PasskeyRemoveOutput, o),
+  /**
+   * What comes before a passkey is added or removed (5.146), and the touch that confirms it. Use `touchBeforeAdding` and
+   * `removeWithTouch` (`managed/passkey-change.ts`), not these directly.
+   */
+  passkeyConfirmBegin: (s: ApplianceSession, change: PasskeyChange, o?: CallOptions) =>
+    run(s, 'passkey.confirm.begin', PasskeyConfirmBeginInput.parse({ change }), PasskeyConfirmBeginOutput, o),
+  passkeyConfirm: (s: ApplianceSession, input: z.input<typeof PasskeyConfirmInput>, o?: CallOptions) =>
+    run(s, 'passkey.confirm', PasskeyConfirmInput.parse(input), OkOutput, o),
   /** “Only passkeys that stay on one device”. */
   passkeysPolicy: (s: ApplianceSession, deviceBoundOnly: boolean, o?: CallOptions) =>
     run(s, 'passkeys.policy', PasskeysPolicyInput.parse({ deviceBoundOnly }), OkOutput, o),

@@ -197,6 +197,8 @@ export const MEMBER_SESSION_OPS = [
   'personalPasskey.link',
   'passkeys.list',
   'passkey.remove',
+  'passkey.confirm.begin',
+  'passkey.confirm',
   // Whombat Home (docs/decisions/home.md): everyone on the Whombat sees Home; owners-only calls are refused inside the handler.
   'homeBox.call',
 ] as const satisfies readonly OperationName[];

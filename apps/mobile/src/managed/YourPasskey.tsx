@@ -47,6 +47,7 @@ import { Card, Row } from './ui';
 
 export { YourPasskeyProgressScreen, YourPasskeyResultScreen } from './YourPasskeyScreens';
 
+import { removePasskeyHere } from './removePasskey';
 import { RowNote } from './YourPasskeyScreens';
 import { missingPasskey, personalPasskeyHere, phonePersonalProblem, yourPasskeyText } from './yourPasskey';
 
@@ -339,10 +340,16 @@ export function YourPasskeyRows({
         text: C.remove,
         style: 'destructive',
         onPress: () =>
-          void sessionOps
-            .passkeyRemove(session, id)
+          void removePasskeyHere({
+            session,
+            appliance: appliancePeerId,
+            endpoint: devicePeerId,
+            id,
+            onPrompt: setNote,
+            locale: rawLocale,
+          })
             .then(
-              () => setNote(W.settings.removed),
+              ({ removed }) => setNote(removed ? W.settings.removed : null),
               (e: unknown) => setNote(passkeyErrorText(e, rawLocale) ?? W.errors.failed),
             )
             .finally(onChanged),
@@ -350,29 +357,35 @@ export function YourPasskeyRows({
     ]);
   if (!list) return null;
   const make = setup.way === 'make';
-  const setupRow =
-    PASSKEYS && supportsHostedRp && !hasHostedPasskey ? (
-      <Row
-        first={first && mine.length === 0}
-        dot="mut"
-        dotLabel={mine.length > 0 ? W.settings.setUp : W.settings.none}
-        title={mine.length > 0 ? W.settings.setUp : W.settings.none}
-        body={make ? W.here.noneText : W.settings.noneMeta}
-      >
-        <RowNote text={setup.problem ?? setup.prompt ?? note} />
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, paddingTop: 6 }}>
-          <Button
-            label={make ? W.here.make : W.settings.setUp}
-            variant={make ? 'primary' : 'secondary'}
-            busy={setup.busy}
-            onPress={() => void setup.run()}
-          />
-          {make ? (
-            <Button label={W.setup.again} variant="quiet" disabled={setup.busy} onPress={setup.again} />
-          ) : null}
-        </View>
-      </Row>
-    ) : null;
+  // The last one was removed without a touch: a new one has to wait (PK-15).
+  const waits = list.addFrom ? C.waitUntil(list.addFrom) : null;
+  const setUpTitle = mine.length > 0 ? W.settings.setUp : W.settings.none;
+  const setUpRow = PASSKEYS ? (
+    <Row
+      first={first && mine.length === 0}
+      dot="mut"
+      dotLabel={setUpTitle}
+      title={setUpTitle}
+      body={waits ?? (make ? W.here.noneText : W.settings.noneMeta)}
+    >
+      {waits ? null : (
+        <>
+          <RowNote text={setup.problem ?? setup.prompt ?? note} />
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, paddingTop: 6 }}>
+            <Button
+              label={make ? W.here.make : W.settings.setUp}
+              variant={make ? 'primary' : 'secondary'}
+              busy={setup.busy}
+              onPress={() => void setup.run()}
+            />
+            {make ? (
+              <Button label={W.setup.again} variant="quiet" disabled={setup.busy} onPress={setup.again} />
+            ) : null}
+          </View>
+        </>
+      )}
+    </Row>
+  ) : null;
   if (mine.length > 0)
     return (
       <>
@@ -402,7 +415,7 @@ export function YourPasskeyRows({
             </Row>
           );
         })}
-        {setupRow}
+        {supportsHostedRp && !hasHostedPasskey ? setUpRow : null}
         {everywhere.missing.length > 0 ? (
           <Row
             first={false}
@@ -426,29 +439,7 @@ export function YourPasskeyRows({
         ) : null}
       </>
     );
-  if (!PASSKEYS) return null;
-  return (
-    <Row
-      first={first}
-      dot="mut"
-      dotLabel={W.settings.none}
-      title={W.settings.none}
-      body={make ? W.here.noneText : W.settings.noneMeta}
-    >
-      <RowNote text={setup.problem ?? setup.prompt ?? note} />
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, paddingTop: 6 }}>
-        <Button
-          label={make ? W.here.make : W.settings.setUp}
-          variant={make ? 'primary' : 'secondary'}
-          busy={setup.busy}
-          onPress={() => void setup.run()}
-        />
-        {make ? (
-          <Button label={W.setup.again} variant="quiet" disabled={setup.busy} onPress={setup.again} />
-        ) : null}
-      </View>
-    </Row>
-  );
+  return setUpRow;
 }
 
 /**

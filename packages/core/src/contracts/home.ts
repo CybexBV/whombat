@@ -601,7 +601,7 @@ export const thingEndpoints = {
     method: 'GET',
     path: '/burrows/:burrow/security',
     summary:
-      'Known security problems in what the person runs (Whombat security-watch.md; session minor 146): each finding with where it runs, what the assistant said about it, what fixes it and its public advisories, and which places Whombat compared. From the last hourly pass; nothing is read live. Only the person.',
+      'Known security problems in what the person runs (Whombat security-watch.md; session minor 147): each finding with where it runs, what the assistant said about it, what fixes it and its public advisories, and which places Whombat compared. From the last hourly pass; nothing is read live. Only the person.',
     params: B,
     response: SecurityView,
   }),
@@ -610,7 +610,7 @@ export const thingEndpoints = {
     method: 'POST',
     path: '/burrows/:burrow/security/:finding/ignore',
     summary:
-      'Ignore a finding on the Security page, or bring it back (`ignored: false`; session minor 146). A new and worse problem in the same software brings it back by itself. Answers with the page as it is now.',
+      'Ignore a finding on the Security page, or bring it back (`ignored: false`; session minor 147). A new and worse problem in the same software brings it back by itself. Answers with the page as it is now.',
     params: B.extend({ finding: z.string().min(1).max(64) }),
     body: z.object({ ignored: z.boolean() }),
     response: SecurityView,

@@ -48,6 +48,7 @@ import type { BoxPasskeyBegin } from './box-passkeys';
 import type { SessionTransport } from './direct/transport';
 import { groupId } from './groups';
 import { registeredAtControl } from './link/origin';
+import type { PasskeyConfirmBegin, PasskeyConfirmed } from './passkey-change';
 import type { PasskeyBegin } from './passkeys';
 import type { PersonalPasskeyBegin } from './personal-passkeys';
 import type { RemoteHelpBegin } from './remote-help';
@@ -118,6 +119,9 @@ export interface SessionScope {
   claimProof?: ClaimProof | null;
   /** The live `passkey.register.begin` (docs/decisions/passkeys.md PK-06): its nonce, used once. */
   passkeyBegin?: PasskeyBegin | null;
+  /** The live `passkey.confirm.begin` (PK-15), and the touch it brought: a yes for one change to the passkeys. */
+  passkeyConfirmBegin?: PasskeyConfirmBegin | null;
+  passkeyConfirmed?: PasskeyConfirmed | null;
   backupVerify?: {
     accountId: string;
     endpointId: string;

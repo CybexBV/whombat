@@ -306,6 +306,11 @@ import {
   OwnAddressStatusOutput,
 } from './own-address.js';
 import {
+  PasskeyConfirmBeginInput,
+  PasskeyConfirmBeginOutput,
+  PasskeyConfirmInput,
+} from './passkey-change.js';
+import {
   EnrollPasskeyInput,
   PasskeyLinkInput,
   PasskeyRegisterBeginInput,
@@ -313,6 +318,7 @@ import {
   PasskeyRegisterInput,
   PasskeyRegisterOutput,
   PasskeyRemoveInput,
+  PasskeyRemoveOutput,
   PasskeysListInput,
   PasskeysListOutput,
   PasskeysPolicyInput,
@@ -712,7 +718,10 @@ const SESSION_SPECS = [
   session('passkey.link', PasskeyLinkInput, PasskeyRegisterOutput, 'app'),
   session('passkey.register', PasskeyRegisterInput, PasskeyRegisterOutput, 'app'),
   session('passkeys.list', PasskeysListInput, PasskeysListOutput, 'app', false),
-  session('passkey.remove', PasskeyRemoveInput, OkOutput, 'app'),
+  session('passkey.remove', PasskeyRemoveInput, PasskeyRemoveOutput, 'app'),
+  // A touch of a passkey the person already has, before one is added or removed (minor 146, PK-15): session state only.
+  session('passkey.confirm.begin', PasskeyConfirmBeginInput, PasskeyConfirmBeginOutput, 'app', true, true),
+  session('passkey.confirm', PasskeyConfirmInput, OkOutput, 'app', true, true),
   session('passkeys.policy', PasskeysPolicyInput, OkOutput, 'app'),
   // Box passkeys (4.3; Whombat own-address.md): RP ID the box's own host, nonces the box's own. The begins are ephemeral
   // (session state only); joining works on any session, before enrolment too.

@@ -42,7 +42,6 @@ import {
   passkeyEnrolledDevices,
   passkeyErrorText,
   passkeyMeta,
-  passkeyRemove,
   platformName,
   previewDiagnostics,
   readOwnAddress,
@@ -100,6 +99,7 @@ import { useLocaleWords } from '../../i18n/words';
 import { saveBlob } from '../../lib/saveBlob';
 import { useBackupPasskeyTap } from '../../managed/backupPasskey';
 import { BOX_PAGE_TEXT } from '../../managed/pageText';
+import { removePasskeyHere } from '../../managed/removePasskey';
 import { FingerprintConfirm } from '../mobile/FingerprintConfirm';
 import { useOpenWhatsNew } from '../whatsNew/open';
 import { AgentUpdatesSection, AgentUpdatesSwitch } from './AgentUpdatesSwitch';
@@ -1381,14 +1381,11 @@ function PasskeysSection({
     if (!window.confirm(t.removeConfirm(p.name))) return;
     setNote(null);
     try {
-      await passkeyRemove({
-        session,
-        control: managed.control,
-        passkey: p,
-        me,
-        appliance: managed.appliancePeerId,
-      });
-      toast.show(t.removed);
+      const here = { session, appliance: managed.appliancePeerId, endpoint: managed.devicePeerId ?? null };
+      const account = { control: managed.control, passkey: p, me };
+      const done = await removePasskeyHere({ ...here, id: p.id, account, onPrompt: setNote });
+      setNote(done.addFrom ? t.waitUntil(done.addFrom) : null);
+      if (done.removed) toast.show(t.removed);
     } catch (e) {
       setNote(passkeyErrorText(e));
     }

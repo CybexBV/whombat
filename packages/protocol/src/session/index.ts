@@ -75,6 +75,7 @@ export * from './operation-safety.js';
 export * from './operations.js';
 export * from './own-address.js';
 export * from './owner-passkey.js';
+export * from './passkey-change.js';
 export * from './passkeys.js';
 export * from './personal-passkey.js';
 export * from './providers.js';

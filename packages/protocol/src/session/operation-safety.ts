@@ -772,6 +772,9 @@ const TABLE = {
   'passkeys.list': READ,
   // The passkey stops opening the Whombat.
   'passkey.remove': DESTRUCTIVE,
+  // Ephemeral: the nonce and the yes it gives live on the connection, and a dropped session asks again.
+  'passkey.confirm.begin': NEVER,
+  'passkey.confirm': NEVER,
   'passkeys.policy': RECEIPT,
   // Box passkeys (4.3), as their namesakes: the begins are ephemeral, joining moves its receipt to the passkey's
   // account, registering consumes the begin's one-time nonce.
