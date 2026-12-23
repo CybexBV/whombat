@@ -39,7 +39,6 @@ import {
   type ConnectionGuideHook,
   useConnectionCameras,
   useConnectionGuide,
-  useConnectionsFound,
   useLoginFields,
 } from '@whombat/client/home-box-app/react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -47,12 +46,11 @@ import type { TextInput } from 'react-native';
 import { View } from 'react-native';
 import { useAppNavigation } from '../navigation/appNavigation';
 import { DashSlider } from '../screens/homeBox/dashboards/parts';
-import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { FormField } from '../ui/formField';
 import { Square, SquareCheck } from '../ui/icons';
 import { Button } from '../ui/primitives';
-import { textWidth, useTextRoom } from '../ui/textRoom';
+import { useTextRoom } from '../ui/textRoom';
 import { AddressInput, useAddressInput } from './AddressInput';
 import { LoginSteps } from './connectorLogin';
 import { EndRow, IN_CARD, QuietButton } from './connectorLook';
@@ -126,6 +124,7 @@ export function HomeConnectionGuide(props: Props) {
   const step = { ...props, g, w, busy: !!g.busy || !!g.change.busy || g.access !== 'ready' };
   const problem = connectionGuideProblemText(g, family, w);
   const adding = start.kind === 'add';
+  const things = isCameraFamily(family) || isPlayerFamily(family);
   useStageAddress(g.draft?.address ?? g.where.address);
   useStageBack(() => {
     const inside = ['identity', 'signIn', 'choose', 'check'].includes(g.step);
@@ -168,7 +167,8 @@ export function HomeConnectionGuide(props: Props) {
     <StepCard
       enter
       title={title}
-      step={STORY_STEP_OF.connection[g.step]}
+      // A broker or a node has only its name to give here, so what people ask is about saving it, not about a list.
+      step={g.step === 'choose' && !things ? 'check' : STORY_STEP_OF.connection[g.step]}
       steps={adding}
       about={g.step === 'identity' ? 'mine' : undefined}
       problem={g.problem?.is === 'problem' ? g.problem.problem : null}
@@ -198,15 +198,12 @@ export function HomeConnectionGuide(props: Props) {
   );
 }
 
-function Where({ here, family, start, choices, g, w, busy }: Step) {
+function Where({ family, choices, g, w, busy }: Step) {
   const { where, problem } = g;
-  const theme = useTheme();
   const page = useStagePage();
   const typed = useAddressInput(where.address);
-  const room = useTextRoom();
   const input = useRef<TextInput>(null);
   useStageField(() => input.current?.focus());
-  const found = useConnectionsFound(here, family, start.kind === 'add' && g.access === 'ready');
   const wrong = problem?.is === 'where' ? problem.why : null;
   const go = () => void g.guide.begin();
   const look = () => {
@@ -253,58 +250,8 @@ function Where({ here, family, start, choices, g, w, busy }: Step) {
       </>
     );
   }
-  const rows = found.data ?? [];
   return (
     <>
-      {rows.length ? (
-        <View style={{ gap: 4 }}>
-          <FieldLabel>{w.where.found}</FieldLabel>
-          {rows.map((d) => (
-            <EndRow
-              key={d.discovery}
-              inset={IN_CARD}
-              words={[
-                { text: d.name, size: 14.5 },
-                { text: d.model, size: 13 },
-                { text: d.address, size: 13 },
-              ]}
-              endWidth={
-                d.connection
-                  ? textWidth(w.where.already, 13.5) * room.scale
-                  : room.button(w.where.look, 13.5, 26)
-              }
-              end={
-                d.connection ? (
-                  <Quiet>{w.where.already}</Quiet>
-                ) : (
-                  <PlainButton
-                    grow={false}
-                    label={w.where.look}
-                    accessibilityLabel={`${w.where.look} · ${d.name} · ${d.address}`}
-                    disabled={busy}
-                    onPress={() => {
-                      g.guide.setWhere({ ...where, address: d.address });
-                      go();
-                    }}
-                  />
-                )
-              }
-            >
-              <View style={{ paddingVertical: 6 }}>
-                <Text size={14.5} weight={600}>
-                  {d.name}
-                </Text>
-                <Text size={13} color={theme.colors.mut}>
-                  {[d.model, d.address].filter(Boolean).join(' · ')}
-                </Text>
-              </View>
-            </EndRow>
-          ))}
-          <View style={{ paddingTop: 8 }}>
-            <FieldLabel>{w.where.manual}</FieldLabel>
-          </View>
-        </View>
-      ) : null}
       <AddressInput
         field={{
           ...typed,
@@ -338,12 +285,7 @@ function Where({ here, family, start, choices, g, w, busy }: Step) {
           />
         </>
       ) : null}
-      <Button
-        label={w.where.look}
-        variant={rows.length ? 'secondary' : 'primary'}
-        disabled={busy || !typed.text.trim()}
-        onPress={look}
-      />
+      <Button label={w.where.look} disabled={busy || !typed.text.trim()} onPress={look} />
     </>
   );
 }

@@ -106,6 +106,8 @@ export function HomeConnectorAddress(props: Props) {
       enter
       title={title}
       step={STORY_STEP_OF.address[g.step]}
+      // One without a check of its own is still being found: its key or its name comes after the yes.
+      lit={g.step === 'confirm' ? ['check', 'find'] : undefined}
       steps={!target.device}
       testID={`address-${g.step}`}
     >

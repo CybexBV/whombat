@@ -196,6 +196,7 @@ function ZigbeeFlow({ here, rooms, o, close }: FlowProps) {
       enter
       title={w.zigbee.title}
       step={s?.adapterFound && s.on ? 'choose' : 'find'}
+      lit={joined.length ? ['name'] : undefined}
       busy={status.isPending}
       testID="add-zigbee"
     >

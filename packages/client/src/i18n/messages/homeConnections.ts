@@ -25,7 +25,6 @@ export const HOME_CONNECTIONS_WORDS = treeCatalogs(
     },
     where: {
       title: 'Where is it?',
-      found: 'Found on your network',
       address: 'IP address',
       addressHint:
         'You can find it in the device’s own app or in your router. Give it a fixed address there.',
@@ -42,8 +41,6 @@ export const HOME_CONNECTIONS_WORDS = treeCatalogs(
         tv: 'TV',
         projector: 'Projector',
       },
-      already: 'Already connected',
-      manual: 'Or enter its address',
       badAddress: 'Enter an address on your home network, such as 192.168.1.20.',
       badPort: 'Enter a port from 1 to 65535. Port 53 isn’t allowed.',
     },
@@ -310,7 +307,6 @@ export const HOME_CONNECTIONS_WORDS = treeCatalogs(
     },
     where: {
       title: 'Waar is het?',
-      found: 'Gevonden op je netwerk',
       address: 'IP-adres',
       addressHint: 'Je vindt het in de app van het apparaat of in je router. Geef het daar een vast adres.',
       port: 'Poort',
@@ -326,8 +322,6 @@ export const HOME_CONNECTIONS_WORDS = treeCatalogs(
         tv: 'Tv',
         projector: 'Projector',
       },
-      already: 'Al verbonden',
-      manual: 'Of vul het adres in',
       badAddress: 'Vul een adres op je thuisnetwerk in, zoals 192.168.1.20.',
       badPort: 'Vul een poort in van 1 tot en met 65535. Poort 53 mag niet.',
     },

@@ -195,6 +195,7 @@ export function StepCard({
   problem = null,
   about,
   steps = true,
+  lit,
   busy = false,
   enter = false,
   children,
@@ -206,6 +207,8 @@ export function StepCard({
   about?: About;
   /** The bar with the connector's steps. Not where something is changed or repaired. */
   steps?: boolean;
+  /** The connector's own names of the step this is (`storyStepAt`), where the questions belong to another one. */
+  lit?: readonly string[];
   busy?: boolean;
   enter?: boolean;
   children?: ReactNode;
@@ -247,7 +250,7 @@ export function StepCard({
               {title}
             </Text>
           </View>
-          {story ? <StepBar steps={story.steps} at={storyStepAt(story, step)} /> : null}
+          {story ? <StepBar steps={story.steps} at={storyStepAt(story, step, lit)} /> : null}
           {children}
           {stage && page ? (
             <Questions stage={stage} questions={questionsAt(page, step, about, rawLocale)} />

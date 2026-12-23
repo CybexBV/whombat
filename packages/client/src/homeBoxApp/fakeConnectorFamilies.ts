@@ -6,7 +6,7 @@
  * own handler writes and a test there keeps right. Copy it over when it changes; never edit it here.
  */
 import type { ConnectorFamily } from '@whombat/home-api/v2';
-import families from './fixtures/connector-families.json';
+import families from './fixtures/connector-families.json' with { type: 'json' };
 
 export const BOX_FAMILIES = families as unknown as readonly ConnectorFamily[];
 

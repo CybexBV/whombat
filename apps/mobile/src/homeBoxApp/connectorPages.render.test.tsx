@@ -412,6 +412,8 @@ it('adds a device by its address, after what to do there first, to its own page'
   await type(screen, pw.address.labelPlain, `${FAKE_ADDRESSES.inverter}:502`);
   await press(screen, pw.button.connect);
   await until(screen, () => testID(screen, 'address-confirm'));
+  // The bar is at what the card asks: is this the one.
+  expect(steps(screen)).toContain(story('c-solaredge').steps.find((one) => one.key === 'check')?.label);
   await back(screen);
   expect(testID(screen, 'address-where')).toBe(true);
   expect(field(screen, aw.where.address)?.props.value).toBe(FAKE_ADDRESSES.inverter);
@@ -447,7 +449,15 @@ it('opens Zigbee for joining and names what joined, in that page', async () => {
   await pressSoon(screen, zigbee.open);
   await until(screen, () => screen.texts().includes(zigbee.joinedTitle));
   expect(steps(screen)).toContain(story('c-zigbee').steps[1]?.label);
-});
+  // Something joined after a few seconds, and what is asked now is its name.
+  await vi.waitFor(
+    async () => {
+      await screen.settle();
+      expect(steps(screen)).toContain(story('c-zigbee').steps[2]?.label);
+    },
+    { timeout: 10_000, interval: 250 },
+  );
+}, 20_000);
 
 it('takes a Matter code and shows its steps, with the code kept out of sight', async () => {
   const { screen, requested } = await draw();

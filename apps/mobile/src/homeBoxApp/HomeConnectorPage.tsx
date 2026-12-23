@@ -91,7 +91,14 @@ function Next({ here, controls, family, page, together }: Props) {
   );
   const all = bulk.length > 1 && !together.batch?.busy ? bulk : [];
   return (
-    <StepCard title={title} step={step} steps={!settled} testID={`connector-next-${next}`}>
+    <StepCard
+      title={title}
+      step={step}
+      // Nothing found yet: what comes first is at the device itself, for one that needs that.
+      lit={next === 'missing' || next === 'start' ? ['on', 'module', 'gateway'] : undefined}
+      steps={!settled}
+      testID={`connector-next-${next}`}
+    >
       {d.legacy ? (
         <Text size={14} lh={1.45}>
           {controls.w.older}

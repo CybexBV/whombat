@@ -19,7 +19,7 @@ import {
 import { DISCOVERED_2_9 } from '@whombat/home-api/v2/examples';
 import type { FakeHomeState } from '../homeBox/fakeHome';
 import { connectorFit } from './connectorFit';
-import answers from './fixtures/homeApi261.json';
+import answers from './fixtures/homeApi261.json' with { type: 'json' };
 
 type CallResult = { ok: true; output: unknown } | { ok: false; error: HomeError };
 
