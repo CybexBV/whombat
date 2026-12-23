@@ -5,6 +5,7 @@
 import type { ConnectionsSetupInput, PushSetupInput } from '@whombat/home-api/v2';
 import { describe, expect, it } from 'vitest';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
+import { readBringHome } from './bringAlong';
 import { FAKE_BRING_CONNECTIONS as HAS } from './fakeBringAlong';
 import { type BringBetween, type BringWorld, bringWorld } from './fakeBringWorld';
 
@@ -130,4 +131,39 @@ it('asks what uses a camera too, though nothing else changed since', async () =>
   expect(await w.run.undo('con_unifi-protect')).toBe(false);
   expect(row(w, 'con_unifi-protect')?.undo).toMatchObject({ problem: 'in_use', uses: ['Porch bell'] });
   expect(await w.has()).toEqual(['Porch cameras']);
+});
+
+describe('a GX or a charger', () => {
+  const failing =
+    (call: string, on: () => boolean): BringBetween =>
+    async (ask) => {
+      if (ask.call === call && on()) throw away();
+      return ask.go();
+    };
+
+  it('stays when nobody could say what uses it', async () => {
+    let on = true;
+    const w = bringWorld({ has: [HAS.victron], between: failing('devices.impact', () => on) });
+    await w.start();
+    expect(await w.run.undo('con_victron')).toBe(false);
+    expect(row(w, 'con_victron')).toMatchObject({ is: 'came', undo: { problem: 'failed' } });
+    expect(w.calls('home')).not.toContain('devices.delete');
+    on = false;
+    expect(await w.run.undo('con_victron')).toBe(true);
+    expect(await w.has()).toEqual([]);
+  });
+
+  it('is left alone once another one took its place', async () => {
+    const w = bringWorld({ has: [HAS.victron] });
+    await w.start();
+    // The person put their other GX there by hand. It has the same place in Home, so the same name as a device.
+    await w.direct.call('discovery.addManual', {
+      maker: 'victron',
+      address: '10.100.20.200',
+      testOnly: false,
+    });
+    expect(await w.run.undo('con_victron')).toBe(true);
+    const { single } = await readBringHome(w.direct);
+    expect(single.map((s) => s.address)).toEqual(['10.100.20.200']);
+  });
 });

@@ -203,7 +203,7 @@ type Undoing =
       /** An ESPHome device's node, with what was taken from it into the home. */
       node: { ref: PushNodeRef; brought: Brought } | null;
     }
-  | { kind: 'device'; device: string };
+  | { kind: 'device'; device: string; address: string };
 /** `parts`: the endpoints that came. Null until they were read; then only how many were asked for is known. */
 interface Brought {
   parts: ReadonlySet<string> | null;
@@ -562,7 +562,7 @@ export function createBringRun(options: BringRunOptions) {
       if (!there) throw error;
       device = there.deviceIds[0] ?? null;
     }
-    came(item, { things: 1 }, device ? { kind: 'device', device } : null, until);
+    came(item, { things: 1 }, device ? { kind: 'device', device, address } : null, until);
   }
 
   /* One with a login */
@@ -1008,7 +1008,7 @@ export function createBringRun(options: BringRunOptions) {
     if (Date.parse(row.undo.until) <= now()) return keepUndo('expired');
     edit(key, { is: 'undoing', undo: { ...row.undo, problem: null, uses: [] } });
     try {
-      const uses = await inTurn(() => (how.kind === 'device' ? forget(how.device) : back(how)));
+      const uses = await inTurn(() => (how.kind === 'device' ? forget(how) : back(how)));
       if (uses) return keepUndo('in_use', uses);
     } catch (error) {
       const expired = error instanceof BringStopped && 'failed' in error.end && error.end.failed === 'gone';
@@ -1023,16 +1023,25 @@ export function createBringRun(options: BringRunOptions) {
     return true;
   }
 
-  /** A device added by its address. Null: gone. Else what in the home rests on it by now, which is then left alone. */
-  async function forget(device: string): Promise<readonly string[] | null> {
-    const impact = await twice(() => home('devices.impact', { device })).catch(() => null);
-    if (impact && (impact.rules.length || impact.scenes.length)) return [];
+  /**
+   * A device added by its address. Null: gone. Else what in the home uses it by now, which is then left alone. Without an
+   * answer about that it stays.
+   */
+  async function forget(how: Extract<Undoing, { kind: 'device' }>): Promise<readonly string[] | null> {
+    const { device, address } = how;
+    // Home keeps one GX and one charger, so another one added since has the same name as a device. That isn't this one.
+    const there = async () =>
+      (await twice(() => readBringSingles({ call: home }))).some(
+        (r) => r.deviceIds.includes(device) && r.address === address,
+      );
+    if (!(await there())) return null;
+    const impact = await twice(() => home('devices.impact', { device }));
+    if (impact.rules.length || impact.scenes.length) return [];
     try {
       await home('devices.delete', { device });
     } catch (error) {
       // Maybe it went and only the answer didn't come, or somebody else removed it.
-      const rows = await twice(() => readBringSingles({ call: home }));
-      if (rows.some((r) => r.deviceIds.includes(device))) throw error;
+      if (await there()) throw error;
     }
     return null;
   }

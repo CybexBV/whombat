@@ -187,6 +187,14 @@ export function createFakeConnectorBox(home: FakeHomeBox, options: Options) {
         (d) =>
           d.id === row.id || (d.maker === maker && 'address' in d.source && d.source.address === address),
       );
+      // The home keeps one of these, so another address takes the place of the first one's.
+      const one = maker === 'victron' || maker === 'charger' || maker === 'menerga';
+      if (existing && one && existing.source.via === 'modbus' && existing.source.address !== address) {
+        const moved = { ...existing, source: { ...existing.source, address } };
+        state.devices.splice(state.devices.indexOf(existing), 1, moved);
+        saveSources({ ...current, [maker]: { ...current[maker], on: true, address } });
+        return buildDeviceRow(state, moved);
+      }
       if (existing) return buildDeviceRow(state, existing);
       let source: Source;
       let next: SourceSettings;
