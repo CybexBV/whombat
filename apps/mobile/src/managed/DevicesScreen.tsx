@@ -27,7 +27,6 @@ import {
   passkeyEnrolledDevices,
   passkeyErrorText,
   passkeyMeta,
-  passkeyRemove,
   passkeySetupText,
   platformName,
 } from '@whombat/client/managed';
@@ -61,6 +60,7 @@ import { managedCopy, managedText } from './copy';
 import { NeedsNewerApp } from './NeedsNewerApp';
 import { PASSKEYS } from './passkeyEnv';
 import { usePhoneFrame } from './phoneFrame';
+import { removePasskeyHere } from './removePasskey';
 import type { DevicesAt } from './thisWhombat';
 import { Card, Field, LinkRow, Note, Row } from './ui';
 import { useApplianceStatus } from './useApplianceStatus';
@@ -408,7 +408,7 @@ function PasskeysCard({
 }) {
   const { rawLocale } = useI18n();
   const passkeyCopyHere = passkeyCopy(rawLocale);
-  const { session, control, appliancePeerId, connection } = useManagedOrThrow();
+  const { session, control, appliancePeerId, devicePeerId, connection } = useManagedOrThrow();
   const account = usePhoneFrame()?.account ?? null;
   const theme = useTheme();
   const tap = useBackupPasskeyTap();
@@ -459,22 +459,25 @@ function PasskeysCard({
       setNote(passkeyErrorText(e, rawLocale));
     }
   };
-  const remove = (id: string, accountId: string, name: string) =>
+  const remove = ({ id, accountId, ownerHandle, name }: PasskeysList['passkeys'][number]) =>
     Alert.alert(t.remove, t.removeConfirm(name), [
       { text: mobileTranslator(rawLocale).t('managed2.cancel'), style: 'cancel' },
       {
         text: t.remove,
         style: 'destructive',
         onPress: () =>
-          void passkeyRemove({
+          void removePasskeyHere({
             session,
-            control,
-            passkey: { id, accountId, ownerHandle: list?.passkeys.find((p) => p.id === id)?.ownerHandle },
-            me,
             appliance: appliancePeerId,
+            endpoint: devicePeerId,
+            id,
+            onPrompt: setNote,
+            locale: rawLocale,
+            account: { control, passkey: { id, accountId, ownerHandle }, me },
           })
             .then(
-              () => setNote(t.removed),
+              ({ removed, addFrom }) =>
+                setNote(removed ? (addFrom ? t.waitUntil(addFrom) : t.removed) : null),
               (e: unknown) => setNote(passkeyErrorText(e, rawLocale)),
             )
             .finally(() => {
@@ -573,7 +576,7 @@ function PasskeysCard({
                   label={t.remove}
                   variant="secondary"
                   accessibilityHint={mobileTranslator(rawLocale).t('managed2.removesHint', { name: p.name })}
-                  onPress={() => remove(p.id, p.accountId, p.name)}
+                  onPress={() => remove(p)}
                 />
               }
             />

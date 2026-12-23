@@ -19,6 +19,11 @@ export const MANAGED = splitPairs({
     'A passkey was added to your Whombat. If it wasn’t you, remove it in Settings.',
     'Er is een passkey toegevoegd aan je Whombat. Was jij het niet? Verwijder hem dan in Instellingen.',
   ],
+  'managed.security.passkeyRemoved.title': ['Your passkey was removed', 'Je passkey is verwijderd'],
+  'managed.security.passkeyRemoved.body': [
+    'It was removed without using it. From tomorrow a new one can be added. If it wasn’t you, look at your devices in Settings today.',
+    'Hij is verwijderd zonder hem te gebruiken. Vanaf morgen kan er een nieuwe bij. Was jij het niet? Bekijk dan vandaag nog je apparaten in Instellingen.',
+  ],
   'managed.security.connectionsShared.title': [
     'Connections shared with Home',
     'Koppelingen gedeeld met Home',

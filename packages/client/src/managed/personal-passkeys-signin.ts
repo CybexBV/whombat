@@ -78,8 +78,16 @@ export function outcomeOf(error: unknown): {
 } {
   const reason = passkeyErrorOf(error) ?? 'failed';
   if (reason === 'unreachable') return { kind: 'offline', reason };
-  if (reason === 'invalid' || reason === 'not_allowed' || reason === 'limit' || reason === 'exists')
-    return { kind: 'refused', reason };
+  const refusals: readonly PasskeyErrorCode[] = [
+    'invalid',
+    'not_allowed',
+    'limit',
+    'exists',
+    'required',
+    'elsewhere',
+    'wait',
+  ];
+  if (refusals.includes(reason)) return { kind: 'refused', reason };
   return { kind: 'failed', reason };
 }
 

@@ -280,6 +280,12 @@ export type PasskeyErrorCode =
   | 'not_allowed'
   /** 20 passkeys for this Whombat already (`passkey_limit`). */
   | 'limit'
+  /** The Whombat wants a touch of a passkey the person already has first, and got none (`passkey_required`, PK-15). */
+  | 'required'
+  /** It wants that touch, and none of the person's passkeys works on this page. */
+  | 'elsewhere'
+  /** The last passkey was removed without a touch: a new one can be added from `until` (`passkey_wait`). */
+  | 'wait'
   /** This authenticator already holds a passkey for this Whombat (`excludeCredentials`, or `conflict`). */
   | 'exists'
   /** Passkeys can't be used here (no authenticator, another RP ID, …). */
@@ -301,13 +307,16 @@ export type PasskeyErrorCode =
 
 export class PasskeyError extends Error {
   override name = 'PasskeyError';
+  /** `wait`: from when a passkey can be added, as the Whombat said it. */
+  readonly until: string | null;
   /** `cause`: the platform's own error, when there was one (the box's log names it). */
   constructor(
     readonly code: PasskeyErrorCode,
     message: string = code,
-    options?: ErrorOptions,
+    options?: ErrorOptions & { until?: string | null },
   ) {
     super(message, options);
+    this.until = options?.until ?? null;
   }
 }
 
@@ -354,6 +363,10 @@ export function passkeyErrorOf(error: unknown): PasskeyErrorCode | null {
         return 'not_allowed';
       case 'passkey_limit':
         return 'limit';
+      case 'passkey_required':
+        return 'required';
+      case 'passkey_wait':
+        return 'wait';
       case 'passkey_exists':
       case 'conflict':
         return 'exists';
@@ -396,7 +409,27 @@ export function passkeyFailureDetail(error: unknown): string {
 /** Words for a failure (`COPY.passkeys.errors`); null for a dismissed prompt. */
 export function passkeyErrorText(error: unknown, locale?: string | null): string | null {
   const code = passkeyErrorOf(error);
-  return code ? passkeyCopy(locale).errors[code] : null;
+  if (!code) return null;
+  const t = passkeyCopy(locale);
+  const until = code === 'wait' ? waitUntil(error) : null;
+  return until ? t.waitUntil(until) : t.errors[code];
+}
+
+/** When a refusal says a passkey can be added again: the device's own error, or the Whombat's answer. */
+function waitUntil(error: unknown): string | null {
+  if (error instanceof PasskeyError) return error.until;
+  const until =
+    error instanceof OperationError ? (error.details as { until?: unknown } | undefined)?.until : null;
+  return typeof until === 'string' && !Number.isNaN(Date.parse(until)) ? until : null;
+}
+
+/** A moment within a day or so, as people say it: “Thursday 14:05”. */
+export function passkeyWaitWhen(until: string, locale?: string | null): string {
+  return new Date(until).toLocaleString(formatLocaleOf(locale), {
+    weekday: 'long',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 /* Words (no mock: the design handoff's conventions, decided in passkeys.md AP-797) --------------------------------- */
@@ -446,6 +479,10 @@ export function passkeyCopy(locale?: string | null) {
     newDeviceMeta: w.newDeviceMeta,
     review: w.review,
     seen: w.seen,
+    /** Before a passkey is added or removed (PK-15): the touch, going on without one, and the wait that leaves. */
+    touchFirst: w.touchFirst,
+    removeWithout: w.removeWithout,
+    waitUntil: (until: string) => interpolate(w.waitUntil, { when: passkeyWaitWhen(until, locale) }),
     /** The nudge to set up a passkey. */
     nudge: w.nudge,
     nudgeAdd: w.nudgeAdd,
@@ -458,6 +495,9 @@ export function passkeyCopy(locale?: string | null) {
       kept: e.kept,
       not_allowed: e.notAllowed,
       limit: e.limit,
+      required: e.required,
+      elsewhere: e.elsewhere,
+      wait: e.wait,
       exists: e.exists,
       unsupported: e.unsupported,
       none: e.none,
@@ -839,7 +879,7 @@ export interface PasskeyRegisterDeps {
   onPrompt?: (step: PasskeySetupStep) => void;
 }
 
-export type PasskeySetupStep = 'create' | 'unlock' | 'link' | 'link-and-verify' | 'verify';
+export type PasskeySetupStep = 'confirm' | 'create' | 'unlock' | 'link' | 'link-and-verify' | 'verify';
 type RegisteredPasskey = PasskeySummary & { backups: BackupArming; backupsVerified?: boolean };
 
 /** Options as control gave them, checked against the Whombat's begin, with the Whombat's own exclusions added. */
@@ -949,11 +989,11 @@ async function armWith(
 /* Seeing and removing (PK-08) ----------------------------------------------------------------------------------- */
 
 /**
- * Removes a passkey on the Whombat, then, when it is the caller's own, at control (which keeps the same credential
- * id). Control not having it (or not answering) doesn't undo the removal: without the Whombat it opens nothing.
+ * After a passkey was removed on the Whombat (`removeWithTouch`): removes it at control too when it is the caller's own
+ * (control keeps the same credential id). Control not having it (or not answering) doesn't undo the removal: without the
+ * Whombat it opens nothing.
  */
-export async function passkeyRemove(input: {
-  session: ApplianceSession;
+export async function passkeyRemoveAtControl(input: {
   control:
     | (Pick<ControlApi, 'deletePasskey'> & Partial<Pick<ControlApi, 'unlinkPasskey'>>)
     | null
@@ -963,7 +1003,6 @@ export async function passkeyRemove(input: {
   /** The caller's account on the Whombat. */
   me: string | null;
 }): Promise<{ control: 'removed' | 'skipped' | 'failed' }> {
-  await sessionOps.passkeyRemove(input.session, input.passkey.id);
   if (!input.control || input.passkey.accountId !== input.me) return { control: 'skipped' };
   try {
     if (input.passkey.ownerHandle) {

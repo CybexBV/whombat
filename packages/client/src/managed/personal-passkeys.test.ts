@@ -437,23 +437,26 @@ describe('making your passkey', () => {
     ).rejects.toBeInstanceOf(PasskeyCancelled);
     expect(dismissed.seen.forgot).toEqual([{ id: CRED, rpId: 'whombat.app' }]);
 
-    const refusing = whombat(HOME, 'home.whombat.app', {
-      'personalPasskey.register': () => ({
-        status: 403,
-        body: { error: { code: 'forbidden', message: 'no', details: { code: 'passkey_invalid' } } },
-      }),
-    });
-    const refused = authenticator({ prfAtCreate: true });
-    await expect(
-      makePersonalPasskey({
-        session: refusing.session,
-        platform: refused.platform,
-        appliance: HOME,
-        endpoint: ME,
-        name: 'x',
-      }),
-    ).rejects.toBeInstanceOf(OperationError);
-    expect(refused.seen.forgot).toEqual([{ id: CRED, rpId: 'whombat.app' }]);
+    // The last two: another device added or removed one meanwhile (PK-15).
+    for (const code of ['passkey_invalid', 'passkey_limit', 'passkey_required', 'passkey_wait']) {
+      const refusing = whombat(HOME, 'home.whombat.app', {
+        'personalPasskey.register': () => ({
+          status: 403,
+          body: { error: { code: 'forbidden', message: 'no', details: { code } } },
+        }),
+      });
+      const refused = authenticator({ prfAtCreate: true });
+      await expect(
+        makePersonalPasskey({
+          session: refusing.session,
+          platform: refused.platform,
+          appliance: HOME,
+          endpoint: ME,
+          name: 'x',
+        }),
+      ).rejects.toBeInstanceOf(OperationError);
+      expect(refused.seen.forgot, code).toEqual([{ id: CRED, rpId: 'whombat.app' }]);
+    }
   });
 
   it('keeps a new passkey when the box’s answer was lost: the box may have kept it', async () => {

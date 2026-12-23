@@ -34,7 +34,7 @@ import {
   passkeyErrorOf,
   passkeyErrorText,
   passkeyRegister,
-  passkeyRemove,
+  passkeyRemoveAtControl,
   passkeySignIn,
   preparePasskeySignIn,
   registrationOptionsFor,
@@ -576,32 +576,18 @@ describe('registering a passkey (PK-06)', () => {
 });
 
 describe('removing a passkey (PK-08)', () => {
-  it('removes the caller’s own at control too, someone else’s only on the Whombat', async () => {
-    const app = stubSession({ 'passkey.remove': () => ({ status: 200, body: { ok: true } }) });
+  it('goes on at control for the caller’s own, never for someone else’s', async () => {
     const deleted: string[] = [];
     const control = {
       deletePasskey: async (id: string) => {
         deleted.push(id);
       },
     };
-    expect(
-      await passkeyRemove({
-        session: app.session,
-        control,
-        passkey: { id: 'a', accountId: 'acc_mara' },
-        me: 'acc_mara',
-      }),
-    ).toEqual({ control: 'removed' });
-    expect(
-      await passkeyRemove({
-        session: app.session,
-        control,
-        passkey: { id: 'b', accountId: 'acc_tom' },
-        me: 'acc_mara',
-      }),
-    ).toEqual({ control: 'skipped' });
+    const remove = (id: string, accountId: string) =>
+      passkeyRemoveAtControl({ control, passkey: { id, accountId }, me: 'acc_mara' });
+    expect(await remove('a', 'acc_mara')).toEqual({ control: 'removed' });
+    expect(await remove('b', 'acc_tom')).toEqual({ control: 'skipped' });
     expect(deleted).toEqual(['a']);
-    expect(app.calls.map((c) => c.input)).toEqual([{ id: 'a' }, { id: 'b' }]);
   });
 });
 
@@ -878,9 +864,7 @@ describe('shared-passkey sign-in', () => {
 
   it('unlinks a shared passkey on this appliance without deleting it account-wide', async () => {
     const removed: string[] = [];
-    const app = stubSession({ 'passkey.remove': () => ({ status: 200, body: { ok: true } }) });
-    await passkeyRemove({
-      session: app.session,
+    await passkeyRemoveAtControl({
       me: 'acc_mara',
       appliance: WHOMBAT,
       passkey: { id: 'cred_1', accountId: 'acc_mara', ownerHandle: newPasskeyOwner().userHandle },

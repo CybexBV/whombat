@@ -243,6 +243,52 @@ test('no passkey and backups waiting show one setup action; it sets up all three
   await expect(page.getByRole('button', { name: 'Finish setup', exact: true })).toHaveCount(0);
 });
 
+/** The browser says no passkey came (dismissed, or not on this device); `count` is how often it was asked. */
+const noTouch = (page: Page) =>
+  page.evaluate(() => {
+    Object.assign(window, { asked: 0 });
+    navigator.credentials.get = async () => {
+      (window as unknown as { asked: number }).asked++;
+      throw new DOMException('Dismissed.', 'NotAllowedError');
+    };
+  });
+
+test('a lost passkey is removed without it, and the next one waits a day', async ({ page }) => {
+  const c = await setup(page);
+  await authenticator(page);
+  await page.goto(devices);
+  const section = page.getByRole('region', { name: 'PASSKEYS' });
+  await section.getByRole('button', { name: 'Set up my passkey', exact: true }).click();
+  await expect(section.getByText('Passkey ready', { exact: true })).toBeVisible();
+  await section.getByRole('button', { name: 'Passkey details', exact: true }).click();
+  await noTouch(page);
+  const remove = section.getByRole('button', { name: /^Remove / });
+  const questions: string[] = [];
+  const answers = [true, false, true, true];
+  page.on('dialog', (dialog) => {
+    questions.push(dialog.message());
+    void (answers.shift() ? dialog.accept() : dialog.dismiss());
+  });
+  // No touch came, and the person thinks again: nothing changed.
+  await remove.click();
+  await expect.poll(() => questions.length).toBe(2);
+  expect(questions[1]).toContain('Remove it without using it?');
+  await expect(remove).toBeVisible();
+  expect(await live(page, c.device)).toHaveLength(1);
+  // Lost for real.
+  await remove.click();
+  await expect(section).toContainText('You can add a new one from');
+  expect(questions).toHaveLength(4);
+  expect(await live(page, c.device)).toHaveLength(0);
+  expect(await page.evaluate(() => (window as unknown as { asked: number }).asked)).toBe(2);
+  // Setting up again says so too, before the browser is asked for anything.
+  await section.getByRole('button', { name: 'Set up my passkey', exact: true }).click();
+  await expect(section.getByRole('button', { name: 'Set up my passkey', exact: true })).toBeEnabled();
+  await expect(section).toContainText('You can add a new one from');
+  expect(await page.evaluate(() => (window as unknown as { asked: number }).asked)).toBe(2);
+  expect(await live(page, c.device)).toHaveLength(0);
+});
+
 test('removing local access links your passkey again without making another', async ({ page }) => {
   const c = await setup(page);
   await authenticator(page);
@@ -256,7 +302,9 @@ test('removing local access links your passkey again without making another', as
   page.once('dialog', (dialog) => void dialog.accept());
   await section.getByRole('button', { name: /^Remove / }).click();
   await expect(section.getByText('Passkey ready', { exact: true })).toHaveCount(0);
+  // The touch it asked for was given, so the next one needn't wait.
   expect(await live(page, c.device)).toHaveLength(0);
+  await expect(section).not.toContainText('You can add a new one from');
   // Control's hint still names it: setup links that passkey here again.
   expect((await controlKnows(page)).id).toBe(yours);
   await page.evaluate(() => {
@@ -283,6 +331,8 @@ test('an older passkey stays beside your passkey, which a repeated setup reuses'
   expect(both.map((p) => p.rpId ?? null).sort()).toEqual(['app.whombat.com', null]);
   const yours = both.find((p) => p.rpId === 'app.whombat.com')?.id;
   expect((await controlKnows(page)).id).toBe(yours);
+  // The older one was touched first: the Whombat takes no other passkey without it.
+  expect(both.find((p) => p.id !== yours)?.lastUsedAt).not.toBeNull();
   const older = await fake<{ id: string }[]>(page, 'controlPasskeys');
   expect(older).toHaveLength(1);
   await page.evaluate(() => {

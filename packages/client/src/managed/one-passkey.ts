@@ -7,6 +7,7 @@ import type { ApplianceSession, ConnectionState } from '../session/types';
 import { bindYourKey } from './bind-your-key';
 import { type ControlApi, ControlError, type Passkey } from './control';
 import { armBackupKey, verifyPasskeyBackups } from './kit-passkey';
+import { touchBeforeAdding } from './passkey-change';
 import {
   operationReason,
   PasskeyCancelled,
@@ -45,6 +46,8 @@ export function onePasskeyText(locale?: string | null) {
 export function passkeySetupWords(step: PasskeySetupStep, locale?: string | null): string {
   const w = clientTree(locale, ONE_PASSKEY_WORDS).steps;
   switch (step) {
+    case 'confirm':
+      return w.confirm;
     case 'create':
       return w.create;
     case 'unlock':
@@ -275,7 +278,7 @@ export async function setUpOnePasskey(input: Input): Promise<OnePasskeyResult> {
               ...(useHint && yourKeyHint ? { excludeCredentialIds: [yourKeyHint.credentialId] } : {}),
               bindAccountId: cloud.account.accountId,
               way,
-              onPrompt: (step) => progress(step === 'create' ? 'create' : 'link'),
+              onPrompt: (step) => progress(step === 'create' || step === 'confirm' ? step : 'link'),
             });
           let done: Awaited<ReturnType<typeof setUpPersonalPasskeyHere>>;
           if (hintId || cachedList) {
@@ -340,6 +343,15 @@ export async function setUpOnePasskey(input: Input): Promise<OnePasskeyResult> {
         } else {
           let added: Awaited<ReturnType<typeof passkeyRegister>> | null = null;
           try {
+            if (input.endpoint)
+              await touchBeforeAdding({
+                session,
+                platform: input.platform,
+                appliance: target.contentPeerId,
+                endpoint: input.endpoint,
+                linking: result.credentialId || (cloudPasskeys.find((p) => p.owner)?.id ?? null),
+                onPrompt: () => progress('confirm'),
+              });
             added = await passkeyRegister({
               ...input,
               session,

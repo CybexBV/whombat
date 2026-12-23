@@ -48,6 +48,8 @@ export const PASSKEY_CEREMONY_OPS = [
   'passkey.register.begin',
   'passkey.register',
   'passkey.link',
+  'passkey.confirm.begin',
+  'passkey.confirm',
   'boxPasskey.enroll.begin',
   'boxPasskey.enroll',
   'boxPasskey.register.begin',
@@ -92,6 +94,7 @@ export type PasskeyRefusalReason =
   | 'begin_expired'
   | 'nonce_mismatch'
   | 'passkey_required'
+  | 'passkey_wait'
   | 'passkey_on_other_site'
   | 'rate_limited'
   | 'validation_failed'

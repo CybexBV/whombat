@@ -59,6 +59,7 @@ export const PEOPLE_ONLY_OPS: readonly (string | RegExp)[] = [
   'passkey.register',
   'passkey.link',
   'passkey.remove',
+  /^passkey\.confirm/,
   'passkeys.policy',
   /^personalPasskey\./,
   /^boxPasskey\./,

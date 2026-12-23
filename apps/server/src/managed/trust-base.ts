@@ -30,6 +30,7 @@ import { ClaimCeremony } from './claim';
 import { DisplayRequests } from './display-requests';
 import { registeredAtControl } from './link/origin';
 import type { OwnAddressService } from './own-address/state';
+import { PasskeyChangeService } from './passkey-change';
 import { PasskeyService } from './passkeys';
 import { PersonalPasskeyService } from './personal-passkeys';
 import type { ManagerPort } from './ports';
@@ -76,6 +77,8 @@ export abstract class TrustBase {
   onClaimed: (() => Promise<void>) | null = null;
   /** Passkeys that open this Whombat (docs/decisions/passkeys.md). */
   readonly passkeys: PasskeyService;
+  /** The touch before a person's passkeys change, and whether one may be added (PK-15). */
+  readonly passkeyChanges: PasskeyChangeService;
   /** Passkeys for the box's own host (own-address.md). */
   readonly boxPasskeys: BoxPasskeyService;
   /** Your passkey, under the own-address zone, for every Whombat you're in (one-passkey.md). */
@@ -138,6 +141,7 @@ export abstract class TrustBase {
     // Only the whole service is ever made (its parts are abstract), so this is one.
     const service = this as unknown as TrustService;
     this.passkeys = new PasskeyService(services, service);
+    this.passkeyChanges = new PasskeyChangeService(services, service);
     this.boxPasskeys = new BoxPasskeyService(services, service, manager);
     this.personalPasskeys = new PersonalPasskeyService(services, service, manager);
     this.screen = new ScreenSignInService(new DbScreenSignInStore(services, service), this.ceremony, {

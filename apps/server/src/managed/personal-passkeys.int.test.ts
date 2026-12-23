@@ -27,7 +27,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { appliancePasskeys, backupKeyState, backupPasskeyKeys, principals } from '../db/schema/index';
 import { IDS } from '../seed/test-world';
 import { useManagedRuntime } from '../test/managed';
-import { SoftwareAuthenticator } from '../test/webauthn';
+import { SoftwareAuthenticator, touchFirst } from '../test/webauthn';
 import type { SessionTransport } from './direct/transport';
 import { FakeSupport } from './fake-support';
 import { ManagerCallError } from './ports';
@@ -796,6 +796,9 @@ describe('app.whombat.com personal passkey', () => {
 
   it('registers, signs in, and rejects other origins under app.whombat.com', async () => {
     const appDoor = await m.client(mara, { transport: APP_DOOR });
+    // Made before there is one for app.whombat.com, which the Whombat's own page couldn't touch first (PK-15).
+    const legacyKey = owned();
+    expect(await register(owner, mara.peerId, legacyKey)).toMatchObject({ t: 'result' });
     const pushSpy = m.runtime.trust.push ? vi.spyOn(m.runtime.trust.push, 'security') : null;
     try {
       const b = await begin(appDoor);
@@ -852,9 +855,6 @@ describe('app.whombat.com personal passkey', () => {
         'passkey_invalid',
       );
       // A legacy whombat.app passkey must NEVER accept https://app.whombat.com as its origin.
-      const legacyKey = owned();
-      const legacyReg = await register(owner, mara.peerId, legacyKey);
-      expect(legacyReg).toMatchObject({ t: 'result' });
       expect(codeOf(await appSignIn(legacyKey, HOSTED_APP_ORIGIN, PERSONAL_PASSKEY_RP_ID))).toBe(
         'passkey_invalid',
       );
@@ -929,6 +929,7 @@ describe('app.whombat.com personal passkey', () => {
     const relayKey = owned();
     const relayClient = await m.client(mara);
     try {
+      await touchFirst(relayClient, { keys: [appKey.auth], origin: HOSTED_APP_ORIGIN });
       const b = out<{ nonce: string; rpId: string; host: string; user: { name: string } }>(
         await relayClient.request('personalPasskey.begin', { rpId: HOSTED_APP_RP_ID }),
       );
@@ -1156,6 +1157,7 @@ describe('app.whombat.com personal passkey', () => {
 
       // Add a second app.whombat.com passkey (e.g. from the owner's phone): retireLegacy MUST leave it intact.
       const phoneUnified = owned();
+      await touchFirst(appDoor, { keys: [unified.auth], origin: HOSTED_APP_ORIGIN });
       const b2 = await begin(appDoor);
       const regPhone = phoneUnified.auth.create({
         rpId: HOSTED_APP_RP_ID,

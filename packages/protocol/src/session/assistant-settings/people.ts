@@ -198,6 +198,9 @@ export const PEOPLE_SETTINGS = {
   'passkey.register.begin': NONE,
   'passkey.link': never('you.devices', 'Use a shared passkey'),
   'passkey.remove': never('you.devices', 'Remove a passkey'),
+  // The person's touch before a passkey is added or removed.
+  'passkey.confirm.begin': NONE,
+  'passkey.confirm': NONE,
   'passkeys.list': never('you.devices', 'See your passkeys'),
   'passkeys.policy': never('you.devices', 'Change when a passkey is needed'),
 

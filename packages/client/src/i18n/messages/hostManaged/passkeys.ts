@@ -47,6 +47,10 @@ export const PASSKEY_WORDS = treeCatalogs(
     newDeviceMeta: 'Signed in with a passkey',
     review: 'Review',
     seen: 'OK',
+    touchFirst: 'First confirm with the passkey you already have.',
+    removeWithout:
+      'Remove it without using it? Do this if you lost it. You can add a new passkey a day later.',
+    waitUntil: 'Your last passkey was removed without using it. You can add a new one from {when}.',
     nudge: 'One passkey to sign in, open all your Whombats and unlock your backups.',
     nudgeAdd: 'Set up my passkey',
     nudgeLater: 'Not now',
@@ -63,6 +67,11 @@ export const PASSKEY_WORDS = treeCatalogs(
         'This Whombat only accepts passkeys that stay on one device, and this one syncs. Use another way in.',
       limit:
         'You already have 20 passkeys for this Whombat. Remove one in Settings → Sign-in and security first.',
+      required:
+        'First confirm with a passkey you already have for this Whombat. Lost it? Remove it in Settings → Sign-in and security, and add a new one a day later.',
+      elsewhere:
+        'You already have a passkey for this Whombat, and it only works at app.whombat.com. Open your Whombat there to add another.',
+      wait: 'Your last passkey was removed without using it. You can add a new one a day after that.',
       exists: 'This device already has a passkey for this Whombat.',
       unsupported: 'Passkeys don’t work here. Sign in with your email instead.',
       none: 'There’s no passkey for your Whombat on this device. Sign in another way, then add one in Settings → Sign-in and security.',
@@ -117,6 +126,11 @@ export const PASSKEY_WORDS = treeCatalogs(
     newDeviceMeta: 'Ingelogd met een passkey',
     review: 'Bekijken',
     seen: 'OK',
+    touchFirst: 'Bevestig eerst met de passkey die je al hebt.',
+    removeWithout:
+      'Verwijderen zonder hem te gebruiken? Doe dit als je hem kwijt bent. Een nieuwe passkey toevoegen kan een dag later.',
+    waitUntil:
+      'Je laatste passkey is verwijderd zonder hem te gebruiken. Een nieuwe toevoegen kan vanaf {when}.',
     nudge: 'Eén passkey om in te loggen, al je Whombats te openen en je back-ups te ontgrendelen.',
     nudgeAdd: 'Mijn passkey instellen',
     nudgeLater: 'Niet nu',
@@ -133,6 +147,11 @@ export const PASSKEY_WORDS = treeCatalogs(
         'Deze Whombat accepteert alleen passkeys die op één apparaat blijven, en deze synchroniseert. Probeer een andere manier.',
       limit:
         'Je hebt al 20 passkeys voor deze Whombat. Verwijder er eerst een in Instellingen → Inloggen en beveiliging.',
+      required:
+        'Bevestig eerst met een passkey die je al hebt voor deze Whombat. Kwijt? Verwijder hem in Instellingen → Inloggen en beveiliging, en voeg een dag later een nieuwe toe.',
+      elsewhere:
+        'Je hebt al een passkey voor deze Whombat, en die werkt alleen op app.whombat.com. Open je Whombat daar om er nog een toe te voegen.',
+      wait: 'Je laatste passkey is verwijderd zonder hem te gebruiken. Een nieuwe toevoegen kan een dag daarna.',
       exists: 'Dit apparaat heeft al een passkey voor deze Whombat.',
       unsupported: 'Passkeys werken hier niet. Log in plaats daarvan in met je e-mailadres.',
       none: 'Er staat geen passkey voor je Whombat op dit apparaat. Log op een andere manier in en voeg er dan een toe bij Instellingen → Inloggen en beveiliging.',

@@ -911,6 +911,12 @@
       "readers": "0141_retire_projects",
       "writers": "0141_retire_projects",
       "note": "Schedules (docs/decisions/schedule-checks.md): nullable wake_check and wake_check_state jsonb on agent_schedules, the read Whombat makes by itself before a repeating schedule starts a turn, and what it last read. Older releases read and write past them and start a turn at every run, as they did; floors stay those of 0148."
+    },
+    "0150_passkey_wait": {
+      "class": "expand",
+      "readers": "0141_retire_projects",
+      "writers": "0141_retire_projects",
+      "note": "Passkeys (docs/decisions/passkeys.md PK-15): nullable passkey_wait_until timestamptz on accounts, until when an account whose last passkey for the hosted app was removed without a touch adds none. Older releases read and write past it and add passkeys without asking, as they did; floors stay those of 0149."
     }
   }
 }

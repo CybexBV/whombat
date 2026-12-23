@@ -7,12 +7,15 @@ import userEvent from '@testing-library/user-event';
 import { HOSTED_APP_RP_ID } from '@whombat/protocol/session';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/Toast';
-import { PASSKEY_COPY } from '../../i18n/clientWords';
+import { PASSKEY_COPY, PERSONAL_PASSKEY_TEXT } from '../../i18n/clientWords';
 
 const ME = 'acct_member';
 
+const removing = vi.hoisted(() => ({
+  removePasskeyHere: vi.fn(async () => ({ removed: true, addFrom: null as string | null })),
+}));
+vi.mock('../../managed/removePasskey', () => removing);
 const ops = vi.hoisted(() => ({
-  passkeyRemove: vi.fn(async () => ({})),
   // Never answers: the section's own rows stay out of these tests.
   passkeysList: vi.fn(() => new Promise<never>(() => {})),
 }));
@@ -72,7 +75,7 @@ function personsControl() {
   };
 }
 
-function rows(control: ReturnType<typeof personsControl>, accountTheirs = false) {
+function rows(control: ReturnType<typeof personsControl>, accountTheirs = false, over: object = {}) {
   const list = {
     passkeys: [
       {
@@ -87,6 +90,7 @@ function rows(control: ReturnType<typeof personsControl>, accountTheirs = false)
         rpId: HOSTED_APP_RP_ID,
       },
     ],
+    ...over,
   };
   return render(
     <ToastProvider>
@@ -128,9 +132,30 @@ describe('a member’s passkey rows', () => {
     expect(setup.input?.credentialId).toBeUndefined();
 
     await userEvent.click(screen.getByRole('button', { name: new RegExp(PASSKEY_COPY.remove) }));
-    await waitFor(() => expect(ops.passkeyRemove).toHaveBeenCalledWith(session, 'cred_member'));
+    const here = { session, appliance: 'peer_home', endpoint: 'peer_browser', id: 'cred_member' };
+    await waitFor(() =>
+      expect(removing.removePasskeyHere).toHaveBeenCalledWith(expect.objectContaining(here)),
+    );
     expect(control.yourKey).not.toHaveBeenCalled();
     expect(control.clearYourKey).not.toHaveBeenCalled();
+  });
+
+  it('keep the passkey and its hint when the person decides not to remove it without a touch', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    removing.removePasskeyHere.mockResolvedValueOnce({ removed: false, addFrom: null });
+    const control = personsControl();
+    rows(control, true);
+    await userEvent.click(screen.getByRole('button', { name: new RegExp(PASSKEY_COPY.remove) }));
+    await waitFor(() => expect(removing.removePasskeyHere).toHaveBeenCalled());
+    expect(control.clearYourKey).not.toHaveBeenCalled();
+    expect(screen.queryByText(PERSONAL_PASSKEY_TEXT.settings.removed)).toBeNull();
+  });
+
+  it('say from when a new one can be set up, and offer nothing until then', () => {
+    const addFrom = '2026-12-24T13:05:00.000Z';
+    rows(personsControl(), false, { passkeys: [], addFrom });
+    expect(screen.getByText(PASSKEY_COPY.waitUntil(addFrom))).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
   it('never link their passkey onto the other Whombats in this browser', () => {

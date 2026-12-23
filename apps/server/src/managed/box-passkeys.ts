@@ -304,6 +304,7 @@ export class BoxPasskeyService {
     const { account, endpoint } = requireEnrolled(viewer);
     const begin = session?.boxPasskeyRegister ?? null;
     if (session) session.boxPasskeyRegister = null;
+    const yes = this.trust.passkeyChanges.take(session, { do: 'add' });
     const now = this.now();
     if (
       !begin ||
@@ -393,6 +394,11 @@ export class BoxPasskeyService {
           platform: endpoint.platform,
         }),
       );
+      await this.trust.passkeyChanges.allowNew(tx, yes, {
+        accountId: account.id,
+        endpointId: endpoint.id,
+        at: now,
+      });
       if (backupEligible && (await this.deviceBoundOnly()))
         throw this.refuse(passkeyNotAllowed(), {
           op: 'boxPasskey.register',
@@ -772,11 +778,22 @@ export class BoxPasskeyService {
     return this.confirm(accountId, response, challenge, arrivalHost(transport) ?? undefined, transport, op);
   }
 
+  /** A step-up before the person's passkeys change (PK-15), on the box's own page: all of `confirm` but the policy. */
+  confirmChange(
+    accountId: string,
+    response: WebAuthnAuthenticationResponse,
+    challenge: () => string,
+    transport: SessionTransport | undefined,
+  ): Promise<boolean> {
+    const host = arrivalHost(transport) ?? undefined;
+    return this.confirm(accountId, response, challenge, host, transport, 'passkey.confirm', true);
+  }
+
   /**
    * A step-up with a box passkey or the person's own: the assertion confirms `challenge` with a live passkey of
    * `accountId` itself, with every check of a join (this host or your passkey's RP, their origins, user verification,
    * the user handle), the person's policy, and a counter that moves; the counter and the last use are kept. False for
-   * every failure (the reason is logged), never an oracle.
+   * every failure (the reason is logged), never an oracle. `evenSynced`: the policy doesn't count.
    */
   async confirm(
     accountId: string,
@@ -785,6 +802,7 @@ export class BoxPasskeyService {
     at?: string,
     transport?: SessionTransport,
     op: PasskeyCeremonyOp = 'remoteHelp.start',
+    evenSynced = false,
   ): Promise<boolean> {
     const host = at ?? this.trust.ownAddress?.host();
     let verified: { row: PasskeyRow; newCounter: number; synced: boolean };
@@ -793,7 +811,7 @@ export class BoxPasskeyService {
       verified = await this.verifyAssertion(response, host, challenge);
       if (verified.row.accountId !== accountId)
         throw new Refused('another account’s passkey', 'wrong_account', verified.row);
-      if (verified.synced && (await this.deviceBoundOnly()))
+      if (verified.synced && !evenSynced && (await this.deviceBoundOnly()))
         throw new Refused('synced under the policy', 'policy_device_bound_only', verified.row);
     } catch (err) {
       if (!(err instanceof Refused) && !(err instanceof ApiError)) throw err;

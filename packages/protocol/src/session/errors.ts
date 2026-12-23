@@ -201,7 +201,9 @@ export const APP_ERROR_CODES = {
   forever_not_allowed:
     'Forever is only for test Whombats: the support service refused `forever` on this image (`not_allowed`).',
   passkey_required:
-    '`remoteHelp.start` without `passkey` from a person who has a passkey on this Whombat (`forbidden`): confirm with it.',
+    '`remoteHelp.start` without `passkey` from a person who has a passkey on this Whombat (`forbidden`): confirm with it. From minor 146 also a new passkey (`passkey.register`, `passkey.link`, `personalPasskey.register`, `personalPasskey.link`, `boxPasskey.register`) for an account that has one for app.whombat.com here, without a live `passkey.confirm` for it in this session.',
+  passkey_wait:
+    'The account’s last passkey for app.whombat.com was removed without a touch less than a day ago (`not_allowed`, `details.until`): a new one can be added from then (minor 146).',
   passkey_failed:
     'The passkey didn’t confirm `remoteHelp.start` (`forbidden`): no live `remoteHelp.confirmBegin`, another level or duration, not the person’s passkey, or a failed check. One code for every reason.',
   remote_help_busy: 'The support service didn’t answer in time (`unavailable`); try again in a moment.',

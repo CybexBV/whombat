@@ -27,6 +27,7 @@ export const PERSONAL_PASSKEY_WORDS = treeCatalogs(
       later: 'Later',
     },
     prompts: {
+      confirm: 'First confirm with the passkey you already have.',
       find: 'Pick your passkey if you have one.',
       create: 'Save your passkey on this device or in your password manager.',
       unlock: 'Touch your passkey once more to finish.',
@@ -99,6 +100,7 @@ export const PERSONAL_PASSKEY_WORDS = treeCatalogs(
       later: 'Later',
     },
     prompts: {
+      confirm: 'Bevestig eerst met de passkey die je al hebt.',
       find: 'Kies je passkey als je er een hebt.',
       create: 'Bewaar je passkey op dit apparaat of in je wachtwoordbeheerder.',
       unlock: 'Raak je passkey nog één keer aan om af te ronden.',

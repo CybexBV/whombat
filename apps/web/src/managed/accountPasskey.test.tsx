@@ -27,12 +27,15 @@ vi.mock('@whombat/client/session', async (importOriginal) => {
     sessionOps: {
       ...real.sessionOps,
       passkeysList: async () => answering.list ?? { passkeys: [], policy: { deviceBoundOnly: false } },
-      passkeyRemove: async (_s: ApplianceSession, id: string) => {
-        answering.removed.push(id);
-      },
     },
   };
 });
+vi.mock('./removePasskey', () => ({
+  removePasskeyHere: async ({ id }: { id: string }) => {
+    answering.removed.push(id);
+    return { removed: true, addFrom: null };
+  },
+}));
 // Who the person is there stays unknown: the rows then show what a member sees, their own passkey included.
 vi.mock('@whombat/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@whombat/client')>()),

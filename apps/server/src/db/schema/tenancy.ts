@@ -223,6 +223,11 @@ export const accounts = pgTable('accounts', {
    * across accounts, bumped to the next value on every revocation.
    */
   authzGeneration: integer('authz_generation').notNull().default(sql`nextval('authz_generation_seq')`),
+  /**
+   * Managed: until when no passkey can be added (docs/decisions/passkeys.md PK-15), since the last one for the hosted app
+   * was removed without a touch. Null: nothing waits.
+   */
+  passkeyWaitUntil: ts('passkey_wait_until'),
   /** When the last notification email went to this account (essentials-people.md EP-15: at most one an hour). */
   notificationsEmailedAt: ts('notifications_emailed_at'),
   /**

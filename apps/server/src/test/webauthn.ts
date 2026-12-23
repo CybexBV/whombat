@@ -6,6 +6,7 @@
  */
 import { createHash, createSign, generateKeyPairSync, type KeyObject, randomBytes } from 'node:crypto';
 import { isoCBOR } from '@simplewebauthn/server/helpers';
+import type { PasskeyChange, PasskeyConfirmBeginOutput } from '@whombat/protocol/session';
 
 const b64u = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64url');
 const sha256 = (bytes: Uint8Array | string) => new Uint8Array(createHash('sha256').update(bytes).digest());
@@ -140,4 +141,24 @@ export class SoftwareAuthenticator {
       authenticatorAttachment: 'platform' as const,
     };
   }
+}
+
+/**
+ * What a device does before it adds or removes a passkey (docs/decisions/passkeys.md PK-15): it asks the Whombat what comes
+ * first and, when that is a touch, touches the first of `keys` the Whombat takes. Answers what the Whombat asked, and its
+ * answer to the touch (null: none given).
+ */
+export async function touchFirst(
+  client: { request(op: string, input: unknown): Promise<unknown> },
+  o: { keys: Iterable<SoftwareAuthenticator>; origin: string; change?: PasskeyChange },
+): Promise<{ begun: PasskeyConfirmBeginOutput; answer: unknown }> {
+  const { output: begun } = (await client.request('passkey.confirm.begin', {
+    change: o.change ?? { do: 'add' },
+  })) as { output: PasskeyConfirmBeginOutput };
+  const allowed = new Set(begun.options?.allowCredentials.map((c) => c.id));
+  const key = [...o.keys].find((k) => allowed.has(k.id));
+  if (!key || !begun.options) return { begun, answer: null };
+  const { rpId, challenge } = begun.options;
+  const response = key.get({ rpId, origin: o.origin, challenge });
+  return { begun, answer: await client.request('passkey.confirm', { nonce: begun.nonce, response }) };
 }

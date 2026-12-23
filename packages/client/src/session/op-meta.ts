@@ -226,6 +226,8 @@ export const EPHEMERAL_SESSION_OPS: ReadonlySet<string> = new Set([
   'enroll.claim.local.prove',
   'enroll.invite.check',
   'passkey.register.begin',
+  'passkey.confirm.begin',
+  'passkey.confirm',
   'boxPasskey.enroll.begin',
   'boxPasskey.register.begin',
   'boxPasskey.failed',
