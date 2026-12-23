@@ -683,7 +683,7 @@ function createPersonRun(
         return await oneDraft(item, family, whombat, yes);
       } catch (error) {
         if (!(error instanceof DraftGone)) throw error;
-        // From the start, with a new lock and a new seal. What the Whombat made for it, it keeps while the yes lasts.
+        // From the start, with a new lock and a new seal. What the Whombat made for it, it finds again.
         if (i >= DRAFT_TRIES) stop('busy');
         await aside();
       }
