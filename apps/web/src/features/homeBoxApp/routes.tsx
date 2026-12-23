@@ -32,6 +32,7 @@ import {
 import { useSearchUpdate } from '../../app/routing/navigation';
 import type { HomeSearch, HomeView } from '../homeBox/homeParts';
 import { homeTabOf, isHomeTab, validateHomeSearch } from '../homeBox/search';
+import { validateConnectSearch } from './connect/search';
 import { moveSearchOf } from './HomeMigrateSearch';
 import { useHomeBurrow } from './homeHubContext';
 import { homeBoxUrl } from './homeOnlyPath';
@@ -163,8 +164,11 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
   const assistant = createRoute({
     getParentRoute: () => shell,
     path: 'assistant',
-    validateSearch: (search: Record<string, unknown>): { setup?: true } =>
-      search.setup ? { setup: true } : {},
+    // `use`: the Whombat about to be chosen, with what comes along from it.
+    validateSearch: (search: Record<string, unknown>): { setup?: true; use?: string } => ({
+      ...(search.setup ? { setup: true as const } : {}),
+      ...(typeof search.use === 'string' && /^[\w:.-]{1,128}$/.test(search.use) ? { use: search.use } : {}),
+    }),
     component: withScreens([HomeAssistantScreen], function HomeBoxAssistantRoute() {
       return <HomeAssistantScreen />;
     }),
@@ -240,10 +244,11 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     },
   });
 
-  // The same plain path serves Settings, Add a device and the signed-in browser handoff.
+  // One path for what is connected, Add a device, and each connector with the step its setup is at.
   const connectors = createRoute({
     getParentRoute: () => shell,
     path: 'connectors',
+    validateSearch: validateConnectSearch,
     component: withScreens([HomeConnectorsScreen], function HomeBoxConnectorsRoute() {
       return <HomeConnectorsScreen />;
     }),

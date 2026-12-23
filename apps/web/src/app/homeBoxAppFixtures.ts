@@ -295,7 +295,7 @@ function homeSourcesFixture(): NonNullable<Parameters<typeof createFakeHomeApp>[
 
 /**
  * What the person's own Whombat is connected to, coming along to Home, and its assistant answering on a connector's page
- * (Home API 2.62, `FAKE_BRING_STORIES`): `choose`, `nopasskey`, `later`, `renew` or `older`. Without it the fixture Whombat
+ * (Home API 2.62, `FAKE_BRING_STORIES`): `choose`, `nopasskey`, `newpasskey`, `later`, `renew` or `older`. Without it the fixture Whombat
  * brings nothing and answers nothing here, as before. `later` opens on a home that has nothing yet, so something comes.
  */
 export const HOME_BRING_FIXTURE_KEY = 'whombat:fixture-home-bring';
@@ -326,6 +326,8 @@ function connectorFixture() {
       typeof localStorage !== 'undefined' && localStorage.getItem('whombat:fixture-home-connectors');
     if (scenario === 'empty') return { empty: true };
     if (scenario === 'legacy') return { connectors: { setup: false as const } };
+    // A home full of equipment, with several of one maker.
+    if (scenario === 'busy') return { connectors: { busyNetwork: true } };
     // The box may fetch connectors, and a look takes a moment, so its waiting page can be seen.
     if (scenario === 'address') {
       const families = ['nibe-s-series', 'nibe-modbus-40', 'solaredge', 'orcon', 'motion-blinds'];

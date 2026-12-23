@@ -45,7 +45,7 @@ import {
   Users,
   Zap,
 } from 'lucide-react';
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useManaged } from '../../app/appServicesContext';
 import side from '../../app/shell/AssistantSidebar.module.css';
 import { ShellFrame } from '../../app/shell/ShellFrame';
@@ -76,6 +76,7 @@ import { HOME_LIST_PATH, homeWelcomeFrom } from './homeOnlyPath';
 import type { HomeBoxHub } from './hub';
 import { ensureHomeBoxHubReady, getReadyHomeBoxHub } from './lazyHub';
 import { pageHomePasskeyRpId } from './passkey';
+import { useHomeAssistantSources } from './useHomeAssistantSources';
 import { useWarmWebHomeQueryClient } from './warmPool';
 
 export function HomeBoxShell() {
@@ -614,6 +615,7 @@ function HomeBoxPage({ entry, hub, w }: { entry: HomeBoxEntry; hub: HomeBoxHub; 
       )}
       {/* A detector that goes off shows on every page of the home, whatever the person was looking at. */}
       <HomeSafetyWarningsHere />
+      <BringLaterHere />
       <Outlet />
     </>
   );
@@ -695,6 +697,24 @@ function Notice({
     </div>
   );
 }
+
+const LazyBringLater = lazy(() => import('./connect/BringLater').then((m) => ({ default: m.BringLater })));
+
+/** What came along from the owner's Whombat since last time, on the pages Home opens on, and nowhere someone is busy. */
+function BringLaterHere() {
+  const here = useHomeBoxHere();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const known = useHomeAssistantSources(here?.hub ?? NO_HUB).sources().length > 0;
+  if (here?.role !== 'owner' || here.state.phase !== 'open' || !known) return null;
+  const rest = pathname.replace(/\/+$/, '').slice(here.base.length);
+  if (rest && !/^\/(?:rooms|energy|routines|activity|dashboards\/[^/]+)$/.test(rest)) return null;
+  return (
+    <Suspense fallback={null}>
+      <LazyBringLater here={here} />
+    </Suspense>
+  );
+}
+const NO_HUB = { subscribe: () => () => {} } as unknown as HomeBoxHub;
 
 // A browser may have different landing pages for different people on the same Home box.
 function BrowserStartHere() {

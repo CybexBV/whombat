@@ -10,11 +10,12 @@ import {
 } from '@whombat/client/home-box-app';
 import { useKnxSetup } from '@whombat/client/home-box-app/react';
 import { CircleAlert, CircleCheck, Info, Plus, RefreshCw } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { cx } from '../../components/cx';
 import { useWebI18n } from '../../i18n/provider';
 import hs from '../homeBox/Household.module.css';
 import { Button, Card, MoreButton, Notice, Tag } from '../homeBox/householdParts';
+import { StepCard } from './connect/frame';
 import type { HomeBoxHere } from './context';
 import s from './HomeKnxSetup.module.css';
 import { HomeKnxDevices } from './HomeKnxSetupDevices';
@@ -45,16 +46,8 @@ function HomeKnxLights({ here, discovery, openDevice }: Props) {
   const k = useKnxSetup(here);
   const { tag } = useWebI18n();
   const w = useMemo(() => knxSetupWords(tag), [tag]);
-  const id = useId();
-  const heading = useRef<HTMLHeadingElement>(null);
   const message = useRef<HTMLDivElement>(null);
   const stage = k.review ? 'review' : k.draft ? 'edit' : 'setup';
-  const previous = useRef(stage);
-  useEffect(() => {
-    // When controls are replaced, start at the new details, never at the confirmation button.
-    if (previous.current !== stage && stage !== 'edit') heading.current?.focus();
-    previous.current = stage;
-  }, [stage]);
 
   useEffect(() => {
     // A long list of devices can put the result far above the button. Row errors get focus in the editor.
@@ -63,10 +56,15 @@ function HomeKnxLights({ here, discovery, openDevice }: Props) {
 
   const success = k.notice === 'saved' || k.notice === 'added' || k.notice === 'enabled';
   return (
-    <section aria-labelledby={id} className={cx(hs.root, s.setup)} data-home-knx="">
-      <h2 id={id} className={s.title} ref={heading} tabIndex={-1}>
-        {w.title}
-      </h2>
+    <StepCard
+      id={stage}
+      title={w.title}
+      step={k.review ? 'check' : k.canMap ? 'choose' : 'find'}
+      quiet={stage === 'edit'}
+      busy={!!k.busy}
+      className={cx(hs.root, s.setup)}
+      data={{ 'data-home-knx': '' }}
+    >
       <div ref={message} role="status" aria-atomic="true" className={s.status}>
         {k.access !== 'ready' && (
           <Notice
@@ -108,7 +106,7 @@ function HomeKnxLights({ here, discovery, openDevice }: Props) {
             </Card>
           </>
         ))}
-    </section>
+    </StepCard>
   );
 }
 

@@ -1,0 +1,66 @@
+/* Devices Home found, each with its name and room, and then its result. */
+
+.one {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.several > .one {
+  gap: 10px;
+}
+
+.pick {
+  display: flex;
+  flex: 1 1 11rem;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.pick input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--brand);
+}
+
+.pick b {
+  font-weight: 600;
+}
+
+.more {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: none;
+  color: var(--mut);
+  cursor: pointer;
+}
+
+.more:hover {
+  background: var(--sel);
+  color: var(--ink);
+}
+
+.good {
+  color: var(--ok-text);
+}
+
+.results {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  width: min(100%, 520px);
+  text-align: start;
+}
+
+.results > ul {
+  width: 100%;
+}

@@ -39,6 +39,7 @@ import {
 import {
   type HomeAgentLinkView,
   homeAgentLinkWords,
+  useBringAlong,
   useHomeAgentLink,
 } from '@whombat/client/home-box-app/react';
 import { CalendarClock, Lock, type LucideIcon, Plug, Zap } from 'lucide-react';
@@ -57,6 +58,8 @@ import {
   webHomeAgentReopen,
 } from './agentConnect';
 import { webHomeAgentLinks } from './agentLinks';
+import { BringAssistant, BringChosen } from './connect/BringAssistant';
+import { useBringWay, useWebBring } from './connect/bring';
 import { type HomeBoxHere, useHomeBoxHere } from './context';
 import { useHomeFrameAccount } from './frameAccount';
 import { HomeAssistantHost } from './HomeAssistantHost';
@@ -170,7 +173,7 @@ function Assistant({ here }: { here: HomeBoxHere }) {
   const account = useHomeFrameAccount();
   // Signed in to the account or not: a browser with the person's signed passkey list can connect what that list names.
   const frame = account?.whombats ?? null;
-  const search = useSearch({ strict: false }) as { setup?: unknown };
+  const search = useSearch({ strict: false }) as { setup?: unknown; use?: string };
   const setup = Boolean(search.setup);
   const home = homeBoxName(here.entry);
   const who = useWho(here);
@@ -217,14 +220,29 @@ function Assistant({ here }: { here: HomeBoxHere }) {
     setTold(fillWords(p.told.connected, { ready: w.availability.ready, look: w.look }));
   }, [who, p, w]);
 
+  const chosenDevice = link?.kind === 'chosen' ? link.pin.device : null;
+  // The one the person is about to choose, with what comes along from it, is an entry of its own in the browser's history.
+  const using = search.use ? (discovery.candidates.find((c) => c.device === search.use) ?? null) : null;
+  const { props: sides } = useWebBring(here);
+  const bring = useBringAlong({ ...sides, device: search.use ?? chosenDevice });
+  const openWay = useBringWay(here);
+  const navigate = useNavigate();
+  const choose = async (c: HomeAgentCandidate) => {
+    const did = await view.choose(c.id);
+    if (did) setTold(fillWords(p.told.chosen, { assistant: c.assistantName ?? c.name, name: c.name }));
+    return did;
+  };
   const pick = async (c: HomeAgentCandidate) => {
     setTold(null);
-    if (await view.choose(c.id))
-      setTold(fillWords(p.told.chosen, { assistant: c.assistantName ?? c.name, name: c.name }));
+    // What it is connected to can come along, so that is said before the yes.
+    if (c.device && (bring.access === 'ready' || bring.access === 'checking'))
+      return void navigate({
+        to: '.',
+        search: { ...(setup && { setup: true }), use: c.device },
+      } as never);
+    await choose(c);
   };
-  const navigate = useNavigate();
   const goHome = () => void navigate({ to: here.base as never });
-  const chosenDevice = link?.kind === 'chosen' ? link.pin.device : null;
   const titleId = useId();
   const owner = here.role === 'owner';
   // The owner's way from the Home box's own assistant to picking one of their Whombats: that section, in view.
@@ -242,6 +260,25 @@ function Assistant({ here }: { here: HomeBoxHere }) {
   // A Whombat not connected here that this browser can't connect: what would let it (no frame, or no passkeys here).
   const stuck = discovery.candidates.some((c) => c.availability === 'closed' && !view.canConnect(c));
   const stuckWhy = frame && !connect ? 'passkey' : 'signIn';
+
+  if (using)
+    return (
+      <div className={s.page} data-home-assistant-page="use">
+        <BringAssistant
+          key={using.id}
+          bring={bring}
+          home={home}
+          whombat={using.name}
+          assistant={using.assistantName ?? using.name}
+          choose={() => choose(using)}
+          openWay={openWay}
+          leave={() => {
+            bring.close();
+            void navigate({ to: '.', search: setup ? { setup: true } : {}, replace: true } as never);
+          }}
+        />
+      </div>
+    );
 
   return (
     <div className={s.page} data-home-assistant-page="" data-setup={setup ? '' : undefined}>
@@ -268,6 +305,8 @@ function Assistant({ here }: { here: HomeBoxHere }) {
         </h2>
         <Current view={view} resolved={resolved} p={p} />
       </section>
+
+      {chosenDevice ? <BringChosen bring={bring} openWay={openWay} /> : null}
 
       {link?.kind === 'chosen' ? (
         <section className={s.section} aria-labelledby={`${titleId}-rights`}>

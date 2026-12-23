@@ -15,6 +15,7 @@ import {
   homeV2Lang,
 } from '@whombat/client/home-box/v2';
 import {
+  type BringPasskeys,
   createHomeConnection,
   type HomeAssistanceSource,
   type HomeConnection,
@@ -46,6 +47,11 @@ import { claimWarmWebHomeConnection, dropWarmWebHome } from './warmPool';
 /** An invite used straight at the Home box's own address (`invite.host`), from anywhere. */
 export interface HomeInviteDirectInput {
   invite: HomeInvite;
+}
+
+export interface HomeBringSide {
+  endpoint: string | null;
+  passkeys?: BringPasskeys;
 }
 
 export interface HomeBoxHub {
@@ -91,6 +97,12 @@ export interface HomeBoxHub {
    */
   assistantSources?(): readonly HaWhombatSource[];
   /**
+   * For what comes along from the person's own Whombat to a home: this app's key in its sessions with their Whombats, which
+   * the passkey's challenge names, and the passkeys to use (the browser's own when left out). None where the app holds no
+   * session with a Whombat.
+   */
+  readonly bring?: HomeBringSide | null;
+  /**
    * Whether `haWhombats` may still grow: the app doesn't know the person's Whombats yet, or is still opening its
    * session with one they may own (`haWhombatConnecting`).
    */
@@ -127,6 +139,8 @@ export interface HomeBoxHubOptions {
   whombatsKnown?: () => boolean;
   /** Opens the app's sessions with the person's own Whombats for a while. */
   holdWhombats?: () => void;
+  /** This browser's key in its sessions with the person's Whombats. */
+  bring?: HomeBringSide;
   /** Opens a WebSocket to a Home box's own address (`wss://<host>/<channel>`); the browser's own unless a test's. */
   ownAddressSocket?: (url: string) => WebSocketLike;
   /** Opens a WebSocket to Whombat's relay (the open route by the Home box's PeerId); the browser's own unless a test's. */
@@ -357,6 +371,7 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
     openWhombat: (device, path) => options.openWhombat(device, path),
     haWhombats,
     assistantSources: () => (options.whombats?.() ?? []).filter(assistantDiscoverable),
+    ...(options.bring && { bring: options.bring }),
     haLooking: () =>
       options.whombatsKnown?.() === false || (options.whombats?.() ?? []).some((w) => w.connecting === true),
     holdWhombats: () => options.holdWhombats?.(),

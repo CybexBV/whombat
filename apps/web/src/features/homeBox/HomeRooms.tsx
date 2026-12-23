@@ -82,6 +82,7 @@ import {
   Tiles,
   type Words,
 } from './homeParts';
+import { TapTarget } from './householdParts';
 import { RoomCards, RoomHeader } from './RoomCards';
 import rc from './RoomCards.module.css';
 import { FloorSection, useFloorFolds } from './RoomsFloors';
@@ -130,6 +131,12 @@ export function RoomsTab({
   const health = useHomeHealthHere(counts);
   const lookRooms = healthRooms(health);
   const favourites = <FavouritesCard roomNames={roomNames} />;
+  // A suggestion after connecting something leads straight here.
+  const scenes = (
+    <TapTarget id="home-scenes">
+      <HomeScenesCard />
+    </TapTarget>
+  );
   // Every floor with a room can take another, also one that shows no rooms here.
   const withRooms = overview.floors.filter((f) => f.rooms.length > 0);
   const manageBar = (
@@ -145,7 +152,7 @@ export function RoomsTab({
       {roomsFirst ? null : manageBar}
       <Tiles tiles={overviewTiles(overview, o)} />
       <HomeHealthCard counts={counts} health={health} o={o} />
-      {roomsFirst ? null : <HomeScenesCard />}
+      {roomsFirst ? null : scenes}
       {floors.map((f) => (
         <FloorSection
           key={f.id}
@@ -205,7 +212,7 @@ export function RoomsTab({
           </HomeLink>
         </>
       ) : null}
-      {roomsFirst ? <HomeScenesCard /> : null}
+      {roomsFirst ? scenes : null}
       {roomsFirst ? favourites : null}
       {roomsFirst ? manageBar : null}
       {note ? <ShadowLine text={note} icon={reads ? Eye : ctx.switching ? Info : undefined} /> : null}

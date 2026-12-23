@@ -237,6 +237,7 @@ export function createLazyHomeBoxHub(options: LazyHomeBoxHubOptions): LazyHomeBo
       if (real) return real.assistantSources?.() ?? EMPTY_HA;
       return (options.whombats?.() ?? EMPTY_HA).filter(assistantDiscoverable);
     },
+    ...(options.bring && { bring: options.bring }),
     haLooking() {
       return real ? real.haLooking() : false;
     },

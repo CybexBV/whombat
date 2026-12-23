@@ -1,31 +1,40 @@
 import {
   type ConnectorDirectoryAction,
   type ConnectorDirectoryFamily,
+  connectorManageWords,
   type HomeConnectorDraft,
   type HueGuideDevice,
+  type HueGuidePending,
   type HueGuideReview,
+  type HueGuideSelection,
   type HueGuideWords,
   hueGuidePendingForDraft,
   hueGuideWords,
 } from '@whombat/client/home-box-app';
 import { type HueGuide, useHueButtonSeconds, useHueGuide } from '@whombat/client/home-box-app/react';
-import { ArrowLeft, CircleAlert, CircleCheck, Info, RefreshCw } from 'lucide-react';
+import type { HomeConnectorStep } from '@whombat/core';
+import { ArrowLeft, CircleAlert, Info, RefreshCw } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Input } from '../../components/Input';
 import { useWebI18n } from '../../i18n/provider';
-import { HomeBrandMark } from '../homeBox/HomeBrandMark';
-import hs from '../homeBox/Household.module.css';
-import { Button, Card, Notice } from '../homeBox/householdParts';
+import { Button, Notice } from '../homeBox/householdParts';
+import { logoOfFamily } from './connect/bring';
+import { ConnectedCard } from './connect/Connected';
+import { StepCard } from './connect/frame';
+import { LogoTile } from './connect/LogoTile';
 import type { HomeBoxHere } from './context';
 import s from './HomeHueGuide.module.css';
-import { HomeAsk } from './HomeQuestion';
 
 interface Props {
   here: HomeBoxHere;
   action: Extract<ConnectorDirectoryAction, { kind: 'hue' | 'resume' }>;
   family: ConnectorDirectoryFamily;
   draft?: HomeConnectorDraft | null | undefined;
+  /** An address the person typed on the page before. */
+  address?: string | undefined;
+  /** The press on the page before chose this very bridge or setup, so it goes on at once. Home still asks before it pairs. */
+  go?: boolean;
   close: () => void;
 }
 
@@ -51,82 +60,135 @@ export function useHuePageExit(close: (() => void) | null, reviewing = false) {
   }, [close, reviewing]);
 }
 
+const STEP_OF: Partial<Record<HueGuide['phase'], HomeConnectorStep>> = {
+  confirm: 'sign_in',
+  press_button: 'sign_in',
+  wait: 'sign_in',
+  connected: 'choose',
+  done: 'done',
+};
+
 /** The directory keeps the selected family until we leave. Starting setup can remove a discovery. */
-export function HomeHueGuide({ here, action, family, draft, close }: Props) {
+export function HomeHueGuide(props: Props) {
+  const { here, action, family, draft, address, go = false, close } = props;
   const { tag } = useWebI18n();
   const w = useMemo(() => hueGuideWords(tag), [tag]);
   const place = action.kind === 'resume' && draft?.intent === 'place' ? draft : null;
   const g = useHueGuide(here, place);
   useHuePageExit(close, g.phase === 'connected');
-  const titleId = useId();
-  const heading = useRef<HTMLSpanElement>(null);
-  const previous = useRef(g.phase);
-  useEffect(() => {
-    // Read the new step from the top. Never focus a button that could approve pairing or save edits.
-    if (previous.current !== g.phase || g.notice === 'review_again' || g.notice === 'stale_draft')
-      heading.current?.focus();
-    previous.current = g.phase;
-  }, [g.phase, g.notice]);
 
+  const gone = useRef(false);
+  const ready = go && g.access === 'ready' && g.phase === 'idle' && !g.busy && !g.notice;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, for the press on the page before
+  useEffect(() => {
+    if (!ready || gone.current) return;
+    const timer = setTimeout(() => {
+      const chosen = selected(props);
+      // With suggestions from Chat there are two ways on, and the person picks one.
+      if (!chosen || (chosen.resume && place && hueGuidePendingForDraft(here, [chosen.resume], place)))
+        return;
+      gone.current = true;
+      void (chosen.resume ? g.resume(chosen.resume) : g.begin(chosen.begin));
+    });
+    return () => clearTimeout(timer);
+  }, [ready]);
+
+  if (g.phase === 'done')
+    return (
+      <ConnectedCard name={g.target?.name ?? family.title} close={close} data={{ 'data-home-hue': 'done' }} />
+    );
+  const { step } = connectorManageWords(tag);
   const title =
-    g.phase === 'confirm' || g.phase === 'connected' || g.phase === 'done' || g.phase === 'cancelled'
+    g.phase === 'confirm' || g.phase === 'connected' || g.phase === 'cancelled'
       ? w[g.phase]
-      : w.title;
+      : g.phase === 'press_button'
+        ? step.press_button
+        : g.phase === 'wait'
+          ? step.wait
+          : w.title;
   const fieldError =
     (g.phase === 'idle' && g.notice === 'invalid_address') ||
     (g.phase === 'connected' && g.notice === 'invalid_placement');
-  const paired = g.phase === 'connected' || g.phase === 'done';
   const checking = g.phase === 'press_button' || g.phase === 'wait';
+  // Read a new step, or a review that has to be read again, from its top.
+  const again = g.notice === 'review_again' || g.notice === 'stale_draft' ? `:${g.notice}` : '';
   return (
-    <section className={cx(hs.root, s.guide)} aria-labelledby={titleId} data-home-hue="">
-      <Card
-        title={
-          <span ref={heading} id={titleId} className={cx(s.title, paired && s.success)} tabIndex={-1}>
-            {paired && <CircleCheck size={20} aria-hidden="true" />}
-            {title}
-          </span>
-        }
-        className={g.phase === 'confirm' ? s.confirm : undefined}
-      >
-        {g.target && <Bridge bridge={g.target} />}
-        {g.phase === 'confirm' && <p>{g.instruction ?? w.saves}</p>}
-        {checking && <p>{g.instruction ?? (g.phase === 'press_button' ? w.press : w.wait)}</p>}
-        {g.phase === 'press_button' && g.until && g.busy !== 'cancel' && (
-          <ButtonProgress until={g.until} w={w} />
+    <StepCard
+      id={`${g.phase}${again}`}
+      title={title}
+      step={STEP_OF[g.phase] ?? 'find'}
+      problem={g.notice}
+      busy={!!g.busy}
+      className={s.guide}
+      data={{ 'data-home-hue': g.phase }}
+    >
+      {g.target && <Bridge bridge={g.target} />}
+      {g.phase === 'confirm' && <p>{g.instruction ?? w.saves}</p>}
+      {checking && <p>{g.instruction ?? (g.phase === 'press_button' ? w.press : w.wait)}</p>}
+      {g.phase === 'press_button' && g.until && g.busy !== 'cancel' && (
+        <ButtonProgress until={g.until} w={w} />
+      )}
+      {g.phase === 'connected' && <p>{w.saved}</p>}
+      <div role="status" aria-atomic="true" className={s.status}>
+        {g.access !== 'ready' && (
+          <Notice
+            icon={Info}
+            action={
+              g.access === 'failed' && (
+                <Button icon={RefreshCw} disabled={!!g.busy} onClick={() => void g.refresh()}>
+                  {w.refresh}
+                </Button>
+              )
+            }
+          >
+            {w.access[g.access]}
+          </Notice>
         )}
-        {g.phase === 'connected' && <p>{w.saved}</p>}
-        <div role="status" aria-atomic="true" className={s.status}>
-          {g.access !== 'ready' && (
-            <Notice
-              icon={Info}
-              action={
-                g.access === 'failed' && (
-                  <Button icon={RefreshCw} disabled={!!g.busy} onClick={() => void g.refresh()}>
-                    {w.refresh}
-                  </Button>
-                )
-              }
-            >
-              {w.access[g.access]}
-            </Notice>
-          )}
-          {g.notice && !fieldError && (
-            <Notice icon={CircleAlert} tone="warn">
-              {w.notice[g.notice]}
-            </Notice>
-          )}
-          {g.busy && (!checking || g.busy === 'cancel') && <span className={s.hint}>{w.busy[g.busy]}</span>}
-        </div>
-        {g.access === 'ready' && g.phase === 'idle' && (
-          <Selection here={here} action={action} family={family} draft={place} close={close} g={g} w={w} />
+        {g.notice && !fieldError && (
+          <Notice icon={CircleAlert} tone="warn">
+            {w.notice[g.notice]}
+          </Notice>
         )}
-        {g.access === 'ready' && g.phase !== 'idle' && g.phase !== 'connected' && (
-          <StepActions g={g} w={w} close={close} />
-        )}
-      </Card>
+        {g.busy && (!checking || g.busy === 'cancel') && <span className={s.hint}>{w.busy[g.busy]}</span>}
+      </div>
+      {g.access === 'ready' && g.phase === 'idle' && !(go && g.busy) && (
+        <Selection
+          here={here}
+          action={action}
+          family={family}
+          draft={place}
+          address={address}
+          close={close}
+          g={g}
+          w={w}
+        />
+      )}
+      {g.access === 'ready' && g.phase !== 'idle' && g.phase !== 'connected' && (
+        <StepActions g={g} w={w} close={close} />
+      )}
       {g.phase === 'connected' && <Review g={g} w={w} />}
-    </section>
+    </StepCard>
   );
+}
+
+/** What the person's press on the page before was about, if it is still there. */
+function selected({
+  action,
+  family,
+  address,
+}: Props): { resume: HueGuidePending; begin?: never } | { resume?: never; begin: HueGuideSelection } | null {
+  if (action.kind === 'resume') {
+    const row = family.pending.find((p) => p.setup === action.setup);
+    return row ? { resume: row } : null;
+  }
+  const { target } = action;
+  if (!target) return address ? { begin: { address } } : null;
+  if ('connection' in target) {
+    const row = family.connections.find((c) => c.id === target.connection);
+    return row?.address && row.bridgeId ? { begin: { connection: row } } : null;
+  }
+  const found = family.found.find(({ item }) => item.id === target.discovery);
+  return found ? { begin: { discovery: found.item } } : null;
 }
 
 /** Keep routine checks and timer ticks outside the live status. */
@@ -134,6 +196,7 @@ function ButtonProgress({ until, w }: { until: string; w: HueGuideWords }) {
   const seconds = useHueButtonSeconds(until);
   return (
     <div className={cx(s.checking, s.hint)}>
+      <span className={s.ring} aria-hidden="true" />
       <span>{w.busy.check}</span>
       {seconds > 0 && (
         <span role="timer" aria-live="off">
@@ -154,7 +217,7 @@ function Bridge({
   return (
     <div className={s.bridge}>
       <div className={s.identity}>
-        <HomeBrandMark maker="hue" tile />
+        <LogoTile logo={logoOfFamily('c-philips-hue')} size={40} />
         <div>
           <strong>{bridge.name}</strong>
           <div className={s.address}>{bridge.address}</div>
@@ -173,7 +236,7 @@ function Back({ w, close }: Pick<GuideProps, 'w'> & Pick<Props, 'close'>) {
   );
 }
 
-function Selection({ here, action, family, draft, close, g, w }: Props & GuideProps) {
+function Selection({ here, action, family, draft, address, close, g, w }: Props & GuideProps) {
   const changed = (
     <Notice icon={CircleAlert} tone="warn" role="status" action={<Back w={w} close={close} />}>
       {w.notice.changed}
@@ -233,13 +296,18 @@ function Selection({ here, action, family, draft, close, g, w }: Props & GuidePr
           </Button>
         </Bridge>
       ))}
-      {!target && <Manual g={g} w={w} alongside={!!choices.length} />}
+      {!target && <Manual g={g} w={w} initial={address} alongside={!!choices.length} />}
     </>
   );
 }
 
-function Manual({ g, w, alongside }: GuideProps & { alongside: boolean }) {
-  const [address, setAddress] = useState('');
+function Manual({
+  g,
+  w,
+  alongside,
+  initial = '',
+}: GuideProps & { alongside: boolean; initial?: string | undefined }) {
+  const [address, setAddress] = useState(initial);
   const id = useId();
   const hint = useId();
   const invalid = g.notice === 'invalid_address';
@@ -278,11 +346,6 @@ function Manual({ g, w, alongside }: GuideProps & { alongside: boolean }) {
 function StepActions({ g, w, close }: GuideProps & Pick<Props, 'close'>) {
   return (
     <div className={s.actions}>
-      {(g.canCancel || g.busy === 'cancel' || g.busy === 'approve' || g.busy === 'retry') && (
-        <Button disabled={!g.canCancel} onClick={() => void g.cancel()}>
-          {w.cancel}
-        </Button>
-      )}
       {g.phase === 'confirm' && (
         <Button primary disabled={!!g.busy} onClick={() => void g.approve()}>
           {w.approve}
@@ -298,7 +361,12 @@ function StepActions({ g, w, close }: GuideProps & Pick<Props, 'close'>) {
           {w.resume}
         </Button>
       )}
-      {(g.recovery === 'start' || g.phase === 'done' || g.phase === 'cancelled') && (
+      {(g.canCancel || g.busy === 'cancel' || g.busy === 'approve' || g.busy === 'retry') && (
+        <Button disabled={!g.canCancel} onClick={() => void g.cancel()}>
+          {w.cancel}
+        </Button>
+      )}
+      {(g.recovery === 'start' || g.phase === 'cancelled') && (
         <Back
           w={w}
           close={() => {
@@ -318,7 +386,8 @@ function Review({ g, w }: GuideProps) {
     if (!document.hidden) action();
   };
   return (
-    <Card title={w.review} extra={g.question && <HomeAsk start={g.question} />}>
+    <div className={s.review}>
+      <h3 className={s.label}>{w.review}</h3>
       {review?.suggested && (
         <Notice
           icon={Info}
@@ -337,21 +406,21 @@ function Review({ g, w }: GuideProps) {
         <DeviceFields key={row.id} g={g} w={w} row={row} rooms={review.rooms} />
       ))}
       <div className={cx(s.actions, s.footer)}>
-        {g.showReviewRefresh && (
-          <Button icon={RefreshCw} disabled={!!g.busy} onClick={whenVisible(g.recover)}>
-            {w.refresh}
-          </Button>
-        )}
-        <Button disabled={!g.canSkip} onClick={whenVisible(g.skip)}>
-          {w.skip}
-        </Button>
         {!!review?.devices.length && (
           <Button primary disabled={!g.canFinish} onClick={whenVisible(g.finish)}>
             {w.finish}
           </Button>
         )}
+        <Button disabled={!g.canSkip} onClick={whenVisible(g.skip)}>
+          {w.skip}
+        </Button>
+        {g.showReviewRefresh && (
+          <Button icon={RefreshCw} disabled={!!g.busy} onClick={whenVisible(g.recover)}>
+            {w.refresh}
+          </Button>
+        )}
       </div>
-    </Card>
+    </div>
   );
 }
 

@@ -6,6 +6,8 @@ import {
   connectorAddressWords,
   connectorDirectoryWords,
   connectorManageWords,
+  connectorPageWords,
+  connectorStory,
   fillWords,
   homeBoxPath,
 } from '@whombat/client/home-box-app';
@@ -18,6 +20,7 @@ const path = homeBoxPath(FAKE_HOME_BOX.key);
 const w = connectorAddressWords('en');
 const d = connectorDirectoryWords('en');
 const m = connectorManageWords('en');
+const c = connectorPageWords('en');
 const APP_KEY = '12ab-34cd-56ef78';
 afterEach(() => {
   localStorage.clear();
@@ -53,44 +56,40 @@ const rowOf = (list: string, title: string) =>
   });
 async function family(title: string) {
   await press(d.inventory.addConnector);
-  await type(d.search, title);
+  await type(c.add.search, title);
   fireEvent.click(await rowOf('[data-home-connector-list="browse"]', title));
 }
+const field = () =>
+  at('[data-connect-address] input[inputmode="url"]') as unknown as Promise<HTMLInputElement>;
 async function look(address: string, unit?: string) {
-  await type(w.where.address, address);
+  fireEvent.change(await field(), { target: { value: address } });
   if (unit) await type(w.where.unit, unit);
-  await press(w.where.look);
+  await press(c.button.connect);
 }
 const problem = () => at('[data-household-notice="address-problem"]');
 async function add(title: string, address: string, name: string) {
   await family(title);
-  await press(w.add);
-  await press(w.before.next);
   await look(address);
   await type(m.name, name);
   await press(w.found.yesAdd);
   await at('[data-step="done"]');
-  await press(m.done);
+  await press(c.done.button);
 }
 
 it('says what to do first, waits visibly, asks whether it is theirs, and adds it on yes', async () => {
   const { sent } = open();
   await family('NIBE S-series');
-  await press(w.add);
-  expect(await screen.findByText(w.before.byFamily['c-nibe-s-series'])).toBeTruthy();
-  await press(w.before.next);
+  expect(await screen.findByText(connectorStory('c-nibe-s-series', 'en')?.before as string)).toBeTruthy();
   // The port and number are out of the way for a device that has one place.
   expect(screen.queryByLabelText(w.where.port)).toBeNull();
-  await press(w.where.more);
-  expect((await screen.findByLabelText(w.where.port)).getAttribute('placeholder')).toBe('502');
   await look(A.heatPump);
   const busy = await at('[data-home-address-busy="look"]');
   expect(busy.textContent).toContain(fillWords(w.busy.look, { address: A.heatPump }));
   expect(busy.textContent).toContain('Nothing is saved yet.');
-  expect(screen.queryByRole('button', { name: w.where.look })).toBeNull();
+  expect(document.querySelector('[data-connect-address]')).toBeNull();
 
   expect(await screen.findByText('Is this your NIBE S-series?')).toBeTruthy();
-  expect((await at('[data-household-notice="address-unsure"]')).textContent).toContain(w.found.fitsHint);
+  expect((await at('[data-connect-note="address-unsure"]')).textContent).toContain(w.found.fitsHint);
   expect((await at('[data-home-address-facts="readings"]')).textContent).toContain('48.5 °C');
   expect(sent('connectors.address')).toHaveLength(1);
   await type(m.name, 'Heat pump');
@@ -104,23 +103,22 @@ it('says what to do first, waits visibly, asks whether it is theirs, and adds it
 it('goes back to the filled form on no, and keeps it for what goes wrong there', async () => {
   const { sent } = open();
   await family('Orcon ventilation');
-  await press(w.add);
-  await press(w.before.next);
-  // Several units can sit behind one gateway, so its number is asked in the open.
+  await look(A.ventilationGateway);
+  // Several units can sit behind one gateway. Home tried the usual number, and here it can be another one.
+  await press(w.found.no);
+  expect((await field()).value).toBe(A.ventilationGateway);
   await look(A.ventilationGateway, '3');
   await press(w.found.no);
-  expect(((await screen.findByLabelText(w.where.address)) as HTMLInputElement).value).toBe(
-    A.ventilationGateway,
-  );
+  expect((await field()).value).toBe(A.ventilationGateway);
   expect(((await screen.findByLabelText(w.where.unit)) as HTMLInputElement).value).toBe('3');
   await look(A.ventilationGateway, '7');
   expect((await problem()).textContent).toContain(w.problem.unit_silent);
   await look('router');
-  expect(await screen.findByText(w.where.badAddress)).toBeTruthy();
-  expect(sent('connectors.address')).toHaveLength(2);
+  expect(await screen.findByText(c.address.problem.name)).toBeTruthy();
+  expect(sent('connectors.address')).toHaveLength(3);
   await look(A.notReleased);
   expect((await problem()).textContent).toContain(w.note.notYet);
-  expect(screen.queryByLabelText(w.where.address)).toBeNull();
+  expect(document.querySelector('[data-connect-address]')).toBeNull();
 });
 
 it('goes on with the key of Motion Blinds, and keeps it nowhere', async () => {
@@ -132,19 +130,17 @@ it('goes on with the key of Motion Blinds, and keeps it nowhere', async () => {
   });
   const { sent } = open();
   await family('Motion Blinds');
-  await press(w.add);
-  await press(w.before.next);
-  expect(screen.queryByRole('button', { name: w.where.more })).toBeNull();
   await look(A.blindsOtherKey);
   await press(w.found.yesAdd);
-  const field = (await screen.findByLabelText(/Key from the Motion app/)) as HTMLInputElement;
-  expect(field).toMatchObject({ type: 'password', autocomplete: 'off' });
-  fireEvent.change(field, { target: { value: APP_KEY } });
+  const secret = (await screen.findByLabelText(/Key from the Motion app/)) as HTMLInputElement;
+  expect(secret).toMatchObject({ type: 'password', autocomplete: 'off' });
+  fireEvent.change(secret, { target: { value: APP_KEY } });
   await press(m.add);
-  // The wrong key: nothing was added, and the form is there again, filled in.
+  // The wrong key: nothing was added, and Home is at the same address again.
   expect(await screen.findByText(m.setupProblem.wrong_answer)).toBeTruthy();
   await press(m.again);
-  expect(((await screen.findByLabelText(w.where.address)) as HTMLInputElement).value).toBe(A.blindsOtherKey);
+  await press(w.found.no);
+  expect((await field()).value).toBe(A.blindsOtherKey);
   await look(A.blinds);
   await type(m.name, 'Blind');
   await press(w.found.yesAdd);
@@ -180,13 +176,10 @@ it('changes the address of a connected device, and offers that when it answers s
   const { sent } = open();
   await add('SolarEdge inverter', A.inverter, 'Inverter');
   // Adding it again at its new address: Home knows it already.
-  await press(w.add);
-  await press(w.before.next);
+  await press(c.button.another);
   await look(A.inverterMoved);
   expect((await problem()).textContent).toContain('This is Inverter, which Home knows at another address.');
   await press(w.change);
-  expect(((await screen.findByLabelText(w.where.address)) as HTMLInputElement).value).toBe(A.inverterMoved);
-  await press(w.where.look);
   expect(await screen.findByText(w.found.stays, { exact: false })).toBeTruthy();
   await press(w.found.yesMove);
   expect(await screen.findByText(fillWords(w.done.moved, { name: 'Inverter' }))).toBeTruthy();
@@ -200,20 +193,20 @@ it('has Change address with the technical details of a device it can move', asyn
   open();
   await add('NIBE S-series', A.heatPump, 'Heat pump');
   fireEvent.click(await at('[data-home-connector-back]'));
-  await waitFor(() => expect(screen.queryByRole('searchbox', { name: d.search })).toBeTruthy());
+  await waitFor(() => expect(screen.queryByRole('searchbox', { name: c.add.search })).toBeTruthy());
   fireEvent.click(await at('[data-home-connector-back]'));
   fireEvent.click(await at('[data-connector-group="nibe"]'));
   fireEvent.click(await at('[data-connector-device]'));
   await press(d.inventory.details);
   await press(w.change);
-  expect(((await screen.findByLabelText(w.where.address)) as HTMLInputElement).value).toBe(A.heatPump);
+  expect((await field()).value).toBe(A.heatPump);
   await press(w.where.more);
   expect(((await screen.findByLabelText(w.where.port)) as HTMLInputElement).value).toBe('502');
   await look(A.heatPumpMoved);
   expect(await screen.findByText(w.found.same)).toBeTruthy();
   await press(w.found.yesMove);
   expect(await screen.findByText(fillWords(w.done.moved, { name: 'Heat pump' }))).toBeTruthy();
-  await press(m.done);
+  await press(c.done.button);
   await press(d.inventory.details);
   expect(await screen.findByText(A.heatPumpMoved)).toBeTruthy();
 });
@@ -222,7 +215,7 @@ it('asks for Link first, and an admin to ask the owner', async () => {
   const owner = open(null);
   await family('SolarEdge inverter');
   expect(await screen.findByText(w.note.link)).toBeTruthy();
-  expect(screen.queryByRole('button', { name: w.add })).toBeNull();
+  expect(document.querySelector('[data-connect-address]')).toBeNull();
   expect(await screen.findByRole('button', { name: m.settings })).toBeTruthy();
   owner.view.unmount();
   open(null, 'admin');
@@ -234,7 +227,7 @@ it('asks for Link first, and an admin to ask the owner', async () => {
 it('stays as it was on a box below 2.61', async () => {
   const { sent } = open('address', 'owner', '2.60');
   await press(d.inventory.addConnector);
-  await type(d.search, 'SolarEdge');
-  expect(await screen.findByText(d.empty)).toBeTruthy();
+  await type(c.add.search, 'SolarEdge');
+  expect(await screen.findByText(c.add.empty)).toBeTruthy();
   expect(sent('connectors.address')).toEqual([]);
 });

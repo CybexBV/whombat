@@ -1,0 +1,184 @@
+/* What comes along from a person's Whombat, one connection a line, its devices under it. */
+
+.group {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+}
+
+.body {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-height: 40px;
+}
+
+.is {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--mut);
+  font: var(--type-small);
+  line-height: 1.4;
+}
+
+.is[data-tone="good"] {
+  color: var(--ok-text);
+}
+
+.is[data-tone="step"],
+.is[data-tone="bad"] {
+  color: var(--warn-text);
+}
+
+.end {
+  flex: none;
+}
+
+/* Before the yes ---------------------------------------------------------------------------------------------- */
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.head > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.face {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: var(--face-dusty);
+  color: var(--on-solid);
+}
+
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.switch > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.pick {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.pick[data-off] {
+  cursor: default;
+}
+
+.pick > input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--brand);
+}
+
+.pick .out {
+  opacity: 0.6;
+}
+
+/* The notice when Home opens ---------------------------------------------------------------------------------- */
+
+.notice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+  color: var(--ink);
+  font: var(--type-list);
+  line-height: 1.5;
+}
+
+.said {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+
+.said p {
+  flex: 1 1 220px;
+  min-width: 0;
+  margin: 0;
+}
+
+.later {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 1120px;
+  padding: 20px 40px 0;
+}
+
+@media (max-width: 720px) {
+  .later {
+    padding: 14px 16px 0;
+  }
+}
+
+.title {
+  font: var(--type-heading-28);
+  line-height: 1.12;
+  letter-spacing: var(--type-heading-28-tracking);
+}
+
+.head p {
+  margin-top: 5px;
+}
+
+/* The list's own shape while both boxes are asked. */
+.waiting {
+  display: grid;
+  gap: 10px;
+}
+
+.waiting > span {
+  height: 52px;
+  border-radius: var(--radius-button);
+  background: var(--sel);
+}
+
+@media (max-width: 639px) {
+  .head {
+    align-items: flex-start;
+    gap: 13px;
+  }
+
+  .face {
+    width: 48px;
+    height: 48px;
+  }
+
+  .title {
+    font: var(--type-heading-24);
+    line-height: 1.15;
+  }
+}

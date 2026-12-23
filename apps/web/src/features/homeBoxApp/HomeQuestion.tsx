@@ -224,7 +224,7 @@ function useAskChoice(here: HomeBoxHere): HomeAgentLink | null {
  * The person's choice against their Whombats, while the form is open: the app's sessions with them are read, the
  * passkey list says which aren't connected in this tab, and Home's own boxes are never offered.
  */
-function useAskAgent(here: HomeBoxHere, chats: ReturnType<typeof useHomeAskChats>): HomeAskAgent {
+export function useAskAgent(here: HomeBoxHere, chats: ReturnType<typeof useHomeAskChats>): HomeAskAgent {
   const { tag } = useWebI18n();
   const who = useWho(here);
   const store = webHomeAgentLinks();

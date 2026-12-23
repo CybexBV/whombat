@@ -6,6 +6,7 @@ import {
   type ConnectorRemovalImpact,
   homeHouseholdWords,
 } from '@whombat/client/home-box-app';
+import type { HomeConnectorStep } from '@whombat/core';
 import {
   Check,
   CircleAlert,
@@ -23,6 +24,8 @@ import { Input } from '../../components/Input';
 import { useWebI18n } from '../../i18n/provider';
 import hs from '../homeBox/Household.module.css';
 import { Button, Card, MoreButton, Notice, StateNotice, Tag } from '../homeBox/householdParts';
+import { ConnectedCard } from './connect/Connected';
+import { StepCard } from './connect/frame';
 import { useHomeBoxHere } from './context';
 import s from './HomeConnectorManage.module.css';
 
@@ -36,39 +39,46 @@ interface Props {
 type Words = ConnectorManage['words'];
 type Panel<K extends ConnectorManagePanel['kind']> = Extract<ConnectorManagePanel, { kind: K }>;
 
-export function HomeConnectorManage(props: Props) {
-  const panel = props.manager.panel;
-  return panel ? <Review key={panel.key} {...props} panel={panel} /> : null;
-}
+const STEP_OF: Partial<Record<ConnectorManagePanel['kind'], HomeConnectorStep>> = {
+  install: 'find',
+  step: 'sign_in',
+  added: 'done',
+};
 
-function Review({
-  manager,
-  learning,
-  settings,
-  openDevice,
-  panel: p,
-}: Props & { panel: ConnectorManagePanel }) {
+/** Adding a ready-made connector's device, and what an installed one may do, as the steps of its connector's card. */
+export function HomeConnectorManage({ manager, learning, settings, openDevice }: Props) {
+  const p = manager.panel;
   const w = manager.words;
-  const title = useId();
-  const heading = useRef<HTMLHeadingElement>(null);
+  if (!p) return null;
   const busy = manager.busy || p.kind === 'busy';
-
-  // Start each new review at what will change, never with focus on its confirmation.
-  useLayoutEffect(() => {
-    heading.current?.focus();
-  }, []);
-
-  function leave(next?: () => void) {
+  const leave = (next?: () => void) => {
     manager.close();
     next?.();
-  }
-
+  };
+  if (p.kind === 'added')
+    return (
+      <ConnectedCard
+        name={p.devices[0]?.name ?? ''}
+        close={() => leave()}
+        data={{ 'data-home-connector-manage': 'added' }}
+      >
+        <p className={s.note}>{w.newActions}</p>
+        <ul className={s.devices}>
+          {p.devices.map((device) => (
+            <li className={hs.row} key={device.id}>
+              <strong className={hs.flex}>{device.name}</strong>
+              <Button label={`${w.open} · ${device.name}`} onClick={() => leave(() => openDevice(device.id))}>
+                {w.open}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </ConnectedCard>
+    );
+  const adding = p.kind === 'install' || p.kind === 'step' || (p.kind === 'busy' && !!manager.busy);
   return (
-    <section
-      className={cx(hs.root, s.panel)}
-      aria-labelledby={title}
-      aria-busy={busy}
-      data-home-connector-manage={p.kind}
+    // biome-ignore lint/a11y/noStaticElementInteractions: Escape leaves the step, as its own buttons do
+    <div
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || event.defaultPrevented || busy) return;
         event.stopPropagation();
@@ -76,90 +86,101 @@ function Review({
         else leave();
       }}
     >
-      <h2 className={s.title} id={title} tabIndex={-1} ref={heading}>
-        {busy && <Icon icon={LoaderCircle} className={s.spin} size={20} />}
-        {p.title}
-      </h2>
-      {!busy && (
+      <StepCard
+        id={p.key}
+        title={p.title}
+        step={STEP_OF[p.kind] ?? 'page'}
+        steps={adding}
+        focus
+        busy={busy}
+        className={cx(hs.root, s.panel)}
+        data={{ 'data-home-connector-manage': p.kind }}
+      >
+        {busy ? (
+          <Icon icon={LoaderCircle} className={s.spin} size={22} />
+        ) : (
+          <Body key={p.key} panel={p} w={w} learning={learning} settings={settings} leave={leave} />
+        )}
+      </StepCard>
+    </div>
+  );
+}
+
+function Body({
+  panel: p,
+  w,
+  learning,
+  settings,
+  leave,
+}: Pick<Props, 'learning' | 'settings'> & {
+  panel: ConnectorManagePanel;
+  w: Words;
+  leave: (next?: () => void) => void;
+}) {
+  switch (p.kind) {
+    case 'install':
+    case 'step':
+      return <SetupForm panel={p} w={w} close={() => leave()} />;
+    case 'installed':
+      return (
+        <Installed panel={p} w={w} learning={learning && (() => leave(learning))} close={() => leave()} />
+      );
+    case 'remove':
+      return (
         <>
-          {p.kind === 'install' || p.kind === 'step' ? (
-            <SetupForm panel={p} w={w} close={() => leave()} />
-          ) : null}
-          {p.kind === 'added' && (
-            <>
-              <Notice icon={CircleCheck} role="status">
-                {w.newActions}
-              </Notice>
-              <ul className={s.devices}>
-                {p.devices.map((device) => (
-                  <li className={hs.row} key={device.id}>
-                    <strong className={hs.flex}>{device.name}</strong>
-                    <Button
-                      label={`${w.open} · ${device.name}`}
-                      onClick={() => leave(() => openDevice(device.id))}
-                    >
-                      {w.open}
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            </>
+          <Notice tone="warn" icon={CircleAlert}>
+            {w.removeDetail}
+          </Notice>
+          <Impact w={w} impact={p.impact} />
+          <div className={s.footer}>
+            <Button className={s.remove} icon={Trash2} onClick={() => void p.confirm()}>
+              {w.remove}
+            </Button>
+            <Button onClick={() => void p.back()}>{w.cancel}</Button>
+          </div>
+        </>
+      );
+    case 'error':
+      return (
+        <>
+          {p.detail && (
+            <Notice role="alert" tone="bad" icon={CircleAlert}>
+              {p.detail}
+            </Notice>
           )}
-          {p.kind === 'installed' && (
-            <Installed panel={p} w={w} learning={learning && (() => leave(learning))} close={() => leave()} />
-          )}
-          {p.kind === 'remove' && (
-            <>
-              <Notice tone="warn" icon={CircleAlert}>
-                {w.removeDetail}
-              </Notice>
-              <Impact w={w} impact={p.impact} />
-              <div className={s.footer}>
-                <Button onClick={() => void p.back()}>{w.cancel}</Button>
-                <Button className={s.remove} icon={Trash2} onClick={() => void p.confirm()}>
-                  {w.remove}
-                </Button>
-              </div>
-            </>
-          )}
-          {p.kind === 'error' && (
-            <>
-              {p.detail && (
-                <Notice role="alert" tone="bad" icon={CircleAlert}>
-                  {p.detail}
-                </Notice>
-              )}
-              <div className={s.footer}>
-                <Button onClick={() => leave()}>{w.close}</Button>
-                {p.settings && (
-                  <Button primary onClick={() => leave(settings)}>
-                    {w.settings}
-                  </Button>
-                )}
-                {p.again && (
-                  <Button primary onClick={() => p.again?.()}>
-                    {w.again}
-                  </Button>
-                )}
-              </div>
-            </>
-          )}
-          {p.kind === 'removed' && p.notice && (
+          <div className={s.footer}>
+            {p.settings && (
+              <Button primary onClick={() => leave(settings)}>
+                {w.settings}
+              </Button>
+            )}
+            {p.again && (
+              <Button primary onClick={() => p.again?.()}>
+                {w.again}
+              </Button>
+            )}
+            <Button onClick={() => leave()}>{w.close}</Button>
+          </div>
+        </>
+      );
+    case 'removed':
+      return (
+        <>
+          {p.notice && (
             <Notice tone="warn" icon={CircleAlert} role="status">
               {p.notice}
             </Notice>
           )}
-          {(p.kind === 'added' || p.kind === 'removed') && (
-            <div className={s.footer}>
-              <Button primary onClick={() => leave()}>
-                {w.done}
-              </Button>
-            </div>
-          )}
+          <div className={s.footer}>
+            <Button primary onClick={() => leave()}>
+              {w.done}
+            </Button>
+          </div>
         </>
-      )}
-    </section>
-  );
+      );
+    default:
+      return null;
+  }
 }
 
 function Placement({ panel: p, w }: { panel: Panel<'install'>; w: Words }) {
@@ -315,12 +336,12 @@ function SetupForm({
         </Card>
       )}
       <div className={s.footer}>
-        <Button onClick={() => close()}>{w.close}</Button>
         {primary && p.submit && (
           <Button primary onClick={submit}>
             {primary}
           </Button>
         )}
+        <Button onClick={() => close()}>{w.close}</Button>
       </div>
     </form>
   );
@@ -369,10 +390,10 @@ function Installed({
         </Notice>
       )}
       <div className={s.footer}>
-        {p.reviewRemoval && <Button onClick={() => void p.reviewRemoval?.()}>{w.review}</Button>}
         <Button primary onClick={() => close()}>
           {w.close}
         </Button>
+        {p.reviewRemoval && <Button onClick={() => void p.reviewRemoval?.()}>{w.review}</Button>}
       </div>
     </>
   );

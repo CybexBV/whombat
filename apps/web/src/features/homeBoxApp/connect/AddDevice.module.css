@@ -1,0 +1,225 @@
+/* “Add a device”: found cards two or three beside each other, then every connector as a tile. */
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px 24px;
+}
+
+.top > div {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.top p {
+  margin-top: 5px;
+}
+
+.search {
+  position: relative;
+  display: block;
+  flex: 1 1 280px;
+  max-width: 460px;
+}
+
+.search > svg {
+  position: absolute;
+  top: 13px;
+  left: 14px;
+  color: var(--mut);
+  pointer-events: none;
+}
+
+.search input {
+  width: 100%;
+  min-height: 44px;
+  padding-left: 42px;
+  font-size: 16px;
+}
+
+.section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 16px;
+  min-height: 44px;
+}
+
+.scan {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 14px;
+}
+
+.cards {
+  display: grid;
+  /* A card with results takes a whole line. The next ones fill what it left open. */
+  grid-auto-flow: dense;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 10px;
+  list-style: none;
+}
+
+.card {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  align-items: center;
+  gap: 10px 13px;
+  min-width: 0;
+  min-height: 76px;
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--sf);
+}
+
+.wide {
+  grid-column: 1 / -1;
+}
+
+.below {
+  display: grid;
+  flex-basis: 100%;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.below > ul {
+  width: 100%;
+}
+
+.quiet {
+  padding: 3px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+}
+
+.quiet > details + details {
+  border-top: 1px solid var(--line);
+}
+
+.quiet summary {
+  display: flex;
+  color: var(--ink2);
+}
+
+.quiet details[open] {
+  padding-bottom: 14px;
+}
+
+.teach {
+  margin-top: 10px;
+  list-style: none;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.filters button {
+  min-width: 44px;
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--sel);
+  color: var(--ink2);
+  font: var(--type-meta);
+  cursor: pointer;
+}
+
+.filters button:hover {
+  color: var(--ink);
+}
+
+.filters button[aria-pressed="true"] {
+  background: var(--btn);
+  color: var(--btnfg);
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 232px), 1fr));
+  gap: 10px;
+  list-style: none;
+}
+
+.tiles > li {
+  display: grid;
+}
+
+.tile {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  min-height: 78px;
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--sf);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.tile:hover {
+  border-color: var(--line2);
+  background: var(--sf2);
+}
+
+.tileWords {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.tileWords b {
+  font: var(--type-name);
+  line-height: 1.25;
+}
+
+.tileWords small {
+  color: var(--mut);
+  font: var(--type-meta-small);
+  line-height: 1.4;
+}
+
+.toolsTitle {
+  padding-top: 12px;
+}
+
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 26px;
+  list-style: none;
+}
+
+@media (max-width: 639px), (pointer: coarse) {
+  .filters button {
+    min-height: 44px;
+  }
+}

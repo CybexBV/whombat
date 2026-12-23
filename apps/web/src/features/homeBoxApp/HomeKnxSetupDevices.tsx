@@ -24,6 +24,7 @@ import { Input } from '../../components/Input';
 import { useWebI18n } from '../../i18n/provider';
 import hs from '../homeBox/Household.module.css';
 import { Button, Card, Mark, MoreButton, Notice, Tag } from '../homeBox/householdParts';
+import { StepCard } from './connect/frame';
 import type { HomeBoxHere } from './context';
 import s from './HomeKnxSetup.module.css';
 import { DeviceForm } from './HomeKnxSetupDeviceForm';
@@ -52,16 +53,8 @@ export function HomeKnxDevices({
   const w = useMemo(() => knxDevicesWords(tag), [tag]);
   const sw = useMemo(() => knxSetupWords(tag), [tag]);
   useKnxButtonStart(k, button, w);
-  const id = useId();
-  const heading = useRef<HTMLHeadingElement>(null);
   const message = useRef<HTMLDivElement>(null);
   const stage = k.review ? 'review' : k.draft ? 'edit' : 'setup';
-  const previous = useRef(stage);
-  useEffect(() => {
-    // New details take the focus, never the button that saves them. The form looks after its own.
-    if (previous.current !== stage && stage !== 'edit') heading.current?.focus();
-    previous.current = stage;
-  }, [stage]);
   useEffect(() => {
     if (k.notice && !k.issues.length) message.current?.scrollIntoView({ block: 'nearest' });
   }, [k.notice, k.issues.length]);
@@ -73,10 +66,15 @@ export function HomeKnxDevices({
   const first = k.canMap && (!asked || asked.address === k.status?.interface);
   const interfaceCard = k.status && <KnxInterfaceCard k={k} w={sw} status={k.status} discovery={discovery} />;
   return (
-    <section aria-labelledby={id} className={cx(hs.root, s.setup)} data-home-knx="devices">
-      <h2 id={id} className={s.title} ref={heading} tabIndex={-1}>
-        {sw.title}
-      </h2>
+    <StepCard
+      id={stage}
+      title={sw.title}
+      step={k.review ? 'check' : k.canMap ? 'choose' : 'find'}
+      quiet={stage === 'edit'}
+      busy={!!k.busy}
+      className={cx(hs.root, s.setup)}
+      data={{ 'data-home-knx': 'devices' }}
+    >
       <div ref={message} role="status" aria-atomic="true" className={s.status}>
         {k.access !== 'ready' && (
           <Notice
@@ -112,7 +110,7 @@ export function HomeKnxDevices({
             {first && interfaceCard}
           </>
         ))}
-    </section>
+    </StepCard>
   );
 }
 
