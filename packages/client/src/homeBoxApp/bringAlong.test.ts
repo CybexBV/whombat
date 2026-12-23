@@ -19,6 +19,7 @@ import { describe, expect, it } from 'vitest';
 import { HomeBoxV2Error, parseHomeV2Output } from '../homeBox/v2/whombat';
 import { type HomeAppApi, homeAppApi } from './api';
 import {
+  BRING_PASSKEY_PAGE,
   type BringItem,
   type BringWhombat,
   bringByDefault,
@@ -332,17 +333,35 @@ describe('one yes', () => {
     expect(w.rows()).toEqual({ 'UniFi Protect': 'came' });
   });
 
-  it('asks in a dialog without a passkey, and a no brings nothing', async () => {
-    const w = world({ has: [HAS.protect], passkeys: [] });
-    await w.start();
-    expect(w.run.state().phase).toBe('dialog');
-    await w.run.answer(false);
-    expect(w.run.state()).toMatchObject({ phase: 'idle', rows: [] });
+  it('gives no login without a passkey, brings the rest, and goes on once there is one', async () => {
+    const w = world({ passkeys: [] });
+    await w.choose();
+    expect(await w.start({ on: true })).toBe(true);
+    expect(w.run.state()).toMatchObject({ phase: 'done', problem: null });
+    expect(w.rows()).toEqual({
+      'UniFi Protect': 'passkey',
+      Greenhouse: 'passkey',
+      'Desk plug': 'passkey',
+      'Bathroom fan': 'passkey',
+      'Victron Energy': 'came',
+    });
+    // Not even a draft was begun for them, and none of them counts as handled.
     expect(w.calls('home').filter((c) => c.endsWith(':begin'))).toEqual([]);
-    await w.start();
-    expect(await w.run.answer(true)).toBe(true);
-    expect(w.rows()).toEqual({ 'UniFi Protect': 'came' });
+    expect(w.calls('whombat')).toEqual(['bring.begin']);
     expect(w.touch.asked).toEqual([]);
+    expect(await w.remembered()).toEqual({ on: true, handled: ['con_victron'] });
+    const waits = w.run.state().rows.filter(bringMayAgain);
+    expect(waits).toHaveLength(4);
+    // The web app has a page to add one, the phone hasn't.
+    expect(waits[0] && bringWay(waits[0], BRING_PASSKEY_PAGE)).toEqual({
+      to: 'passkey',
+      device: 'dev_office',
+      path: BRING_PASSKEY_PAGE,
+    });
+    expect(waits[0] && bringWay(waits[0])).toBe(null);
+    w.bring.addPasskey();
+    await w.run.start({ whombat: w.whombat, items: waits.map((r) => r.item) });
+    expect(new Set(Object.values(w.rows()))).toEqual(new Set(['came']));
   });
 
   it('signs nothing for another yes than this one', async () => {

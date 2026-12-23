@@ -9,7 +9,7 @@
  *   const bring = useBringAlong({ here, homeName, sources: hub.assistantSources(), endpoint, passkeys, device });
  *   <Button onClick={() => bring.start({ on: true, first: () => agent.choose(id) })}>{bring.w.bring}</Button>
  *
- * Call `start`, `touch` and `answer` straight from the person's tap: a browser opens the passkey's prompt only from one.
+ * Call `start`, `touch` and `again` straight from the person's tap: a browser opens the passkey's prompt only from one.
  */
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -242,6 +242,7 @@ function useBringSides(props: BringProps, lists: boolean) {
     access,
     ready,
     run,
+    passkeyPage: passkeys.page,
     /** The run for a tap: it asks under this page's name of the home, with this device's passkeys. */
     tapped() {
       run.use({ homeName, passkeys });
@@ -261,26 +262,26 @@ function useBringSides(props: BringProps, lists: boolean) {
 type Sides = ReturnType<typeof useBringSides>;
 
 /** What every one of the screens can do with the run. */
-function actions({ run, tapped, w, whombats, state }: Sides, rows: readonly BringRow[]) {
+function actions({ run, tapped, w, whombats, state, passkeyPage }: Sides, rows: readonly BringRow[]) {
+  const view = (r: BringRow): BringRowView => bringRowView(r, w, { passkeyPage });
   const keys = () => rows.map((r) => r.item.key);
   const of = (device: string) => whombats.find((x) => x.device === device) ?? null;
   return {
-    /** The whole run's: `asking`, `touch`, `dialog`, `running`. A page dims its own button while it isn't `idle` or `done`. */
+    /** The whole run's: `asking`, `touch`, `running`. A page dims its own button while it isn't `idle` or `done`. */
     phase: state.phase,
     /** The passkey's prompt is open. At `touch` without it, show a button that calls `touch`. */
     prompt: state.prompt,
     problem: state.problem ? w.problem[state.problem] : null,
-    rows: rows.map((r): BringRowView => bringRowView(r, w)),
+    rows: rows.map(view),
     groups: bringGroups(rows, (r) => r.item, w),
     done: rows.length > 0 && state.phase === 'done' ? bringDoneText(rows, w) : null,
     busy: state.phase !== 'idle' && state.phase !== 'done',
-    canUndoAll: rows.filter((r) => bringRowView(r, w).undo?.can).length > 1,
+    canUndoAll: rows.filter((r) => view(r).undo?.can).length > 1,
     touch: () => void tapped().touch(),
-    answer: (yes: boolean) => void tapped().answer(yes),
     cancel: () => void run.cancel(),
     undo: (key: string) => void run.undo(key),
     undoAll: () => void run.undoAll(keys()),
-    /** A new yes for what failed and may still come. */
+    /** A new yes for what may still come: it failed, or waited for a passkey. */
     again() {
       const some = rows.filter(bringMayAgain);
       const whombat = some[0] && of(some[0].whombat.device);
@@ -435,6 +436,12 @@ export function useBringLater(props: BringProps) {
   }, [ready, on, whombat, run]);
   const rows = state.rows.filter((r) => r.by === 'itself');
   const act = actions(sides, rows);
+  // What the person said yes to in the notice, so it can say there how that went.
+  const [taken, take] = useState<readonly string[]>([]);
+  const went = actions(
+    sides,
+    state.rows.filter((r) => r.by === 'person' && taken.includes(r.item.key)),
+  );
   const { offer } = state;
   const offered = offer && whombat?.device === offer.whombat.device ? offer.items : [];
   const count = (items: readonly BringItem[]) => new Set(items.map((i) => i.connection)).size;
@@ -458,10 +465,12 @@ export function useBringLater(props: BringProps) {
       offered.length && whombat
         ? {
             text: w.notice.offer(count(offered), { names: bringNames(offered, props.locale) }),
-            /** The yes, in the person's tap. How it goes is on the Whombat's own page (`useBringAlong`). */
+            /** The yes, in the person's tap. How it goes is in `went`. */
             start: () => {
               const items = offered.filter((i) => i.is === 'comes');
-              if (items.length && !act.busy) void sides.tapped().start({ whombat, items });
+              if (!items.length || act.busy) return;
+              take(items.map((i) => i.key));
+              void sides.tapped().start({ whombat, items });
             },
             /** Something has to be filled in first, so instead of a yes there is the way to that page. */
             way: offered.some((i) => i.is === 'comes')
@@ -475,11 +484,12 @@ export function useBringLater(props: BringProps) {
             notNow: () => void run.putOffersAway(whombat),
           }
         : null,
+    /** How the offer went, once the person said yes to it here: each with its Undo, its one step left or another try. */
+    went: went.rows.length ? went : null,
     phase: act.phase,
     prompt: act.prompt,
     problem: act.problem,
     touch: act.touch,
-    answer: act.answer,
     cancel: act.cancel,
   };
 }

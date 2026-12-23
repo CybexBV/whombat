@@ -12,6 +12,8 @@
  * - **One yes.** `start` runs in the person's tap. With logins among them the Whombat begins, and the passkey's prompt opens
  *   with nothing slow in between; a dismissed one can open again in the next tap while the yes lasts. Then each
  *   connection goes its own way, and one that fails stops no other.
+ * - **Never without a passkey.** The Whombat gives no login away without the touch. A person who has no passkey there gets one
+ *   step left on each of those (`passkey`), and what takes no login comes all the same.
  * - **It doesn't guess.** Something the person has to choose, read or put right first ends as “one step left”.
  * - **It belongs to the app, not to a screen.** One run a Home box (`bringRunFor`): leaving the page doesn't cut it
  *   off, and the page finds it again. Closing the app does; what was saved by then is seen as already here, and what
@@ -99,6 +101,11 @@ export interface BringStart {
 export interface BringPasskeys {
   /** Null where this device can't use passkeys. */
   platform: Pick<PasskeyPlatform, 'get'> | null;
+  /**
+   * Where the web app adds a passkey to a Whombat (`BRING_PASSKEY_PAGE`), for the way there when the person has none. Left out on
+   * the phone, which has no such page.
+   */
+  page?: string;
   /** The site or app the passkey is kept under here. */
   rpId?: 'app.whombat.com' | 'whombat.app';
 }
@@ -180,6 +187,7 @@ interface Yes {
   ticket: string;
   ends: number;
   connections: readonly string[];
+  /** For the prompt; null once it was answered. */
   options: PasskeyRequestOptionsJSON | null;
   touch: PasskeyAssertion | null;
   /** The touch went out once and no answer came: the Whombat may have checked it. */
@@ -267,6 +275,7 @@ export function createBringRun(options: BringRunOptions) {
 
   /* The yes */
 
+  /** Null: nothing here takes a login, or the person has no passkey on the Whombat that works where they are. */
   async function begin(start: BringStart): Promise<Yes | null> {
     const connections = [...new Set(start.items.filter((i) => i.login !== 'none').map((i) => i.connection))];
     if (!connections.length) return null;
@@ -281,8 +290,9 @@ export function createBringRun(options: BringRunOptions) {
         ...(passkeys.rpId && { rpId: passkeys.rpId }),
       });
     } catch (error) {
-      // The person has a passkey there that this page or device can't use, so no dialog stands in for it.
-      if (homeAppError(error)?.code === 'bring') throw new BringStopped({ failed: 'passkey' });
+      const e = homeAppError(error);
+      // Without a passkey there that works here the Whombat gives no login away, whoever asks.
+      if (e?.code === 'bring' && e.problem === 'passkey_required') return null;
       throw new BringLost('whombat');
     }
     return {
@@ -290,7 +300,7 @@ export function createBringRun(options: BringRunOptions) {
       // This device's clock may be off, so the time counts from the question and not to the Whombat's own hour.
       ends: asked + BRING_TICKET_SECONDS * 1000 - YES_MARGIN_MS,
       connections,
-      options: begun.passkey as PasskeyRequestOptionsJSON | null,
+      options: begun.passkey as PasskeyRequestOptionsJSON,
       touch: null,
       touchSent: false,
       over: null,
@@ -348,15 +358,12 @@ export function createBringRun(options: BringRunOptions) {
     put({ phase: 'asking', prompt: false, problem: null });
     try {
       mine.yes = await begin(mine.start);
-    } catch (error) {
-      if (pending !== mine) return false;
-      return giveUp(error instanceof BringStopped ? 'passkey_here' : 'whombat_away');
+    } catch {
+      return pending === mine ? giveUp('whombat_away') : false;
     }
     if (pending !== mine) return false;
-    if (!mine.yes) return go();
-    if (mine.yes.options) return (await prompt()) && go();
-    put({ phase: 'dialog' });
-    return true;
+    // No yes to give: nothing takes a login, or the person has no passkey there. What takes none comes all the same.
+    return mine.yes ? (await prompt()) && go() : go();
   }
 
   async function start(input: BringStart, by: BringRow['by'] = 'person'): Promise<boolean> {
@@ -485,7 +492,7 @@ export function createBringRun(options: BringRunOptions) {
         edit(item.key, { is: 'working', at: 'reach' });
         await inTurn(() => bySelf(item, item.family as BringSingleFamily));
       } else if (yes) await withLogin(item, item.family as BringLoginFamily, whombat, yes);
-      else throw new BringStopped({ failed: 'yes_ended' });
+      else oneStep('passkey');
     } catch (error) {
       const end = error instanceof BringStopped ? error.end : null;
       const side = error instanceof BringLost ? error.side : null;
@@ -1130,12 +1137,6 @@ export function createBringRun(options: BringRunOptions) {
       if (pending.yes && now() < pending.yes.ends) return (await prompt()) && go();
       return ask();
     },
-    /** The dialog's answer, for a person without a passkey there. */
-    async answer(yes: boolean): Promise<boolean> {
-      if (state.phase !== 'dialog' || !pending) return false;
-      if (!yes) return cancel();
-      return pending.yes && now() < pending.yes.ends ? go() : ask();
-    },
     cancel,
     undo: takeBack,
     /** Everything that came, the last one first. */
@@ -1159,7 +1160,7 @@ export function createBringRun(options: BringRunOptions) {
 
   /** Before anything was handed over: nothing comes, and the yes is forgotten. */
   function cancel(): false {
-    if (state.phase !== 'asking' && state.phase !== 'touch' && state.phase !== 'dialog') return false;
+    if (state.phase !== 'asking' && state.phase !== 'touch') return false;
     pending = null;
     const rows = state.rows.filter((r) => r.is !== 'waiting');
     put({ phase: rows.length ? 'done' : 'idle', prompt: false, problem: null, rows });

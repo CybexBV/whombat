@@ -21,12 +21,6 @@ export const HOME_BRING_ALONG_WORDS = treeCatalogs(
     bring: 'Bring these along',
     only: 'Only use {assistant}',
     passkey: 'You confirm once, with your passkey.',
-    dialog: {
-      title: 'Bring these to {home}?',
-      body: 'Your Whombat locks each login so only your Home box can open it.',
-      yes: 'Bring them',
-      no: 'Not now',
-    },
     touch: {
       asking: 'Asking your Whombat…',
       open: 'Confirm with your passkey',
@@ -71,6 +65,7 @@ export const HOME_BRING_ALONG_WORDS = treeCatalogs(
       answered: 'Home reached {name}.',
     },
     step: {
+      passkey: 'Your Whombat only gives a login after your passkey. Add one there first.',
       no_login: 'Home needs a login your Whombat can’t give. Its address is filled in for you.',
       sign_in: 'Sign in to it again on your Whombat first.',
       too_old: 'It needs an update before it can come along.',
@@ -138,6 +133,7 @@ export const HOME_BRING_ALONG_WORDS = treeCatalogs(
       connector: 'Go on',
       connection: 'Open it',
       whombat: 'Open your Whombat',
+      passkey: 'Add a passkey',
     },
     notice: {
       came: {
@@ -182,12 +178,6 @@ export const HOME_BRING_ALONG_WORDS = treeCatalogs(
     bring: 'Deze meenemen',
     only: 'Alleen {assistant} gebruiken',
     passkey: 'Je bevestigt één keer, met je passkey.',
-    dialog: {
-      title: 'Deze meenemen naar {home}?',
-      body: 'Je Whombat vergrendelt elke inlog zo dat alleen jouw Home-box hem kan openen.',
-      yes: 'Meenemen',
-      no: 'Nu niet',
-    },
     touch: {
       asking: 'Je Whombat vragen…',
       open: 'Bevestig met je passkey',
@@ -232,6 +222,7 @@ export const HOME_BRING_ALONG_WORDS = treeCatalogs(
       answered: 'Home bereikte {name}.',
     },
     step: {
+      passkey: 'Je Whombat geeft een inlog alleen na je passkey. Voeg er daar eerst een toe.',
       no_login: 'Home heeft een inlog nodig die je Whombat niet kan geven. Het adres is al ingevuld.',
       sign_in: 'Log er eerst op je Whombat opnieuw in.',
       too_old: 'Het heeft eerst een update nodig.',
@@ -300,6 +291,7 @@ export const HOME_BRING_ALONG_WORDS = treeCatalogs(
       connector: 'Verder',
       connection: 'Openen',
       whombat: 'Je Whombat openen',
+      passkey: 'Passkey toevoegen',
     },
     notice: {
       came: {

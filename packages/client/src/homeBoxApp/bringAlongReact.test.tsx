@@ -7,6 +7,7 @@ import { HOME_CONNECTOR_HELP_MINOR } from '@whombat/protocol/session';
 import { createElement, type ReactNode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { homeAppApi } from './api';
+import { BRING_PASSKEY_PAGE } from './bringAlong';
 import { type BringProps, useBringAlong, useBringForConnector, useBringLater } from './bringAlongReact';
 import type { SourcesHere } from './connectionsSetupReact';
 import { createFakeHomeApp, type FakeHomeAppOptions } from './fake';
@@ -253,6 +254,37 @@ describe('one connector’s page', () => {
     expect(s.whombat.calls).toEqual([]);
   });
 
+  it.each([undefined, BRING_PASSKEY_PAGE])(
+    'leads to a passkey where there is none yet (%s)',
+    async (path) => {
+      const s = setup({
+        has: [HAS.protect],
+        home: { sources: { connections: 'seeded' } },
+        whombat: { bring: { connections: [HAS.protect], passkeys: [] } },
+      });
+      const { connections } = await (await import('./bringAlong')).readBringHome(s.app);
+      const lost = connections.find((c) => c.address === '192.168.4.2')?.connection as string;
+      s.box.connectionBecame(lost, { state: 'auth' });
+      const passkeys = { ...s.props.passkeys, ...(path && { page: path }) };
+      const { result } = renderHook(
+        () => useBringForConnector({ ...s.props, passkeys, family: 'c-unifi-protect' }),
+        { wrapper: s.wrapper },
+      );
+      await waitFor(() => expect(result.current.renews).toHaveLength(1));
+      act(() => result.current.renews[0]?.start());
+      await waitFor(() => expect(result.current.rows).toHaveLength(1));
+      await waitFor(() => expect(result.current.rows[0]).toMatchObject({ is: 'One step left', again: true }));
+      expect(result.current.rows[0]?.line).toBe(result.current.w.step.passkey);
+      expect(result.current.rows[0]?.way).toEqual(
+        path ? { to: 'passkey', device: 'dev_office', path, text: 'Add a passkey' } : null,
+      );
+      // Added in the meantime: the same row goes on.
+      s.whombat.bring?.addPasskey();
+      act(() => result.current.again());
+      await waitFor(() => expect(result.current.rows[0]).toMatchObject({ is: 'Connected' }));
+    },
+  );
+
   it('says what is needed first instead of a button that can’t work', async () => {
     const s = setup({ has: [HAS.frigate] });
     const { result } = renderHook(() => useBringForConnector({ ...s.props, family: 'c-frigate' }), {
@@ -299,6 +331,13 @@ describe('when Home opens later', () => {
     act(() => result.current.offer?.start());
     await waitFor(() => expect(result.current.offer).toBe(null));
     expect(s.touch.asked).toHaveLength(1);
+    // The notice itself says how that went, apart from what came by itself.
+    await waitFor(() =>
+      expect(result.current.went?.rows).toMatchObject([{ name: 'UniFi Protect', is: 'Connected' }]),
+    );
+    expect(result.current.came?.rows).toHaveLength(1);
+    act(() => result.current.went?.close());
+    expect(result.current.went).toBe(null);
   });
 
   it.each([
@@ -342,15 +381,16 @@ describe('the demos’ stories', () => {
   };
 
   it('show each of the states a screen has to draw', async () => {
-    const chosen = open('dialog');
+    const chosen = open('nopasskey');
     const page = renderHook(() => useBringAlong({ ...chosen.props, device: 'dev_office' }), chosen);
     // Linden Lane has its GX and charger already, and no broker for Frigate's events.
     await waitFor(() => expect(page.result.current.list).toHaveLength(5));
     expect(new Set(page.result.current.list.map((g) => g.is))).toEqual(new Set(['comes', 'here', 'step']));
     act(() => void page.result.current.start());
-    await waitFor(() => expect(page.result.current.phase).toBe('dialog'));
-    act(() => page.result.current.answer(true));
-    await waitFor(() => expect(page.result.current.done).toMatch(/^Er zijn 2 koppelingen/));
+    await waitFor(() =>
+      expect(page.result.current.done).toBe('Er is nu niets meegegaan. Bij 2 moet jij nog iets doen.'),
+    );
+    expect(page.result.current.rows[0]).toMatchObject({ tone: 'step', way: null, again: true });
 
     const older = open('older');
     const update = renderHook(() => useBringAlong({ ...older.props, device: 'dev_office' }), older);

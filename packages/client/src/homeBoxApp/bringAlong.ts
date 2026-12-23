@@ -145,6 +145,8 @@ export type BringStep =
   | 'not_offered'
   | 'full'
   /* Met on the way. */
+  /** The person has no passkey on the Whombat that works where they are, and no login leaves it without one. */
+  | 'passkey'
   | 'identity'
   | 'understood'
   | 'room'
@@ -267,10 +269,16 @@ export type BringWay =
   /** Home's own connection: who answers there, or which of its devices to use. */
   | { to: 'connection'; connection: string }
   /** The connection's page on the person's Whombat. */
-  | { to: 'whombat'; device: string; connection: string };
+  | { to: 'whombat'; device: string; connection: string }
+  /** The Whombat's own page (`path`) where the person adds a passkey. */
+  | { to: 'passkey'; device: string; path: string };
+
+/** The web app's page on a Whombat where the person's passkeys are (`BringPasskeys.page`). A phone has none. */
+export const BRING_PASSKEY_PAGE = '/settings?tab=security#passkeys';
 
 export function bringWay(
   row: Pick<BringRow, 'item' | 'step' | 'home'> & { whombat: Pick<BringWhombat, 'device'> },
+  passkeyPage?: string,
 ): BringWay | null {
   const { item, step } = row;
   const connector = {
@@ -286,6 +294,8 @@ export function bringWay(
     case 'not_reached':
     case 'no_address':
       return { to: 'whombat', device: row.whombat.device, connection: item.connection };
+    case 'passkey':
+      return passkeyPage ? { to: 'passkey', device: row.whombat.device, path: passkeyPage } : null;
     case 'broker':
       return { to: 'connector', family: 'mqtt', address: null };
     case 'identity':
@@ -297,10 +307,10 @@ export function bringWay(
   }
 }
 
-/** What can go again with a new yes. Another try changes nothing about the others. */
+/** What can go again with a new yes, once the person has a passkey too. Another try changes nothing about the others. */
 const FINAL: ReadonlySet<BringFailure> = new Set(['certificate', 'moved', 'gone', 'wrong_device', 'refused']);
-export const bringMayAgain = (row: Pick<BringRow, 'is' | 'failed'>) =>
-  row.is === 'failed' && row.failed !== null && !FINAL.has(row.failed);
+export const bringMayAgain = (row: Pick<BringRow, 'is' | 'failed' | 'step'>) =>
+  row.is === 'step' ? row.step === 'passkey' : row.failed !== null && !FINAL.has(row.failed);
 
 /** What is ticked before the person looks: everything that can come and wasn't handled before. */
 export const bringByDefault = (items: readonly BringItem[]) =>
@@ -430,10 +440,9 @@ export interface BringRow {
 
 /**
  * - `idle`: nothing is going on. - `asking`: the Whombat begins. - `touch`: the passkey's prompt is open (`prompt`), or was
- *   dismissed and `touch` opens it again. - `dialog`: the person has no passkey there, so the screen asks and `answer`
- *   goes on. - `running`: connections are coming. - `done`: every one had its turn.
+ *   dismissed and `touch` opens it again. - `running`: connections are coming. - `done`: every one had its turn.
  */
-export type BringPhase = 'idle' | 'asking' | 'touch' | 'dialog' | 'running' | 'done';
+export type BringPhase = 'idle' | 'asking' | 'touch' | 'running' | 'done';
 /** What stopped the whole of it before anything came. The words are `homeBringAlong`'s `problem`. */
 export type BringRunProblem =
   /** The Whombat didn't answer, or can't do this. */
@@ -522,9 +531,13 @@ const TONES: Record<BringRowIs, BringRowView['tone']> = {
   failed: 'bad',
   undone: 'plain',
 };
-export function bringRowView(row: BringRow, w: BringAlongWords, now = Date.now()): BringRowView {
+export function bringRowView(
+  row: BringRow,
+  w: BringAlongWords,
+  { now = Date.now(), passkeyPage }: { now?: number; passkeyPage?: string | undefined } = {},
+): BringRowView {
   const { item, undo } = row;
-  const way = bringWay(row);
+  const way = bringWay(row, passkeyPage);
   const came = () => {
     if (item.renews) return w.came.login;
     const parts = [

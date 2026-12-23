@@ -162,14 +162,16 @@ export interface FakeBringOptions {
   connections: readonly FakeBringConnection[];
   /** This app's key in its session there, which the touch names. */
   endpoint: string;
-  /** The person's passkeys there; none: they confirm in a dialog. */
+  /** The person's passkeys there; none: no login leaves it. */
   passkeys?: readonly string[];
   now?: () => Date;
 }
 
+const FAKE_PASSKEY = 'bWFyYXMtcGFzc2tleQ';
+
 export function createFakeBring(options: FakeBringOptions) {
   const now = options.now ?? (() => new Date());
-  const passkeys = options.passkeys ?? ['bWFyYXMtcGFzc2tleQ'];
+  let passkeys = options.passkeys ?? [FAKE_PASSKEY];
   let connections = [...options.connections];
   const tickets = new Map<
     string,
@@ -181,6 +183,7 @@ export function createFakeBring(options: FakeBringOptions) {
   function begin(input: HomeCallInput<'bring.begin'>): Answer {
     if (input.connections.some((c) => !connections.some((k) => k.candidate.connection === c)))
       return refuse({ code: 'invalid_input', paths: ['connections'] });
+    if (!passkeys.length) return refuse({ code: 'bring', problem: 'passkey_required' });
     const ticket = `bt_${base64url(randomBytes(33)).slice(0, 43)}`;
     const until = now().getTime() + BRING_TICKET_SECONDS * 1000;
     const { box } = input;
@@ -188,26 +191,24 @@ export function createFakeBring(options: FakeBringOptions) {
       box,
       connections: [...input.connections],
       until,
-      touched: passkeys.length === 0,
+      touched: false,
       turns: new Set(),
     });
     const begun: BringBegun = {
       ticket,
       until: new Date(until).toISOString(),
-      passkey: passkeys.length
-        ? {
-            challenge: passkeyBringChallengeBase64url({
-              ticket,
-              endpoint: options.endpoint,
-              box,
-              connections: input.connections,
-            }),
-            rpId: input.rpId ?? 'app.whombat.com',
-            allowCredentials: passkeys.map((id) => ({ id, type: 'public-key' })),
-            userVerification: 'required',
-            timeout: 120_000,
-          }
-        : null,
+      passkey: {
+        challenge: passkeyBringChallengeBase64url({
+          ticket,
+          endpoint: options.endpoint,
+          box,
+          connections: input.connections,
+        }),
+        rpId: input.rpId ?? 'app.whombat.com',
+        allowCredentials: passkeys.map((id) => ({ id, type: 'public-key' })),
+        userVerification: 'required',
+        timeout: 120_000,
+      },
     };
     return { ok: true, output: begun };
   }
@@ -288,6 +289,10 @@ export function createFakeBring(options: FakeBringOptions) {
       connections = [...next];
     },
     connections: () => connections,
+    /** The person added a passkey there. */
+    addPasskey() {
+      passkeys = [...passkeys, FAKE_PASSKEY];
+    },
     /** The yes ends, as after five minutes. */
     endYes() {
       for (const t of tickets.values()) t.until = 0;
@@ -309,7 +314,7 @@ export function createFakeBring(options: FakeBringOptions) {
 export type FakeBring = ReturnType<typeof createFakeBring>;
 
 /** A passkey that says yes to whatever it is asked, or is dismissed when a test says so. */
-export function createFakeTouch(id = 'bWFyYXMtcGFzc2tleQ') {
+export function createFakeTouch(id = FAKE_PASSKEY) {
   let dismiss = 0;
   const asked: string[] = [];
   const platform: Pick<PasskeyPlatform, 'get'> = {

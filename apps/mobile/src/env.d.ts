@@ -54,7 +54,7 @@ declare namespace NodeJS {
      */
     EXPO_PUBLIC_WHOMBAT_HOME?: string;
     /**
-     * `choose`, `dialog`, `later`, `renew` or `older`: what the demo's own Whombat is connected to comes along to Linden Lane, and its
+     * `choose`, `nopasskey`, `later`, `renew` or `older`: what the demo's own Whombat is connected to comes along to Linden Lane, and its
      * assistant answers on a connector's page (`fixtures/homeBoxApp.ts`, `demoHomeBring`).
      */
     EXPO_PUBLIC_WHOMBAT_HOME_BRING?: string;

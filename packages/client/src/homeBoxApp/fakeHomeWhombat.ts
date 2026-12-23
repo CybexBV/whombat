@@ -157,12 +157,12 @@ export type FakeHomeWhombat = ReturnType<typeof createFakeHomeWhombat>;
 
 /**
  * - `choose`: nothing is chosen yet, and the Whombat is there to pick, to bring from and to ask.
- * - `dialog`: the same, for a person without a passkey on it.
+ * - `nopasskey`: the same, for a person without a passkey on it, so only what takes no login comes.
  * - `later`: it was chosen before with coming along switched on, so Home opens with a notice and an offer.
  * - `renew`: chosen before, and the cameras' login in Home stopped working.
  * - `older`: it needs an update for any of this.
  */
-export const FAKE_BRING_STORIES = ['choose', 'dialog', 'later', 'renew', 'older'] as const;
+export const FAKE_BRING_STORIES = ['choose', 'nopasskey', 'later', 'renew', 'older'] as const;
 export type FakeBringStory = (typeof FAKE_BRING_STORIES)[number];
 export const isFakeBringStory = (value: unknown): value is FakeBringStory =>
   typeof value === 'string' && (FAKE_BRING_STORIES as readonly string[]).includes(value);
@@ -189,7 +189,7 @@ export function createFakeBringDemo(
     bring: {
       connections: Object.values(FAKE_BRING_CONNECTIONS),
       ...(now && { now }),
-      ...(story === 'dialog' && { passkeys: [] }),
+      ...(story === 'nopasskey' && { passkeys: [] }),
     },
     chat: createFakeHelpChat({ ms: options.answerMs ?? 1_800, ...(now && { now }), ...(lang && { lang }) }),
   });

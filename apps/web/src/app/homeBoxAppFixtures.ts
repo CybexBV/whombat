@@ -295,7 +295,7 @@ function homeSourcesFixture(): NonNullable<Parameters<typeof createFakeHomeApp>[
 
 /**
  * What the person's own Whombat is connected to, coming along to Home, and its assistant answering on a connector's page
- * (Home API 2.62, `FAKE_BRING_STORIES`): `choose`, `dialog`, `later`, `renew` or `older`. Without it the fixture Whombat
+ * (Home API 2.62, `FAKE_BRING_STORIES`): `choose`, `nopasskey`, `later`, `renew` or `older`. Without it the fixture Whombat
  * brings nothing and answers nothing here, as before. `later` opens on a home that has nothing yet, so something comes.
  */
 export const HOME_BRING_FIXTURE_KEY = 'whombat:fixture-home-bring';
