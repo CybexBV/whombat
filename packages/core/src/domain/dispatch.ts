@@ -4,6 +4,18 @@ import { redactSecrets } from '../skills/secrets.js';
 import { Timestamp } from './common.js';
 import { AgentEngine } from './engine.js';
 
+/**
+ * How long after a turn ended its look-back may still ask the model: the review after the answer that saves memory and
+ * skills. The runner keeps the ended turn's gateway credential this long, and the server's AI gateway relay takes it.
+ */
+export const TURN_REVIEW_WINDOW_MS = 2 * 60_000;
+
+/**
+ * What a message a person adds to a running turn says to the model (“Mara added this while you were working …”). The
+ * runner writes it and the engine's instructions quote it, so the model knows it for what it is.
+ */
+export const FOLLOW_UP_WORDS = 'added this while you were working';
+
 /** Why an agent was woken up. */
 export const DispatchTrigger = z.enum([
   'mention',

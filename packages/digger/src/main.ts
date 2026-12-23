@@ -19,6 +19,7 @@ import {
   MAX_CONCURRENT_TURNS,
 } from './server.js';
 import { DiggerTurnRunner } from './turn-runner.js';
+import { unwritableFolders } from './writable.js';
 
 interface ParsedCli {
   socketPath: string | null;
@@ -111,6 +112,8 @@ async function main(): Promise<void> {
     );
     process.exit(125);
   }
+  // What it learns goes in these two: one mounted read-only kept every skill from being saved, and nothing said so.
+  for (const line of await unwritableFolders(profileDir)) log(line);
   process.stdout.write(`${JSON.stringify({ ready: true, socket: socketPath, version: DIGGER_VERSION })}\n`);
 }
 

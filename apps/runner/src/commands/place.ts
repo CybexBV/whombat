@@ -84,7 +84,10 @@ export interface PlaceOptions {
   base: string;
   /** The sandbox's pinned Node. */
   node: string;
-  /** Hermes's skills (`<profile>/skills`), read-only to commands. */
+  /**
+   * The skills (`<profile>/skills`), read-only to commands. In a person's pod the engine itself saves skills there, so
+   * the pod keeps its writable view of them (`readable`).
+   */
   skills: string | null;
   /** More roots a turn's folders lie in (a person's: the workspaces root), bound into the sandbox and the holder. */
   roots: readonly string[];
@@ -239,7 +242,11 @@ export class CommandsPlace {
   }
 
   get readable(): string[] {
-    return [COMMANDS_DIR, ...(this.#o.skills ? [this.#o.skills] : []), ...(this.docker ? [this.docker] : [])];
+    // A person's pod holds the whole profile writable already. Naming its skills here too mounted them read-only over
+    // that, for the engine as well: no skill could ever be saved. The commands still get them read-only (`#holderBinds`,
+    // `#baseView`).
+    const skills = this.kind === 'outside' && this.#o.skills ? [this.#o.skills] : [];
+    return [COMMANDS_DIR, ...skills, ...(this.docker ? [this.docker] : [])];
   }
 
   get env(): Record<string, string> {

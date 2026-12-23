@@ -429,9 +429,6 @@ export class DiggerTurnRunner implements TurnRunner {
 
     const reviewOpts = options.review ?? {};
     const reviewOnUsage = async (report: ReviewUsageReport) => {
-      this.#log(
-        `review ${report.sessionId}: ${report.status}/${report.resultKind} (${report.modelCalls} calls, in=${report.usage.inputTokens}, out=${report.usage.outputTokens})`,
-      );
       await this.#sessionStore
         .recordAuxUsage(report.sessionId, {
           task: 'background_review',
@@ -952,6 +949,7 @@ export class DiggerTurnRunner implements TurnRunner {
         // Never share warm grep workers across profiles or with outsider turns.
         ...(sameProfile && !outside ? { grepPool: this.#grepPool } : {}),
         now: this.#now,
+        log: this.#log,
       });
       closers.push(() => builtTools.close());
       const { registry } = builtTools;

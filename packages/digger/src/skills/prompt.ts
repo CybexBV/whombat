@@ -106,7 +106,8 @@ export function renderSkillsIndex(
   }
 
   const manageLines = options.skillManageAvailable
-    ? "If a skill has issues, fix it with skill_manage(action='patch').\n" +
+    ? "If a skill has issues, fix it with skill_manage(action='patch'), a built-in one too; only Whombat's own " +
+      '(whombat:…) are fixed.\n' +
       'After difficult/iterative tasks, offer to save as a skill. If a skill you loaded was missing steps, ' +
       'had wrong commands, or needed pitfalls you discovered, update it before finishing.\n'
     : '';

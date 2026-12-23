@@ -120,6 +120,7 @@ export * from './report-numbers.js';
 export * from './run.js';
 export * from './schedules.js';
 export * from './search.js';
+export * from './search-pace.js';
 export * from './service-works.js';
 export * from './session.js';
 export * from './signins.js';

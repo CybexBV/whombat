@@ -72,6 +72,8 @@ export interface BuildTurnToolsParams {
   readonly executeCodeLauncher?: CommandLauncher | null;
   readonly grepPool?: GrepWorkerPool;
   readonly now: () => number;
+  /** The engine's log. */
+  readonly log?: (message: string) => void;
 }
 
 export interface BuiltTurnTools {
@@ -138,9 +140,13 @@ export function buildTurnTools(params: BuildTurnToolsParams): BuiltTurnTools {
     );
     if (!outside && !assessment && params.skillManager) {
       wiredTools.push(
-        adaptSimpleTool(createSkillManageTool(params.skillManager, { origin: 'foreground' }), {
-          category: 'other',
-        }),
+        adaptSimpleTool(
+          createSkillManageTool(params.skillManager, {
+            origin: 'foreground',
+            ...(params.log ? { log: params.log } : {}),
+          }),
+          { category: 'other' },
+        ),
       );
     }
   }

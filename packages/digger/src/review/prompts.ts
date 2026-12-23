@@ -108,8 +108,9 @@ export const SKILL_REVIEW_PROMPT =
   'loaded via /skill-name or you read via skill_view. If any of them covers the territory of the ' +
   'new learning, PATCH that one first (re-load it with skill_view during this review — see ' +
   "Read-before-write below). It is the skill that was in play, so it's the right one to extend. " +
-  'Built-in, Whombat own, or user-locked skills cannot be modified — if skill_manage refuses one, ' +
-  'do not retry and do not recreate it under another name; put the suggested change in your summary instead.\n' +
+  'Learned, installed and built-in skills are all yours to improve. Whombat own (whombat:…) and user-locked skills ' +
+  'cannot be modified — if skill_manage refuses one, do not retry and do not recreate it under another name; put the ' +
+  'suggested change in your summary instead.\n' +
   '  2. UPDATE AN EXISTING UMBRELLA (via skills_list + skill_view). If no loaded skill fits but ' +
   'an existing class-level skill does, patch it. Add a subsection, a pitfall, or broaden a ' +
   'trigger.\n' +
@@ -174,8 +175,8 @@ export const COMBINED_REVIEW_PROMPT =
   'Preference order for skills — pick the earliest that fits:\n' +
   '  1. UPDATE A CURRENTLY-LOADED SKILL. Check what skills were loaded via /skill-name or ' +
   'skill_view in the conversation. If one of them covers the learning, PATCH it first (re-load ' +
-  'it with skill_view during this review — see Read-before-write below). Built-in, Whombat own, ' +
-  'or user-locked skills cannot be modified — if refused, do not retry or recreate under another name.\n' +
+  'it with skill_view during this review — see Read-before-write below). Built-in skills may be improved too; Whombat ' +
+  'own (whombat:…) or user-locked skills cannot be modified — if refused, do not retry or recreate under another name.\n' +
   '  2. UPDATE AN EXISTING UMBRELLA (skills_list + skill_view to find the right one). Patch it.\n' +
   '  3. ADD A SUPPORT FILE under an existing umbrella via skill_manage action=write_file. Three ' +
   'kinds: `references/<topic>.md` for topical depth (decision tables, recipes, quirks, condensed ' +

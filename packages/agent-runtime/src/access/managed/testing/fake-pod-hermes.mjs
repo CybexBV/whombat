@@ -5,9 +5,9 @@
 // is answered with what it sees at each path (whether it is there, and what a directory holds); a line
 // `{"run":{"argv":[…],"session":"…"}}` runs the argv as Hermes's terminal environment would (one-person.md OP-07: the
 // commands' launcher, `WHOMBAT_COMMANDS_NODE` + `WHOMBAT_COMMANDS_LAUNCHER`, naming the session) and answers
-// `{"ran":{"code","stdout","stderr"}}`.
+// `{"ran":{"code","stdout","stderr"}}`; a line `{"writable":[paths]}` is answered with whether the pod may write each.
 import { spawn } from 'node:child_process';
-import { appendFileSync, readdirSync, statSync } from 'node:fs';
+import { accessSync, appendFileSync, constants, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
@@ -55,13 +55,30 @@ if (mode === 'gateway') {
   lines.on('line', (line) => {
     let probe = null;
     let command = null;
+    let writable = null;
     try {
       const parsed = JSON.parse(line);
       probe = parsed.probe ?? null;
       command = parsed.run ?? null;
+      writable = parsed.writable ?? null;
     } catch {}
     if (command) {
       run(command);
+      return;
+    }
+    // Whether the pod itself may write there (its engine saves skills and memory), not what a command may.
+    if (Array.isArray(writable)) {
+      const may = (p) => {
+        try {
+          accessSync(p, constants.W_OK);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      process.stdout.write(
+        `${JSON.stringify({ writable: Object.fromEntries(writable.map((p) => [p, may(p)])) })}\n`,
+      );
       return;
     }
     if (Array.isArray(probe)) {
