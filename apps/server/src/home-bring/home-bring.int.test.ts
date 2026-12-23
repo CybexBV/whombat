@@ -47,7 +47,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocketServer } from 'ws';
 import { verifyBurrowChain } from '../audit/verify';
 import type { CatalogConnectionRow } from '../connections/types';
-import { accounts, commandReceipts } from '../db/schema/index';
+import { accounts, commandReceipts, events } from '../db/schema/index';
 import { type FakeModbus, startFakeModbus } from '../devices/testing/fake-modbus';
 import type { SessionScope } from '../managed/claim';
 import { TEST_WAYS, type TestSessionClient, testIdentity } from '../managed/testing';
@@ -593,28 +593,8 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
       endpoint: { label: 'Nadia browser', platform: 'web' },
     });
 
-    // Register a real owner passkey under `app.whombat.com`.
-    const regBegin = (await owner.request('passkey.register.begin', {})) as unknown as {
-      output: { applianceNonce: string; rpId: string; user: { id: string } };
-    };
-    expect(regBegin.output.rpId).toBe(HOSTED_RP_ID);
-    const controlNonce = randomBytes(32).toString('hex');
-    const regResp = ownerPasskey.create({
-      rpId: HOSTED_RP_ID,
-      origin: HOSTED_ORIGIN,
-      challenge: passkeyRegisterChallengeBase64url({
-        controlNonce,
-        applianceNonce: regBegin.output.applianceNonce,
-        appliance: m.appliance.peerId,
-      }),
-      userId: regBegin.output.user.id,
-    });
-    const registered = (await owner.request('passkey.register', {
-      controlNonce,
-      response: regResp,
-      name: 'Owner Touch ID',
-    })) as unknown as { t: string };
-    expect(registered.t).toBe('result');
+    // Before the owner registers any passkey, bring.begin MUST refuse with passkey_required, issue no ticket,
+    // seal nothing, and write no audit event (checked again inside the test before registering).
 
     // Insert real catalog connections into Postgres with real custody encryption.
     const frigateAuth = catalogEntry('frigate')?.signIn.find((s) => s.kind === 'token')?.auth ?? null;
@@ -761,8 +741,142 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
     ]);
   });
 
-  it('routes bring.* over real homeBox.call with passkey step-up, real ESPHome WS, member/admin refusals and zero receipts', async () => {
+  it('refuses bring.begin with passkey_required when no passkey works (none, plain-http, made-up origin, other RP), then runs passkey-confirmed hand-over over real homeBox.call', async () => {
+    const receiptsBeforeNoPasskey = (await m.t.services.db.select().from(commandReceipts)).length;
+    const handOverAuditCount = async () =>
+      (await m.t.services.db.select().from(events).where(eq(events.type, 'connection.handed_over'))).length;
+
+    // 0a. Owner has NO passkey yet -> passkey_required, no ticket, nothing sealed, nothing in audit log.
+    expect(
+      (
+        await ask(owner, 'bring.begin', {
+          box: homeBox.peerId,
+          home: 'Linden Lane',
+          connections: [esphomeId],
+        })
+      ).output,
+    ).toEqual({
+      ok: false,
+      api: HOME_API,
+      error: { code: 'bring', problem: 'passkey_required' },
+    });
+    expect(await handOverAuditCount()).toBe(0);
+    expect((await m.t.services.db.select().from(commandReceipts)).length).toBe(receiptsBeforeNoPasskey);
+
+    // Register a real owner passkey under `app.whombat.com`.
+    const regBegin = (await owner.request('passkey.register.begin', {})) as unknown as {
+      output: { applianceNonce: string; rpId: string; user: { id: string } };
+    };
+    expect(regBegin.output.rpId).toBe(HOSTED_RP_ID);
+    const controlNonce = randomBytes(32).toString('hex');
+    const regResp = ownerPasskey.create({
+      rpId: HOSTED_RP_ID,
+      origin: HOSTED_ORIGIN,
+      challenge: passkeyRegisterChallengeBase64url({
+        controlNonce,
+        applianceNonce: regBegin.output.applianceNonce,
+        appliance: m.appliance.peerId,
+      }),
+      userId: regBegin.output.user.id,
+    });
+    const registered = (await owner.request('passkey.register', {
+      controlNonce,
+      response: regResp,
+      name: 'Owner Touch ID',
+    })) as unknown as { t: string };
+    expect(registered.t).toBe('result');
+
+    // Measure receipts after `passkey.register` so we assert `bring.*` itself writes zero command receipts.
     const receiptsBefore = (await m.t.services.db.select().from(commandReceipts)).length;
+
+    // 0b. Plain-HTTP browser page (insecure context) -> passkey_required, no ticket, nothing in audit log.
+    const plainHttpBrowser = await m.client(ownerEnrolled, {
+      transport: {
+        via: 'direct',
+        network: 'lan',
+        tls: false,
+        door: 'open',
+        page: { origin: 'http://whombat.local', secureContext: false },
+      },
+    });
+    expect(
+      (
+        await ask(plainHttpBrowser, 'bring.begin', {
+          box: homeBox.peerId,
+          home: 'Linden Lane',
+          connections: [esphomeId],
+        })
+      ).output,
+    ).toEqual({
+      ok: false,
+      api: HOME_API,
+      error: { code: 'bring', problem: 'passkey_required' },
+    });
+
+    // 0c. Made-up HTTPS Origin over a direct connection -> passkey_required, no ticket, nothing in audit log.
+    const foreignBrowser = await m.client(ownerEnrolled, {
+      transport: {
+        via: 'direct',
+        network: 'lan',
+        tls: true,
+        door: 'open',
+        page: { origin: 'https://other.example', secureContext: true },
+      },
+    });
+    expect(
+      (
+        await ask(foreignBrowser, 'bring.begin', {
+          box: homeBox.peerId,
+          home: 'Linden Lane',
+          connections: [esphomeId],
+        })
+      ).output,
+    ).toEqual({
+      ok: false,
+      api: HOME_API,
+      error: { code: 'bring', problem: 'passkey_required' },
+    });
+
+    // 0d. Passkey exists only under `app.whombat.com`, not `whombat.app` -> passkey_required, no ticket, nothing in audit log.
+    expect(
+      (
+        await ask(owner, 'bring.begin', {
+          box: homeBox.peerId,
+          home: 'Linden Lane',
+          connections: [esphomeId],
+          rpId: 'whombat.app',
+        })
+      ).output,
+    ).toEqual({
+      ok: false,
+      api: HOME_API,
+      error: { code: 'bring', problem: 'passkey_required' },
+    });
+
+    // None of those four refusals created a ticket or wrote anything to the audit log.
+    const refusedLock = makeLock(homeBox, {
+      lock: 'lk_n2p3q4r5s6t7u2v3',
+      family: 'esphome',
+      address: '10.100.20.41',
+      certificate: null,
+    });
+    for (const c of [owner, plainHttpBrowser, foreignBrowser]) {
+      expect(
+        (
+          await ask(c, 'bring.handOver', {
+            ticket: `bt_${'A'.repeat(43)}`,
+            items: [
+              {
+                connection: esphomeId,
+                device: esphomeDeviceRef(esphomeId, 'kitchen.yaml'),
+                lock: refusedLock.lock,
+              },
+            ],
+          })
+        ).output,
+      ).toEqual({ ok: false, api: HOME_API, error: { code: 'bring', problem: 'expired' } });
+    }
+    expect(await handOverAuditCount()).toBe(0);
 
     // 1. Live `bring.candidates` over real `homeBox.call` (zero dep overrides):
     // ESPHome connects over real WS with auth/login; unauthenticated Frigate answers `no_login`; non-Home ports answer
@@ -1001,26 +1115,6 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
       ).output,
     ).toEqual({ ok: false, api: HOME_API, error: { code: 'bring', problem: 'expired' } });
 
-    // Browser page at another origin cannot silently downgrade to `passkey: null` when the owner has a passkey.
-    const foreignBrowser = await m.client(ownerEnrolled, {
-      transport: {
-        via: 'direct',
-        network: 'lan',
-        tls: true,
-        door: 'open',
-        page: { origin: 'https://other.example', secureContext: true },
-      },
-    });
-    expect(
-      (
-        await ask(foreignBrowser, 'bring.begin', {
-          box: homeBox.peerId,
-          home: 'Linden Lane',
-          connections: [esphomeId],
-        })
-      ).output,
-    ).toEqual({ ok: false, api: HOME_API, error: { code: 'bring', problem: 'passkey_required' } });
-
     // Members and admins are refused with `not_allowed`; Home API minor 61 gets `unknown_call`; other calls get `not_implemented`.
     for (const nonOwner of [member, adminMember]) {
       for (const call of ['bring.candidates', 'bring.begin', 'bring.handOver'] as const) {
@@ -1090,7 +1184,7 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
       connection: unifiNetworkId,
       family: 'unifi_protect',
       name: 'Garage Console',
-      about: 'UDM Pro',
+      about: 'Dream Machine Pro',
       address: '10.100.20.11',
       certificate: PIN_A,
       login: 'shared',

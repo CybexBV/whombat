@@ -1,24 +1,29 @@
 /**
  * In-memory tickets and passkey step-up confirmation for `bring.begin` and `bring.handOver`.
  *
+ * A login never leaves a Whombat without a passkey touch. Because a Whombat cannot tell a real Home box from one
+ * somebody made up, `bring.begin` answers `passkey_required` and creates no ticket whenever no passkey of this owner's
+ * account works for this session (no passkey on the Whombat, a plain-HTTP page, an unrecognized browser origin, or
+ * only passkeys under another relying party).
+ *
  * Each ticket lives in memory bound to one live session (`WeakMap<SessionScope, BringTicketState>`), so closing the
  * session destroys it automatically and no other device or session can ever present it. It is single-purpose: bound
  * to the owner's account, the session endpoint, the Home box PeerId and the ordered list of connection ids approved in
- * `bring.begin`, and expires after `BRING_TICKET_SECONDS` (5 minutes).
+ * `bring.begin`, and expires after `BRING_TICKET_SECONDS` (5 minutes). The first `bring.handOver` verifies one
+ * WebAuthn touch over `passkeyBringChallenge`; once confirmed, subsequent `bring.handOver` calls on the same ticket
+ * finish the remaining connections without asking for another touch until the ticket ends.
  *
- * When the owner has a passkey on this Whombat under the relying party for this session, the first `bring.handOver`
- * verifies one WebAuthn touch over `passkeyBringChallenge` (covering ticket, caller endpoint, box and connections).
- * Once confirmed, subsequent `bring.handOver` calls on the same ticket may finish the remaining connections without
- * asking for another touch until the ticket ends.
- *
- * What an attacker with a stolen web session still cannot do:
- * - While the owner has a passkey on this Whombat under that relying party, the stolen session cannot pass
- *   `bring.handOver` without a physical passkey touch signed for this exact ticket, session endpoint, Home box and
- *   connections; a wrong touch burns the ticket immediately, and a browser page cannot silently downgrade to a dialog
- *   when the owner has a passkey under another relying party.
- * - Even without a passkey, every login returned by `bring.handOver` is HPKE-sealed to a lock signed by the Home box's
- *   Ed25519 identity key (`crypto.ts`), so the stolen session cannot read the sealed login or redirect it to another
- *   address or certificate.
+ * What an attacker with a stolen session can and cannot do:
+ * - They cannot pass `bring.begin` or `bring.handOver` without a valid passkey touch bound to the exact ticket, caller
+ *   session endpoint, Home box PeerId and connections — not even when the owner has no passkey here, connects over
+ *   plain HTTP, sends a made-up browser Origin, or holds a passkey only under another relying party. A wrong touch
+ *   burns the unconfirmed ticket immediately.
+ * - Even with a touch, every login returned by `bring.handOver` is HPKE-sealed to a lock signed by the Home box's
+ *   Ed25519 identity key (`crypto.ts`) and matched against the connection's live address and certificate.
+ * - What a stolen enrolled session can still do today: read `bring.candidates` (never any secret or login), and add a
+ *   passkey of its own through `passkey.register` or `personalPasskey.register` (which today require only an enrolled
+ *   session, a fresh session nonce and a valid WebAuthn creation response, with no existing-passkey touch, while
+ *   logging a signed `passkey.registered` appliance event) and then touch that passkey for a Home box of its own.
  */
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import {
@@ -63,9 +68,7 @@ export interface BringTicketState {
   readonly connections: readonly string[];
   readonly connectionSet: ReadonlySet<string>;
   readonly expiresAt: Date;
-  readonly needsPasskey: boolean;
-  readonly passkeyRpId: BringRpId | null;
-  readonly verifyKind: 'hosted' | 'box' | null;
+  readonly verifyKind: 'hosted' | 'box';
   readonly allowedCredentialIds: ReadonlySet<string>;
   confirmed: boolean;
   confirming: boolean;
@@ -81,7 +84,6 @@ export type BringPasskeyOptionsResult =
       readonly verifyKind: 'hosted' | 'box';
       readonly allowedIds: ReadonlySet<string>;
     }
-  | { readonly kind: 'none'; readonly rpId: BringRpId | null }
   | { readonly kind: 'required' };
 
 /** Abstraction over Whombat's passkey step-up so unit tests can exercise every refusal path without WebAuthn DB rows. */
@@ -92,12 +94,6 @@ export interface BringPasskeyPort {
     requestedRpId: BringRpId | undefined;
     transport: SessionTransport | undefined;
   }): Promise<BringPasskeyOptionsResult>;
-
-  hasPasskeyNow(input: {
-    accountId: string;
-    rpId: BringRpId | null;
-    transport: SessionTransport | undefined;
-  }): Promise<boolean>;
 
   confirm(input: {
     accountId: string;
@@ -154,34 +150,22 @@ export function defaultBringPasskeyPort(services: Services, trust: TrustService)
       .limit(ALLOW_CREDENTIALS_MAX);
   }
 
-  async function hasAnyLivePasskey(accountId: string): Promise<boolean> {
-    const [row] = await services.db
-      .select({ id: appliancePasskeys.id })
-      .from(appliancePasskeys)
-      .where(and(eq(appliancePasskeys.accountId, accountId), isNull(appliancePasskeys.removedAt)))
-      .limit(1);
-    return row !== undefined;
-  }
-
   function resolveSurface(
     requestedRpId: BringRpId | undefined,
     transport: SessionTransport | undefined,
-  ):
-    | { kind: 'usable'; rpId: BringRpId; verifyKind: 'hosted' | 'box'; onBrowserPage: boolean }
-    | { kind: 'insecure_page' }
-    | { kind: 'other_page' } {
+  ): { kind: 'usable'; rpId: BringRpId; verifyKind: 'hosted' | 'box' } | { kind: 'required' } {
     const page = transport?.via === 'direct' ? transport.page : null;
     if (page !== null) {
-      if (!page.secureContext) return { kind: 'insecure_page' };
+      if (!page.secureContext) return { kind: 'required' };
       if (trust.personalPasskeys.isHostedOrigin(page.origin) || page.origin === HOSTED_APP_ORIGIN) {
-        return { kind: 'usable', rpId: HOSTED_APP_RP_ID, verifyKind: 'hosted', onBrowserPage: true };
+        return { kind: 'usable', rpId: HOSTED_APP_RP_ID, verifyKind: 'hosted' };
       }
       const ownHosts = trust.ownAddress?.hosts() ?? [];
       const atOwnHost = transport?.via === 'direct' && transport.door !== 'open';
       if (atOwnHost && ownHosts.some((h) => page.origin === `https://${h}`)) {
-        return { kind: 'usable', rpId: PERSONAL_PASSKEY_RP_ID, verifyKind: 'box', onBrowserPage: true };
+        return { kind: 'usable', rpId: PERSONAL_PASSKEY_RP_ID, verifyKind: 'box' };
       }
-      return { kind: 'other_page' };
+      return { kind: 'required' };
     }
 
     // Relay or native app: honor the device's requested RP ID when given, otherwise fall back to the box's hosted/personal RP.
@@ -192,26 +176,16 @@ export function defaultBringPasskeyPort(services: Services, trust: TrustService)
         : trust.personalPasskeys.rpIdHere() === PERSONAL_PASSKEY_RP_ID
           ? PERSONAL_PASSKEY_RP_ID
           : HOSTED_APP_RP_ID);
-    return { kind: 'usable', rpId, verifyKind: 'hosted', onBrowserPage: false };
+    return { kind: 'usable', rpId, verifyKind: 'hosted' };
   }
 
   return {
     async optionsFor({ accountId, challenge, requestedRpId, transport }) {
       const surface = resolveSurface(requestedRpId, transport);
-      if (surface.kind === 'insecure_page') return { kind: 'none', rpId: null };
-      if (surface.kind === 'other_page') {
-        // On a browser page whose origin cannot invoke any Home RP passkey, refuse a silent downgrade if the owner has one.
-        return (await hasAnyLivePasskey(accountId)) ? { kind: 'required' } : { kind: 'none', rpId: null };
-      }
+      if (surface.kind !== 'usable') return { kind: 'required' };
 
       const rows = await loadRows(accountId, surface.rpId);
-      if (rows.length === 0) {
-        // Prevent a browser page from silently downgrading to a dialog when the owner has a passkey under another RP.
-        if (surface.onBrowserPage && (await hasAnyLivePasskey(accountId))) {
-          return { kind: 'required' };
-        }
-        return { kind: 'none', rpId: surface.rpId };
-      }
+      if (rows.length === 0) return { kind: 'required' };
 
       const options: HomeRemoteHelpRequestOptions = {
         challenge,
@@ -236,11 +210,6 @@ export function defaultBringPasskeyPort(services: Services, trust: TrustService)
       };
     },
 
-    async hasPasskeyNow({ accountId, rpId }) {
-      if (!rpId) return false;
-      return (await loadRows(accountId, rpId)).length > 0;
-    },
-
     async confirm({ accountId, verifyKind, allowedIds, response, challenge, transport }) {
       if (!allowedIds.has(response.id)) return false;
       if (verifyKind === 'box') {
@@ -252,8 +221,9 @@ export function defaultBringPasskeyPort(services: Services, trust: TrustService)
 }
 
 /**
- * Starts one bring-along handover for this session: mints a fresh single-purpose ticket bound to the session, owner
- * account, caller endpoint, Home box and ordered connection ids, replacing any previous ticket on this session.
+ * Starts one bring-along handover for this session: checks that the owner has a passkey that works here, then mints a
+ * fresh single-purpose ticket bound to the session, owner account, caller endpoint, Home box and ordered connection
+ * ids, replacing any previous ticket on this session. Answers `passkey_required` with no ticket otherwise.
  */
 export async function beginBring(
   services: Services,
@@ -286,7 +256,7 @@ export async function beginBring(
     requestedRpId: input.rpId,
     transport: session.transport,
   });
-  if (resolved.kind === 'required') {
+  if (resolved.kind !== 'options') {
     return { ok: false, problem: 'passkey_required' };
   }
 
@@ -300,11 +270,9 @@ export async function beginBring(
     connections: [...input.connections],
     connectionSet: new Set(input.connections),
     expiresAt,
-    needsPasskey: resolved.kind === 'options',
-    passkeyRpId: resolved.rpId,
-    verifyKind: resolved.kind === 'options' ? resolved.verifyKind : null,
-    allowedCredentialIds: resolved.kind === 'options' ? resolved.allowedIds : new Set(),
-    confirmed: resolved.kind !== 'options',
+    verifyKind: resolved.verifyKind,
+    allowedCredentialIds: resolved.allowedIds,
+    confirmed: false,
     confirming: false,
     frigateCreated: new Map(),
   };
@@ -315,14 +283,14 @@ export async function beginBring(
     output: {
       ticket,
       until: expiresAt.toISOString(),
-      passkey: resolved.kind === 'options' ? resolved.options : null,
+      passkey: resolved.options,
     },
   };
 }
 
 /**
- * Verifies the ticket binding, expiry, approved connections and (on the first call when required) the owner's single
- * WebAuthn passkey touch. Never leaks secrets or logs the ticket.
+ * Verifies the ticket binding, expiry, approved connections and (on the first call) the owner's single WebAuthn
+ * passkey touch. Never leaks secrets or logs the ticket.
  */
 export async function verifyBringTicketAndTouch(
   services: Services,
@@ -362,54 +330,39 @@ export async function verifyBringTicketAndTouch(
 
   const passkeys = deps.passkeys ?? defaultBringPasskeyPort(services, trust);
 
-  if (state.needsPasskey) {
-    if (!state.confirmed) {
-      if (!input.touch) return { ok: false, problem: 'passkey_required' };
-      if (state.confirming || !state.verifyKind) return { ok: false, problem: 'passkey_failed' };
-      state.confirming = true;
-      let ok = false;
-      try {
-        ok = await passkeys.confirm({
-          accountId: principal.account.id,
-          verifyKind: state.verifyKind,
-          allowedIds: state.allowedCredentialIds,
-          response: input.touch as WebAuthnAuthenticationResponse,
-          challenge: () =>
-            passkeyBringChallengeBase64url({
-              ticket: state.ticket,
-              endpoint: principal.peerId,
-              box: state.box,
-              connections: state.connections,
-            }),
-          transport: session.transport,
-        });
-      } finally {
-        state.confirming = false;
-      }
-      if (!ok) {
-        // Burn an unconfirmed ticket on a failed touch so an attacker cannot keep guessing assertions against it.
-        clearTicket(session);
-        return { ok: false, problem: 'passkey_failed' };
-      }
-      state.confirmed = true;
-    } else if (input.touch) {
-      // The touch was already verified once; refuse any replayed touch without burning the confirmed ticket so a client
-      // retrying after a lost answer can drop `touch` and finish cleanly.
+  if (!state.confirmed) {
+    if (!input.touch) return { ok: false, problem: 'passkey_required' };
+    if (state.confirming) return { ok: false, problem: 'passkey_failed' };
+    state.confirming = true;
+    let ok = false;
+    try {
+      ok = await passkeys.confirm({
+        accountId: principal.account.id,
+        verifyKind: state.verifyKind,
+        allowedIds: state.allowedCredentialIds,
+        response: input.touch as WebAuthnAuthenticationResponse,
+        challenge: () =>
+          passkeyBringChallengeBase64url({
+            ticket: state.ticket,
+            endpoint: principal.peerId,
+            box: state.box,
+            connections: state.connections,
+          }),
+        transport: session.transport,
+      });
+    } finally {
+      state.confirming = false;
+    }
+    if (!ok) {
+      // Burn an unconfirmed ticket on a failed touch so an attacker cannot keep guessing assertions against it.
+      clearTicket(session);
       return { ok: false, problem: 'passkey_failed' };
     }
-  } else {
-    if (input.touch) return { ok: false, problem: 'passkey_failed' };
-    // If the owner registered a passkey under this RP after `begin`, require a fresh passkey confirmation.
-    if (
-      await passkeys.hasPasskeyNow({
-        accountId: principal.account.id,
-        rpId: state.passkeyRpId,
-        transport: session.transport,
-      })
-    ) {
-      clearTicket(session);
-      return { ok: false, problem: 'passkey_required' };
-    }
+    state.confirmed = true;
+  } else if (input.touch) {
+    // The touch was already verified once; refuse any replayed touch without burning the confirmed ticket so a client
+    // retrying after a lost answer can drop `touch` and finish cleanly.
+    return { ok: false, problem: 'passkey_failed' };
   }
 
   return { ok: true, ticket: state };

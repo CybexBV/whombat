@@ -44,7 +44,7 @@ import {
   esphomeDeviceRef,
   formatUnifiShortname,
 } from './targets';
-import type { BringPasskeyPort } from './tickets';
+import { type BringPasskeyPort, defaultBringPasskeyPort } from './tickets';
 
 const NOW = new Date('2026-12-22T14:30:00.000Z');
 const CERT_A =
@@ -259,20 +259,17 @@ function makeScope(): SessionScope {
 }
 
 function fakePasskeys(
-  mode: 'none' | 'require' | 'required_other_rp',
+  mode: 'require' | 'required',
   opts: { acceptChallenge?: boolean } = {},
 ): {
   port: BringPasskeyPort;
   seenChallenges: string[];
-  hasPasskeyAdded: boolean;
 } {
-  const state: { port: BringPasskeyPort; seenChallenges: string[]; hasPasskeyAdded: boolean } = {
+  const state: { port: BringPasskeyPort; seenChallenges: string[] } = {
     seenChallenges: [],
-    hasPasskeyAdded: false,
     port: {
       async optionsFor({ challenge, requestedRpId }) {
-        if (mode === 'required_other_rp') return { kind: 'required' };
-        if (mode === 'none') return { kind: 'none', rpId: requestedRpId ?? 'app.whombat.com' };
+        if (mode === 'required') return { kind: 'required' };
         const rpId = requestedRpId ?? 'app.whombat.com';
         const options: HomeRemoteHelpRequestOptions = {
           challenge,
@@ -288,9 +285,6 @@ function fakePasskeys(
           verifyKind: 'hosted',
           allowedIds: new Set(['cred_owner_1']),
         };
-      },
-      async hasPasskeyNow() {
-        return state.hasPasskeyAdded;
       },
       async confirm({ response, challenge }) {
         const expected = challenge();
@@ -441,14 +435,28 @@ describe('lock verification and HPKE sealing (BRING_VECTOR)', () => {
 });
 
 describe('formatters and helpers', () => {
-  it('formats UniFi hardware shortnames into readable names', () => {
+  it('formats UniFi hardware shortnames into the same names as Whombat Home', () => {
+    expect(formatUnifiShortname('UNVR')).toBe('UNVR');
     expect(formatUnifiShortname('UNVRPRO')).toBe('UNVR Pro');
-    expect(formatUnifiShortname('UDMPRO')).toBe('UDM Pro');
-    expect(formatUnifiShortname('UDMPROSE')).toBe('UDM SE');
-    expect(formatUnifiShortname('UDMPROMAX')).toBe('UDM Pro Max');
-    expect(formatUnifiShortname('UCKG2PLUS')).toBe('Cloud Key+');
-    expect(formatUnifiShortname('UCGMAX')).toBe('UCG Max');
-    expect(formatUnifiShortname('CUSTOMPRO')).toBe('CUSTOM Pro');
+    expect(formatUnifiShortname('UNVR-PRO')).toBe('UNVR Pro');
+    expect(formatUnifiShortname('UNVRINSTANT')).toBe('UNVR Instant');
+    expect(formatUnifiShortname('ENVR')).toBe('Enterprise NVR');
+    expect(formatUnifiShortname('UDM')).toBe('Dream Machine');
+    expect(formatUnifiShortname('UDMPRO')).toBe('Dream Machine Pro');
+    expect(formatUnifiShortname('UDMPROSE')).toBe('Dream Machine SE');
+    expect(formatUnifiShortname('UDMSE')).toBe('Dream Machine SE');
+    expect(formatUnifiShortname('UDMPROMAX')).toBe('Dream Machine Pro Max');
+    expect(formatUnifiShortname('UCKG2')).toBe('Cloud Key Gen2');
+    expect(formatUnifiShortname('UCKG2PLUS')).toBe('Cloud Key Gen2 Plus');
+    expect(formatUnifiShortname('UCGMAX')).toBe('Cloud Gateway Max');
+    expect(formatUnifiShortname('UCGULTRA')).toBe('Cloud Gateway Ultra');
+    expect(formatUnifiShortname('UCGFIBER')).toBe('Cloud Gateway Fiber');
+    expect(formatUnifiShortname('UDR')).toBe('Dream Router');
+    expect(formatUnifiShortname('UDR7')).toBe('Dream Router 7');
+    expect(formatUnifiShortname('UDW')).toBe('Dream Wall');
+    expect(formatUnifiShortname('UX')).toBe('UniFi Express');
+    expect(formatUnifiShortname('UX7')).toBe('UniFi Express 7');
+    expect(formatUnifiShortname('CUSTOMPRO')).toBe('CUSTOMPRO');
     expect(formatUnifiShortname('')).toBeNull();
   });
 
@@ -727,7 +735,7 @@ describe('bring.candidates', () => {
         connection: 'con_net_protect',
         family: 'unifi_protect',
         name: 'Garden Console',
-        about: 'UDM Pro',
+        about: 'Dream Machine Pro',
         address: '192.168.20.11',
         certificate: CERT_B,
         login: 'shared',
@@ -1453,8 +1461,7 @@ describe('bring.begin and bring.handOver: tickets, passkeys, logins, locks and a
       ),
     ).toEqual({ ok: false, api: HOME_API, error: { code: 'bring', problem: 'expired' } });
 
-    // Dialog path (no passkey under RP): lost answer on POST /api/users confirmed via POST /api/login + GET /api/logout
-    const noPk = fakePasskeys('none');
+    // Lost answer on POST /api/users confirmed via POST /api/login + GET /api/logout after a valid passkey touch.
     const b2 = await answerHomeBring(
       services,
       dummyTrust,
@@ -1466,11 +1473,10 @@ describe('bring.begin and bring.handOver: tickets, passkeys, logins, locks and a
         call: 'bring.begin',
         input: { box: boxA.peerId, home: 'Home', connections: ['con_frigate'] },
       },
-      { passkeys: noPk.port },
+      { passkeys: passkeys.port },
     );
     if (!b2.ok) throw new Error('begin 2 failed');
     const t2 = BringBegun.parse(b2.output);
-    expect(t2.passkey).toBeNull();
 
     let createdOnServer: { username: string; password: string } | null = null;
     let loggedOut = false;
@@ -1483,10 +1489,14 @@ describe('bring.begin and bring.handOver: tickets, passkeys, logins, locks and a
         api: HOME_API,
         lang: 'en',
         call: 'bring.handOver',
-        input: { ticket: t2.ticket, items: [{ connection: 'con_frigate', lock: frigateLock.lock }] },
+        input: {
+          ticket: t2.ticket,
+          touch: fakeTouch(t2.passkey.challenge),
+          items: [{ connection: 'con_frigate', lock: frigateLock.lock }],
+        },
       },
       {
-        passkeys: noPk.port,
+        passkeys: passkeys.port,
         openSecret: () => 'admin-secret',
         recordAudit: async () => {},
         signedFetch: async (_s, _r, req) => {
@@ -1541,24 +1551,169 @@ describe('bring.begin and bring.handOver: tickets, passkeys, logins, locks and a
       username: (createdOnServer as { username: string }).username,
       password: (createdOnServer as { password: string }).password,
     });
+  });
 
-    // If owner registers a passkey after a dialog begin, handOver refuses with passkey_required
-    noPk.hasPasskeyAdded = true;
-    expect(
-      await answerHomeBring(
+  it('refuses bring.begin with passkey_required and makes no ticket when no passkey works here (none, plain-http, made-up origin, other RP)', async () => {
+    const auditEntries: HandOverAuditEntry[] = [];
+    let storedPasskeys: Array<{ id: string; rpId: string | null; transports: string[] }> = [];
+    const fakeDb = {
+      select: () => ({
+        from: () => ({
+          where: (cond: unknown) => {
+            const rps = extractStringsForColumn(cond, 'rp_id');
+            const filtered = storedPasskeys.filter((p) => {
+              if (!rps || rps.length === 0) return true;
+              return (
+                (p.rpId !== null && rps.includes(p.rpId)) ||
+                (p.rpId === null && rps.includes('app.whombat.com'))
+              );
+            });
+            return {
+              orderBy: () => ({
+                limit: () => Promise.resolve(filtered),
+              }),
+            };
+          },
+        }),
+      }),
+    };
+    const services = {
+      db: fakeDb,
+      clock: () => NOW,
+      log: { info() {}, warn() {}, error() {}, debug() {} },
+    } as unknown as Services;
+    const trust = {
+      relyingParty: () => ({ rpId: 'app.whombat.com', origins: ['https://app.whombat.com'] }),
+      personalPasskeys: {
+        isHostedOrigin: (o: string) => o === 'https://app.whombat.com',
+        rpIdHere: () => 'whombat.app',
+      },
+      ownAddress: { hosts: () => ['my-whombat.whombat.app'] },
+    } as unknown as TrustService;
+    const owner = makeOwner();
+    const port = defaultBringPasskeyPort(services, trust);
+    const deps: HomeBringOptions = {
+      passkeys: port,
+      recordAudit: async (_s, e) => {
+        auditEntries.push(e);
+      },
+    };
+    const askBegin = (session: SessionScope, rpId?: 'app.whombat.com' | 'whombat.app') =>
+      answerHomeBring(
         services,
-        dummyTrust,
+        trust,
         owner,
         session,
         {
           api: HOME_API,
           lang: 'en',
-          call: 'bring.handOver',
-          input: { ticket: t2.ticket, items: [{ connection: 'con_frigate', lock: frigateLock.lock }] },
+          call: 'bring.begin',
+          input: {
+            box: boxA.peerId,
+            home: 'Linden Lane',
+            connections: ['con_protect'],
+            ...(rpId ? { rpId } : {}),
+          },
         },
-        { passkeys: noPk.port },
-      ),
-    ).toEqual({ ok: false, api: HOME_API, error: { code: 'bring', problem: 'passkey_required' } });
+        deps,
+      );
+
+    // 1. Account has no passkey at all -> passkey_required
+    const sNoPasskey = makeScope();
+    expect(await askBegin(sNoPasskey)).toEqual({
+      ok: false,
+      api: HOME_API,
+      error: { code: 'bring', problem: 'passkey_required' },
+    });
+
+    // Give the account a passkey under app.whombat.com and test transport/RP refusals.
+    storedPasskeys = [{ id: 'cred_hosted', rpId: 'app.whombat.com', transports: ['internal'] }];
+
+    // 2. Plain-HTTP page (insecure context) -> passkey_required
+    const sPlainHttp: SessionScope = {
+      claimBegin: null,
+      transport: {
+        via: 'direct',
+        network: 'lan',
+        tls: false,
+        door: 'open',
+        page: { origin: 'http://whombat.local', secureContext: false },
+      },
+    };
+    expect(await askBegin(sPlainHttp)).toEqual({
+      ok: false,
+      api: HOME_API,
+      error: { code: 'bring', problem: 'passkey_required' },
+    });
+
+    // 3. Made-up HTTPS Origin over a direct connection -> passkey_required
+    const sMadeUpOrigin: SessionScope = {
+      claimBegin: null,
+      transport: {
+        via: 'direct',
+        network: 'lan',
+        tls: true,
+        door: 'open',
+        page: { origin: 'https://spoofed.example', secureContext: true },
+      },
+    };
+    expect(await askBegin(sMadeUpOrigin)).toEqual({
+      ok: false,
+      api: HOME_API,
+      error: { code: 'bring', problem: 'passkey_required' },
+    });
+
+    // 4. Passkey exists only under another RP (`app.whombat.com`), but session asks for `whombat.app` -> passkey_required
+    const sOtherRp = makeScope();
+    expect(await askBegin(sOtherRp, 'whombat.app')).toEqual({
+      ok: false,
+      api: HOME_API,
+      error: { code: 'bring', problem: 'passkey_required' },
+    });
+
+    // Also on the box's own HTTPS page (which uses `whombat.app`) when only `app.whombat.com` exists -> passkey_required
+    const sBoxPageOtherRp: SessionScope = {
+      claimBegin: null,
+      transport: {
+        via: 'direct',
+        network: 'lan',
+        tls: true,
+        page: { origin: 'https://my-whombat.whombat.app', secureContext: true },
+      },
+    };
+    expect(await askBegin(sBoxPageOtherRp)).toEqual({
+      ok: false,
+      api: HOME_API,
+      error: { code: 'bring', problem: 'passkey_required' },
+    });
+
+    // None of those sessions received a ticket, so any handOver attempt gets `expired`, nothing is sealed, and audit is empty.
+    const lock = makeSignedLock(boxA, {
+      family: 'unifi_protect',
+      address: '192.168.20.10',
+      certificate: CERT_A,
+    });
+    for (const s of [sNoPasskey, sPlainHttp, sMadeUpOrigin, sOtherRp, sBoxPageOtherRp]) {
+      expect(
+        await answerHomeBring(
+          services,
+          trust,
+          owner,
+          s,
+          {
+            api: HOME_API,
+            lang: 'en',
+            call: 'bring.handOver',
+            input: {
+              ticket: `bt_${'A'.repeat(43)}`,
+              items: [{ connection: 'con_protect', lock: lock.lock }],
+            },
+          },
+          deps,
+        ),
+      ).toEqual({ ok: false, api: HOME_API, error: { code: 'bring', problem: 'expired' } });
+    }
+    expect(auditEntries).toEqual([]);
   });
 
   it('handles ESPHome too_old, devices/get_api_key fallback, and UniFi sign_in/too_old in handOver', async () => {
@@ -1597,7 +1752,7 @@ describe('bring.begin and bring.handOver: tickets, passkeys, logins, locks and a
     const { services } = makeFakeServices(rows);
     const owner = makeOwner();
     const session = makeScope();
-    const noPk = fakePasskeys('none');
+    const pk = fakePasskeys('require');
 
     const begunRes = await answerHomeBring(
       services,
@@ -1614,10 +1769,10 @@ describe('bring.begin and bring.handOver: tickets, passkeys, logins, locks and a
           connections: ['con_esp_old', 'con_esp_fallback', 'con_unifi_auth', 'con_victron'],
         },
       },
-      { passkeys: noPk.port },
+      { passkeys: pk.port },
     );
     if (!begunRes.ok) throw new Error('begin failed');
-    const { ticket } = BringBegun.parse(begunRes.output);
+    const begun = BringBegun.parse(begunRes.output);
 
     const oldLock = makeSignedLock(boxA, {
       lock: 'lk_a2b3c4d5e6f7g2h3',
@@ -1654,7 +1809,8 @@ describe('bring.begin and bring.handOver: tickets, passkeys, logins, locks and a
         lang: 'en',
         call: 'bring.handOver',
         input: {
-          ticket,
+          ticket: begun.ticket,
+          touch: fakeTouch(begun.passkey.challenge),
           items: [
             {
               connection: 'con_esp_old',
@@ -1672,7 +1828,7 @@ describe('bring.begin and bring.handOver: tickets, passkeys, logins, locks and a
         },
       },
       {
-        passkeys: noPk.port,
+        passkeys: pk.port,
         openSecret: () => 'expired-key',
         recordAudit: async () => {},
         signedFetch: async () => {
@@ -1755,7 +1911,7 @@ describe('bring.begin and bring.handOver: tickets, passkeys, logins, locks and a
     const { services } = makeFakeServices(rows);
     const owner = makeOwner();
     const session = makeScope();
-    const noPk = fakePasskeys('none');
+    const pk = fakePasskeys('require');
 
     const begunRes = await answerHomeBring(
       services,
@@ -1772,10 +1928,10 @@ describe('bring.begin and bring.handOver: tickets, passkeys, logins, locks and a
           connections: ['con_unifi_net', 'con_frig_race', 'con_frig_lost_fail', 'con_esp_edge'],
         },
       },
-      { passkeys: noPk.port },
+      { passkeys: pk.port },
     );
     if (!begunRes.ok) throw new Error('begin failed');
-    const { ticket } = BringBegun.parse(begunRes.output);
+    const begun = BringBegun.parse(begunRes.output);
 
     const netLock = makeSignedLock(boxA, {
       lock: 'lk_e2f3g4h5j6k7m2n3',
@@ -1830,7 +1986,8 @@ describe('bring.begin and bring.handOver: tickets, passkeys, logins, locks and a
         lang: 'en',
         call: 'bring.handOver',
         input: {
-          ticket,
+          ticket: begun.ticket,
+          touch: fakeTouch(begun.passkey.challenge),
           items: [
             { connection: 'con_unifi_net', lock: netLock.lock },
             { connection: 'con_frig_race', lock: raceLock.lock },
@@ -1860,7 +2017,7 @@ describe('bring.begin and bring.handOver: tickets, passkeys, logins, locks and a
         },
       },
       {
-        passkeys: noPk.port,
+        passkeys: pk.port,
         openSecret: (_s, row) => (row.id === 'con_unifi_net' ? netKey : 'frigate-admin-pw'),
         recordAudit: async () => {},
         signedFetch: async (_s, row, req) => {

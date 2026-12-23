@@ -7,7 +7,7 @@
  * lock's full text as additional authenticated data so neither the app carrying the response nor another box or draft
  * can open it.
  *
- * What an attacker with a stolen web session still cannot do:
+ * What an attacker with a stolen session can and cannot do:
  * - They cannot read any handed-over login: every login is sealed to the Home box's one-time X25519 key, whose private
  *   half never leaves that box's memory.
  * - They cannot forge a lock with their own X25519 key for the owner's Home box: every lock must carry a valid Ed25519
@@ -15,11 +15,17 @@
  * - They cannot redirect a login to a rogue server or man-in-the-middle address or certificate on the home network:
  *   Whombat verifies the connection's live address, fixed port and pinned certificate right before sealing, and binds
  *   them into both the signature check and the HPKE additional data.
- * - When the owner has a passkey on this Whombat under that relying party, the attacker cannot obtain any sealed login
- *   at all, not even for a Home box of their own: the ticket requires a single WebAuthn touch signed over the exact
- *   ticket, caller session endpoint, Home box PeerId and connection list.
+ * - They cannot obtain any sealed login without a passkey touch — not even if the owner has no passkey on this Whombat,
+ *   connects over plain HTTP, sends a made-up browser Origin, or only has a passkey under another relying party
+ *   (`bring.begin` answers `passkey_required` and makes no ticket). The touch signs the exact ticket, caller session
+ *   endpoint, Home box PeerId and connection list.
  * - They cannot extract logins for any other connection kind on the Whombat, nor Whombat's own Frigate admin password
  *   (Frigate only creates a separate read-only viewer account).
+ * - What a stolen enrolled session can still do today: read `bring.candidates` (names, models, home-network IPv4
+ *   addresses and pinned certificates of the six Home-compatible kinds, never any secret), and register a new passkey
+ *   of its own via `passkey.register` or `personalPasskey.register` (which today accept any enrolled session with a
+ *   fresh session nonce and valid WebAuthn creation response without requiring a touch from an existing passkey,
+ *   recording a signed `passkey.registered` appliance event) and then touch that passkey for a box of its own.
  */
 import { verifyEd25519Strict } from '@whombat/core/audit';
 import { HpkeError, hpkeOpenBase, hpkeSealBase } from '@whombat/core/feedback/drop';

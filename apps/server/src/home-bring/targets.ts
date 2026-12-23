@@ -191,32 +191,34 @@ export function esphomeDeviceRef(connectionId: string, configuration: string): B
 const UNIFI_SHORTNAMES: Readonly<Record<string, string>> = {
   UNVR: 'UNVR',
   UNVRPRO: 'UNVR Pro',
-  'UNVR-PRO': 'UNVR Pro',
   UNVRINSTANT: 'UNVR Instant',
   UNVRI: 'UNVR Instant',
-  ENVR: 'ENVR',
-  UDM: 'UDM',
-  UDMPRO: 'UDM Pro',
-  'UDM-PRO': 'UDM Pro',
-  UDMPROSE: 'UDM SE',
-  UDMSE: 'UDM SE',
-  'UDM-SE': 'UDM SE',
-  UDMPROMAX: 'UDM Pro Max',
-  'UDM-PRO-MAX': 'UDM Pro Max',
-  UDR: 'UDR',
-  UDR7: 'UDR 7',
-  UDW: 'UDW',
-  UCGMAX: 'UCG Max',
-  'UCG-MAX': 'UCG Max',
-  UCGFIBER: 'UCG Fiber',
-  'UCG-FIBER': 'UCG Fiber',
-  UCGULTRA: 'UCG Ultra',
-  'UCG-ULTRA': 'UCG Ultra',
+  ENVR: 'Enterprise NVR',
+  UDM: 'Dream Machine',
+  UDMPRO: 'Dream Machine Pro',
+  UDMPROSE: 'Dream Machine SE',
+  UDMSE: 'Dream Machine SE',
+  UDMPROMAX: 'Dream Machine Pro Max',
+  UCK: 'Cloud Key',
   UCKG2: 'Cloud Key Gen2',
-  UCKG2PLUS: 'Cloud Key+',
-  UCKP: 'Cloud Key+',
-  UNASPRO: 'UNAS Pro',
-  'UNAS-PRO': 'UNAS Pro',
+  UCKG2PLUS: 'Cloud Key Gen2 Plus',
+  UCKP: 'Cloud Key Gen2 Plus',
+  UCKPLUS: 'Cloud Key Gen2 Plus',
+  UCGMAX: 'Cloud Gateway Max',
+  UCGULTRA: 'Cloud Gateway Ultra',
+  UCGFIBER: 'Cloud Gateway Fiber',
+  UDR: 'Dream Router',
+  UDR7: 'Dream Router 7',
+  UDW: 'Dream Wall',
+  UDWPRO: 'Dream Wall Pro',
+  UX: 'UniFi Express',
+  UX7: 'UniFi Express 7',
+  UXGPRO: 'Gateway Pro',
+  UXGLITE: 'Gateway Lite',
+  UXGMAX: 'Gateway Max',
+  UXGFIBER: 'Gateway Fiber',
+  UXGENT: 'Enterprise Fortress Gateway',
+  EFG: 'Enterprise Fortress Gateway',
 };
 
 /** Sanitizes a short display name or label to one line with no control characters. */
@@ -238,27 +240,12 @@ export function clipLabel(raw: unknown): string | null {
   return cleanText(raw, 40);
 }
 
-/** Formats UniFi's `/api/system` `hardware.shortname` (e.g. `UNVRPRO` -> `UNVR Pro`) for display. */
+/** Formats UniFi's `/api/system` `hardware.shortname` using the same names as Whombat Home, or returns it sanitized. */
 export function formatUnifiShortname(raw: unknown): string | null {
   const cleaned = cleanText(raw, 40);
   if (!cleaned) return null;
-  const compact = cleaned.toUpperCase().replace(/\s+/g, '');
-  const known = UNIFI_SHORTNAMES[compact];
-  if (known) return known;
-  // Split common model suffixes off unknown all-caps UniFi shortnames without mangling mixed-case strings.
-  if (/^[A-Z0-9-]+$/.test(compact)) {
-    const split = compact
-      .replace(/(PRO)(MAX)$/i, ' Pro Max')
-      .replace(/(PRO|MAX|ULTRA|FIBER|INSTANT|PLUS|SE)$/i, (_, s: string) => {
-        const up = s.toUpperCase();
-        return up === 'SE' ? ' SE' : ` ${up[0]}${up.slice(1).toLowerCase()}`;
-      })
-      .replace(/-/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-    return clipLabel(split);
-  }
-  return cleaned;
+  const key = cleaned.replace(/[\s_-]+/g, '').toUpperCase();
+  return UNIFI_SHORTNAMES[key] ?? cleaned;
 }
 
 /** Runs `promise` bounded by `ms`; resolves to `fallback` when the deadline passes without throwing. */
