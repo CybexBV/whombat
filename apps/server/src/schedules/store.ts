@@ -6,6 +6,7 @@
 import {
   type AgentSchedule,
   type AgentScheduleView,
+  describeScheduleCheck,
   describeScheduleWhen,
   type ScheduleToolItem,
 } from '@whombat/core';
@@ -59,6 +60,7 @@ export function toAgentSchedule(row: ScheduleRow): AgentSchedule {
     runs: row.runs,
     lastRunAt: isoOrNull(row.lastRunAt),
     createdAt: iso(row.createdAt),
+    checks: row.check !== null,
   };
 }
 
@@ -136,6 +138,13 @@ export function toolItem(row: ScheduleRow, timeZone: string, now: Date): z.input
     conversationId: row.conversationId,
     threadRootId: row.threadRootId,
     report: row.reportTitle,
+    check: row.check
+      ? {
+          reads: describeScheduleCheck(row.check),
+          lastRead: row.checkState?.shown ?? null,
+          holds: row.checkState?.holds ?? false,
+        }
+      : null,
   };
 }
 

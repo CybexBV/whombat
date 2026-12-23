@@ -9,7 +9,7 @@
 import { scheduleStatusText, scheduleText, scheduleTimeText } from '@whombat/client';
 import {
   type AgentScheduleView,
-  describeScheduleWhen,
+  describeScheduleRuns,
   type ScheduleStatus,
   scheduleActions,
   scheduleCopy,
@@ -53,7 +53,7 @@ export function scheduleRows(
   return schedules.map((s) => {
     const can = scheduleActions(s);
     const what = schedulePromptLine(s.prompt, 120);
-    const when = `${describeScheduleWhen(s.when, timeZone, now, locale)} · ${scheduleStatusText(s, locale)}`;
+    const when = `${describeScheduleRuns(s, timeZone, now, locale)} · ${scheduleStatusText(s, locale)}`;
     const facts = [
       ...(s.nextAt ? [{ label: copy.next, value: scheduleTimeText(s.nextAt, timeZone, now, locale) }] : []),
       ...(s.endsAt && s.status !== 'ended'

@@ -118,6 +118,7 @@ export * from './remote-help.js';
 export * from './repo.js';
 export * from './report-numbers.js';
 export * from './run.js';
+export * from './schedule-check.js';
 export * from './schedules.js';
 export * from './search.js';
 export * from './search-pace.js';

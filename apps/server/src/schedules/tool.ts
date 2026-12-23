@@ -1,7 +1,7 @@
 /**
  * The `schedule` MCP tool (docs/decisions/resourceful-agents.md RA-30, RA-DC14, RA-DC15): `create` (active at once,
  * here and for the person this turn is for; a report in a thread of its own, report-threads.md), `list` (what this turn
- * may see, the rest only counted), `cancel`, `report` (one of them becomes a report) and `record` (a report run's numbers,
+ * may see, the rest only counted), `cancel`, `check` (Whombat looks first, schedule-checks.md), `report` (one of them becomes a report) and `record` (a report run's numbers,
  * drawn as the chart on its card).
  * Making and cancelling are commit-pipeline commands signed by the agent (`schedules/commands.ts`).
  */
@@ -11,8 +11,15 @@ import { channelsHiddenInTurn } from '../channels/access';
 import { loadBurrowRow } from '../commit/pipeline';
 import { ApiError } from '../lib/errors';
 import type { ToolContext } from '../mcp/tools';
-import { cancelScheduleByAgent, createSchedule, recordReport, reportSchedule } from './commands';
-import { type ScheduleRow, schedulesForTurn, toolItem } from './store';
+import { readyCheck } from './check';
+import {
+  cancelScheduleByAgent,
+  checkSchedule,
+  createSchedule,
+  recordReport,
+  reportSchedule,
+} from './commands';
+import { loadSchedule, type ScheduleRow, schedulesForTurn, toolItem } from './store';
 
 type Output = McpToolOutput<'schedule'>;
 
@@ -57,6 +64,19 @@ export async function scheduleTool(
     if (res.status !== 'ok') return { status: 'unavailable', message: res.message };
     return okWith(ctx, res.result.schedule);
   }
+  if (input.action === 'check') {
+    const row = await loadSchedule(ctx.services.db, input.scheduleId as string);
+    if (!row || !input.check) throw new ApiError('not_found', 'There is no such schedule of yours here.');
+    const ready = await readyCheck(ctx, input.check, row.when, row.reportTitle !== null);
+    if (!ready.ok) return { status: 'invalid', problems: ready.problems.slice(0, 10) };
+    const res = await ctx.services.pipeline.commit(
+      checkSchedule,
+      { dispatchId: ctx.dispatch.id, scheduleId: row.id, check: ready.check, checkState: ready.state },
+      options(ctx),
+    );
+    if (res.status !== 'ok') return { status: 'unavailable', message: res.message };
+    return okWith(ctx, res.result.schedule);
+  }
   if (input.action === 'report') {
     const res = await ctx.services.pipeline.commit(
       reportSchedule,
@@ -88,6 +108,11 @@ export async function scheduleTool(
     return okWith(ctx, res.result.schedule);
   }
   if (!input.when || !input.prompt) throw new ApiError('validation_failed', 'Say when, and what to do then.');
+  // Tried before anything is saved: one real look, which later ones are compared with.
+  const ready = input.check
+    ? await readyCheck(ctx, input.check, input.when, input.report !== undefined)
+    : null;
+  if (ready && !ready.ok) return { status: 'invalid', problems: ready.problems.slice(0, 10) };
   const res = await ctx.services.pipeline.commit(
     createSchedule,
     {
@@ -95,6 +120,7 @@ export async function scheduleTool(
       when: input.when,
       prompt: input.prompt,
       ...(input.report ? { report: input.report } : {}),
+      ...(ready ? { check: ready.check, checkState: ready.state } : {}),
     },
     options(ctx),
   );

@@ -71,7 +71,7 @@ import {
   type DigestCard,
   dayKey,
   deploymentStatusPills,
-  describeScheduleWhen,
+  describeScheduleRuns,
   evidenceLine,
   type FinanceQuestionCard,
   feedbackOutcomeLabels,
@@ -708,7 +708,7 @@ export function cardSummary(card: MessageCard | null, ctx: ViewContext): CardSum
           status: scheduleStatusLabels(locale)[s.status].toUpperCase(),
         }),
         title: scheduleCardTitle(ctx.people.name(s.agentId), s, locale),
-        detail: describeScheduleWhen(s.when, ctx.timeZone, ctx.now, locale),
+        detail: describeScheduleRuns(s, ctx.timeZone, ctx.now, locale),
         tone: s.status === 'active' ? 'ok' : s.status === 'paused' ? 'warn' : null,
       };
     }

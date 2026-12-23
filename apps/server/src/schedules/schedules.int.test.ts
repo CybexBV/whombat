@@ -13,7 +13,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { AgentAuth } from '../auth/agent-tokens';
 import { settleThread } from '../chats/settle';
 import { sendMessage } from '../commands/messages';
-import { agentSchedules, dispatches, events, messages } from '../db/schema/index';
+import { HOME_TOOLS, type HomeStub, stubHome } from '../connections/testing/tool-stubs';
+import { agentSchedules, dispatches, events, messages, vaultNetworks } from '../db/schema/index';
 import { callTool } from '../mcp/server';
 import { loadMessages } from '../read/messages';
 import { buildDispatchContext } from '../runtime/context';
@@ -21,9 +22,11 @@ import { dispatchScopeOf, runInDispatchScope } from '../runtime/dispatch-scope';
 import { recordTurnFailure } from '../runtime/failure';
 import { cancelDispatch } from '../runtime/stop';
 import { IDS } from '../seed/test-world';
+import { insertConnection, setConnectionKeys } from '../test/connections';
 import { useTestServer } from '../test/harness';
 import { addPersonalAgent } from '../test/personal';
 import { accountOf, agentTokenFor, sessionFor } from '../test/tokens';
+import { useVaultNetForTests } from '../vault/net';
 import { schedulesFor } from './ticker';
 
 const t = useTestServer({ seed: true, app: true });
@@ -584,6 +587,186 @@ describe('the ticker (RA-30)', () => {
       schedule: { id: byPerson, status: 'ended', endedReason: 'cancelled' },
     });
     expect(await turnsOf(byPerson)).toMatchObject(stopped);
+  });
+});
+
+describe('a check Whombat reads by itself (schedule-checks.md)', () => {
+  const TOKEN = 'ha-llat-check-Qm4Zx8Wc2Vb6';
+  const CHECK = { connection: 'home-assistant', tool: 'GetLiveContext', path: '/usb/connected' };
+  let home: HomeStub;
+  /** What Home Assistant answers now; null: an error. */
+  let answer: unknown = { usb: { connected: false }, disk: { freeGb: 412 } };
+  let at = 0;
+
+  beforeAll(async () => {
+    const live = HOME_TOOLS.find((tool) => tool.name === 'GetLiveContext');
+    if (!live) throw new Error('no read tool');
+    const before = live.answer;
+    live.answer = () => {
+      if (answer === null) throw new Error('down');
+      return JSON.stringify(answer);
+    };
+    home = await stubHome(TOKEN);
+    useVaultNetForTests(t.services, {
+      resolve: async () => [{ address: '192.168.90.10', family: 4 }],
+      dialAddress: () => '127.0.0.1',
+      deadlineMs: 3000,
+    });
+    await t.services.db.insert(vaultNetworks).values({
+      id: 'vnw_schedule_check',
+      cidr: '192.168.90.0/24',
+      ports: [home.port],
+      note: 'Check stub',
+      addedAt: t.services.clock(),
+    });
+    await insertConnection(t.services, {
+      catalogId: 'homeassistant',
+      burrowId: t.burrowId,
+      connectedById: IDS.mara,
+      label: 'Home Assistant',
+      handle: 'home-assistant',
+      fields: { url: `http://ha.home.test:${home.port}` },
+      secret: TOKEN,
+    });
+    await setConnectionKeys(t.services, IDS.dusty, { read: 'can', write: 'can' });
+    return async () => {
+      live.answer = before;
+      await home.close();
+    };
+  });
+
+  /** The next run of a schedule: the tick, and the look beside it. Returns how many turns it has started so far. */
+  async function run(id: string) {
+    const row = await scheduleRow(id);
+    at = Math.max(at, row.nextAt?.getTime() ?? 0) + 1000;
+    await schedulesFor(t.services).tick(new Date(at));
+    await schedulesFor(t.services).looked();
+    return (await turnsOf(id)).length;
+  }
+
+  it('starts a turn only when its condition comes true, and tells that turn why', async () => {
+    const dusty = await turn(IDS.dusty, IDS.billing, IDS.mara);
+    const res = await dusty.schedule({
+      action: 'create',
+      when: { kind: 'every', minutes: 5 },
+      prompt: 'The phone is plugged in again: end its quiet time.',
+      check: { ...CHECK, wakeWhen: 'is', value: true },
+    });
+    expect(res).toMatchObject({ status: 'ok', schedule: { check: { lastRead: 'false', holds: false } } });
+    const id = res.schedule?.id as string;
+    expect(await run(id)).toBe(0);
+    expect(await run(id)).toBe(0);
+    // Nothing started, so nothing ran: the looks are counted apart.
+    expect(await scheduleRow(id)).toMatchObject({ runs: 0, lastRunAt: null, checkState: { looks: 3 } });
+
+    answer = { usb: { connected: true }, disk: { freeGb: 412 } };
+    expect(await run(id)).toBe(1);
+    // Still so: it was told once.
+    expect(await run(id)).toBe(1);
+    const [woken] = await turnsOf(id);
+    expect(woken).toMatchObject({ trigger: 'schedule', onBehalfOfAccountId: accounts[IDS.mara] });
+    const context = await buildDispatchContext(t.services, woken as NonNullable<typeof woken>);
+    expect(context.schedule?.check).toMatchObject({ why: 'holds', was: 'false', now: 'true' });
+    expect(context.schedule?.check?.reads).toContain('GetLiveContext /usb/connected');
+    expect(await scheduleRow(id)).toMatchObject({ runs: 1 });
+    await dusty.schedule({ action: 'cancel', scheduleId: id });
+  });
+
+  it('is given to a schedule that ran every time, which then goes quiet', async () => {
+    answer = { usb: { connected: true }, disk: { freeGb: 412 } };
+    const dusty = await turn(IDS.dusty, IDS.billing, IDS.mara);
+    const made = await dusty.schedule({
+      action: 'create',
+      when: { kind: 'every', minutes: 60 },
+      prompt: 'Warn Mara when less than 200 GB is free.',
+    });
+    const id = made.schedule?.id as string;
+    expect(await run(id)).toBe(1);
+    const disk = { ...CHECK, path: '/disk/freeGb', wakeWhen: 'below', value: 200 };
+    expect(await dusty.schedule({ action: 'check', scheduleId: id, check: disk })).toMatchObject({
+      status: 'ok',
+      schedule: { id, check: { lastRead: '412' } },
+    });
+    expect(await run(id)).toBe(1);
+    answer = { disk: { freeGb: 180 } };
+    expect(await run(id)).toBe(2);
+    // It can't post a report at every run as well.
+    expect(await dusty.schedule({ action: 'report', scheduleId: id, report: 'Free space' })).toMatchObject({
+      status: 'invalid',
+    });
+    await dusty.schedule({ action: 'cancel', scheduleId: id });
+  });
+
+  it('says once that it can’t be read, also when the agent may no longer read there', async () => {
+    answer = { usb: { connected: false } };
+    const dusty = await turn(IDS.dusty, IDS.billing, IDS.mara);
+    const made = await dusty.schedule({
+      action: 'create',
+      when: { kind: 'every', minutes: 5 },
+      prompt: 'Tell Mara when it changes.',
+      check: { ...CHECK, wakeWhen: 'changes' },
+    });
+    const id = made.schedule?.id as string;
+    await setConnectionKeys(t.services, IDS.dusty, { read: 'cannot', write: 'cannot' });
+    expect(await run(id)).toBe(1);
+    expect(await run(id)).toBe(1);
+    const [woken] = await turnsOf(id);
+    const context = await buildDispatchContext(t.services, woken as NonNullable<typeof woken>);
+    expect(context.schedule?.check).toMatchObject({ why: 'unreadable', was: 'false' });
+    await setConnectionKeys(t.services, IDS.dusty, { read: 'can', write: 'can' });
+    // Allowed again, the same value: quiet again.
+    expect(await run(id)).toBe(1);
+    await dusty.schedule({ action: 'cancel', scheduleId: id });
+  });
+
+  it('wakes the agent when its 90 days are up, for nobody looks after that', async () => {
+    answer = { usb: { connected: false } };
+    const dusty = await turn(IDS.dusty, IDS.billing, IDS.mara);
+    const made = await dusty.schedule({
+      action: 'create',
+      when: { kind: 'every', minutes: 5 },
+      prompt: 'Tell Mara when it changes.',
+      check: { ...CHECK, wakeWhen: 'changes' },
+    });
+    const id = made.schedule?.id as string;
+    const next = (await scheduleRow(id)).nextAt as Date;
+    await t.services.db
+      .update(agentSchedules)
+      .set({ endsAt: new Date(next.getTime() + 2 * MIN) })
+      .where(eq(agentSchedules.id, id));
+    await schedulesFor(t.services).tick(new Date(next.getTime() + 1000));
+    await schedulesFor(t.services).looked();
+    expect(await scheduleRow(id)).toMatchObject({ status: 'ended', endedReason: 'expired', runs: 1 });
+    const [woken] = await turnsOf(id);
+    const context = await buildDispatchContext(t.services, woken as NonNullable<typeof woken>);
+    expect(context.schedule?.check).toMatchObject({ why: 'ending' });
+  });
+
+  it('is refused with what to change when it can’t work: a write, no such value, no such connection, asks first', async () => {
+    answer = { usb: { connected: false } };
+    const dusty = await turn(IDS.dusty, IDS.billing, IDS.mara);
+    const count = async () => (await t.services.db.select().from(agentSchedules)).length;
+    const before = await count();
+    const make = (check: Record<string, unknown>) =>
+      dusty.schedule({ action: 'create', when: { kind: 'every', minutes: 5 }, prompt: 'Look.', check });
+    const problem = async (check: Record<string, unknown>) => {
+      const res = await make(check);
+      expect(res.status, JSON.stringify(check)).toBe('invalid');
+      return (res.problems ?? []).join(' ');
+    };
+    expect(
+      await problem({ ...CHECK, tool: 'HassTurnOn', arguments: { name: 'x' }, wakeWhen: 'changes' }),
+    ).toContain('only reads');
+    expect(await problem({ ...CHECK, path: '/usb/gone', wakeWhen: 'changes' })).toContain('/usb/gone');
+    expect(await problem({ ...CHECK, connection: 'nowhere', wakeWhen: 'changes' })).toContain('nowhere');
+    expect(await problem({ ...CHECK, wakeWhen: 'below', value: 5 })).toContain('number');
+    expect(await problem({ connection: CHECK.connection, tool: CHECK.tool, wakeWhen: 'changes' })).toContain(
+      'path',
+    );
+    await setConnectionKeys(t.services, IDS.dusty, { read: 'ask', write: 'ask' });
+    expect(await problem({ ...CHECK, wakeWhen: 'changes' })).toContain('asks the person');
+    await setConnectionKeys(t.services, IDS.dusty, { read: 'can', write: 'can' });
+    expect(await count()).toBe(before);
   });
 });
 

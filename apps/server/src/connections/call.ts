@@ -837,9 +837,9 @@ function refused(services: Services, connectionId: string, target: string | unde
 }
 
 /**
- * A read for a person's own view (a widget's refresh, one-whombat.md ONE-09): the tool runs as a call would, in one of
- * the connection's call slots, but with no agent and no tool events — the person reads what they may see anyway. Refuses
- * a write. Throws `ConnectionArgumentError` / `VaultCallError` as a call does; `null` when the slots are full.
+ * A read nobody made in a turn: for a person's own view (a widget's refresh, one-whombat.md ONE-09), or for a schedule's
+ * check (schedule-checks.md), which passes the agent it reads as in `call` once it saw that the agent may. The tool runs
+ * as a call would, in one of the connection's call slots, but with no tool events. Refuses a write. Throws `ConnectionArgumentError` / `VaultCallError` as a call does; `null` when the slots are full.
  */
 export async function runConnectionRead(
   services: Services,
@@ -847,13 +847,14 @@ export async function runConnectionRead(
   entry: CatalogEntry,
   tool: ConnectionToolRow,
   args: Record<string, unknown>,
+  call?: Parameters<typeof runTool>[5],
 ): Promise<CallOutput | null> {
   if (connectionCallAccess(entry, tool, args) !== 'read')
-    throw new ConnectionArgumentError(`${tool.name} changes things, so it can’t feed a widget.`);
+    throw new ConnectionArgumentError(`${tool.name} changes things, so it can’t be read by itself.`);
   const service = connectionsFor(services);
   if (!service.acquire(row.id)) return null;
   try {
-    return await runTool(services, row, entry, tool, args);
+    return await runTool(services, row, entry, tool, args, call);
   } finally {
     service.release(row.id);
   }
