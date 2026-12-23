@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 23 December 2026
 
+- [Whombat and Home] When you ask your Whombat something from Home, its answer arrives again.
 - [Home] Switch on Area forecast in Settings → Weather and Home knows the weather for the next three days, hour by hour in
   the Netherlands, Germany and around. Your Home box needs its latest update for it.
 - A choice a job leaves for you has its buttons again when the answers are longer than a few words.
