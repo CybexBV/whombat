@@ -3,7 +3,8 @@
 # component of a commit. See docs/release/sbom.md.
 #
 #   release/sbom [--rev COMMIT] [--name N] [--cloud COMMIT] [--pins FILE] [--scratch DIR] [--out DIR]
-#                [--no-android] [--no-nix | --nix-only | --nix-from DIR] [--parts-only] [--no-scan]
+#                [--no-android] [--no-nix | --nix-only | --nix-from DIR] [--parts-only]
+#                [--go COMPONENT=VERSION …] [--no-scan]
 #   release/sbom --rescan DIR --out DIR
 #
 # What is inventoried are pins: which commit of which component. For a commit of this repository (--rev, default
@@ -41,6 +42,10 @@
 # `--parts-only` builds no more than an SBOM reads: the installed packages and the Go programs, not the web bundles or
 # the contracts release. For an inventory to scan; a release's own record (provenance.json) needs the whole build.
 #
+# A Go program carries the standard library of the Go it was built with, and that has advisories too. So the
+# appliance's and the hosts service's programs are built here with the Go of their pinned nixpkgs, as the image's are;
+# `--go whombat-relay=1.27.2` names the Go of a component that is built elsewhere (default: this machine's).
+#
 # Writes <out> (default release/out/<productVersion>/) and a work directory under ~/.cache/whombat-mgd/release-sbom/.
 # Never pushes, publishes or signs anything. Network: nixpkgs binary cache, npm/Gradle/Go module caches as the
 # builds need them, and the vulnerability databases.
@@ -53,7 +58,7 @@ mkdir -p "$TMPDIR"
 export NIX_CONFIG="${NIX_CONFIG:-}"$'\n'"experimental-features = nix-command flakes"
 state="${WB_MGD_HOME:-$HOME/.cache/whombat-mgd}"
 
-scratch="" out="" android=1 nixos=1 scan=1 pins="" rev="" name="" cloud="" rescan="" parts=1 nix_from="" parts_only=0
+scratch="" out="" android=1 nixos=1 scan=1 pins="" rev="" name="" cloud="" rescan="" parts=1 nix_from="" parts_only=0 gos="{}"
 while [ $# -gt 0 ]; do
   case "$1" in
     --pins) pins="$(realpath "$2")"; shift 2 ;;
@@ -66,6 +71,9 @@ while [ $# -gt 0 ]; do
     --no-android) android=0; shift ;;
     --no-nix) nixos=0; shift ;;
     --parts-only) parts_only=1; shift ;;
+    --go)
+      [[ $2 =~ ^[a-z0-9-]+=1(\.[0-9]+)+$ ]] || { echo "--go is <component>=<version>, not $2" >&2; exit 2; }
+      gos="$(jq -c --arg id "${2%%=*}" --arg v "${2#*=}" '.[$id] = $v' <<<"$gos")"; shift 2 ;;
     --nix-only) parts=0; shift ;;
     --nix-from) nix_from="$(realpath "$2")"; nixos=0; shift 2 ;;
     --no-scan) scan=0; shift ;;
@@ -75,7 +83,7 @@ while [ $# -gt 0 ]; do
 done
 
 if [ -n "$rescan" ]; then
-  [ -z "$scratch$pins$rev$name$cloud" ] && [ "$android$nixos$scan$parts$parts_only" = 11110 ] || {
+  [ -z "$scratch$pins$rev$name$cloud" ] && [ "$android$nixos$scan$parts$parts_only$gos" = "11110{}" ] || {
     echo "--rescan takes an earlier output as it is: only --out goes with it" >&2; exit 2; }
   [ -n "$out" ] || { echo "--rescan needs --out: the folder for the new vulnerabilities.json" >&2; exit 2; }
   for f in pins.json steps.jsonl sbom; do
@@ -106,19 +114,6 @@ elif [ -f "$repo/manifest/components.json" ]; then
 else
   pins="$repo/manifest/pins.json"
   pins_from="manifest/pins.json"
-fi
-if [ "$parts_only" = 1 ]; then
-  jq '.components[] |= ((.build |= map(select(.run[0] == "go" or .run[0] == "make" or .run[:2] == ["pnpm", "install"])))
-      | (.artifacts |= map(select(.from.type == "tar" and .from.cwd == "bin"))))' "$pins" > "$work/pins-parts.json"
-  pins="$work/pins-parts.json"
-  pins_from="$pins_from, only what an SBOM reads (--parts-only)"
-fi
-# manifest/build reads the same pins, and writes its report beside them unless they are the repository's own.
-export WB_MGD_PINS="$pins"
-if [ "$pins" = "$repo/manifest/pins.json" ]; then
-  build_report="$repo/manifest/build-report.json"
-else
-  build_report="${pins%.json}.build-report.json"
 fi
 product="$(jq -r .productVersion "$pins")"
 out="${out:-$repo/release/out/$product}"
@@ -255,6 +250,27 @@ if [ -n "$rescan" ]; then
   exit 0
 fi
 
+# What is built, and with which Go.
+if [ "$parts" = 1 ]; then
+  jq --argjson only "$parts_only" --argjson gos "$gos" --arg nix_go "$(nix eval --raw "$nixpkgs#go.version")" '
+    .components[] |= (
+      (if .repository == "whombat-appliance" or .repository == "whombat-hosts" then $nix_go else $gos[.id] end) as $go
+      | (if $go then .build |= map(.env.GOTOOLCHAIN = "go" + $go) else . end)
+      | (if $only == 1 then
+          (.build |= map(select(.run[0] == "go" or .run[0] == "make" or .run[:2] == ["pnpm", "install"])))
+          | (.artifacts |= map(select(.from.type == "tar" and .from.cwd == "bin")))
+        else . end))' "$pins" > "$work/pins-build.json"
+  pins="$work/pins-build.json"
+  [ "$parts_only" = 0 ] || pins_from="$pins_from, only what an SBOM reads (--parts-only)"
+fi
+# manifest/build reads the same pins, and writes its report beside them unless they are the repository's own.
+export WB_MGD_PINS="$pins"
+if [ "$pins" = "$repo/manifest/pins.json" ]; then
+  build_report="$repo/manifest/build-report.json"
+else
+  build_report="${pins%.json}.build-report.json"
+fi
+
 # ---------------------------------------------------------------------------------------------------------------
 # 1. Clean clones built from the pins (manifest/build). It writes its report beside the pins; a report the
 #    repository holds is restored byte for byte, the fresh one is kept with the output.
@@ -301,11 +317,12 @@ sbom_pnpm() { # <component> <dir> <file> [pnpm args…]
 }
 
 sbom_go_app() { # <component> <module dir> <binary name> <file>
-  local id="$1" mod="$2" bin="$3" file="$4" main
+  local id="$1" mod="$2" bin="$3" file="$4" main go
   main="$(cd "$mod" && go list -f '{{if eq .Name "main"}}{{.Dir}}{{end}}' ./... 2>/dev/null \
     | awk -v b="$bin" -F/ '$NF==b' | head -1)"
   if [ -z "$main" ]; then record sbom "$id" failed "no main package named $bin in $mod"; return; fi
-  if (cd "$mod" && "$(T cyclonedx-gomod)" app -json -licenses -std -main "${main#"$mod"/}" \
+  go="$(jq -r --arg id "$id" '[.components[] | select(.id == $id) | .build[].env.GOTOOLCHAIN // empty][0] // "auto"' "$pins")"
+  if (cd "$mod" && export GOTOOLCHAIN="$go" && "$(T cyclonedx-gomod)" app -json -licenses -std -main "${main#"$mod"/}" \
       -output "$out/sbom/$file" . > "$work/logs/$file.log" 2>&1); then
     record sbom "$id" ok "cyclonedx-gomod app -licenses -std -main ${main#"$mod"/} → $file"
   else
@@ -321,7 +338,8 @@ root_of() { # <component id>
   if [ -n "$d" ] && [ -d "$scratch/$1/$d" ]; then printf '%s' "$scratch/$1/$d"; else printf '%s' "$scratch/$1"; fi
 }
 
-components -c '.components[]' | while read -r c; do
+sbom_component() { # <the component, as the pins have it>
+  local c="$1" id dir godir mobile init bin mod
   id="$(jq -r .id <<<"$c")"
   dir="$(root_of "$id")"
   log "SBOM $id"
@@ -376,7 +394,13 @@ EOF
     "$(T govulncheck)" -mode extract "$dir/bin/$bin" > "$out/govulncheck/$id-$bin.blob" 2> "$work/logs/$id-$bin.extract.log" \
       || { rm -f "$out/govulncheck/$id-$bin.blob"; record sbom "$id" failed "govulncheck -mode extract bin/$bin"; }
   done
-done
+}
+# Side by side: each reads its own clone. One that breaks off stops the run, as it would by itself.
+components -c '.components[]' | {
+  pids=()
+  while read -r c; do sbom_component "$c" & pids+=($!); done
+  for pid in "${pids[@]}"; do wait "$pid"; done
+}
 
 if [ "$nixos" = 1 ]; then
   flake=$(appliance_at source_flake "$appliance_commit")

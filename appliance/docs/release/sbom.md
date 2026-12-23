@@ -34,6 +34,10 @@ pushes, publishes or signs anything. It rewrites nothing in the repository excep
 (`manifest/build` writes its report beside the pins, in the run's work directory; a report the repository holds is
 restored byte for byte, and the fresh one is kept in the work directory and in `provenance.json`).
 
+A Go program carries the standard library of the Go that built it, which has advisories of its own. So the appliance's
+and the hosts service's programs are built with the Go of their pinned nixpkgs, as in the image; `--go
+whombat-relay=<version>` names the Go of a component that is built elsewhere.
+
 ## A release scanned again
 
 What a release ships never changes; what is known about it does. So its SBOMs are made once, and an output keeps
