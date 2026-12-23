@@ -92,6 +92,7 @@ for (const view of VIEWS) {
       await picture(page, at('9-help'), view);
       await help.getByRole('button', { name: w.send }).click();
       await expect(help.getByRole('link', { name: w.chat })).toHaveAttribute('target', '_blank');
+      await expect(help.locator('[data-tone="busy"]')).toHaveCount(0);
       await picture(page, at('10-answer'), view);
       // It never leads away, and the way back is the question.
       expect(page.url()).toBe(before);

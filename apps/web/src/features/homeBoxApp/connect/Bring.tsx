@@ -3,15 +3,19 @@
  * came with its Undo, and what still needs a step with the way there. The same on the assistant's page, on a connector's
  * own page and in the notice when Home opens.
  */
-import type { BringRowView, BringWay } from '@whombat/client/home-box-app';
+import { useNavigate } from '@tanstack/react-router';
+import { type BringRowView, type BringWay, connectorStory } from '@whombat/client/home-box-app';
 import type { BringAlongHook } from '@whombat/client/home-box-app/react';
 import { Check, CircleAlert, KeyRound, LoaderCircle, Undo2 } from 'lucide-react';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
+import { useHouseholdOptions } from '../../homeBox/householdParts';
+import { useHomeBoxHere } from '../context';
+import { afterPlace } from './After';
 import b from './Bring.module.css';
 import { logoOfFamily } from './bring';
 import s from './Connect.module.css';
-import { Busy, Button, Note } from './frame';
+import { Busy, Button, LinkButton, Note } from './frame';
 import { LogoTile } from './LogoTile';
 
 export type OpenBringWay = (way: BringWay, family: string) => void;
@@ -37,6 +41,7 @@ export type BringRunHook = Pick<
 
 export function BringRun({ bring, open }: { bring: BringRunHook; open: OpenBringWay }) {
   const { w, phase, problem, rows, groups } = bring;
+  const pictures = usePictures();
   // What holds up more than one connection, such as a passkey that is too new, is said once above them.
   const waits = rows.filter((r) => r.line && (r.tone === 'step' || r.tone === 'bad'));
   const [first] = waits;
@@ -82,6 +87,7 @@ export function BringRun({ bring, open }: { bring: BringRunHook; open: OpenBring
                     small={all.length > 1}
                     undo={settled ? () => bring.undo(row.key) : null}
                     undoText={w.undo.one}
+                    next={row.tone === 'good' ? pictures(group.directory) : null}
                     open={(way) => open(way, group.directory)}
                   />
                 ))}
@@ -111,6 +117,18 @@ export function BringRun({ bring, open }: { bring: BringRunHook; open: OpenBring
       ) : null}
     </div>
   );
+}
+
+/** Cameras come in without anyone who may see them: that choice is next, and only the owner makes it. */
+function usePictures() {
+  const here = useHomeBoxHere();
+  const o = useHouseholdOptions();
+  const navigate = useNavigate();
+  return (family: string) => {
+    const one = connectorStory(family, o.locale)?.after.find((a) => a.door === 'pictures');
+    const to = one && here && afterPlace('pictures', here);
+    return to ? { text: one.title, open: () => void navigate(to as never) } : null;
+  };
 }
 
 /** How many connections these rows are of. */
@@ -160,12 +178,14 @@ function Row({
   small,
   undo,
   undoText,
+  next,
   open,
 }: {
   row: BringRowView;
   small: boolean;
   undo: (() => void) | null;
   undoText: string;
+  next: { text: string; open: () => void } | null;
   open: (way: BringWay) => void;
 }) {
   const { way } = row;
@@ -185,6 +205,7 @@ function Row({
         </span>
         {row.line ? <small>{row.line}</small> : null}
         {row.undo?.problem ? <small className={s.warn}>{row.undo.problem}</small> : null}
+        {next ? <LinkButton onClick={next.open}>{next.text}</LinkButton> : null}
       </div>
       {way || (row.undo?.can && undo) ? (
         <div className={cx(s.actions, b.end)}>

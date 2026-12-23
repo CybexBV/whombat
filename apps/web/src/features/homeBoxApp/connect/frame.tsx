@@ -15,6 +15,7 @@ import type { HomeConnectorStep } from '@whombat/core';
 import { LoaderCircle, type LucideIcon } from 'lucide-react';
 import {
   type ComponentProps,
+  type CSSProperties,
   createContext,
   type ReactNode,
   useContext,

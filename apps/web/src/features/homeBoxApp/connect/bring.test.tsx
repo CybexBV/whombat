@@ -1,6 +1,6 @@
 /** What the person's own Whombat is connected to, coming along: where they choose it, on a connector, and when Home opens. */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { bringAlongWords, connectorPageWords, fillWords } from '@whombat/client/home-box-app';
+import { bringAlongWords, connectorPageWords, connectorStory, fillWords } from '@whombat/client/home-box-app';
 import { homeAgentLinkWords } from '@whombat/client/home-box-app/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CONNECTORS, get, HOME, next, openHome, press, tidy } from './testHome';
@@ -99,6 +99,9 @@ describe('on a connector’s page', () => {
     fireEvent.click(await get('[data-connect-use-known]'));
     const came = await get('[data-connect-brought-row="good"]');
     expect(came.textContent).toContain('3 cameras');
+    // Nobody sees their pictures yet: who may is one press away.
+    const pictures = connectorStory('c-unifi-protect', 'en')?.after.find((x) => x.door === 'pictures');
+    expect(within(came).getByRole('button', { name: pictures?.title })).toBeTruthy();
     expect(home.at()).toBe('/connectors?connector=c-unifi-protect');
     await press(w.close);
     await get('[data-connect-row="connected"]');
