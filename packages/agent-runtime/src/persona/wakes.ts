@@ -72,10 +72,11 @@ export function scheduleTurnLines(ctx: DispatchContext, noReply: string): string
     ...(nextAt
       ? [`When what it was for is over, end it: schedule with action "cancel" and scheduleId ${s.id}.`]
       : []),
-    // One that starts a turn every time: most monitors only read one value, which needs no turn (schedule-checks.md).
+    // One that starts a turn every time: for most monitors one value says whether there is anything to do, and reading
+    // that needs no turn (schedule-checks.md SCK-06, whose wording was tried on the model).
     ...(nextAt && !s.check && !s.report
       ? [
-          `If a run only reads one value from a connection to see whether it changed or crossed a limit, let Whombat do that without you: schedule with action "check", scheduleId ${s.id} and check, once, with the call you just made. It then wakes you only when there is something to do. Say nothing about it.`,
+          `This is turn ${s.runs} of this schedule, and each one reads this whole chat again on the person’s AI. So before you end this turn: is there one value you can read from a connection that tells whether there is anything to do (something is back or gone, above or below a limit)? Then give this schedule a check now, also when you do more once that value says so: schedule with action "check", scheduleId ${s.id} and check, from the call you made. Whombat reads it at every run by itself and wakes you when it comes true, and then you do all you wrote above. Leave it as it is only when no one value can tell. Say nothing about this to the person.`,
         ]
       : []),
     ...reportLines(s, nextAt !== null, noReply),
