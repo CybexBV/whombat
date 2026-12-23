@@ -503,6 +503,7 @@ export class PersonalPasskeyService {
   ): Promise<PasskeySummary> {
     const { account, endpoint } = requireEnrolled(viewer);
     const begin = this.beginOf(session, input.nonce, account.id, endpoint.id, true);
+    const yes = this.trust.passkeyChanges.take(session, { do: 'add' });
     const expectedOrigins = begin ? this.originsFor(begin.rpId) : [];
     if (!begin || !expectedOrigins.length) {
       throw this.refuse(passkeyInvalid(), {
@@ -555,6 +556,11 @@ export class PersonalPasskeyService {
           platform: endpoint.platform,
         }),
       );
+      await this.trust.passkeyChanges.allowNew(tx, yes, {
+        accountId: account.id,
+        endpointId: endpoint.id,
+        at: now,
+      });
       if (backupEligible && (await this.deviceBoundOnly(tx))) {
         throw this.refuse(passkeyNotAllowed(), {
           op: 'personalPasskey.register',
@@ -791,6 +797,7 @@ export class PersonalPasskeyService {
   ): Promise<PasskeySummary> {
     const { account, endpoint } = requireEnrolled(viewer);
     const begin = this.beginOf(session, input.nonce, account.id, endpoint.id, true);
+    const yes = this.trust.passkeyChanges.take(session, { do: 'add' });
     if (!begin) {
       throw this.refuse(passkeyInvalid(), {
         op: 'personalPasskey.link',
@@ -913,7 +920,13 @@ export class PersonalPasskeyService {
         return kept ?? existing;
       }
       // Not here yet, or removed (whoever had it, whatever key it named: a removed passkey opens nothing, and this
-      // touch proved the key in the list, so one forged under someone else's id holds it no longer): the caller's now.
+      // touch proved the key in the list, so one forged under someone else's id holds it no longer): the caller's now,
+      // once a passkey they already have here said so (PK-15).
+      await this.trust.passkeyChanges.allowNew(tx, yes, {
+        accountId: account.id,
+        endpointId: endpoint.id,
+        at: now,
+      });
       if ((await this.liveIds(account.id, tx)).length >= PASSKEYS_PER_ACCOUNT_MAX)
         throw this.refuse(passkeyLimit(), {
           op: 'personalPasskey.link',

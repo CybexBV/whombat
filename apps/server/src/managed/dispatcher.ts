@@ -114,6 +114,7 @@ import type { ManagedExplanation } from './ops';
 import { ownAddressFor } from './own-address/older-apps';
 import { OWN_ADDRESS_SESSION_HANDLERS } from './own-address/ops';
 import type { OwnAddressService } from './own-address/state';
+import { PASSKEY_CHANGE_SESSION_HANDLERS } from './passkey-change';
 import {
   isPasskeyCeremonyOp,
   logPasskeyRefusal,
@@ -323,7 +324,7 @@ export const SESSION_HANDLERS: Readonly<Record<string, SessionHandler>> = {
   'passkey.link': (c, i) => c.trust.passkeys.link(c.principal, c.session, i),
   'passkey.register': (c, i) => c.trust.passkeys.register(c.principal, c.session, i),
   'passkeys.list': (c) => c.trust.passkeys.list(c.principal),
-  'passkey.remove': (c, i) => c.trust.passkeys.remove(c.principal, i),
+  'passkey.remove': (c, i) => c.trust.passkeys.remove(c.principal, c.session, i),
   'passkeys.policy': (c, i) => c.trust.passkeys.setPolicy(c.principal, i),
   'endpoints.list': (c) => c.trust.endpointsList(c.principal),
   'endpoints.revoke': (c, i) => c.trust.endpointsRevoke(c.principal, i),
@@ -404,6 +405,8 @@ export const SESSION_EXPORT_READS: ReadonlySet<string> = new Set(['screen.image'
 /** Begins whose nonce lives on the connection (PK-06; remote-help-server.md RH-S04): no receipt, never resent. */
 const SESSION_BEGIN_OPS: ReadonlySet<string> = new Set([
   'passkey.register.begin',
+  'passkey.confirm.begin',
+  'passkey.confirm',
   'remoteHelp.confirmBegin',
   'backup.passkeyKey.verifyBegin',
   'backup.passkeyKey.verifyConfirm',
@@ -681,6 +684,7 @@ function dispatcherPasskeyReason(answer: ErrorAnswer): PasskeyRefusalReason {
   const detail = (answer.details as { code?: unknown } | undefined)?.code;
   if (detail === 'passkeys_unavailable_here') return 'passkeys_unavailable_here';
   if (detail === 'own_address_unavailable') return 'own_address_unavailable';
+  if (detail === 'passkey_required' || detail === 'passkey_wait') return detail;
   if (answer.code === 'rate_limited') return 'rate_limited';
   if (answer.code === 'validation_failed') return 'validation_failed';
   if (answer.code === 'unavailable') return 'draining_unavailable';
@@ -1353,6 +1357,7 @@ export class SessionDispatcher {
       (LINK_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
       (BOX_PASSKEY_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
       (PERSONAL_PASSKEY_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
+      (PASSKEY_CHANGE_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
       (MEMBERS_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
       (VIEWING_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
       (spec.op === 'homeBox.call' && HOME_BRING_CALLS.has((input as { call?: string })?.call ?? '')

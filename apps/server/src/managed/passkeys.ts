@@ -277,7 +277,7 @@ export class PasskeyService {
    * `passkey.register {controlNonce, response, name}`: uses up the session's begin whatever happens, verifies the
    * registration (RP ID, origin, `webauthn.create`, user verification, the challenge with its own nonce) and the PK-07
    * policy, then stores the credential for the caller's account. `passkey_invalid`, `passkey_not_allowed`,
-   * `passkey_limit`; the same credential again is `conflict`.
+   * `passkey_limit`, `passkey_required` or `passkey_wait` (PK-15); the same credential again is `conflict`.
    */
   async register(
     viewer: SessionPrincipal,
@@ -287,6 +287,7 @@ export class PasskeyService {
     const { account, endpoint } = requireEnrolled(viewer);
     const begin = session?.passkeyBegin ?? null;
     if (session) session.passkeyBegin = null;
+    const yes = this.trust.passkeyChanges.take(session, { do: 'add' });
     const now = this.now();
     const fallbackKind: PasskeyRefusalKind = begin?.ownerHandle ? 'shared' : 'hosted_legacy';
     if (
@@ -356,6 +357,11 @@ export class PasskeyService {
           platform: endpoint.platform,
         }),
       );
+      await this.trust.passkeyChanges.allowNew(tx, yes, {
+        accountId: account.id,
+        endpointId: endpoint.id,
+        at: now,
+      });
       if (backupEligible && (await this.deviceBoundOnly(tx)))
         throw this.refuse(passkeyNotAllowed(), {
           op: 'passkey.register',
@@ -690,6 +696,19 @@ export class PasskeyService {
     }
   }
 
+  /** The last passkey for the hosted app went without a touch: whoever didn't do that has a day to stop what comes next. */
+  private async notifyRemoved(accountId: string, credentialId: string): Promise<void> {
+    try {
+      await this.trust.push?.security(
+        [accountId],
+        `passkey-removed:${credentialId}`,
+        SECURITY_NOTICES.passkeyRemoved,
+      );
+    } catch (err) {
+      this.services.log.warn({ err: String(err) }, 'passkey: the removal notice was not pushed');
+    }
+  }
+
   /* Step-up: confirming a choice with a passkey (remote-help.md RH-04; remote-help-server.md RH-S04) ------------ */
 
   /** Whether the account has a live passkey on this Whombat for the hosted RP (then a step-up needs one). */
@@ -747,7 +766,7 @@ export class PasskeyService {
    * A step-up: the assertion confirms `challenge` with a live passkey of `accountId` itself (not someone else's, not
    * removed), with every check of an enrollment (PK-05: signature, RP ID, origin, `webauthn.get`, user verification,
    * this Whombat's user handle), the person's PK-07 policy, and a counter that moves. The counter and the last use are
-   * kept. False for every failure (the reason is logged), never an oracle.
+   * kept. False for every failure (the reason is logged), never an oracle. `evenSynced`: the policy doesn't count.
    */
   async confirm(
     accountId: string,
@@ -755,13 +774,14 @@ export class PasskeyService {
     challenge: () => string,
     transport?: SessionTransport,
     op: PasskeyCeremonyOp = 'remoteHelp.start',
+    evenSynced = false,
   ): Promise<boolean> {
     let verified: { row: PasskeyRow; newCounter: number; synced: boolean };
     try {
       verified = await this.verifyAssertion(response, challenge, { personal: true, transport });
       if (verified.row.accountId !== accountId)
         throw new PasskeyRefused('another account’s passkey', 'wrong_account', verified.row);
-      if (verified.synced && (await this.deviceBoundOnly()))
+      if (verified.synced && !evenSynced && (await this.deviceBoundOnly()))
         throw new PasskeyRefused('synced under the policy', 'policy_device_bound_only', verified.row);
     } catch (err) {
       if (err instanceof ApiError) {
@@ -821,6 +841,16 @@ export class PasskeyService {
     return ok;
   }
 
+  /** A step-up before the person's passkeys change (PK-15): every check of `confirm` but the PK-07 policy. */
+  confirmChange(
+    accountId: string,
+    response: WebAuthnAuthenticationResponse,
+    challenge: () => string,
+    transport: SessionTransport | undefined,
+  ): Promise<boolean> {
+    return this.confirm(accountId, response, challenge, transport, 'passkey.confirm', true);
+  }
+
   /** Adding an existing shared passkey is possible only from an already enrolled session. */
   async link(
     viewer: SessionPrincipal,
@@ -830,6 +860,7 @@ export class PasskeyService {
     const { account, endpoint } = requireEnrolled(viewer);
     const begin = session?.passkeyBegin;
     if (session) session.passkeyBegin = null;
+    const yes = this.trust.passkeyChanges.take(session, { do: 'add' });
     const now = this.now();
     if (
       !begin?.ownerHandle ||
@@ -940,6 +971,11 @@ export class PasskeyService {
           platform: endpoint.platform,
         });
       if (existing && !existing.removedAt) return existing;
+      await this.trust.passkeyChanges.allowNew(tx, yes, {
+        accountId: account.id,
+        endpointId: endpoint.id,
+        at: now,
+      });
       if ((await this.liveIds(account.id, tx)).length >= PASSKEYS_PER_ACCOUNT_MAX)
         throw this.refuse(passkeyLimit(), {
           op: 'passkey.link',
@@ -1005,23 +1041,37 @@ export class PasskeyService {
       .where(and(isNull(appliancePasskeys.removedAt), eq(appliancePasskeys.accountId, account.id)))
       .orderBy(desc(appliancePasskeys.createdAt))
       .limit(1_000);
+    const addFrom = await this.trust.passkeyChanges.addFrom(account.id);
     return {
       passkeys: rows.map((r) => this.summary(r.passkey, r.name || r.email, viewer)),
       policy: { deviceBoundOnly: await this.deviceBoundOnly() },
+      ...(addFrom ? { addFrom: addFrom.toISOString() } : {}),
     };
   }
 
-  /** `passkey.remove {id}`: one of the caller's own; it enrolls nothing any more. Devices it enrolled stay. */
-  async remove(viewer: SessionPrincipal, input: { id: string }) {
+  /**
+   * `passkey.remove {id}`: one of the caller's own; it enrolls nothing any more. Devices it enrolled stay. It never waits
+   * for a touch; without one, the account's last passkey for the hosted app leaves a day before the next (PK-15,
+   * `addFrom`), and the person's devices hear of it.
+   */
+  async remove(viewer: SessionPrincipal, session: SessionScope | null, input: { id: string }) {
     const { account, endpoint } = requireEnrolled(viewer);
+    const yes = this.trust.passkeyChanges.take(session, { do: 'remove', id: input.id });
     const now = this.now();
-    await this.services.pipeline.transactAccount(async (tx) => {
+    const addFrom = await this.services.pipeline.transactAccount(async (tx) => {
+      // In turn with everything else that adds or removes a passkey of this account.
+      await tx.execute(passkeysLock(account.id));
       const [row] = await tx
         .select()
         .from(appliancePasskeys)
         .where(and(eq(appliancePasskeys.id, input.id), isNull(appliancePasskeys.removedAt)))
         .for('update');
       if (!row || row.accountId !== account.id) throw notFound('Passkey');
+      const wait = await this.trust.passkeyChanges.beforeRemoval(tx, row, yes, {
+        accountId: account.id,
+        endpointId: endpoint.id,
+        at: now,
+      });
       await tx
         .update(appliancePasskeys)
         .set({ removedAt: now, removedByAccountId: account.id })
@@ -1040,11 +1090,13 @@ export class PasskeyService {
         },
         at: now,
       });
+      return wait;
     });
     // Control drops the envelopes of a box passkey that left the declared set (own-address.md).
     this.trust.boxPasskeys.declareSoon();
     this.trust.ownAddress?.checkAutoCloseSoon();
-    return { ok: true as const };
+    if (addFrom) void this.notifyRemoved(account.id, input.id);
+    return { ok: true as const, ...(addFrom ? { addFrom: addFrom.toISOString() } : {}) };
   }
 
   /** `passkeys.policy {deviceBoundOnly}` (the person): signed when it changes. */

@@ -59,7 +59,7 @@ import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { insertConnection } from '../test/connections';
 import { useManagedRuntime } from '../test/managed';
 import { MAIL_CERT, MAIL_KEY, SELF_SIGNED_CERT_A, SELF_SIGNED_KEY_A } from '../test/self-signed';
-import { SoftwareAuthenticator } from '../test/webauthn';
+import { SoftwareAuthenticator, touchFirst } from '../test/webauthn';
 import { useVaultNetForTests } from '../vault/net';
 import { modbusCheck } from '../victron/check';
 import { openSealedLogin } from './crypto';
@@ -511,6 +511,8 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
     authenticator: SoftwareAuthenticator,
     name: string,
   ) => {
+    // Once there is one, the owner touches it before another is added (PK-15).
+    await touchFirst(client, { keys: [ownerPasskey], origin: HOSTED_ORIGIN });
     const regBegin = (await client.request('passkey.register.begin', {})) as unknown as {
       output: { applianceNonce: string; rpId: string; user: { id: string } };
     };
@@ -1314,15 +1316,15 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
     const auditBefore = await auditCount();
     const sharedBefore = sharedPushCount();
 
-    // K1: a newly added passkey from the session fires `passkeyRegistered`, is excluded from `allowCredentials`,
+    // K1: a passkey added a moment ago fires `passkeyRegistered`, is excluded from `allowCredentials`,
     // and cannot confirm `bring.handOver` even when it signs the exact challenge.
-    const stolenPasskey = new SoftwareAuthenticator();
-    const pushesBeforeStolen = securityPushes.length;
-    await registerPasskey(k1Owner, stolenPasskey, 'Added From Session');
-    expect(securityPushes.slice(pushesBeforeStolen)).toEqual([
+    const newPasskey = new SoftwareAuthenticator();
+    const pushesBeforeNew = securityPushes.length;
+    await registerPasskey(k1Owner, newPasskey, 'Added Just Now');
+    expect(securityPushes.slice(pushesBeforeNew)).toEqual([
       {
         accountIds: [ownerEnrolled.accountId],
-        what: `passkey-registered:${stolenPasskey.id}`,
+        what: `passkey-registered:${newPasskey.id}`,
         notice: SECURITY_NOTICES.passkeyRegistered,
       },
     ]);
@@ -1338,7 +1340,7 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
     );
     issuedTickets.push(begunMature.ticket);
     expect(begunMature.passkey.allowCredentials.map((c) => c.id)).toEqual([ownerPasskey.id]);
-    expect(begunMature.passkey.allowCredentials.some((c) => c.id === stolenPasskey.id)).toBe(false);
+    expect(begunMature.passkey.allowCredentials.some((c) => c.id === newPasskey.id)).toBe(false);
 
     const kLock = makeLock(homeBox, {
       lock: 'lk_k2m3n4p5q6r7s2t4',
@@ -1356,7 +1358,7 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
       (
         await ask(k1Owner, 'bring.handOver', {
           ticket: begunMature.ticket,
-          touch: stolenPasskey.get({
+          touch: newPasskey.get({
             rpId: HOSTED_RP_ID,
             origin: HOSTED_ORIGIN,
             challenge: begunMature.passkey.challenge,
@@ -1498,7 +1500,7 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
       ).output,
     ).toEqual({ ok: false, api: HOME_API, error: { code: 'bring', problem: 'passkey_new' } });
 
-    // Restore mature `ownerPasskey` and remove `stolenPasskey`.
+    // Restore mature `ownerPasskey` and remove `newPasskey`.
     await m.t.services.db
       .update(appliancePasskeys)
       .set({ removedAt: null })
@@ -1506,7 +1508,7 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
     await m.t.services.db
       .update(appliancePasskeys)
       .set({ removedAt: now })
-      .where(eq(appliancePasskeys.id, stolenPasskey.id));
+      .where(eq(appliancePasskeys.id, newPasskey.id));
 
     // A confirmed `bring.handOver` call that seals ZERO items (all problems) sends ZERO `connectionsShared` pushes.
     const bZero = BringBegun.parse(

@@ -32,7 +32,7 @@ import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { TEST_APP_URL } from '../test/harness';
 import { useManagedRuntime } from '../test/managed';
 import { addPersonalAgent } from '../test/personal';
-import { SoftwareAuthenticator } from '../test/webauthn';
+import { SoftwareAuthenticator, touchFirst } from '../test/webauthn';
 import { verifyApplianceChain } from './audit';
 import { FakeSupport } from './fake-support';
 import { RemoteHelpService } from './remote-help';
@@ -54,7 +54,13 @@ beforeAll(async () => {
   owner = await m.enroll(IDS.mara);
 });
 
-/** `passkey.register.begin` → the authenticator's `create` → `passkey.register`, as the client does (PK-06). */
+/** Every passkey this file made: a person touches one they have before the next is added (PK-15). */
+const known: SoftwareAuthenticator[] = [];
+
+/**
+ * The touch PK-15 asks for, then `passkey.register.begin` → the authenticator's `create` → `passkey.register`, as the
+ * client does (PK-06). `touched`: the touch was given already.
+ */
 async function register(
   client: TestSessionClient,
   auth: SoftwareAuthenticator,
@@ -63,8 +69,10 @@ async function register(
     origin?: string;
     uv?: boolean;
     reuse?: { applianceNonce: string; userId: string };
+    touched?: boolean;
   } = {},
 ) {
+  if (!o.touched) await touchFirst(client, { keys: known, origin: TEST_APP_URL });
   const begin = o.reuse
     ? null
     : output<{ applianceNonce: string; rpId: string; user: { id: string } }>(
@@ -89,6 +97,7 @@ async function register(
     response,
     name: o.name ?? 'Chrome on Linux',
   })) as Answer;
+  if (answer.t === 'result') known.push(auth);
   return { answer, applianceNonce, userId };
 }
 
@@ -240,6 +249,7 @@ describe('registering a passkey (PK-06)', () => {
     const begin = output<{ applianceNonce: string; user: { id: string } }>(
       await phone.request('passkey.register.begin', {}),
     );
+    await touchFirst(phone, { keys: known, origin: TEST_APP_URL });
     const filler = (n: number) =>
       Array.from({ length: n }, () => ({
         id: randomBytes(16).toString('base64url'),
@@ -255,6 +265,7 @@ describe('registering a passkey (PK-06)', () => {
       (
         await register(phone, new SoftwareAuthenticator(), {
           reuse: { applianceNonce: begin.applianceNonce, userId: begin.user.id },
+          touched: true,
         })
       ).answer,
     ).toMatchObject({ t: 'error', code: 'conflict', details: { code: 'passkey_limit' } });
