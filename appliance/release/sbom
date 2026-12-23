@@ -174,9 +174,21 @@ gradle_plugin="3.4.1"
 scan_jobs="${WB_SCAN_JOBS:-8}"
 said() { jq -e "$2" "$1" >/dev/null 2>&1; }
 
+# A NixOS closure's SBOM with the names NVD has for its packages (policy/package-names.json), one entry for each.
+nvd_names() { # <sbom file> <new file>
+  jq --slurpfile policy "$here/policy/package-names.json" '$policy[0].names as $names
+    | .components |= [.[] | . as $c | if .cpe and $names[.name]
+        then $names[.name][] | . as $nvd | $c | .cpe = "cpe:2.3:a:\($nvd):\(.version):*:*:*:*:*:*:*" | ."bom-ref" += "#\($nvd)"
+        else . end]' "$1" > "$2"
+}
+
 scan_grype() { # <sbom file>
-  local b; b="$(basename "$1" .cdx.json)"
-  if "$(T grype)" "sbom:$1" -o json --file "$work/scan/$b.grype.json" 2> "$work/logs/$b.grype.log" \
+  local b sbom="$1"; b="$(basename "$1" .cdx.json)"
+  case "$b" in nix-*)
+    sbom="$work/$b.nvd-names.cdx.json"
+    nvd_names "$1" "$sbom" || { record scan "$b" failed "grype: the names of policy/package-names.json"; return; } ;;
+  esac
+  if "$(T grype)" "sbom:$sbom" -o json --file "$work/scan/$b.grype.json" 2> "$work/logs/$b.grype.log" \
     && said "$work/scan/$b.grype.json" '.matches | type == "array"'; then record scan "$b" ok "grype"
   else rm -f "$work/scan/$b.grype.json"; record scan "$b" failed "grype"; fi
 }

@@ -27,9 +27,11 @@ set -euo pipefail
 if [ "$1 $2" = "db update" ]; then exit "${FAKE_DB_EXIT:-0}"; fi
 if [ "$1 $2" = "db status" ]; then echo '{"built":"2026-12-23T06:00:00Z","schemaVersion":"v6"}'; exit 0; fi
 name=$(basename "${1#sbom:}" .cdx.json)
+name=${name%.nvd-names}
 answer=$FAKE/grype/$name.json
 if [ "$1 $2 $3" = "db search vuln" ]; then cat "$FAKE/ratings.json" 2>/dev/null || echo '[]'; exit 0; fi
 [ "$2 $3 $4" = "-o json --file" ]
+jq -r '.components[].cpe // empty' "${1#sbom:}" >>"$FAKE/asked"
 if [ -f "$answer" ]; then cp "$answer" "$5"; else echo '{"matches":[]}' >"$5"; fi
 `
 
@@ -98,7 +100,10 @@ func newRescan(t *testing.T) *rescan {
 	  {"name":"zip","version":"6.0","pedigree":{"patches":[{"type":"unofficial","resolves":[{"type":"security",
 	    "id":"CVE-2026-1","references":["file:///nix/store/0123456789abcdfghijklmnpqrsvwxyz-CVE-2026-1.patch"]}]}]}},
 	  {"name":"half","version":"1","pedigree":{"patches":[{"resolves":[{"type":"security","id":"CVE-2026-3"}]}]}},
-	  {"name":"half","version":"1"}]}`, 0o644)
+	  {"name":"half","version":"1"},
+	  {"name":"nodejs-slim","version":"24.0.0","cpe":"cpe:2.3:a:nodejs-slim:nodejs-slim:24.0.0:*:*:*:*:*:*:*"},
+	  {"name":"krb5","version":"1.22","cpe":"cpe:2.3:a:krb5:krb5:1.22:*:*:*:*:*:*:*"},
+	  {"name":"openssl","version":"3.5.9","cpe":"cpe:2.3:a:openssl:openssl:3.5.9:*:*:*:*:*:*:*"}]}`, 0o644)
 	put(t, filepath.Join(r.kept, "govulncheck", "program-run.blob"), "blob", 0o644)
 	r.steps(`{"step":"sbom","component":"program","status":"ok","detail":""}`,
 		`{"step":"sbom","component":"nix:providers","status":"none","detail":""}`,
@@ -230,6 +235,68 @@ func TestAWorkspacePackageInNoBundleIsNotShipped(t *testing.T) {
 	}
 	if f := s.find(t, "CVE-2026-31"); f.Scope != "workspace" || !f.Settled {
 		t.Errorf("one in no bundle: %+v", f)
+	}
+}
+
+// Under a name NVD doesn't use, a package looks clean whatever is known about it.
+func TestAPackageIsLookedUpByTheNamesNVDHasForIt(t *testing.T) {
+	r := newRescan(t)
+	r.run(0)
+	asked, err := os.ReadFile(filepath.Join(r.fake, "asked"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"nodejs:node.js:24.0.0:", "mit:krb5:1.22:", "mit:kerberos_5:1.22:", "openssl:openssl:3.5.9:"} {
+		if !strings.Contains(string(asked), "cpe:2.3:a:"+want) {
+			t.Errorf("not looked up as %s: %s", want, asked)
+		}
+	}
+	if strings.Contains(string(asked), "nodejs-slim") {
+		t.Errorf("still looked up by a guessed name: %s", asked)
+	}
+}
+
+// Which triage decisions end the matter, with a triage list of the test's own.
+func TestWhatATriageDecisionSettles(t *testing.T) {
+	r := newRescan(t)
+	work, out, triage := filepath.Join(r.home, "work"), t.TempDir(), filepath.Join(r.home, "triage.json")
+	var matches, rules []string
+	want := map[string]bool{}
+	add := func(id, status, rule, more string, settled bool) {
+		matches = append(matches, match(id, "High", "left", "1.0.0", more))
+		rules = append(rules, `{"match":{"id":"`+id+`"},"status":"`+status+`","justification":"x"`+rule+`}`)
+		want[id] = settled
+	}
+	used := `,"knownExploited":[{}]`
+	add("CVE-2026-40", "not-affected", "", used, true)
+	add("CVE-2026-41", "affected", "", "", true)
+	add("CVE-2026-42", "affected", "", used, false)
+	add("CVE-2026-43", "under-investigation", "", "", false)
+	add("CVE-2026-44", "accepted-risk", `,"expires":"2999-01-01"`, "", true)
+	add("CVE-2026-45", "accepted-risk", `,"expires":"2026-01-01"`, "", false)
+	add("CVE-2026-46", "accepted-risk", "", "", false)
+	put(t, filepath.Join(work, "scan", "program.grype.json"), `{"matches":[`+strings.Join(matches, ",")+`]}`, 0o644)
+	put(t, triage, `{"rules":[`+strings.Join(rules, ",")+`]}`, 0o644)
+	cmd := exec.Command("node", "lib/summarize.ts", "--pins", filepath.Join(r.kept, "pins.json"), "--work", work, "--out", out,
+		"--rescan", r.kept, "--policy", "policy/licenses.json", "--triage", triage)
+	if text, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, text)
+	}
+	raw, err := os.ReadFile(filepath.Join(out, "vulnerabilities.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s scanned
+	if err := json.Unmarshal(raw, &s); err != nil {
+		t.Fatal(err)
+	}
+	for id, settled := range want {
+		if f := s.find(t, id); f.Settled != settled {
+			t.Errorf("%s (%s, exploited %v): settled %v", id, f.Triage.Status, f.Exploited, f.Settled)
+		}
+	}
+	if s.Complete {
+		t.Error("no scanner said it ran, and the scan is complete")
 	}
 }
 

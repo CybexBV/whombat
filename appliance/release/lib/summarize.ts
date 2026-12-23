@@ -563,13 +563,17 @@ function matchRule(rule: any, x: Finding): boolean {
   return true;
 }
 /**
- * Whether a triage decision ends the matter: fixed or being fixed, not ours, not affected. `under-investigation` owes
- * one, `untriaged` never had one, and a risk is accepted only until the day its rule names (`expires`).
+ * Whether a triage decision ends the matter: not ours, not affected, or known and to be fixed, unless attackers use
+ * it by now. `under-investigation` owes a decision, `untriaged` never had one, and a risk is accepted only until the
+ * day its rule names (`expires`).
  */
-const DECIDED = ['affected', 'fix-planned', 'not-affected', 'false-positive', 'not-shipped'];
+const DECIDED = ['not-affected', 'false-positive', 'not-shipped'];
+const TO_FIX = ['affected', 'fix-planned'];
 const today = new Date().toISOString().slice(0, 10);
-const isSettled = (t: NonNullable<Finding['triage']>) =>
-  DECIDED.includes(t.status) || (t.status === 'accepted-risk' && t.expires !== undefined && t.expires >= today);
+const isSettled = (t: NonNullable<Finding['triage']>, exploited: boolean) =>
+  DECIDED.includes(t.status) ||
+  (TO_FIX.includes(t.status) && !exploited) ||
+  (t.status === 'accepted-risk' && t.expires !== undefined && t.expires >= today);
 /** The patch that fixes a finding, when every build of that package and version in the SBOM applies it. */
 function patchFor(x: Finding): string | undefined {
   const builds = comps.filter((c) => c.sbom === x.sbom && c.name === x.package && c.version === x.version);
@@ -590,7 +594,7 @@ for (const x of findings) {
   x.triage = rule
     ? { status: rule.status, justification: rule.justification, owner: rule.owner, expires: rule.expires }
     : { status: 'untriaged', justification: '' };
-  x.settled = isSettled(x.triage);
+  x.settled = isSettled(x.triage, x.exploited === true);
 }
 const sevRank = ['Critical', 'High', 'Medium', 'Low', 'Negligible', 'Unknown'];
 findings.sort(

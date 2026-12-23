@@ -3,9 +3,9 @@
 `release/sbom` produces, for the components of a commit, a CycloneDX software bill of
 materials per component, a merged license inventory with flags, a provenance record, and a vulnerability scan
 with triage. This page says how to run it, what it covers, what the 0.5.2 release candidate's results are, and
-what it doesn't cover.
+what it doesn't cover. Every night the releases in Production and Beta are scanned again (“A release scanned again”).
 
-Current output: `release/out/2026.09.25-dev.4/` — the **0.5.2 release candidate** (`productVersion`
+Last full output with a license inventory and provenance: `release/out/2026.09.25-dev.4/` — the **0.5.2 release candidate** (`productVersion`
 2026.09.25-dev.4, release id `rt-2026.09.25-dev.4`, contracts 0.5.2), run `20260925T212352Z` on 2026-09-25 from
 fresh clean clones (build run `2026-09-25-2123`).
 
@@ -54,8 +54,11 @@ output with `--nix-only` and name it with `--nix-from`. An output only meant for
   it can't speak for: a scanner or a database that failed, an SBOM that was never made, a part left out. A scanner that
   ends well but doesn't answer in its own format has failed. A rescan that isn't complete exits 3.
 - Each finding says `exploited` (in CISA's list of vulnerabilities in use, from grype's database) and `settled`: its
-  triage decision ends the matter. `under-investigation` and `untriaged` don't settle anything, and `accepted-risk` does
+  triage decision ends the matter. `affected` and `fix-planned` do so until attackers use it. `under-investigation` and `untriaged` don't settle anything, and `accepted-risk` does
   only until its rule's `expires` (`YYYY-MM-DD`).
+- **A package is looked up by the name NVD has for it.** Under any other name it has no known problems, which looks
+  clean: Chromium is `google:chrome` there. `release/policy/package-names.json` has the names of the Nix packages
+  sbomnix guesses wrongly. A package that is new in the image, and isn't found under its own name, needs a line there.
 - govulncheck rates nothing, and grype doesn't match Go's own library: those CVEs take NVD's score from grype's
   database (else the highest there is), so that a serious one isn't left as `Unknown`.
 - **Only what a bundle holds is shipped.** The SBOMs of the whole workspace (`whombat-contracts`, `whombat-runtime`,
@@ -65,6 +68,9 @@ output with `--nix-only` and name it with `--nix-from`. An output only meant for
 - **A patch settles its own CVE.** Scanners compare versions and don't see nixpkgs' patches. sbomnix lists them: a
   finding whose CVE a patch is named for, in every build of that package in the closure, is `not-affected` with the
   patch as its reason, before any rule of the triage list.
+
+This repository is public. The rule of a problem that isn't fixed yet says what fixes it, never how it could be used
+against a box or a service; that goes in the maintainers' own records.
 
 The maintainers' nightly job rescans the releases in Production and Beta this way and reports only what is new.
 
@@ -201,8 +207,11 @@ The relay, the hosted web UI and the contracts packages have **no findings**.
 ## What is not covered
 
 - **iOS app** — not built (N-01).
-- **Runtime Nix closure and its Node.js** — not built (pins placeholder); Node 24 and the runtime's native modules
-  as the appliance will run them are therefore not in any SBOM. The runtime's npm dependencies are.
+- **A runtime-only release's own Node.js and libraries** — the closure's SBOM is the host release's, with the runtime it
+  was made with. A newer runtime's npm packages are inventoried; its Node.js is the host release's in the SBOM.
+- **Packages NVD has no name for, or another one than we know** — they have no findings, whatever is wrong with them
+  (`release/policy/package-names.json` has the ones we found). The voice and presence models are files, not packages.
+- **Findings without a rating** — a new CVE has no severity until NVD gives it one; the scan lists it as `Unknown`.
 - **Control's OCI image** (built by its infra) and the relay image — only their Go/npm dependencies are covered,
   not base-image OS packages.
 - **Provider CLI internals** — the Codex and Claude binaries are opaque vendor artifacts; their SBOM rows are the
