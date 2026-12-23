@@ -86,7 +86,6 @@ export const HOME_CONNECTOR_DIRECTORY_WORDS = treeCatalogs(
     local: 'Works on your home network.',
     localAfterInstall: 'Works on your home network once installed.',
     noLocal: 'Needs an outside connection.',
-    noControls: 'Readings only',
     deviceList: 'View devices',
     back: 'Back to Connectors',
     category: {
@@ -407,7 +406,6 @@ export const HOME_CONNECTOR_DIRECTORY_WORDS = treeCatalogs(
     local: 'Werkt op je thuisnetwerk.',
     localAfterInstall: 'Werkt na installatie op je thuisnetwerk.',
     noLocal: 'Heeft een externe verbinding nodig.',
-    noControls: 'Alleen uitlezen',
     deviceList: 'Apparaten bekijken',
     back: 'Terug naar Connectors',
     category: {
