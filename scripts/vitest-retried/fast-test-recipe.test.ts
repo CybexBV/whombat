@@ -167,6 +167,15 @@ describe('.fast-test.json routing', () => {
     expect(webByName.full).toBeUndefined();
   });
 
+  it('runs the tests that read files from disk for any app or package, whatever else covers its unit tests', () => {
+    for (const path of [
+      'apps/mobile/src/screens/ChatView.tsx',
+      'packages/core/src/ids.ts',
+      'packages/brand/src/homeIcon.ts',
+    ])
+      expect(planSteps(recipe, [['M', path]]).map((s) => s.name)).toContain('tests-that-read-files');
+  });
+
   it('skips inFull local steps when a real wide change triggers full', () => {
     const wide = planSteps(recipe, [
       ['M', 'package.json'],

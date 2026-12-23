@@ -35,6 +35,8 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   and every unit test that imports the changed files, on the build server; other shared files run the full check there.
   The checks a slip fails most often (format and lint, decision ids, the catalogs) go first and take seconds; nothing
   else starts when one fails, and what Biome can repair in the changed files it repairs.
+  Tests that read the repository's files from disk instead of importing them (audits of every screen's source, the art)
+  run for a change in their own app or package or one they name (`scripts/ci/tests-that-read-files.mjs`).
   A failing test runs once more by itself (every Vitest config, through `scripts/vitest-project.ts`), not the step
   around it, and a test that passed only on that retry is named at the end of the run as likely flaky
   (`scripts/vitest-retried/`). `appliance/` and `hosts/` have steps of their own, which run inside their folder

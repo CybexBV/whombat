@@ -102,6 +102,8 @@ const SHOTS: Record<
     act: (p) => p.locator('[data-need] button').first().click(),
   },
   'f-software-night-fixing': { width: 1440, height: 900 },
+  'f-software-night-new': { width: 1440, height: 900 },
+  'f-software-night-new-dutch': { width: 1440, height: 900 },
   'f-software-locked': { width: 1440, height: 900 },
   'f-software-down': { width: 1440, height: 900 },
   'f-software-empty': { width: 1440, height: 900 },

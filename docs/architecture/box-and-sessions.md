@@ -427,7 +427,9 @@ app build in memory (`session/route-counts.ts`), logs them once a day and answer
   (`flowsMotion.ts`), so a new view never makes it jump. Everything still is SVG, which is also what shows under reduced
   motion and while editing. *Let {assistant} fix it* on a need asks the assistant in the desk's Talk in the person's
   words (`onAskAssistant`, after the PIN when locked; the apps have no such button); the runtime then knows a thread at
-  work on last night's check by its title (`nightFix`) and the card turns calm. A feed without `changes` is read as changes from its tests and its land (`withChanges`).
+  work on last night's check by its title (`nightFix`; asked of T3 Code by that title, so a finished one stays known)
+  and the card turns calm. When the feed says the check failed on something else than the time before (`fresh`), the
+  card says so instead of counting the nights. A feed without `changes` is read as changes from its tests and its land (`withChanges`).
 
 The web and phone share recovery orchestration in `packages/client/src/managed/recovery-ceremony.ts`: identity
 checks before secrets, enrollment over the pinned session, record creation, error mapping and session cleanup.

@@ -192,7 +192,7 @@ decision gets a row in the section it belongs to.
 | DK-215 | A screen that turns when touched stays on the chosen page until someone turns it. (`desk-display.md`) |
 | DK-216 | A `house:` widget ref stays valid: nothing makes or draws one, a layout keeps it when saved, and an app below minor 78 doesn't see it. (`desk-display.md`, `house-removed.md`) |
 | DK-217 | Screens in the app is an option, off until turned on: the apps' menu gets Screens, the Whombat's screens drawn live. (`desk-display.md`) |
-| SWP-01…SWP-72 | The screens' Software page is one journey left to right: model tokens stream into a lane per piece of work, on to checks and releases, with the machines under the ground. (`software-page.md`) |
+| SWP-01…SWP-74 | The screens' Software page is one journey left to right: model tokens stream into a lane per piece of work, on to checks and releases, with the machines under the ground. (`software-page.md`) |
 | DT-01…DT-42 | Voice typing on the box: a mic in every composer, speech models downloaded after install. (`dictation.md`) |
 | DN-01…DN-04 | Done today is what the assistant finished, in its own words (`report_done`). (`done-today.md`) |
 | DK-T22…DK-T26 | A Dutch answer at the desk is spoken in Dutch once the person opts in. (`desk-display-talk.md`) |
@@ -666,7 +666,7 @@ decision gets a row in the section it belongs to.
 | CNL-11, CNL-81 | The Software page reads T3 Code's own councils by their reviewers' titles and `Score:` and `Verdict:` lines; no line is no score. (`t3code.md`) |
 | DLG-34, DLG-73, DLG-S07 | `delegations.models` lists what T3 Code runs for the AI menus, Fast is its fast tier, and a handed-over thread is told when to use subagents. (`t3code.md`) |
 | CODE-01…CODE-45 | One Chat: software work stays in Chat, and there is no separate Code place. (`one-chat.md`) |
-| FT-01…FT-25 | Work is tested with `fast-test`; Repositories and the build servers are gone. (`fast-testing.md`) |
+| FT-01…FT-26 | Work is tested with `fast-test`; Repositories and the build servers are gone. (`fast-testing.md`) |
 | FAC-01…FAC-13 | Whombat is the foreman of software work in T3 Code: a finish line per job it checks itself, and a big plan waits for the person with concrete one-tap choices. (`factory.md`) |
 | CFT-05…CFT-07 | Coding jobs get one short summary of the improvements and verified outcome, with routine checks and repairs kept quiet. (`chat-follow-through.md`) |
 | CFT-01…CFT-04 | Background jobs wake the assistant privately, promised checks survive settlement and the apps group reports with the assistant’s reply. (`chat-follow-through.md`) |

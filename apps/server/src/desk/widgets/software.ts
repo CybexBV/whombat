@@ -81,7 +81,7 @@ import {
   readMachines,
 } from './software-machines';
 import { type NewsFacts, type NewsThread, noteNews } from './software-news';
-import { agentCardOf, atWork, nightFix, threadsOnTheWay } from './software-on-the-way';
+import { agentCardOf, atWork, NIGHT_THREADS, nightFix, threadsOnTheWay } from './software-on-the-way';
 import {
   estimateJobEta,
   flowKey,
@@ -125,6 +125,8 @@ const ACCOUNTS_KEEP_MS = 60_000;
  */
 const THREADS_AT_WORK = 60;
 const THREADS_LATEST = 60;
+/** The threads on last night's failed check, asked for only while it failed. */
+const NIGHT_KEEP_MS = 30_000;
 /** The projects' names change rarely. */
 const PROJECTS_KEEP_MS = 5 * 60_000;
 const MIN = 60_000;
@@ -863,6 +865,8 @@ export interface SoftwareParts {
   ship: DeskBuildFeedShip | null;
   /** The threads at work on each branch the builds name, to call each change on its way by its thread. */
   branchThreads?: ReadonlyMap<string, readonly BranchThread[]> | undefined;
+  /** The threads with the title of a fix of last night's failed check, however long ago they moved. */
+  nightThreads?: CodeRead['threads'] | undefined;
   /** What each thread at work does now and did over the last half hour, by its card's key. */
   doings?: ReadonlyMap<string, ThreadDoing> | undefined;
   buildsMissing: boolean;
@@ -923,7 +927,7 @@ export async function readSoftware(
     shipNow?.changes?.length && code?.value && t3
       ? readBranchThreads(services, t3, code.value, ctx.now).catch(() => undefined)
       : Promise.resolve(undefined);
-  const [branchThreads, seatResults, doings] = await Promise.all([
+  const [branchThreads, seatResults, doings, nightThreads] = await Promise.all([
     branches,
     code?.value && t3
       ? readT3SeatResults(services, t3, code.value, ctx.now.getTime()).catch(() => undefined)
@@ -940,6 +944,19 @@ export async function readSoftware(
             ),
           )
           .catch(() => undefined)
+      : Promise.resolve(undefined),
+    shipNow?.night?.state === 'failed' && t3
+      ? withDeadline(
+          cachedRead(
+            services,
+            `software-night:${t3.id}`,
+            t3,
+            () => callT3(services, t3, 't3_thread_list', NIGHT_THREADS).then(listedOf),
+            NIGHT_KEEP_MS,
+          ),
+          SOURCE_DEADLINE_MS,
+          'T3 Code didn’t answer in time.',
+        ).catch(() => undefined)
       : Promise.resolve(undefined),
   ]);
   // After the builds, which name the machines they run on.
@@ -969,6 +986,7 @@ export async function readSoftware(
     ship: shipNow,
     ...(branchThreads ? { branchThreads } : {}),
     ...(doings ? { doings } : {}),
+    ...(nightThreads ? { nightThreads } : {}),
     buildsMissing: !builds,
     buildsDown: !!ship?.down,
     machines,
@@ -1358,7 +1376,10 @@ export function softwareView(id: string, p: SoftwareParts): Resolved {
   const named = p.ship
     ? nameShip(withShipEtas(p.ship, p.now), p.branchThreads ?? new Map(), agentCard)
     : null;
-  const fix = nightFix(named?.night, p.code);
+  // The page's own list is the newer read of a thread both hold.
+  const listed = new Set(p.code?.threads.map((t) => t.id));
+  const onNight = (p.nightThreads ?? []).filter((t) => !listed.has(t.id));
+  const fix = nightFix(named?.night, p.code && { threads: [...p.code.threads, ...onNight] });
   const ship = named?.night && fix ? { ...named, night: { ...named.night, fix } } : named;
   const missing = [
     ...(p.modelsMissing ? (['models'] as const) : []),

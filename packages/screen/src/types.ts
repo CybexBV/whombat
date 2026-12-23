@@ -397,6 +397,8 @@ export interface DeskFlowShip {
         nights?: number | undefined;
         failed?: number | undefined;
         what?: string[] | undefined;
+        /** None of them failed the last time before: it failed again, on something else. */
+        fresh?: boolean | undefined;
         fix?: 'working' | 'done' | undefined;
       }
     | undefined;
