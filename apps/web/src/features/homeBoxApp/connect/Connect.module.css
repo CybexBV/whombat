@@ -12,7 +12,8 @@
   color: var(--ink);
   font: var(--type-list);
   line-height: 1.5;
-  overflow-wrap: anywhere;
+  /* Never inside a word that has room on a line of its own. */
+  overflow-wrap: break-word;
 }
 
 .page :where(h1, h2, h3, p, ul, ol, dl, dd) {
@@ -306,9 +307,17 @@
   background: var(--sel);
 }
 
+/* As wide as its longest word at least, so a button beside it goes under it before a word breaks. */
 .words {
-  flex: 1 1 130px;
+  flex: 1 1 min-content;
   min-width: 0;
+}
+
+.words::before {
+  content: "";
+  display: block;
+  width: 130px;
+  height: 0;
 }
 
 .words small {

@@ -17,8 +17,9 @@ import { useEffect, useState } from 'react';
 import { Icon } from '../../../components/Icon';
 import { SelectField, TextField, Tick, Ticks } from '../HomeConnectionParts';
 import c from '../HomeConnections.module.css';
+import s from './Connect.module.css';
 import type { ConnectionChoices, ConnectionStep } from './ConnectionSetup';
-import { Button } from './frame';
+import { Button, useConnectWords } from './frame';
 
 export function ConnectionChoose({
   family,
@@ -37,6 +38,9 @@ export function ConnectionChoose({
   const cameras = isCameraFamily(family);
   const items = cameras || isPlayerFamily(family);
   const chosen = new Map(settings.items.map((i) => [i.item, i]));
+  const words = useConnectWords();
+  // Nothing is ticked by itself. With more than two, one press ticks them all.
+  const all = g.found.filter((f) => f.kind !== 'devices');
   const setItem = (item: ItemChoice) =>
     g.guide.edit({ ...settings, items: settings.items.map((i) => (i.item === item.item ? item : i)) });
   return (
@@ -48,6 +52,26 @@ export function ConnectionChoose({
         onChange={(event) => g.guide.edit({ ...settings, name: event.currentTarget.value })}
       />
       {cameras ? <p className={c.hint}>{w.choose.nobody}</p> : null}
+      {items && all.length > 2 ? (
+        <div className={s.actions}>
+          <Button
+            disabled={busy || settings.items.length === all.length}
+            onClick={() => {
+              for (const f of all) if (!chosen.has(f.item)) g.guide.tick(f.item, true);
+            }}
+          >
+            {words.found.every}
+          </Button>
+          <Button
+            disabled={busy || !settings.items.length}
+            onClick={() => {
+              for (const f of all) if (chosen.has(f.item)) g.guide.tick(f.item, false);
+            }}
+          >
+            {words.found.none}
+          </Button>
+        </div>
+      ) : null}
       {items ? (
         <ul className={c.items} data-home-connection-items="">
           {g.found.map((f) =>

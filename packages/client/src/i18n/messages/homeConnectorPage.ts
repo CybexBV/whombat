@@ -196,6 +196,8 @@ export const HOME_CONNECTOR_PAGE_WORDS = treeCatalogs(
     found: {
       all: { one: 'Add it', other: 'Add all {count}' },
       one: 'Add',
+      every: 'All of them',
+      none: 'None',
       choose: 'Which ones do you want to add?',
       name: 'Give it a name and a room',
       options: 'Name and room of {name}',
@@ -446,6 +448,8 @@ export const HOME_CONNECTOR_PAGE_WORDS = treeCatalogs(
     found: {
       all: { one: 'Toevoegen', other: 'Alle {count} toevoegen' },
       one: 'Toevoegen',
+      every: 'Allemaal',
+      none: 'Geen',
       choose: 'Welke wil je toevoegen?',
       name: 'Geef het een naam en een kamer',
       options: 'Naam en kamer van {name}',

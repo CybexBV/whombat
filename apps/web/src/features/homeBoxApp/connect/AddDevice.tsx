@@ -66,7 +66,7 @@ export function AddDevice(props: Connect & { back: ReactNode; note: ReactNode })
       <header className={a.top}>
         <div>
           <h1 tabIndex={-1}>{add.title}</h1>
-          <p className={s.mut}>{add.lead}</p>
+          {searching ? null : <p className={s.mut}>{add.lead}</p>}
         </div>
         <div className={a.search}>
           <Icon icon={Search} size={18} />
