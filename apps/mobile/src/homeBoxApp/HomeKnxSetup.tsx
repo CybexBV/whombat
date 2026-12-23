@@ -14,15 +14,17 @@ import {
   knxSetupWords,
 } from '@whombat/client/home-box-app';
 import { type KnxSetup, useKnxSetup } from '@whombat/client/home-box-app/react';
+import type { ReactNode } from 'react';
 import { View } from 'react-native';
 import { useI18n } from '../i18n';
 import { HomeCard, HomeCardHead, HomeHeading } from '../screens/homeBox/parts';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
-import { FormField } from '../ui/formField';
 import { Cable, FileText, Layers, Lightbulb, Plus, RefreshCw, Search } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Sheet, SheetScrollView } from '../ui/sheet';
+import { AddressInput, useAddressInput } from './AddressInput';
+import { StepCard } from './connectorStage';
 import { HomeKnxDevices } from './HomeKnxSetupDevices';
 import { HomeKnxSetupDraft, knxDataType, knxRoomName } from './HomeKnxSetupDraft';
 import { chooseKnxProject } from './HomeKnxSetupFile';
@@ -68,6 +70,27 @@ interface InterfaceForm {
 
 const body = { padding: 16, paddingTop: 4, gap: 10 };
 
+/** Where the person is in setting up KNX, above its own cards: the interface first, then the devices. */
+export function KnxSteps({
+  w,
+  ready,
+  mapped,
+  children,
+}: {
+  w: KnxSetupWords;
+  /** The interface has a tunnel for Home. */
+  ready: boolean;
+  /** How many devices Home has from it. */
+  mapped: number;
+  children?: ReactNode;
+}) {
+  return (
+    <StepCard enter title={w.title} step={!ready ? 'find' : mapped ? 'check' : 'choose'} testID="knx-steps">
+      {children}
+    </StepCard>
+  );
+}
+
 /** A box from 2.53 sets up any KNX device; one before it keeps the screen for lights. */
 export function HomeKnxSetup(props: Props) {
   const { here } = props;
@@ -87,6 +110,7 @@ function HomeKnxLights({ here, discovery, openDevice }: Props) {
   const ready = k.access === 'ready';
   return (
     <View style={{ gap: 16 }}>
+      <KnxSteps w={w} ready={k.canMap} mapped={status?.mapped ?? 0} />
       {!ready ? (
         <Note live warn={k.access !== 'checking'}>
           {w.access[k.access]}
@@ -193,6 +217,13 @@ export function Gateways({ k, w, discovery }: InterfaceForm & Pick<Props, 'disco
   const theme = useTheme();
   const disabled = !!k.busy;
   const current = k.status?.tunnel === 'off' ? null : k.status?.interface;
+  const typed = useAddressInput(k.address);
+  const go = () => {
+    const address = typed.read();
+    if (!address || disabled) return;
+    k.setAddress(address);
+    void k.previewInterface();
+  };
   return (
     <HomeCard>
       <HomeCardHead
@@ -239,25 +270,26 @@ export function Gateways({ k, w, discovery }: InterfaceForm & Pick<Props, 'disco
         })}
         <Button wrap variant="secondary" label={w.scan} disabled={disabled} onPress={() => void k.scan()} />
         <View style={{ borderTopWidth: 1, borderTopColor: theme.colors.line, paddingTop: 12 }}>
-          <FormField
+          <AddressInput
+            field={{
+              ...typed,
+              setText: (value) => {
+                typed.setText(value);
+                k.setAddress(value);
+              },
+            }}
             label={w.address}
-            value={k.address}
-            editable={!disabled}
-            autoCapitalize="none"
-            autoCorrect={false}
-            autoComplete="off"
-            importantForAutofill="no"
             error={k.notice === 'invalid_address' || k.notice === 'unreachable' ? w.notice[k.notice] : null}
-            keyboardType="numbers-and-punctuation"
-            onChangeText={(value) => k.setAddress(value)}
+            disabled={disabled}
+            onGo={go}
           />
         </View>
         <Button
           wrap
           label={w.reviewInterface}
           variant="secondary"
-          disabled={disabled || !k.address.trim() || k.address.trim() === current}
-          onPress={() => void k.previewInterface()}
+          disabled={disabled || !typed.text.trim() || typed.text.trim() === current}
+          onPress={go}
         />
       </View>
     </HomeCard>

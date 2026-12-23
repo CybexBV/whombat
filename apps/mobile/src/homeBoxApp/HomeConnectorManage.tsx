@@ -4,9 +4,11 @@ import type {
   ConnectorManage,
   ConnectorManageAction,
   ConnectorManagePanel,
+  ConnectorPage,
 } from '@whombat/client/home-box-app';
+import type { HomeConnectorStep } from '@whombat/core';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, ActivityIndicator, AppState, Platform, View } from 'react-native';
+import { ActivityIndicator, AppState, Platform, View } from 'react-native';
 import { useMobileT } from '../i18n';
 import { HomeCard, HomeCardHead, HomeDot, HomeRow } from '../screens/homeBox/parts';
 import { Text } from '../theme/Text';
@@ -15,9 +17,11 @@ import { FormField, FormMessage } from '../ui/formField';
 import { Check, History, RefreshCw, ShieldCheck, Trash } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Touchable } from '../ui/Touchable';
-import { useHomeBoxScope } from './here';
+import { StepCard, useStagePage } from './connectorStage';
+import { CameIn, ConnectorDone, useConnectorDoors } from './HomeConnectorDone';
+import { type HomeBoxHere, useHomeBoxScope } from './here';
 import { Choices, FieldLabel, foldIcon, Hint, NoteBox } from './parts';
-import { Note } from './setupParts';
+import { Note } from './setupNote';
 
 interface Props {
   manager: ConnectorManage;
@@ -65,16 +69,22 @@ function usePressOnce() {
   };
 }
 
+const stepOf = (panel: ConnectorManagePanel): HomeConnectorStep =>
+  panel.kind === 'install'
+    ? 'check'
+    : panel.kind === 'step'
+      ? panel.fields.length || panel.step === 'press_button'
+        ? 'sign_in'
+        : 'check'
+      : panel.kind === 'installed' || panel.kind === 'remove' || panel.kind === 'removed'
+        ? 'repair'
+        : 'find';
+
 function Form({ manager, learning, settings, openDevice, panel }: Props & { panel: ConnectorManagePanel }) {
   const { words: w } = manager;
-  const theme = useTheme();
-  const heading = useRef<View>(null);
+  const page = useStagePage();
+  const here = useHomeBoxScope();
   const accept = usePressOnce();
-  useEffect(() => {
-    void AccessibilityInfo.isScreenReaderEnabled().then((on) => {
-      if (on && heading.current) AccessibilityInfo.sendAccessibilityEvent(heading.current, 'focus');
-    });
-  }, []);
 
   function close(then?: () => void) {
     if (!accept()) return;
@@ -83,78 +93,95 @@ function Form({ manager, learning, settings, openDevice, panel }: Props & { pane
   }
 
   const busy = manager.busy || panel.kind === 'busy';
-  const done = panel.kind === 'added' || panel.kind === 'removed';
+  const step = stepOf(panel);
+  if (panel.kind === 'added' && !busy && here)
+    return (
+      <Added
+        panel={panel}
+        here={here}
+        w={w}
+        page={page}
+        openDevice={(device) => close(() => openDevice(device))}
+        close={() => close()}
+      />
+    );
+  const done = panel.kind === 'removed';
+  const closing = (
+    <Button
+      wrap
+      label={done ? w.done : w.close}
+      variant={done ? 'primary' : 'secondary'}
+      onPress={() => close()}
+    />
+  );
   return (
-    <View style={{ gap: 14 }}>
-      <View
-        ref={heading}
-        accessible
-        accessibilityLabel={panel.title}
-        accessibilityRole="header"
-        accessibilityState={{ busy }}
-        style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}
-      >
-        {busy ? <ActivityIndicator color={theme.colors.brand} /> : null}
-        <Text size={20} weight={700} tracking={-0.01} style={{ flex: 1 }}>
-          {panel.title}
-        </Text>
-      </View>
-      {busy ? null : (
+    <>
+      <StepCard enter title={panel.title} step={step} steps={step !== 'repair'} busy={busy} testID="manage">
+        {busy ? null : (
+          <>
+            {panel.kind === 'install' ? <Install panel={panel} w={w} /> : null}
+            {panel.kind === 'step' ? <Step panel={panel} w={w} /> : null}
+            {panel.kind === 'installed' ? (
+              <Version
+                panel={panel}
+                w={w}
+                learning={panel.learning && learning ? () => close(learning) : null}
+              />
+            ) : null}
+            {panel.kind === 'remove' ? <Note warn>{w.removeDetail}</Note> : null}
+            {panel.kind === 'removed' && panel.notice ? (
+              <Note warn live>
+                {panel.notice}
+              </Note>
+            ) : null}
+            {panel.kind === 'error' ? (
+              <>
+                {panel.detail ? (
+                  <Note warn live>
+                    {panel.detail}
+                  </Note>
+                ) : null}
+                {panel.again ? <Button wrap label={w.again} onPress={() => panel.again?.()} /> : null}
+                {panel.settings ? <Button wrap label={w.settings} onPress={() => close(settings)} /> : null}
+              </>
+            ) : null}
+            {panel.kind === 'installed' || panel.kind === 'remove' ? null : closing}
+          </>
+        )}
+      </StepCard>
+      {busy ? null : panel.kind === 'installed' ? (
         <>
-          {panel.kind === 'install' ? <Install panel={panel} w={w} /> : null}
-          {panel.kind === 'step' ? <Step panel={panel} w={w} /> : null}
-          {panel.kind === 'added' ? (
-            <>
-              <Hint>{w.newActions}</Hint>
-              <HomeCard>
-                {panel.devices.map((device, index) => (
-                  <HomeRow
-                    key={device.id}
-                    first={index === 0}
-                    name={device.name}
-                    value={w.open}
-                    label={`${w.open} · ${device.name}`}
-                    onPress={() => close(() => openDevice(device.id))}
-                  />
-                ))}
-              </HomeCard>
-            </>
-          ) : null}
-          {panel.kind === 'installed' ? (
-            <Installed
-              panel={panel}
-              w={w}
-              learning={panel.learning && learning ? () => close(learning) : null}
-            />
-          ) : null}
-          {panel.kind === 'remove' ? <Removal panel={panel} w={w} /> : null}
-          {panel.kind === 'removed' && panel.notice ? (
-            <Note warn live>
-              {panel.notice}
-            </Note>
-          ) : null}
-          {panel.kind === 'error' ? (
-            <>
-              {panel.detail ? (
-                <Note warn live>
-                  {panel.detail}
-                </Note>
-              ) : null}
-              {panel.again ? <Button wrap label={w.again} onPress={() => panel.again?.()} /> : null}
-              {panel.settings ? <Button wrap label={w.settings} onPress={() => close(settings)} /> : null}
-            </>
-          ) : null}
-          {panel.kind !== 'remove' ? (
-            <Button
-              wrap
-              label={done ? w.done : w.close}
-              variant={done ? 'primary' : 'quiet'}
-              onPress={() => close()}
-            />
-          ) : null}
+          <Installed panel={panel} w={w} />
+          {closing}
         </>
-      )}
-    </View>
+      ) : panel.kind === 'remove' ? (
+        <Removal panel={panel} w={w} />
+      ) : null}
+    </>
+  );
+}
+
+/** A download that is in: its devices, what it may do, and what to start with. */
+function Added({
+  panel,
+  here,
+  w,
+  page,
+  openDevice,
+  close,
+}: {
+  panel: Panel<'added'>;
+  here: HomeBoxHere;
+  w: Words;
+  page: ConnectorPage | null;
+  openDevice: (device: string) => void;
+  close: () => void;
+}) {
+  const doors = useConnectorDoors(here, page?.name ?? panel.title);
+  return (
+    <ConnectorDone page={page} title={panel.title} line={w.newActions} doors={doors} close={close}>
+      <CameIn devices={panel.devices} open={openDevice} />
+    </ConnectorDone>
   );
 }
 
@@ -189,64 +216,61 @@ function Install({ panel, w }: { panel: Panel<'install'>; w: Words }) {
   }
   return (
     <>
-      <HomeCard>
-        <HomeCardHead title={panel.name} sub={[panel.model, panel.address].filter(Boolean).join(' · ')} />
-        <View style={{ ...body, paddingTop: 4 }}>
-          <Hint>{w.ready}</Hint>
-          <NoteBox>{w.link}</NoteBox>
-        </View>
-      </HomeCard>
-      <HomeCard>
-        <View style={body}>
-          <Hint>{w.placement}</Hint>
-          <FormField
-            {...privateInput}
-            label={w.name}
-            placeholder={panel.name}
-            value={name}
-            maxLength={80}
-            onChangeText={setName}
-          />
-          <View style={{ gap: 6 }}>
-            <FieldLabel>{w.room}</FieldLabel>
-            {overview.isLoading ? <Hint>{t('managed.loading')}</Hint> : null}
-            {overview.isError ? (
-              <>
-                <FormMessage text={t('ui.couldnt-load-it')} />
-                <Button wrap variant="secondary" label={w.refresh} onPress={() => void overview.refetch()} />
-              </>
+      <View style={{ gap: 2 }}>
+        <Text size={15} weight={600} lh={1.35}>
+          {panel.name}
+        </Text>
+        <Hint>{[panel.model, panel.address].filter(Boolean).join(' · ')}</Hint>
+      </View>
+      <Hint>{w.ready}</Hint>
+      <NoteBox>{w.link}</NoteBox>
+      <Hint>{w.placement}</Hint>
+      <FormField
+        {...privateInput}
+        label={w.name}
+        placeholder={panel.name}
+        value={name}
+        maxLength={80}
+        onChangeText={setName}
+      />
+      <View style={{ gap: 6 }}>
+        <FieldLabel>{w.room}</FieldLabel>
+        {overview.isLoading ? <Hint>{t('managed.loading')}</Hint> : null}
+        {overview.isError ? (
+          <>
+            <FormMessage text={t('ui.couldnt-load-it')} />
+            <Button wrap variant="secondary" label={w.refresh} onPress={() => void overview.refetch()} />
+          </>
+        ) : null}
+        {rooms.length || missing ? (
+          <>
+            <Button
+              wrap
+              variant="secondary"
+              icon={foldIcon(open)}
+              label={chosen?.label ?? w.noRoom}
+              accessibilityLabel={`${w.room} · ${chosen?.label ?? w.noRoom}`}
+              accessibilityState={{ expanded: open }}
+              onPress={() => setOpen(!open)}
+            />
+            {open ? (
+              <Choices
+                label={w.room}
+                options={[{ value: '', label: w.noRoom }, ...rooms]}
+                value={room}
+                onChange={(value) => {
+                  setRoom(value);
+                  setOpen(false);
+                }}
+              />
             ) : null}
-            {rooms.length || missing ? (
-              <>
-                <Button
-                  wrap
-                  variant="secondary"
-                  icon={foldIcon(open)}
-                  label={chosen?.label ?? w.noRoom}
-                  accessibilityLabel={`${w.room} · ${chosen?.label ?? w.noRoom}`}
-                  accessibilityState={{ expanded: open }}
-                  onPress={() => setOpen(!open)}
-                />
-                {open ? (
-                  <Choices
-                    label={w.room}
-                    options={[{ value: '', label: w.noRoom }, ...rooms]}
-                    value={room}
-                    onChange={(value) => {
-                      setRoom(value);
-                      setOpen(false);
-                    }}
-                  />
-                ) : null}
-              </>
-            ) : overview.data ? (
-              <Hint>{w.noRoom}</Hint>
-            ) : null}
-          </View>
-          <FormMessage text={missing ? w.changed : panel.error} />
-          <Button wrap label={w.add} disabled={missing} onPress={add} />
-        </View>
-      </HomeCard>
+          </>
+        ) : overview.data ? (
+          <Hint>{w.noRoom}</Hint>
+        ) : null}
+      </View>
+      <FormMessage text={missing ? w.changed : panel.error} />
+      <Button wrap label={w.add} disabled={missing} onPress={add} />
     </>
   );
 }
@@ -273,34 +297,32 @@ function Step({ panel, w }: { panel: Panel<'step'>; w: Words }) {
   }
 
   return (
-    <HomeCard>
-      <HomeCardHead title={panel.connector} sub={panel.progress} />
-      <View style={{ ...body, paddingTop: 4 }}>
-        {panel.detail ? <Text lh={1.5}>{panel.detail}</Text> : null}
-        {panel.remaining ? <Hint>{panel.remaining}</Hint> : null}
-        {step === 'wait' ? <ActivityIndicator color={theme.colors.brand} /> : null}
-        {fields.length > 0 ? <NoteBox>{w.private}</NoteBox> : null}
-        {fields.map((field) => (
-          <FormField
-            key={field.key}
-            {...privateInput}
-            label={field.label}
-            maxLength={field.maxLength}
-            secret={field.secret || step === 'code_on_device'}
-            mono={!!field.digits || field.secret}
-            keyboardType={field.digits ? 'number-pad' : 'default'}
-            value={values[field.key] ?? ''}
-            onChangeText={(text) => setValues((before) => ({ ...before, [field.key]: text }))}
-          />
-        ))}
-        <FormMessage text={panel.error} />
-        {submit && primary ? <Button wrap label={primary} disabled={incomplete} onPress={send} /> : null}
-      </View>
-    </HomeCard>
+    <>
+      <Hint>{[panel.connector, panel.progress].filter(Boolean).join(' · ')}</Hint>
+      {panel.detail ? <Text lh={1.5}>{panel.detail}</Text> : null}
+      {panel.remaining ? <Hint>{panel.remaining}</Hint> : null}
+      {step === 'wait' ? <ActivityIndicator color={theme.colors.brand} /> : null}
+      {fields.length > 0 ? <NoteBox>{w.private}</NoteBox> : null}
+      {fields.map((field) => (
+        <FormField
+          key={field.key}
+          {...privateInput}
+          label={field.label}
+          maxLength={field.maxLength}
+          secret={field.secret || step === 'code_on_device'}
+          mono={!!field.digits || field.secret}
+          keyboardType={field.digits ? 'number-pad' : 'default'}
+          value={values[field.key] ?? ''}
+          onChangeText={(text) => setValues((before) => ({ ...before, [field.key]: text }))}
+        />
+      ))}
+      <FormMessage text={panel.error} />
+      {submit && primary ? <Button wrap label={primary} disabled={incomplete} onPress={send} /> : null}
+    </>
   );
 }
 
-function Installed({
+function Version({
   panel,
   w,
   learning,
@@ -313,17 +335,18 @@ function Installed({
   return (
     <>
       {panel.notice ? <Note live>{panel.notice}</Note> : null}
-      <HomeCard>
-        <HomeRow first name={t('screens.version')} value={panel.version} />
-        {panel.maintenance || learning ? (
-          <View style={{ ...body, paddingTop: 0 }}>
-            {panel.maintenance ? <Hint>{panel.maintenance}</Hint> : null}
-            {learning ? (
-              <Button wrap icon={History} variant="secondary" label={w.learning} onPress={learning} />
-            ) : null}
-          </View>
-        ) : null}
-      </HomeCard>
+      <Hint>{`${t('screens.version')} ${panel.version}`}</Hint>
+      {panel.maintenance ? <Hint>{panel.maintenance}</Hint> : null}
+      {learning ? (
+        <Button wrap icon={History} variant="secondary" label={w.learning} onPress={learning} />
+      ) : null}
+    </>
+  );
+}
+
+function Installed({ panel, w }: { panel: Panel<'installed'>; w: Words }) {
+  return (
+    <>
       <HomeCard>
         <HomeCardHead
           icon={ShieldCheck}
@@ -426,7 +449,6 @@ function Removal({ panel, w }: { panel: Panel<'remove'>; w: Words }) {
   const { devices, routines, scenes, helpers } = panel.impact;
   return (
     <>
-      <Note warn>{w.removeDetail}</Note>
       <HomeCard>
         <HomeCardHead title={w.devices} sub={devices.length ? null : w.noDevices} />
         {devices.map((d) => (

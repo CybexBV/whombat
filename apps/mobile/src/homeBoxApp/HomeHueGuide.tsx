@@ -2,23 +2,27 @@
 import {
   type ConnectorDirectoryAction,
   type ConnectorDirectoryFamily,
+  connectorLogo,
   type HueGuideReview,
   type HueGuideWords,
   hueGuideWords,
 } from '@whombat/client/home-box-app';
 import { type HueGuide, useHueButtonSeconds, useHueGuide } from '@whombat/client/home-box-app/react';
+import type { HomeConnectorStep } from '@whombat/core';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, AppState, findNodeHandle, View } from 'react-native';
+import { AppState, type TextInput, View } from 'react-native';
 import { useI18n, useMobileT } from '../i18n';
-import { HomeBrandMark } from '../screens/homeBox/HomeBrandMark';
-import { HomeCard, HomeCardHead, HomeHeading } from '../screens/homeBox/parts';
+import { HomeHeading } from '../screens/homeBox/parts';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { FormField } from '../ui/formField';
 import { ChevronDown } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Sheet, SheetScrollView } from '../ui/sheet';
-import { HomeAsk } from './HomeQuestion';
+import { AddressInput, useAddressInput } from './AddressInput';
+import { ConnectorRow } from './connectorLook';
+import { StepCard, useStageAddress, useStageField, useStagePage } from './connectorStage';
+import { ConnectorDone, useConnectorDoors } from './HomeConnectorDone';
 import type { HomeBoxHere } from './here';
 import { Choices, FieldLabel, Hint } from './parts';
 import { Note } from './setupParts';
@@ -27,6 +31,8 @@ interface Props {
   here: HomeBoxHere;
   action: Extract<ConnectorDirectoryAction, { kind: 'hue' | 'resume' }>;
   family: ConnectorDirectoryFamily;
+  /** The person already said which bridge: it starts at once. */
+  go?: boolean;
   close: () => void;
 }
 
@@ -35,7 +41,7 @@ interface Form {
   w: HueGuideWords;
 }
 
-const body = { padding: 16, paddingTop: 4, gap: 12 };
+const HUE_LOGO = connectorLogo({ id: 'c-philips-hue', brand: 'philips-hue' });
 const localInput = {
   autoComplete: 'off',
   importantForAutofill: 'no',
@@ -90,72 +96,62 @@ function useVisibleGuide(here: HomeBoxHere, close: () => void) {
   };
 }
 
-export function HomeHueGuide({ here, action, family, close }: Props) {
-  const { rawLocale } = useI18n();
-  const g = useVisibleGuide(here, close);
-  const w = hueGuideWords(rawLocale);
-  if (!g) return null;
-  if (g.access !== 'ready') {
-    return (
-      <View style={{ gap: 12 }}>
-        <Note live warn={g.access !== 'checking'}>
-          {w.access[g.access]}
-        </Note>
-        {g.access === 'failed' ? (
-          <Button wrap label={w.refresh} disabled={!!g.busy} onPress={() => void g.refresh()} />
-        ) : null}
-      </View>
-    );
-  }
+const STEP: Readonly<Record<string, HomeConnectorStep>> = {
+  idle: 'find',
+  cancelled: 'find',
+  failed: 'find',
+  confirm: 'sign_in',
+  press_button: 'sign_in',
+  wait: 'sign_in',
+  connected: 'choose',
+};
 
+export function HomeHueGuide({ here, action, family, go = false, close }: Props) {
+  const { rawLocale } = useI18n();
+  const { t } = useMobileT();
+  const g = useVisibleGuide(here, close);
+  const page = useStagePage();
+  const doors = useConnectorDoors(here, family.title);
+  const w = hueGuideWords(rawLocale);
+  useStageAddress(g?.target?.address);
+  if (!g) return null;
+  const { phase } = g;
+  if (g.access === 'ready' && phase === 'done')
+    return (
+      <ConnectorDone
+        page={page}
+        title={t('homeConnect.connected', { name: family.title })}
+        doors={doors}
+        close={() => {
+          g.reset();
+          g.close();
+        }}
+      />
+    );
+  const title = phase === 'confirm' || phase === 'connected' || phase === 'cancelled' ? w[phase] : w.title;
   return (
-    <View style={{ gap: 16 }}>
-      <StepHeading key={g.phase} g={g} w={w} />
-      {g.phase === 'idle' ? (
-        <ChooseBridge g={g} w={w} action={action} family={family} close={g.close} />
+    <StepCard
+      enter
+      title={title}
+      step={STEP[phase] ?? 'find'}
+      steps={!(action.kind === 'hue' && action.target && 'connection' in action.target)}
+      testID={`hue-${phase}`}
+    >
+      {g.access !== 'ready' ? (
+        <>
+          <Note live warn={g.access !== 'checking'}>
+            {w.access[g.access]}
+          </Note>
+          {g.access === 'failed' ? (
+            <Button wrap label={w.refresh} disabled={!!g.busy} onPress={() => void g.refresh()} />
+          ) : null}
+        </>
+      ) : phase === 'idle' ? (
+        <ChooseBridge g={g} w={w} action={action} family={family} go={go} close={g.close} />
       ) : (
         <BridgeStep g={g} w={w} close={g.close} />
       )}
-    </View>
-  );
-}
-
-/** Read the next step from the top, without moving focus for a button check or an edit. */
-function StepHeading({ g, w }: Form) {
-  const theme = useTheme();
-  const start = useRef<View>(null);
-  useEffect(() => {
-    void AccessibilityInfo.isScreenReaderEnabled().then((on) => {
-      if (!on || !start.current) return;
-      const node = findNodeHandle(start.current);
-      if (node) AccessibilityInfo.setAccessibilityFocus(node);
-    });
-  }, []);
-  const title =
-    g.phase === 'confirm' || g.phase === 'connected' || g.phase === 'done' || g.phase === 'cancelled'
-      ? w[g.phase]
-      : w.title;
-  return (
-    <View
-      ref={start}
-      accessible
-      accessibilityRole="header"
-      accessibilityLabel={
-        g.phase === 'press_button' || g.phase === 'wait' ? [title, stepInstruction(g, w)].join(' · ') : title
-      }
-      style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}
-    >
-      <HomeBrandMark brand="philips-hue" tile size={20} />
-      <Text
-        size={19}
-        weight={700}
-        tracking={-0.01}
-        style={{ flex: 1 }}
-        color={g.phase === 'connected' || g.phase === 'done' ? theme.colors.okText : theme.colors.ink}
-      >
-        {title}
-      </Text>
-    </View>
+    </StepCard>
   );
 }
 
@@ -171,23 +167,25 @@ function BridgeChoice({
   choose: () => void;
 }) {
   return (
-    <HomeCard>
-      <HomeCardHead title={bridge.name} sub={bridge.address} />
-      <View style={body}>
+    <ConnectorRow
+      logo={HUE_LOGO}
+      name={bridge.name}
+      detail={bridge.address}
+      button={
         <Button
-          wrap
           label={label}
           accessibilityLabel={[label, bridge.name, bridge.address].filter(Boolean).join(' · ')}
           disabled={disabled}
           onPress={choose}
+          style={{ paddingHorizontal: 16 }}
         />
-      </View>
-    </HomeCard>
+      }
+    />
   );
 }
 
 /** Only the directory snapshot the person opened can identify the row. Starting replaces a discovery with a pending setup. */
-function ChooseBridge({ g, w, family, action, close }: Form & Omit<Props, 'here'>) {
+function ChooseBridge({ g, w, family, action, go, close }: Form & Omit<Props, 'here'>) {
   const disabled = !!g.busy;
   const found = family.found.filter(
     ({ action, item }) =>
@@ -201,6 +199,15 @@ function ChooseBridge({ g, w, family, action, close }: Form & Omit<Props, 'here'
     family.connections.find((c) => c.id === target.connection && c.address && c.bridgeId);
   const discovery = target && 'discovery' in target && found.find(({ item }) => item.id === target.discovery);
   const manual = action.kind === 'hue' && !target;
+
+  const begun = useRef(false);
+  useEffect(() => {
+    if (!go || begun.current || disabled) return;
+    begun.current = true;
+    if (pending) void g.resume(pending);
+    else if (connection) void g.begin({ connection });
+    else if (discovery) void g.begin({ discovery: discovery.item });
+  }, [go, disabled, pending, connection, discovery, g]);
 
   if (!pending && !connection && !discovery && !manual) {
     return (
@@ -233,7 +240,6 @@ function ChooseBridge({ g, w, family, action, close }: Form & Omit<Props, 'here'
       ) : null}
       {manual || discovery ? (
         <>
-          <HomeHeading title={family.connections.length ? w.another : w.add} />
           {(discovery ? [discovery] : found).map(({ item }) => (
             <BridgeChoice
               key={item.id}
@@ -257,33 +263,32 @@ function ChooseBridge({ g, w, family, action, close }: Form & Omit<Props, 'here'
 }
 
 function ManualAddress({ g, w }: Form) {
-  const [address, setAddress] = useState('');
+  const typed = useAddressInput();
+  const input = useRef<TextInput>(null);
+  useStageField(() => input.current?.focus());
+  const go = () => {
+    const address = typed.read();
+    if (address && !g.busy) void g.begin({ address });
+  };
   return (
-    <HomeCard>
-      <HomeCardHead title={w.manual} />
-      <View style={body}>
-        <FormField
-          {...localInput}
-          label={w.address}
-          value={address}
-          editable={!g.busy}
-          autoCapitalize="none"
-          keyboardType="numbers-and-punctuation"
-          hint={w.addressHint}
-          error={g.notice === 'invalid_address' ? w.notice.invalid_address : null}
-          onChangeText={(value) => {
+    <>
+      <AddressInput
+        field={{
+          ...typed,
+          setText: (text) => {
             if (g.notice === 'invalid_address') g.reset();
-            setAddress(value);
-          }}
-        />
-        <Button
-          wrap
-          label={w.start}
-          disabled={!!g.busy || !address.trim()}
-          onPress={() => void g.begin({ address })}
-        />
-      </View>
-    </HomeCard>
+            typed.setText(text);
+          },
+        }}
+        label={w.address}
+        hint={w.addressHint}
+        error={g.notice === 'invalid_address' ? w.notice.invalid_address : null}
+        disabled={!!g.busy}
+        inputRef={input}
+        onGo={go}
+      />
+      <Button wrap label={w.start} disabled={!!g.busy || !typed.text.trim()} onPress={go} />
+    </>
   );
 }
 
@@ -332,19 +337,20 @@ function BridgeStep({ g, w, close }: Form & Pick<Props, 'close'>) {
   return (
     <>
       {target ? (
-        <HomeCard>
-          <HomeCardHead title={target.name} sub={target.address} />
-          {instruction ? (
-            <View style={body}>
-              <Text size={15} lh={1.5}>
-                {instruction}
-              </Text>
-              {phase === 'press_button' && g.until && busy !== 'cancel' ? (
-                <ButtonProgress until={g.until} w={w} />
-              ) : null}
-            </View>
-          ) : null}
-        </HomeCard>
+        <View style={{ gap: 2 }}>
+          <Text size={15} weight={600} lh={1.35}>
+            {target.name}
+          </Text>
+          {target.address ? <Hint>{target.address}</Hint> : null}
+        </View>
+      ) : null}
+      {instruction ? (
+        <Text size={15} lh={1.5} accessibilityLiveRegion="polite">
+          {instruction}
+        </Text>
+      ) : null}
+      {phase === 'press_button' && g.until && busy !== 'cancel' ? (
+        <ButtonProgress until={g.until} w={w} />
       ) : null}
       {notice && !(g.review && notice === 'invalid_placement') ? (
         <Note live warn>
@@ -363,7 +369,7 @@ function BridgeStep({ g, w, close }: Form & Pick<Props, 'close'>) {
       {g.canCancel ? (
         <Button wrap variant="secondary" label={w.cancel} onPress={() => void g.cancel()} />
       ) : null}
-      {recovery === 'start' || phase === 'cancelled' || phase === 'done' ? (
+      {recovery === 'start' || phase === 'cancelled' ? (
         <Button
           wrap
           label={w.back}
@@ -391,6 +397,7 @@ function BridgeStep({ g, w, close }: Form & Pick<Props, 'close'>) {
 }
 
 function Review({ g, w, review }: Form & { review: HueGuideReview }) {
+  const theme = useTheme();
   const { t } = useMobileT();
   const [choosing, setChoosing] = useState<string | null>(null);
   const selected = review.devices.find((row) => row.id === choosing);
@@ -401,44 +408,49 @@ function Review({ g, w, review }: Form & { review: HueGuideReview }) {
   }));
   return (
     <>
-      <HomeHeading title={w.review} />
-      {g.question ? <HomeAsk start={g.question} /> : null}
+      <Text size={15} weight={600} accessibilityRole="header">
+        {w.review}
+      </Text>
       {!review.devices.length ? <Hint>{w.empty}</Hint> : !rooms.length ? <Hint>{w.noRooms}</Hint> : null}
       {review.devices.map((row) => {
         const room = rooms.find((r) => r.value === row.room)?.label ?? w.noRoom;
         return (
-          <HomeCard key={row.id}>
-            <HomeCardHead title={row.original.name} />
-            <View style={body}>
-              <FormField
-                {...localInput}
-                label={w.name}
-                accessibilityLabel={`${row.original.name} · ${w.name}`}
-                value={row.name}
-                editable={!g.busy}
-                maxLength={80}
-                error={
-                  g.notice === 'invalid_placement' && !row.name.trim() ? w.notice.invalid_placement : null
-                }
-                onChangeText={(name) => g.edit(row.id, { name })}
-              />
-              {rooms.length ? (
-                <View style={{ gap: 6 }}>
-                  <FieldLabel>{w.room}</FieldLabel>
-                  <Button
-                    wrap
-                    variant="secondary"
-                    icon={ChevronDown}
-                    label={room}
-                    accessibilityLabel={`${row.original.name} · ${w.room} · ${room}`}
-                    accessibilityState={{ expanded: choosing === row.id }}
-                    disabled={!!g.busy}
-                    onPress={() => setChoosing(row.id)}
-                  />
-                </View>
-              ) : null}
-            </View>
-          </HomeCard>
+          <View
+            key={row.id}
+            style={{
+              borderWidth: 1,
+              borderColor: theme.colors.line2,
+              borderRadius: 12,
+              padding: 14,
+              gap: 12,
+            }}
+          >
+            <FormField
+              {...localInput}
+              label={w.name}
+              accessibilityLabel={`${row.original.name} · ${w.name}`}
+              value={row.name}
+              editable={!g.busy}
+              maxLength={80}
+              error={g.notice === 'invalid_placement' && !row.name.trim() ? w.notice.invalid_placement : null}
+              onChangeText={(name) => g.edit(row.id, { name })}
+            />
+            {rooms.length ? (
+              <View style={{ gap: 6 }}>
+                <FieldLabel>{w.room}</FieldLabel>
+                <Button
+                  wrap
+                  variant="secondary"
+                  icon={ChevronDown}
+                  label={room}
+                  accessibilityLabel={`${row.original.name} · ${w.room} · ${room}`}
+                  accessibilityState={{ expanded: choosing === row.id }}
+                  disabled={!!g.busy}
+                  onPress={() => setChoosing(row.id)}
+                />
+              </View>
+            ) : null}
+          </View>
         );
       })}
       {review.devices.length ? (

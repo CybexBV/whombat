@@ -49,7 +49,7 @@ import {
 } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Touchable } from '../ui/Touchable';
-import { Gateways, Interface } from './HomeKnxSetup';
+import { Gateways, Interface, KnxSteps } from './HomeKnxSetup';
 import { KnxDeviceForm } from './HomeKnxSetupDeviceForm';
 import { chooseKnxProject } from './HomeKnxSetupFile';
 import { KnxDevicesReview } from './HomeKnxSetupReview';
@@ -120,6 +120,7 @@ export function HomeKnxDevices({
   );
   return (
     <View style={{ gap: 16 }}>
+      {draft ? null : <KnxSteps w={sw} ready={k.canMap} mapped={status?.devices.length ?? 0} />}
       {k.access !== 'ready' ? (
         <Note live warn={k.access !== 'checking'}>
           {sw.access[k.access]}

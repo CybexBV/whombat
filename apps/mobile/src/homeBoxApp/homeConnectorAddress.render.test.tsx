@@ -25,6 +25,11 @@ import { ThemeProvider } from '../theme/theme';
 import { HomeConnectorAddress } from './HomeConnectorAddress';
 import { type HomeBoxHere, HomeBoxHereProvider } from './here';
 
+const nav = vi.hoisted(() => ({ dispatch: vi.fn(), navigate: vi.fn() }));
+vi.mock('../navigation/appNavigation', () => ({ useAppNavigation: () => nav }));
+vi.mock('@react-navigation/native', () => ({
+  StackActions: { push: (name: string, params: unknown) => ({ name, params }) },
+}));
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
 
 const w = connectorAddressWords('en');

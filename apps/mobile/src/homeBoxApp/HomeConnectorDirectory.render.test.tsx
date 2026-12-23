@@ -4,41 +4,50 @@ import {
   connectorAddressWords,
   connectorDirectoryWords,
   connectorManageWords,
+  connectorPageWords,
   connectorStory,
   type DiscoveredDevice,
   type HomeAppApi,
   type HomeTeaching,
   HUE_ASK_EVERY_MS,
-  homeAppApi,
-  homeBoxName,
-  homeBoxStatus,
-  homeConnectionView,
   homeDeviceSetupWords,
   homeDiscoveryWords,
   homeHandoffWords,
   homePowers,
-  homeQuestionWords,
-  homeSessionApi,
   hueGuideWords,
   type TeachingPanel,
 } from '@whombat/client/home-box-app';
-import { createFakeHomeApp, FAKE_ADDRESSES, type FakeHomePerson } from '@whombat/client/home-box-app/fake';
+import { FAKE_ADDRESSES, type FakeHomePerson } from '@whombat/client/home-box-app/fake';
 import type { ComponentProps, ReactNode } from 'react';
-import { AccessibilityInfo, AppState, type AppStateStatus } from 'react-native';
+import { AppState, type AppStateStatus } from 'react-native';
 import { act } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { memoryStore, STORAGE_KEYS } from '../lib/kv';
+import { mobileTranslator } from '../i18n';
 import { openSignInPage } from '../managed/openSignInPage';
 import { HomeLearningSettings, HomeTeachingPanel } from '../screens/homeBox/HomeTeaching';
 import type { SettingsScroll } from '../settings/settingsScroll';
+import {
+  closeScreens,
+  draw,
+  element,
+  fixture,
+  keep,
+  openTile,
+  press,
+  pressFor,
+  type Screen,
+  search,
+  testID,
+  tile,
+  unfold,
+  until,
+} from '../test/connectorHome';
 import { renderOnPhone } from '../test/render';
-import { ThemeProvider } from '../theme/theme';
 import { HomeConnectorDirectory } from './HomeConnectorDirectory';
 import { HomeConnectorManage } from './HomeConnectorManage';
 import { HomeHueGuide } from './HomeHueGuide';
 import { HomeKnxSetup } from './HomeKnxSetup';
 import { type HomeBoxHere, HomeBoxHereProvider } from './here';
-import { HomeWebHostProvider } from './questionHost';
 
 vi.mock('../data/BurrowProvider', async (original) => ({
   ...(await original<object>()),
@@ -75,16 +84,18 @@ vi.mock('../settings/SettingsPageFrame', async () => {
   return {
     SettingsPage: ({
       title,
+      head,
       children,
       scroll,
     }: {
       title: string;
+      head?: ReactNode;
       children: ReactNode;
       scroll?: SettingsScroll;
     }) => (
       <View>
         <ScrollView ref={scroll?.view}>
-          <Text>{title}</Text>
+          {head ?? <Text>{title}</Text>}
           {children}
         </ScrollView>
       </View>
@@ -93,14 +104,12 @@ vi.mock('../settings/SettingsPageFrame', async () => {
 });
 
 const w = connectorDirectoryWords('en');
+const pw = connectorPageWords('en');
+const { t } = mobileTranslator('en');
 const dw = homeDiscoveryWords('en');
-type Options = Parameters<typeof createFakeHomeApp>[0];
-type Screen = Awaited<ReturnType<typeof renderOnPhone>>;
-const open = new Set<Screen>();
 const initialAppState = AppState.currentState;
 afterEach(async () => {
-  for (const screen of open) await screen.unmount();
-  open.clear();
+  await closeScreens();
   nav.focused = true;
   nav.back = null;
   AppState.currentState = initialAppState;
@@ -108,86 +117,10 @@ afterEach(async () => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
 });
-
-function fixture(options: Options = {}) {
-  const as = options.as ?? 'owner';
-  const fake = createFakeHomeApp({ empty: true, route: 'home_network', ...options, as });
-  const app = homeAppApi(() => fake.session);
-  const state = fake.connection.state();
-  const entry = fake.entry();
-  const name = homeBoxName(entry);
-  const here: HomeBoxHere = {
-    box: fake.box,
-    entry,
-    name,
-    connection: fake.connection,
-    state,
-    app,
-    view: homeConnectionView(state, { home: name, hadOpen: true, ways: 1, app: 'phone' }, 'en'),
-    api: homeSessionApi({ app, status: () => homeBoxStatus(entry, state, { openedAt: null }) }),
-    role: as,
-    powers: homePowers(as),
-    forget: vi.fn(),
-  };
-  return { here, fake };
-}
-
-async function until(screen: Screen, check: () => boolean) {
-  for (let tries = 0; tries < 75 && !check(); tries++) await screen.settle();
-  expect(check()).toBe(true);
-}
-async function press(screen: Screen, label: string) {
-  const button = screen.buttons().find((b) => b.label === label);
-  expect(button?.disabled, 'enabled button').toBe(false);
-  await button?.press();
-  await screen.settle();
-}
-async function search(screen: Screen, query: string) {
-  await act(async () => screen.all('TextInput')[0]?.props.onChangeText(query));
-  await screen.settle();
-}
 async function back(screen: Screen) {
   expect(nav.back).toBeTypeOf('function');
   await act(async () => nav.back?.());
   await screen.settle();
-}
-
-const element = (
-  here: HomeBoxHere,
-  browser = vi.fn(async (_url: string) => ({ type: 'cancel' })),
-  props: Partial<ComponentProps<typeof HomeConnectorDirectory>> = {},
-) => (
-  <HomeBoxHereProvider value={here}>
-    <HomeWebHostProvider
-      value={{
-        origin: 'https://app.example.com',
-        opener: { platform: 'ios', browser, system: vi.fn(), watch: vi.fn() },
-      }}
-    >
-      <HomeConnectorDirectory here={here} back="Settings" {...props} />
-    </HomeWebHostProvider>
-  </HomeBoxHereProvider>
-);
-async function draw({ here, fake } = fixture(), locale = 'en', scrollTo?: () => void) {
-  const browser = vi.fn(async (_url: string) => ({ type: 'cancel' }));
-  const calls = vi.spyOn(fake.session, 'call');
-  const page = element(here, browser);
-  const screen = await renderOnPhone(
-    locale === 'nl' ? (
-      <ThemeProvider store={memoryStore({ [STORAGE_KEYS.theme]: 'dark' })}>{page}</ThemeProvider>
-    ) : (
-      page
-    ),
-    {
-      locale,
-      ...(scrollTo ? { nodeMock: ({ props }) => ({ label: props.accessibilityLabel, scrollTo }) } : {}),
-    },
-  );
-  open.add(screen);
-  await until(screen, () => !screen.texts().includes(connectorDirectoryWords(locale).access.loading));
-  await screen.settle();
-  const requested = () => calls.mock.calls.map(([call]) => call);
-  return { here, fake, screen, browser, requested };
 }
 function guide(screen: Screen) {
   return screen.all('View')[0]?.findAllByType(HomeHueGuide)[0]?.props as
@@ -200,58 +133,48 @@ function manager(screen: Screen) {
     | undefined;
 }
 
-it.each(['en', 'nl'])(
-  'browses and filters locally, explains model evidence, and scans only on request (%s)',
-  async (locale) => {
-    const { screen, requested } = await draw(fixture({ as: 'admin' }), locale);
-    const t = connectorDirectoryWords(locale);
-    expect(screen.texts()).toContain(t.subtitle);
-    expect(screen.buttons().map((b) => b.label)).toEqual(
-      expect.arrayContaining([
-        'Philips Hue',
-        'KNX',
-        'Matter',
-        'Zigbee',
-        'Shelly',
-        'HomeWizard',
-        'Victron GX',
-        'Menerga',
-        connectorStory('c-p1', locale)?.name,
-        connectorStory('c-victron-charger', locale)?.name,
-        'MQTT',
-        'ESPHome',
-      ]),
-    );
-    expect(screen.texts()).not.toContain(t.connected);
-    await search(screen, 'Phillips Hue');
-    expect(screen.texts()).toContain('Philips Hue');
-    expect(screen.texts()).not.toContain('Menerga');
-    await search(screen, 'Hue Z9999');
-    expect(screen.texts()).toContain(t.evidence.unverified);
-    await search(screen, 'BSB002');
-    expect(screen.texts()).toContain(t.evidence.simulated);
-    await press(screen, 'Philips Hue');
-    expect(screen.texts()).toEqual(
-      expect.arrayContaining([t.local, t.reads, t.controls, t.requires, t.limits, t.models, t.protocols]),
-    );
-    expect(guide(screen)).toBeUndefined();
-    await back(screen);
-    expect(screen.all('TextInput')[0]?.props.value).toBe('BSB002');
-    await search(screen, '');
-    const energy = screen.all('Pressable').find((n) => n.props.accessibilityLabel === t.category.energy);
-    expect(energy?.props.accessibilityRole).toBe('radio');
-    await act(async () => energy?.props.onPress());
-    expect(screen.texts()).toContain('HomeWizard');
-    expect(screen.texts()).not.toContain('Philips Hue');
-    await search(screen, 'zzzzzz');
-    expect(screen.texts()).toContain(t.empty);
-    expect(requested()).not.toContain('discovery.scan');
-    await press(screen, t.scan);
-    expect(requested().filter((c) => c === 'discovery.scan')).toHaveLength(1);
-    expect(requested()).not.toContain('connectors.guide');
-    expect(requested()).not.toContain('connectors.build.start');
-  },
-);
+it.each(['en', 'nl'])('browses and filters locally, and scans only on request (%s)', async (locale) => {
+  const { screen, requested } = await draw(fixture({ as: 'admin' }), locale);
+  const dir = connectorDirectoryWords(locale);
+  const p = connectorPageWords(locale);
+  expect(screen.texts()).toContain(p.add.title);
+  const names = ['c-philips-hue', 'c-knx', 'c-matter', 'c-zigbee', 'c-shelly', 'mqtt', 'esphome'].concat([
+    'c-homewizard',
+    'c-victron',
+    'c-victron-charger',
+    'c-menerga',
+    'c-p1',
+  ]);
+  expect(screen.buttons().map((b) => b.label)).toEqual(
+    expect.arrayContaining(names.map((id) => connectorStory(id, locale)?.name)),
+  );
+  // Every connector is on one tile, under one category.
+  const tiles = screen.all('Pressable').filter((n) => String(n.props.testID).startsWith('connector-tile-'));
+  expect(new Set(tiles.map((n) => n.props.testID)).size).toBe(tiles.length);
+  await search(screen, 'Phillips Hue');
+  expect(screen.texts()).toContain('Philips Hue');
+  expect(screen.texts()).not.toContain('Menerga');
+  await press(screen, 'Philips Hue');
+  expect(screen.texts()).toEqual(
+    expect.arrayContaining([p.title.gets, p.title.know, connectorStory('c-philips-hue', locale)?.line]),
+  );
+  expect(guide(screen)).toBeUndefined();
+  await back(screen);
+  expect(screen.all('TextInput')[0]?.props.value).toBe('Phillips Hue');
+  await search(screen, '');
+  const energy = screen.all('Pressable').find((n) => n.props.accessibilityLabel === dir.category.energy);
+  expect(energy?.props.accessibilityRole).toBe('radio');
+  await act(async () => energy?.props.onPress());
+  expect(tile(screen, 'c-homewizard')).toBeDefined();
+  expect(tile(screen, 'c-philips-hue')).toBeUndefined();
+  await search(screen, 'zzzzzz');
+  expect(screen.texts()).toContain(p.add.empty);
+  expect(requested()).not.toContain('discovery.scan');
+  await press(screen, p.button.lookAgain);
+  expect(requested().filter((c) => c === 'discovery.scan')).toHaveLength(1);
+  expect(requested()).not.toContain('connectors.guide');
+  expect(requested()).not.toContain('connectors.build.start');
+});
 
 it('denies a member even on a direct link and drops a live review on role change', async () => {
   const member = fixture({ as: 'member' });
@@ -261,20 +184,28 @@ it('denies a member even on a direct link and drops a live review on role change
   expect(denied.screen.all('TextInput')).toHaveLength(0);
   const { screen } = await draw();
   await press(screen, 'Philips Hue');
-  await press(screen, w.action.addBridge);
+  await press(screen, pw.button.notListed);
   expect(guide(screen)?.action).toMatchObject({ kind: 'hue', target: null });
   await screen.rerender(element(member.here));
   expect(guide(screen)).toBeUndefined();
   expect(screen.texts()).toContain(w.access.forbidden);
 });
 
-it('hands off just the hosted Connectors path after previewing the handoff', async () => {
+it('answers Home’s own questions in a sheet, and only leads to the web after saying so', async () => {
   const { screen, here, browser, requested } = await draw();
-  await search(screen, 'Phillips Hue');
-  await press(screen, 'Philips Hue');
-  await until(screen, () => screen.buttons().some((b) => b.label === homeQuestionWords('en').ask));
-  await press(screen, homeQuestionWords('en').ask);
+  await openTile(screen, 'c-frigate');
+  const [first] = connectorStory('c-frigate', 'en')?.questions.find ?? [];
+  if (!first) throw new Error('no question');
+  expect(screen.texts()).not.toContain(first.answer);
+  const before = requested().length;
+  await press(screen, first.ask);
+  // Its answer is there at once, with nothing asked of Home.
+  expect(screen.texts()).toContain(first.answer);
+  expect(requested()).toHaveLength(before);
+  await until(screen, () => screen.buttons().some((b) => b.label === t('homeConnect.askWeb')));
+  await press(screen, t('homeConnect.askWeb'));
   expect(browser).not.toHaveBeenCalled();
+  expect(screen.texts()).not.toContain(first.answer);
   expect(screen.texts()).toContain(homeHandoffWords('en').private);
   await press(screen, homeHandoffWords('en').open);
   expect(browser).toHaveBeenCalledWith(`https://app.example.com/homebox/${here.box}/connectors`);
@@ -299,10 +230,10 @@ describe('adding by address on the phone', () => {
     const { screen } = await draw(fixture({ connectors: { address: { states } } }));
     await search(screen, 'Motion Blinds');
     await press(screen, 'Motion Blinds');
-    await press(screen, aw.add);
-    await press(screen, aw.before.next);
-    await type(screen, aw.where.address, FAKE_ADDRESSES.blindsOtherKey);
-    await press(screen, aw.where.look);
+    // What to do at the device first is on the page, and one press looks at the address.
+    expect(screen.texts()).toContain(connectorStory('c-motion-blinds', 'en')?.before);
+    await type(screen, pw.address.label, FAKE_ADDRESSES.blindsOtherKey);
+    await press(screen, pw.button.connect);
     await ready(screen, aw.found.yesAdd);
     await press(screen, aw.found.yesAdd);
     const key = /Key from the Motion app/;
@@ -323,7 +254,7 @@ describe('adding by address on the phone', () => {
     await search(screen, 'SolarEdge');
     await press(screen, 'SolarEdge inverter');
     expect(screen.texts()).toContain(aw.note.link);
-    expect(screen.buttons().some((b) => b.label === aw.add)).toBe(false);
+    expect(screen.all('TextInput')).toHaveLength(0);
     await press(screen, mw.settings);
     expect(nav.dispatch).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -429,9 +360,10 @@ describe('Teach Home on the phone', () => {
       expect(!!find).toBe(role !== 'member');
       if (find) {
         expect(screen.texts()).toContain(w.older);
+        expect(screen.texts()).not.toContain(found.name);
+        await unfold(screen, pw.add.learn(1));
         expect(screen.texts()).toContain(found.name);
-        expect(screen.texts()).not.toContain(words.empty);
-        expect(screen.texts().some((text) => text.includes(words.unsupportedTitle))).toBe(false);
+        expect(screen.texts()).toContain('AirGradient. This takes an AI you sign in to.');
         const teach = screen
           .buttons()
           .find((button) => button.label === `Teach Home, ${found.name}, ${found.address}`);
@@ -523,39 +455,34 @@ describe('Teach Home on the phone', () => {
   });
 });
 
-// Selecting a row opens an idle review. The family given to a guide survives a simultaneous directory change.
-it('keeps the second bridge selected, unmounts on blur and requires a fresh Continue tap', async () => {
+it('starts with exactly the chosen bridge, stops on blur and finds the unfinished setup again', async () => {
   const { screen, here, fake, requested } = await draw();
   const api = fake.session;
   const bridges = (await api.call('discovery', {})).items.filter((i) => i.maker === 'hue');
   const second = bridges[1];
   if (!second) throw new Error('Second fixture bridge missing');
-  await search(screen, 'Philips Hue');
-  await press(screen, `${w.action.pair}, ${second.name}, ${second.address}`);
+  await openTile(screen, 'c-philips-hue');
+  expect(testID(screen, 'connector-next-found')).toBe(true);
+  expect(requested()).not.toContain('connectors.guide');
+  await pressFor(screen, pw.button.connect, second.name);
   const chosen = guide(screen);
   expect(chosen?.action).toMatchObject({ kind: 'hue', target: { discovery: second.id } });
   expect(chosen?.family.found.map((f) => f.item.id)).toEqual(bridges.map((b) => b.id));
-  expect(requested()).not.toContain('connectors.guide');
-  // Another client starts a setup, so its discovery disappears from fresh results.
-  const pending = await api.call('connectors.guide', {
-    action: 'start',
-    family: 'c-philips-hue',
-    target: { discovery: second.id },
-  });
-  if (pending.state === 'refused') throw new Error('Missing fixture setup');
-  await screen.rerender(element(here));
-  expect(guide(screen)?.family).toBe(chosen?.family);
+  const asks = () => requested().filter((c) => c === 'connectors.guide').length;
+  await until(screen, () => asks() === 1);
+  expect(screen.texts()).toContain(hueGuideWords('en').confirm);
   nav.focused = false;
   await screen.rerender(element(here));
   expect(screen.all('View')).toHaveLength(0);
   nav.focused = true;
   await screen.rerender(element(here));
-  const resume = () => screen.buttons().find((b) => b.label.startsWith(`${w.action.resume}, `));
-  await until(screen, () => !!resume());
+  // The same page, with what was started first. Nothing goes on by itself.
+  await until(screen, () => testID(screen, 'connector-next-half'));
   expect(guide(screen)).toBeUndefined();
-  expect(requested().filter((c) => c === 'connectors.guide')).toHaveLength(1);
-  await resume()?.press();
-  expect(guide(screen)?.action).toMatchObject({ kind: 'resume', setup: pending.setup });
+  expect(asks()).toBe(1);
+  await pressFor(screen, w.action.resume, second.name);
+  expect(guide(screen)?.action).toMatchObject({ kind: 'resume' });
+  await until(screen, () => asks() === 2);
   expect(nav.dispatch).not.toHaveBeenCalled();
   await act(async () => fake.setReachable(false));
   expect(guide(screen)).toBeUndefined();
@@ -609,7 +536,7 @@ it('shows per-bridge health, a real device link and another bridge on the same f
       w.action.anotherBridge,
     ]),
   );
-  expect(screen.texts().filter((t) => t === w.devices(2))).toHaveLength(2);
+  expect(screen.texts().filter((text) => text.includes(w.devices(2)))).toHaveLength(2);
   expect(screen.texts()).not.toContain(device);
   await press(screen, `${w.action.reconnect}, ${second.name}, ${second.address}`);
   expect(guide(screen)?.action).toMatchObject({ kind: 'hue', target: { connection: second.id } });
@@ -635,7 +562,8 @@ it.each([{ minor: 46 }, { minor: 47, connectors: { setup: false as const } }])(
     await search(screen, 'Hue');
     const found = (await fake.session.call('discovery', {})).items.find((i) => i.maker === 'hue');
     if (!found) throw new Error('Missing fixture bridge');
-    await press(screen, `${w.action.pair}, ${found.name}, ${found.address}`);
+    await openTile(screen, 'c-philips-hue');
+    await pressFor(screen, pw.button.connect, found.name);
     const hue = homeDeviceSetupWords('en').hue;
     expect(guide(screen)).toBeUndefined();
     expect(screen.all('TextInput').find((n) => n.props.accessibilityLabel === hue.address)?.props.value).toBe(
@@ -653,12 +581,12 @@ it.each([{ minor: 46 }, { minor: 47, connectors: { setup: false as const } }])(
 it('keeps Zigbee and Matter actions manual; clears a masked code when leaving', async () => {
   const { screen, requested } = await draw();
   const setup = homeDeviceSetupWords('en');
-  await press(screen, 'Zigbee');
+  await openTile(screen, 'c-zigbee');
   await press(screen, setup.zigbee.title);
   expect(requested()).not.toContain('zigbee.permitJoin');
   await back(screen);
   await back(screen);
-  await press(screen, 'Matter');
+  await openTile(screen, 'c-matter');
   await press(screen, setup.matter.title);
   const code = () => screen.all('TextInput').find((n) => n.props.accessibilityLabel === setup.matter.code);
   expect(code()?.props).toMatchObject({ secureTextEntry: true, autoComplete: 'off' });
@@ -675,6 +603,7 @@ it('opens an identified KNX interface from discovery and keeps KNX and Hue out o
   const gateway = found.find((i) => i.maker === 'knx');
   const bridge = found.find((i) => i.maker === 'hue');
   if (!gateway || !bridge) throw new Error('Missing fixture gateways');
+  await unfold(screen, pw.add.tools);
   await press(screen, dw.addDevices);
   await until(screen, () => screen.texts().includes(gateway.name));
   const bulk = screen.all('Pressable').filter((n) => n.props.accessibilityRole === 'checkbox');
@@ -699,8 +628,8 @@ it('opens an identified KNX interface from discovery and keeps KNX and Hue out o
   await back(screen);
   expect(screen.texts()).toContain(dw.foundTitle);
   await back(screen);
-  await press(screen, 'KNX');
-  await press(screen, w.action.knx);
+  await openTile(screen, 'c-knx');
+  await press(screen, pw.button.notListed);
   expect(knx()?.discovery).toBeNull();
   expect(requested()).not.toContain('discovery.add');
   expect(requested()).not.toContain('discovery.scan');
@@ -714,8 +643,7 @@ it('reviews only the selected nearby device, and a fresh list must still match b
   const first = items.find((i) => i.maker === 'shelly');
   const other = items.find((i) => i.maker === 'victron');
   if (!first || !other) throw new Error('Missing fixture discoveries');
-  const review = (item: DiscoveredDevice) =>
-    press(screen, `${w.action.review}, ${item.name}, ${item.address}`);
+  const review = (item: DiscoveredDevice) => pressFor(screen, pw.button.connect, item.address);
   await review(first);
   expect(screen.texts()).toContain(first.name);
   expect(screen.texts()).not.toContain(other.name);
@@ -731,14 +659,20 @@ it('reviews only the selected nearby device, and a fresh list must still match b
   expect(requested().filter((c) => c === 'discovery.add')).toHaveLength(1);
 });
 
-it('scopes manual HomeWizard setup and tests only the entered address', async () => {
+it('takes a pasted link for a HomeWizard meter and tests only that address', async () => {
   const { screen, fake, requested } = await draw();
-  await press(screen, 'HomeWizard');
-  await press(screen, dw.manualToggle);
-  expect(screen.all('TextInput').some((n) => n.props.secureTextEntry)).toBe(false);
-  const address = screen.all('TextInput').find((n) => n.props.accessibilityLabel === dw.manualAddress);
+  await openTile(screen, 'c-homewizard');
+  expect(testID(screen, 'connector-next-missing')).toBe(true);
   const input = '10.100.20.84';
-  await act(async () => address?.props.onChangeText(input));
+  const typed = (label: string) =>
+    screen.all('TextInput').find((n) => n.props.accessibilityLabel === label)?.props;
+  await act(async () => typed(pw.address.labelPlain)?.onChangeText('my-meter.local'));
+  await press(screen, pw.button.connect);
+  expect(screen.texts()).toContain(pw.address.problem.name);
+  await act(async () => typed(pw.address.labelPlain)?.onChangeText(` http://${input}/api `));
+  await press(screen, pw.button.connect);
+  expect(typed(dw.manualAddress)?.value).toBe(input);
+  expect(screen.all('TextInput').some((n) => n.props.secureTextEntry)).toBe(false);
   expect(requested()).not.toContain('discovery.addManual');
   await press(screen, dw.manualTest);
   expect(fake.session.call).toHaveBeenCalledWith('discovery.addManual', {
@@ -752,6 +686,7 @@ it('scopes manual HomeWizard setup and tests only the entered address', async ()
     address: input,
     testOnly: false,
   });
+  await until(screen, () => testID(screen, 'connector-done'));
 });
 
 it('can turn off KNX from Device sources without forgetting the interface', async () => {
@@ -761,7 +696,8 @@ it('can turn off KNX from Device sources without forgetting the interface', asyn
   const address = '10.100.20.21';
   await api.call('sources.set', { ...settings, knx: { on: true, interface: address } });
   const { screen } = await draw(box);
-  await press(screen, w.inventory.addConnector);
+  await press(screen, pw.add.title);
+  await unfold(screen, pw.add.tools);
   const sw = homeSetupWords('en').sources;
   await press(screen, w.action.sources);
   await until(screen, () => screen.buttons().some((b) => b.label === sw.makers.knx));
@@ -779,7 +715,8 @@ it('saves one source without overwriting a concurrently added USB adapter', asyn
   const { screen, fake } = await draw();
   const api = fake.session;
   const sw = homeSetupWords('en').sources;
-  await press(screen, 'Victron GX');
+  await openTile(screen, 'c-victron');
+  await unfold(screen, pw.add.tools);
   await press(screen, w.action.sources);
   const field = () => screen.all('TextInput').find((n) => n.props.accessibilityLabel === sw.address);
   await until(screen, () => !!field());
@@ -802,6 +739,7 @@ it.each(['MQTT', 'ESPHome'])(
   async (family) => {
     const { screen } = await draw();
     await press(screen, family);
+    await unfold(screen, pw.add.tools);
     await press(screen, w.action.push);
     const filter = () =>
       screen.all('Pressable').find((n) => n.props.testID === `home-push-filter-${family.toLowerCase()}`);
@@ -817,75 +755,46 @@ it.each(['MQTT', 'ESPHome'])(
   },
 );
 
-it('clears filters to find equipment, opens only a signed review and links installed permissions to learning', async () => {
+it('opens a signed download on its own page, and links installed permissions to learning', async () => {
   const f = fixture();
   const api = f.fake.session;
   const item = (await api.call('discovery', {})).items.find((i) => i.support === 'ready');
-  const family = (await api.call('connectors.directory', {})).families.find((i) => i.origin === 'catalog');
+  const family = (await api.call('connectors.directory', {})).families.find((i) => i.id === 'c-wled');
   if (!item || !family) throw new Error('Missing fixture offer');
   const { screen, requested } = await draw(f);
-  await search(screen, family.title);
-  await press(screen, family.title);
-  await press(screen, w.action.found);
-  expect(screen.all('TextInput')[0]?.props.value).toBe('');
-  expect(requested()).not.toContain('discovery.scan');
-  await search(screen, item.name);
-  await press(screen, `${w.action.install}, ${item.name}, ${item.address}`);
+  await openTile(screen, family.id);
+  await pressFor(screen, pw.button.connect, item.name);
   expect(manager(screen)?.manager.panel).toMatchObject({ kind: 'install', name: item.name });
+  expect(testID(screen, 'connector-name') || screen.texts().includes(family.title)).toBe(true);
   expect(requested()).not.toContain('connectors.install');
   await back(screen);
+  expect(testID(screen, 'connector-next-found')).toBe(true);
   // A different client installs the fixture. The next visit can inspect it without revisiting the install form.
   await api.call('ownLink.set', { on: true });
   const first = await api.call('connectors.install', { discovery: item.id });
   await api.call('connectors.setup.step', { setup: first.setup });
   await api.call('connectors.setup.step', { setup: first.setup, answers: { pin: '0'.repeat(4) } });
   const next = await draw(f);
-  await press(next.screen, w.inventory.addConnector);
-  await press(next.screen, family.title);
-  await press(next.screen, w.action.manage);
+  await press(next.screen, pw.add.title);
+  await openTile(next.screen, family.id);
+  await pressFor(next.screen, w.action.manage, '');
   await until(next.screen, () => manager(next.screen)?.manager.panel?.kind === 'installed');
   expect(manager(next.screen)?.learning).toBeTypeOf('function');
   expect(requested()).not.toContain('connectors.remove');
 });
 
-it.each([true, false])(
-  'moves focus once to the unfiltered nearby list or its scan button, nearby equipment %s',
-  async (nearby) => {
-    const f = fixture();
-    const api = f.fake.session;
-    const family = (await api.call('connectors.directory', {})).families.find((i) => i.origin === 'catalog');
-    if (!family) throw new Error('Missing fixture family');
-    if (!nearby) {
-      const call = api.call.bind(api);
-      api.call = (async (name, input) => {
-        if (name === 'discovery') return { ...(await call('discovery', {})), items: [], next: null };
-        return call(name, input);
-      }) as HomeAppApi['call'];
-    }
-    const scrollTo = vi.fn();
-    const { screen, requested } = await draw(f, 'en', scrollTo);
-    await press(screen, family.title);
-    await press(screen, w.action.found);
-    const focus = vi.fn();
-    const send = AccessibilityInfo.sendAccessibilityEvent;
-    vi.spyOn(AccessibilityInfo, 'isScreenReaderEnabled').mockResolvedValue(true);
-    Object.assign(AccessibilityInfo, { sendAccessibilityEvent: focus });
-    try {
-      const frame = screen.all('View').find((v) => v.props.testID === 'home-connector-found');
-      const layout = () => frame?.props.onLayout({ nativeEvent: { layout: { y: 120 } } });
-      await act(async () => layout());
-      await act(async () => layout());
-      expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ y: 120, animated: false });
-      expect(focus).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({ label: nearby ? w.found : w.scan }),
-        'focus',
-      );
-      expect(requested()).not.toContain('discovery.scan');
-    } finally {
-      Object.assign(AccessibilityInfo, { sendAccessibilityEvent: send });
-    }
-  },
-);
+it('goes back to a list where the person left it, and to a page from its top', async () => {
+  const scrollTo = vi.fn();
+  const { screen } = await draw(fixture(), 'en', scrollTo);
+  const list = () => screen.all('View').find((v) => v.props.testID === 'connector-list');
+  await act(async () => list()?.props.onLayout({}));
+  expect(scrollTo).not.toHaveBeenCalled();
+  await openTile(screen, 'c-frigate');
+  await back(screen);
+  await act(async () => list()?.props.onLayout({}));
+  await act(async () => list()?.props.onLayout({}));
+  expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ y: 0, animated: false });
+});
 
 it('opens Link and accounts from a signed install only on request, leaving Link off', async () => {
   const { screen, here, fake, requested } = await draw();
@@ -893,7 +802,7 @@ it('opens Link and accounts from a signed install only on request, leaving Link 
   const offer = (await fake.session.call('discovery', {})).items.find((i) => i.support === 'ready');
   if (!offer) throw new Error('Missing fixture offer');
   await search(screen, offer.name);
-  await press(screen, `${w.action.install}, ${offer.name}, ${offer.address}`);
+  await pressFor(screen, pw.button.connect, offer.address);
   await press(screen, cm.add);
   await until(screen, () => screen.texts().includes(cm.linkOff));
   expect(nav.dispatch).not.toHaveBeenCalled();
@@ -923,11 +832,9 @@ async function startHue(buttonPressed: boolean) {
   const bridge = (await fake.session.call('discovery', {})).items.find((i) => i.maker === 'hue');
   if (!bridge) throw new Error('Missing fixture bridge');
   const words = hueGuideWords('en');
-  await press(screen, `${w.action.pair}, ${bridge.name}, ${bridge.address}`);
-  const check = [words.start, bridge.name, bridge.address].join(' · ');
-  await until(screen, () => screen.buttons().some((b) => b.label === check));
-  await press(screen, check);
-  expect(screen.texts()).toContain(words.confirm);
+  await openTile(screen, 'c-philips-hue');
+  await pressFor(screen, pw.button.connect, bridge.name);
+  await until(screen, () => screen.texts().includes(words.confirm));
   const count = () => requested().filter((c) => c === 'connectors.guide').length;
   expect(count()).toBe(1);
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
@@ -953,15 +860,15 @@ it.each(['navigation', 'background'])(
     expect(count()).toBe(3);
     vi.useRealTimers();
     if (cover === 'background') {
-      await until(screen, () => screen.texts().includes(w.pending));
-      await press(screen, [w.action.resume, bridge.name, bridge.address].join(', '));
+      await until(screen, () => testID(screen, 'connector-next-half'));
+      await pressFor(screen, w.action.resume, bridge.name);
       expect(guide(screen)).toBeUndefined();
       await appState('active');
     } else {
       nav.focused = true;
       await screen.rerender(element(here));
     }
-    await until(screen, () => screen.texts().includes(w.pending));
+    await until(screen, () => testID(screen, 'connector-next-half'));
     expect(guide(screen)).toBeUndefined();
     expect(count()).toBe(3);
   },
@@ -1006,7 +913,7 @@ it('keeps unsaved Hue names and rooms across an app switch until the person save
       changes: [{ device: expect.any(String), name: 'Window', room: 'kitchen' }],
     }),
   );
-  expect(screen.texts()).toContain(words.done);
+  expect(screen.texts()).toContain('Philips Hue is connected');
 });
 
 it('ignores Hue edits and taps delivered while hidden or left over from before an app switch', async () => {
@@ -1048,11 +955,13 @@ it.each(['screen', 'session', 'role'])(
     await act(async () => fake.setReachable(true));
     await appState('active');
     await screen.rerender(element({ ...here, state: here.connection.state() }));
-    await until(screen, () => screen.texts().includes(w.pending));
-    await press(screen, [w.action.resume, bridge.name, bridge.address].join(', '));
+    // Someone whose role changed starts at the list, where what is half set up comes first too.
+    await until(screen, () =>
+      testID(screen, change === 'role' ? 'connector-pending' : 'connector-next-half'),
+    );
     expect(count()).toBe(3);
-    await press(screen, [words.resume, bridge.name, bridge.address].join(' · '));
-    expect(count()).toBe(4);
+    await pressFor(screen, w.action.resume, bridge.name);
+    await until(screen, () => count() === 4 && !!field());
     expect(field()?.value).toBe(lamp);
     expect(screen.buttons().find((b) => b.label === words.finish)?.disabled).toBe(true);
   },
@@ -1062,12 +971,13 @@ it.each(['owner', 'admin'] as const)(
   'opens Learning devices in the picker with the right controls for %s',
   async (as) => {
     const { screen, requested } = await draw(fixture({ as }));
+    await unfold(screen, pw.add.tools);
     await press(screen, 'Learning devices');
     expect(screen.all('Switch')).toHaveLength(as === 'owner' ? 1 : 0);
     expect(requested()).not.toContain('connectors.build.start');
     expect(requested()).not.toContain('builder.learning.set');
     await back(screen);
-    expect(screen.texts()).toContain(w.browse);
+    expect(screen.texts()).toContain(pw.add.all);
   },
 );
 
@@ -1082,12 +992,12 @@ it('keeps the catalogue available after a failed discovery and retries only a re
   }) as HomeAppApi['call'];
   const { screen, requested } = await draw(f);
   expect(screen.texts()).toContain(w.discoveryFailed);
-  expect(screen.texts()).toContain(w.browse);
-  expect(screen.texts()).not.toContain(w.found);
+  expect(screen.texts()).toContain(pw.add.all);
+  expect(screen.texts()).not.toContain(pw.add.found);
   expect(requested()).not.toContain('discovery.scan');
   failed = false;
-  await press(screen, w.scan);
-  await until(screen, () => screen.texts().includes(w.found));
+  await press(screen, pw.button.lookAgain);
+  await until(screen, () => screen.texts().includes(pw.add.found));
   expect(screen.texts()).not.toContain(w.discoveryFailed);
 });
 
@@ -1102,10 +1012,10 @@ it('retries a directory failure without scanning or starting setup', async () =>
   }) as HomeAppApi['call'];
   const { screen, requested } = await draw(f);
   expect(screen.texts()).toContain(w.access.failed);
-  expect(screen.texts()).not.toContain(w.browse);
+  expect(screen.texts()).not.toContain(pw.add.all);
   failed = false;
   await press(screen, w.refresh);
-  await until(screen, () => screen.texts().includes(w.browse));
+  await until(screen, () => screen.texts().includes(pw.add.all));
   expect(requested()).not.toContain('discovery.scan');
   expect(requested()).not.toContain('connectors.guide');
 });
@@ -1114,6 +1024,7 @@ it('shows signed offers separately in advanced discovery and restores the picker
   const offer = (await fake.session.call('discovery', {})).items.find((i) => i.support === 'ready');
   if (!offer) throw new Error('Missing fixture offer');
   await search(screen, 'KNX');
+  await unfold(screen, pw.add.tools);
   await press(screen, dw.addDevices);
   const review = `${w.action.install}: ${offer.name}, ${offer.address}`;
   await until(screen, () => screen.buttons().some((b) => b.label === review));
@@ -1133,6 +1044,7 @@ it('refuses to overwrite a changed source, then reopens with the fresh value', a
   const api = fake.session;
   const sw = homeSetupWords('en').sources;
   await press(screen, 'Menerga');
+  await unfold(screen, pw.add.tools);
   await press(screen, w.action.sources);
   const field = () => screen.all('TextInput').find((n) => n.props.accessibilityLabel === sw.address);
   await until(screen, () => !!field());
@@ -1144,7 +1056,8 @@ it('refuses to overwrite a changed source, then reopens with the fresh value', a
   expect(requested().filter((name) => name === 'sources.set')).toHaveLength(1);
   expect(screen.texts()).toContain('These settings changed. Close this form and open it again.');
   await press(screen, sw.cancel);
-  await press(screen, w.action.sources);
+  // Someone gave it an address meanwhile, so it is connected now and its settings are on its row.
+  await pressFor(screen, w.action.sources, address);
   expect(field()?.props.value).toBe(address);
 });
 
@@ -1176,7 +1089,7 @@ it('opens KNX setup on a wall button heard elsewhere, and leaves it closed after
   const screen = await renderOnPhone(
     element(here, undefined, { addKnxButton: { address: '6/1/9', scene: 4 } }),
   );
-  open.add(screen);
+  keep(screen);
   const typed = () => screen.all('TextInput').map((field) => field.props.value);
   await until(screen, () => typed().includes('6/1/9'));
   expect(typed()).toContain('Scene 4');

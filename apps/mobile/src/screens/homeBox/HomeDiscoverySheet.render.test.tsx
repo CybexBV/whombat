@@ -25,6 +25,11 @@ import type { HomeBoxHere } from '../../homeBoxApp/here';
 import { renderOnPhone } from '../../test/render';
 import { HomeDiscoverySheet } from './HomeDiscoverySheet';
 
+const nav = vi.hoisted(() => ({ dispatch: vi.fn(), navigate: vi.fn() }));
+vi.mock('../../navigation/appNavigation', () => ({ useAppNavigation: () => nav }));
+vi.mock('@react-navigation/native', () => ({
+  StackActions: { push: (name: string, params: unknown) => ({ name, params }) },
+}));
 vi.mock('../../ui/haptics', () => ({ haptic: vi.fn() }));
 
 const os = Platform.OS;

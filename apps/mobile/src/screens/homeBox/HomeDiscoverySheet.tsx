@@ -4,6 +4,7 @@
  * selection, gives the sleeping Shelly push URL, and offers a single-IP "Add by IP address" test.
  */
 import {
+  type DeviceRow,
   formatHomeMaker,
   type HomeViewOptions,
   homeBoxErrorText,
@@ -13,9 +14,7 @@ import {
 } from '@whombat/client/home-box';
 import {
   type ConnectorDirectoryAction,
-  connectorDirectoryWords,
   type DiscoveredDevice,
-  discoveryBulkAddable,
   discoveryNeedText,
   fillWords,
   groupDiscoveredForTeaching,
@@ -38,9 +37,10 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Switch, View } from 'react-native';
 import { showToast } from '../../data/toast';
-import type { DirectoryControls } from '../../homeBoxApp/HomeConnectorList';
+import { AddressInput, useAddressInput } from '../../homeBoxApp/AddressInput';
+import type { DirectoryControls } from '../../homeBoxApp/connectorControls';
+import { addableDiscovery, sameDiscovery } from '../../homeBoxApp/foundDevice';
 import type { HomeBoxHere } from '../../homeBoxApp/here';
-import { useMobileT } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { TextInput } from '../../theme/TextInput';
 import { useTheme } from '../../theme/theme';
@@ -58,7 +58,7 @@ import { HomeTeachingEntry } from './HomeTeaching';
 import { HomeCard, HomeSmallButton } from './parts';
 
 /** A built-in family added by its address; a connector's device comes through a connector instead. */
-type ManualMaker = Exclude<Maker, 'connector'>;
+export type ManualMaker = Exclude<Maker, 'connector'>;
 
 const MANUAL_MAKERS: readonly ManualMaker[] = ['menerga', 'shelly', 'victron', 'charger', 'knx'];
 const ADD_BATCH_MAX = 32;
@@ -151,7 +151,7 @@ export function HomeDiscoverySheet({
   const [showUnsupported, setShowUnsupported] = useState(false);
   const canAdd = here.state.phase === 'open' && homeDeviceSetupSpoken(here.state.api) && here.powers.setUp;
   const canSelect = (item: DiscoveredDevice) =>
-    addable(item) && (item.maker !== 'knx' || !knx) && matchFor(item)?.action?.kind === 'discovery';
+    addableDiscovery(item) && (item.maker !== 'knx' || !knx) && matchFor(item)?.action?.kind === 'discovery';
   const isSelected = (item: DiscoveredDevice) => selection.get(item.id) === item && canSelect(item);
   const selectedItems = grouped.supported.flatMap((g) => g.items.filter(isSelected));
   const adding = useRef(false);
@@ -206,7 +206,7 @@ export function HomeDiscoverySheet({
         if (!current()) return;
         if (
           !chunk.every((item) =>
-            latest.items.some((candidate) => sameDiscovery(item, candidate) && addable(candidate)),
+            latest.items.some((candidate) => sameDiscovery(item, candidate) && addableDiscovery(candidate)),
           )
         ) {
           showToast(directory.w.stale);
@@ -715,91 +715,92 @@ function DiscoveredRow({
   );
 }
 
-export function ManualAddPanel({
+function ManualAddPanel({
   here,
   locale,
-  only,
   guidedKnx = false,
   onAdded,
 }: {
   here: HomeBoxHere;
   locale?: string | null | undefined;
-  only?: ManualMaker;
   guidedKnx?: boolean;
   onAdded?: () => void;
 }) {
-  const { t } = useMobileT();
-  const [chosen, setMaker] = useState<ManualMaker>('menerga');
-  const maker = only ?? chosen;
+  const [maker, setMaker] = useState<ManualMaker>('menerga');
   const makers = MANUAL_MAKERS.filter((m) => m !== 'knx' || !guidedKnx);
   if (here.state.phase === 'open' && homeDeviceSetupSpoken(here.state.api)) makers.push('homewizard');
   const theme = useTheme();
   const dw = homeDiscoveryWords(locale);
   return (
     <View style={{ padding: 16, gap: 12, borderTopWidth: 1, borderTopColor: theme.colors.line }}>
-      {only ? (
-        <Text size={16} weight={600}>
-          {formatHomeMaker(only, locale)}
-        </Text>
-      ) : null}
       <Text size={13} lh={1.45} color={theme.colors.mut}>
-        {only ? t('homeSettings.addressCheck') : dw.manualLead}
+        {dw.manualLead}
       </Text>
-      {!only ? (
-        <View
-          accessibilityRole="radiogroup"
-          accessibilityLabel={dw.manualMaker}
-          style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}
-        >
-          {makers.map((m) => {
-            const picked = maker === m;
-            return (
-              <Touchable
-                key={m}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: picked }}
-                accessibilityLabel={formatHomeMaker(m, locale)}
-                feedback="wash"
-                ringRadius={10}
-                onPress={() => setMaker(m)}
-                style={{
-                  minHeight: TARGET,
-                  paddingHorizontal: 10,
-                  borderRadius: 10,
-                  borderWidth: 1,
-                  borderColor: picked ? theme.colors.btn : theme.colors.line2,
-                  backgroundColor: picked ? theme.colors.btn : theme.colors.sf,
-                  justifyContent: 'center',
-                }}
-              >
-                <Text size={13} weight={600} color={picked ? theme.colors.btnfg : theme.colors.ink}>
-                  {formatHomeMaker(m, locale)}
-                </Text>
-              </Touchable>
-            );
-          })}
-        </View>
-      ) : null}
-      <ManualFields key={maker} here={here} maker={maker} locale={locale} onAdded={onAdded} />
+      <View
+        accessibilityRole="radiogroup"
+        accessibilityLabel={dw.manualMaker}
+        style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}
+      >
+        {makers.map((m) => {
+          const picked = maker === m;
+          return (
+            <Touchable
+              key={m}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: picked }}
+              accessibilityLabel={formatHomeMaker(m, locale)}
+              feedback="wash"
+              ringRadius={10}
+              onPress={() => setMaker(m)}
+              style={{
+                minHeight: TARGET,
+                paddingHorizontal: 10,
+                borderRadius: 10,
+                borderWidth: 1,
+                borderColor: picked ? theme.colors.btn : theme.colors.line2,
+                backgroundColor: picked ? theme.colors.btn : theme.colors.sf,
+                justifyContent: 'center',
+              }}
+            >
+              <Text size={13} weight={600} color={picked ? theme.colors.btnfg : theme.colors.ink}>
+                {formatHomeMaker(m, locale)}
+              </Text>
+            </Touchable>
+          );
+        })}
+      </View>
+      <ManualFields
+        key={maker}
+        here={here}
+        maker={maker}
+        locale={locale}
+        onAdded={() => {
+          showToast(maker === 'knx' ? dw.knxConfigured : dw.added(1));
+          onAdded?.();
+        }}
+      />
     </View>
   );
 }
 
-function ManualFields({
+/** One device by its address: `address` is what Home found or the person typed before. */
+export function ManualFields({
   here,
   maker,
+  address: given = '',
   locale,
   onAdded,
 }: {
   here: HomeBoxHere;
   maker: ManualMaker;
+  address?: string;
   locale: string | null | undefined;
-  onAdded: (() => void) | undefined;
+  onAdded: (device: DeviceRow | null) => void;
 }) {
   const theme = useTheme();
   const dw = homeDiscoveryWords(locale);
   const addManual = useHomeDiscoveryAddManual(here.app);
-  const [address, setAddress] = useState('');
+  const typed = useAddressInput(given);
   const [name, setName] = useState('');
   const [generation, setGeneration] = useState<ShellyGeneration>(2);
   const [sleeps, setSleeps] = useState(false);
@@ -821,12 +822,13 @@ function ManualFields({
 
   const submitting = useRef(false);
   const run = async (testOnly: boolean) => {
-    if (!address.trim() || submitting.current || here.connection.state() !== here.state) return;
+    const address = typed.read();
+    if (!address || submitting.current || here.connection.state() !== here.state) return;
     submitting.current = true;
     setPassword('');
     const input = {
       maker,
-      address: address.trim(),
+      address,
       ...(name.trim() ? { name: name.trim() } : {}),
       ...(maker === 'shelly' ? { generation, sleeps } : {}),
       ...(maker === 'victron' && vebusUnit.trim() !== '' ? { vebusUnit: Number(vebusUnit) } : {}),
@@ -837,8 +839,7 @@ function ManualFields({
       await addManual.mutateAsync(input, {
         onSuccess: (res) => {
           if (!testOnly && res.reachable) {
-            showToast(maker === 'knx' ? dw.knxConfigured : dw.added(1));
-            onAdded?.();
+            onAdded(res.device);
           }
         },
       });
@@ -852,19 +853,18 @@ function ManualFields({
 
   return (
     <View style={{ gap: 12 }}>
-      <FormField
-        label={dw.manualAddress}
-        value={address}
-        editable={!addManual.isPending}
-        onChangeText={(value) => {
-          setAddress(value);
-          setPassword('');
-          addManual.reset();
+      <AddressInput
+        field={{
+          ...typed,
+          setText: (value) => {
+            typed.setText(value);
+            setPassword('');
+            addManual.reset();
+          },
         }}
-        placeholder="10.100.20.15"
-        mono
-        autoCapitalize="none"
-        autoCorrect={false}
+        label={dw.manualAddress}
+        disabled={addManual.isPending}
+        onGo={() => void run(true)}
       />
       <FormField label={dw.manualName} value={name} onChangeText={setName} maxLength={80} />
       {maker === 'shelly' ? (
@@ -967,7 +967,7 @@ function ManualFields({
           variant="secondary"
           size="md"
           label={addManual.isPending ? dw.manualTesting : dw.manualTest}
-          disabled={addManual.isPending || !address.trim()}
+          disabled={addManual.isPending || !typed.text.trim()}
           onPress={() => void run(true)}
           style={{ flex: 1 }}
         />
@@ -975,7 +975,7 @@ function ManualFields({
           variant="primary"
           size="md"
           label={dw.manualAdd}
-          disabled={addManual.isPending || !address.trim()}
+          disabled={addManual.isPending || !typed.text.trim()}
           onPress={() => void run(false)}
           style={{ flex: 1 }}
         />
@@ -985,7 +985,7 @@ function ManualFields({
 }
 
 // The shared mutation retains its variables after an answer. Don't leave passwords in them.
-async function addDiscoveries(
+export async function addDiscoveries(
   add: ReturnType<typeof useHomeDiscoveryAdd>,
   items: { id: string; password?: string }[],
 ) {
@@ -994,147 +994,4 @@ async function addDiscoveries(
   } finally {
     for (const item of items) if (item.password) item.password = '';
   }
-}
-
-function sameDiscovery(a: DiscoveredDevice, b: DiscoveredDevice) {
-  return (
-    a.id === b.id &&
-    a.maker === b.maker &&
-    a.address === b.address &&
-    a.hardwareId === b.hardwareId &&
-    a.name === b.name &&
-    a.needs === b.needs &&
-    a.state === b.state &&
-    a.support === b.support &&
-    a.port === b.port &&
-    a.model === b.model
-  );
-}
-
-function addable(item: DiscoveredDevice) {
-  return (
-    discoveryBulkAddable(item) &&
-    (!item.support || item.support === 'built_in') &&
-    !!item.maker &&
-    item.maker !== 'connector' &&
-    !item.existingDevice &&
-    item.category !== 'unsupported' &&
-    item.category !== 'home_assistant'
-  );
-}
-
-/** An explicit review of just this discovery. Never let a changing list substitute another endpoint. */
-export function ReviewDiscovery({
-  here,
-  item,
-  o,
-  onAdded,
-}: {
-  here: HomeBoxHere;
-  item: DiscoveredDevice;
-  o: HomeViewOptions;
-  onAdded: () => void;
-}) {
-  const { colors } = useTheme();
-  const dw = homeDiscoveryWords(o.locale);
-  const w = connectorDirectoryWords(o.locale);
-  const [password, setPassword] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [stale, setStale] = useState(false);
-  const active = useRef(false);
-  const running = useRef(false);
-  const add = useHomeDiscoveryAdd(here.app);
-  const session = here.connection.session();
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
-  const submit = async () => {
-    if (!session || running.current || stale || !addable(item)) return;
-    const current = () =>
-      active.current && here.connection.session() === session && here.connection.state() === here.state;
-    if (!current()) return;
-    running.current = true;
-    setBusy(true);
-    setPassword('');
-    setError(null);
-    try {
-      const latest = await readHomeDiscovery(here.app, false);
-      if (!current()) return;
-      const match = latest.items.find((i) => i.id === item.id);
-      if (!match || !addable(match) || !sameDiscovery(item, match)) {
-        setStale(true);
-        return;
-      }
-      const result = await addDiscoveries(add, [{ id: item.id, ...(password ? { password } : {}) }]);
-      if (!current()) return;
-      const need = result.needsAttention[0]?.need;
-      if (need) setError(discoveryNeedText(need, o.locale));
-      else {
-        showToast(
-          item.maker === 'knx'
-            ? dw.knxConfigured
-            : result.added.length
-              ? dw.added(result.added.length)
-              : homeSetupWords(o.locale).sources.saved,
-        );
-        onAdded();
-      }
-    } catch (reason) {
-      if (current()) setError(homeBoxErrorText(reason, o));
-    } finally {
-      running.current = false;
-      if (active.current) setBusy(false);
-    }
-  };
-  return (
-    <HomeCard>
-      <View style={{ padding: 16, gap: 12 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <HomeBrandMark brand={item.brand} maker={item.maker} tile size={20} />
-          <View style={{ flex: 1, gap: 3 }}>
-            <Text size={16} weight={600}>
-              {item.name}
-            </Text>
-            <Text size={13.5} color={colors.mut}>
-              {[item.model, item.address].filter(Boolean).join(' · ')}
-            </Text>
-          </View>
-        </View>
-        {item.needs ? (
-          <Text size={14} color={colors.ink2}>
-            {discoveryNeedText(item.needs, o.locale)}
-          </Text>
-        ) : null}
-        {item.needs === 'enable_local_api' ? <HomeWizardHelp o={o} /> : null}
-        {item.needs === 'auth_password' && !stale ? (
-          <FormField
-            secret
-            value={password}
-            editable={!busy}
-            label={dw.passwordPlaceholder}
-            onChangeText={setPassword}
-          />
-        ) : null}
-        {stale || error ? (
-          <Text accessibilityLiveRegion="polite" color={colors.warnText}>
-            {stale ? w.stale : error}
-          </Text>
-        ) : null}
-        {stale ? (
-          <Button wrap variant="secondary" label={w.back} onPress={onAdded} />
-        ) : (
-          <Button
-            wrap
-            label={busy ? dw.adding : dw.manualAdd}
-            disabled={busy || (item.needs === 'auth_password' && !password)}
-            onPress={() => void submit()}
-          />
-        )}
-      </View>
-    </HomeCard>
-  );
 }
