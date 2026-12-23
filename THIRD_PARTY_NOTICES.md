@@ -204,7 +204,7 @@ The mobile app loads its fonts from the `@expo-google-fonts` packages listed und
 ### Service and system marks (`packages/brand`)
 
 The marks of the services people connect and the systems their servers run, listed one by one with their sources in
-`packages/brand/assets/marks/SOURCES.md`. 90 of them are path data from Simple Icons (<https://simpleicons.org>), released under
+`packages/brand/assets/marks/SOURCES.md`. 91 of them are path data from Simple Icons (<https://simpleicons.org>), released under
 CC0 1.0 Universal. The others:
 
 | Mark | From | Licence |
@@ -233,11 +233,14 @@ CC0 1.0 Universal. The others:
 | Mac | Lucide `monitor` (Apple’s logo is a trademark and isn’t drawn) | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
 | Matter | the symbol of the Connectivity Standards Alliance's Matter logo (<https://commons.wikimedia.org/wiki/File:Logo_of_Matter_connectivity_standard.svg>, from buildwithmatter.com), black so drawn in `currentColor` | the Connectivity Standards Alliance’s brand (Matter), drawn as published |
 | Meta | LobeHub Icons `meta` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>), its blue gradients drawn as flat blues | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
+| Menerga | the symbol of menerga.com's own logo (`/assets/brand/menerga/logo.svg`, fetched 23 December 2026), without the name beside it | Menerga’s brand, drawn as published |
 | Microsoft | Microsoft's logo (four squares) | Microsoft’s brand terms |
 | Mollie | the “m” of docs.mollie.com `Mollie-Logo-Black-2023-Clearspace.svg`, on its app icon’s tile | Mollie’s brand, drawn as published |
 | Moneybird | moneybird.nl `/assets/images/moneybird-logo-mark-blue.svg` | Moneybird’s brand, drawn as published |
+| NIBE | the wordmark on nibe.eu (`nibe-logo-web.svg`, its header logo, fetched 23 December 2026), in its own red | NIBE’s brand, drawn as published |
 | NixOS | Simple Icons `nixos` (<https://brand.nixos.org/logos/nixos-logomark-black-flat-minimal.svg>) | CC BY 4.0 |
 | NZBHydra2 | NZBHydra2's `core/src/main/resources/static/img/favicon.svg` (<https://github.com/theotherp/nzbhydra2>, commit 4f8685dd2429), its green gradient drawn as its green and its clipped highlights as drawn | GPL-3.0, by theotherp (NZBHydra2), carried under Whombat’s AGPL-3.0-only |
+| Orcon | Orcon's wordmark as Groupe Atlantic Nederland, which owns it, draws it in the terms on orcon.nl (<https://orcon.nl/download/9836/>, fetched 23 December 2026), in the blue of the site's own `Orcon-Logo_DEF_4.png` | Orcon’s brand (Groupe Atlantic Nederland), drawn as published |
 | Overseerr | Overseerr's `public/os_icon.svg` (<https://github.com/sct/overseerr>), its gradient drawn as one colour | MIT, Copyright (c) 2020 sct (the MIT License text under T3 Code above) |
 | Windows PC | Lucide `pc-case` (Microsoft’s logo is a trademark and isn’t drawn) | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
 | Pipedrive | pipedrive.com's site mark (the “p” on its green circle) | Pipedrive’s brand, drawn as published |
@@ -252,6 +255,7 @@ CC0 1.0 Universal. The others:
 | Vertex AI | LobeHub Icons `vertexai` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>) | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
 | Victron Energy | the coil of Victron Energy's logo on victronenergy.com (its header logo and app icon), in Victron's blue `#005FBE`, centred on a square box | Victron Energy’s brand, drawn as published |
 | Victron EV Charging Station | Victron Energy's coil, as `victron.svg` (a Victron product) | Victron Energy’s brand, drawn as published |
+| WLED | the project's own logo (<https://s.wled.me/logo.svg>, the one its README shows, fetched 23 December 2026), each run of one-pixel strokes drawn as filled pixels | EUPL-1.2, by the WLED project, carried under Whombat’s AGPL-3.0-only (the EUPL names it as compatible) |
 | Grok | LobeHub Icons `grok` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>) | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
 
 The marks and the names are trademarks of their owners; showing them names the service or system and implies no

@@ -18,6 +18,8 @@ describe('an address out of what people paste', () => {
     ['“192.168.1.20”', '192.168.1.20', null],
     ['\u200b192.168.1.20\u200b', '192.168.1.20', null],
     ['mqtt://192.168.1.20:1883', '192.168.1.20', 1883],
+    ['192.168.1.20/24', '192.168.1.20', null],
+    ['10.0.0.255', '10.0.0.255', null],
   ])('reads %s', (typed, address, port) => {
     expect(homeAddressFrom(typed)).toEqual({ address, port });
   });

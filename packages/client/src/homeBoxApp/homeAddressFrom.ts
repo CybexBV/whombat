@@ -43,6 +43,8 @@ export function homeAddressFrom(typed: string | null | undefined): HomeAddressFr
   if (/^\d{1,3}(?:,\d{1,3}){3}$/.test(text)) text = text.replaceAll(',', '.');
   if (!text) return { problem: 'empty' };
   const where = hostOf(text) ?? text;
+  // A whole network. A device's own address may well end in .0 or .255 where the network is bigger than 256.
+  if (/\.0\/\d{1,2}$/.test(where)) return { problem: 'unclear' };
   if (/^\[?[\da-f]{0,4}(?::[\da-f]{0,4}){2,7}(?:%\w+)?(?:\](?::\d+)?)?$/i.test(where))
     return { problem: 'ipv6' };
 
@@ -63,8 +65,6 @@ export function homeAddressFrom(typed: string | null | undefined): HomeAddressFr
   if (address.startsWith('127.') || address === '0.0.0.0') return { problem: 'itself' };
   if (NEVER.has(address)) return { problem: 'unclear' };
   if (!HomeNetworkAddress.safeParse(address).success) return { problem: 'public' };
-  // The network itself, or everyone on it, is no device.
-  if (/\.(?:0|255)$/.test(address)) return { problem: 'unclear' };
   return { address, port };
 }
 

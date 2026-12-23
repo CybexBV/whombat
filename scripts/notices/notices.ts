@@ -245,6 +245,8 @@ const MARK_LICENCES: Record<string, string> = {
   'HomeWizard brand': 'HomeWizard’s brand, drawn as published',
   'KNX brand': 'KNX Association’s brand, drawn as published',
   'NIBE brand': 'NIBE’s brand, drawn as published',
+  'Menerga brand': 'Menerga’s brand, drawn as published',
+  'Orcon brand': 'Orcon’s brand (Groupe Atlantic Nederland), drawn as published',
   'Z-Wave brand': 'the Z-Wave Alliance’s brand, drawn as published',
   'Freshworks brand': 'Freshworks’ brand, drawn as published',
   'GPL-2.0-or-later (the SABnzbd team)':
@@ -253,6 +255,8 @@ const MARK_LICENCES: Record<string, string> = {
   'GPL-3.0 (Radarr)': 'GPL-3.0, by the Radarr team, carried under Whombat’s AGPL-3.0-only',
   'GPL-3.0 (Sonarr)': 'GPL-3.0, by the Sonarr team, carried under Whombat’s AGPL-3.0-only',
   custom: 'its owner’s brand terms',
+  'EUPL-1.2 (the WLED project)':
+    'EUPL-1.2, by the WLED project, carried under Whombat’s AGPL-3.0-only (the EUPL names it as compatible)',
   'Google brand terms': 'Google’s brand terms',
   'Isabel Group brand': 'Isabel Group’s brand (Ponto), drawn as published',
   'Link brand': 'Link’s brand (Link Gateway), its white bubble drawn in the text colour',
