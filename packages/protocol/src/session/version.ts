@@ -341,8 +341,11 @@ export const OLD_ADDRESS_SWITCH_MINOR = 144;
 // Minor 145 adds help on a connector's own page in Whombat Home: a device question whose connector asks `help`, answered in
 // words in its thread (`HOME_CONNECTOR_HELP_MINOR`). An older box refuses the question, so the app keeps to Home's own answers.
 export const HOME_CONNECTOR_HELP_MINOR = 145;
+// Minor 146 adds the Security page (Whombat security-watch.md): `things.security` and `things.ignoreSecurity`
+// (`SECURITY_MINOR`). An app shows its row and page only for a box at this minor or later.
+export const SECURITY_MINOR = 146;
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 145 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 146 };
 
 /**
  * Session protocol minor (major 5) for the unified `app.whombat.com` single-passkey login and migration:

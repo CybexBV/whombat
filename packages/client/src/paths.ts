@@ -74,6 +74,8 @@ export const BURROW_ROUTES = [
   '/connected',
   // What the internet can reach, in the Servers place (Whombat internet-exposure.md).
   '/internet',
+  // Known security problems in what the person runs, in the Servers place (Whombat security-watch.md).
+  '/security',
   '/things/$thing',
   '/skills',
   '/done',

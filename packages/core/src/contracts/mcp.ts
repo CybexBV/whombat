@@ -59,6 +59,7 @@ import { Message, MessageMore, MessageTextInput, SUGGESTIONS_MAX, Suggestion } f
 import { PLAN_MAX_STEPS, Plan, PlanStepNote, PlanStepState } from '../domain/plan.js';
 import { RunStatus } from '../domain/run.js';
 import { AnswerAction, SearchFilter, SearchResult } from '../domain/search.js';
+import { SecurityReportInput } from '../domain/security.js';
 import { ThreadTitleInput } from '../domain/thread-title.js';
 import { UpdateNoteInput } from '../domain/update-note.js';
 import {
@@ -1003,6 +1004,17 @@ export const MCP_TOOLS = {
       'Only when Whombat asks you to tell the person about an update their Whombat installed, once, at the end: the note, one to three short plain sentences in their language. Whombat puts it in their Inbox.',
     input: UpdateNoteInput,
     output: commitOutcome({ kept: z.boolean() }),
+    requiredKey: null,
+    readOnly: false,
+    personal: true,
+  }),
+  security_report: tool({
+    name: 'security_report',
+    title: 'Judge the security problems',
+    description:
+      'Only when Whombat asks you to judge known security problems in what the person runs, once, at the end: for each item by its ref whether it affects them (affects, not_affected, unsure), whether it is urgent, and why in one or two plain sentences in their language. With an urgent item also title and summary: the message Whombat sends them. Whombat adds the updates as steps itself, so don’t list them.',
+    input: SecurityReportInput,
+    output: commitOutcome({ told: z.boolean() }),
     requiredKey: null,
     readOnly: false,
     personal: true,
