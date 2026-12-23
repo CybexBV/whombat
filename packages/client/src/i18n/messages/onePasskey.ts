@@ -18,6 +18,7 @@ export const ONE_PASSKEY_WORDS = treeCatalogs(
     progress: '{name} · Whombat {index} of {total}. {step}',
     thisWhombat: 'This Whombat',
     steps: {
+      confirm: 'First confirm with the passkey you already have.',
       create: 'Save your passkey in your password manager.',
       unlock: 'Touch your passkey to prepare access.',
       link: 'Touch your passkey to check access.',
@@ -48,6 +49,7 @@ export const ONE_PASSKEY_WORDS = treeCatalogs(
     progress: '{name} · Whombat {index} van {total}. {step}',
     thisWhombat: 'Deze Whombat',
     steps: {
+      confirm: 'Bevestig eerst met de passkey die je al hebt.',
       create: 'Bewaar je passkey in je wachtwoordbeheerder.',
       unlock: 'Raak je passkey aan om de toegang voor te bereiden.',
       link: 'Raak je passkey aan om de toegang te controleren.',

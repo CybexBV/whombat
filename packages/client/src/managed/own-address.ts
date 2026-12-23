@@ -26,7 +26,7 @@ import {
   bootSessionOps as sessionOps,
 } from '../session/managed-ops-boot';
 import type { ApplianceSession } from '../session/types';
-import { operationReason, passkeyCopy, passkeyErrorOf } from './passkeys';
+import { operationReason, type PasskeyErrorCode, passkeyErrorOf, passkeyErrorText } from './passkeys';
 
 /** The own-address host this page is on (`<name>.whombat.app`, `<label>.box.whombat.app`, `<name>.dev.whombat.app`), or null. */
 export function ownAddressOfPage(hostname: string): string | null {
@@ -253,8 +253,16 @@ export function boxPasskeySetupProblem(error: unknown, locale?: string | null): 
   if (!code) return null;
   if (code === 'unsupported') return t.unsupported;
   // These say what happened and what to do already; the rest (“didn’t open your Whombat”, …) are about signing in.
-  if (code === 'exists' || code === 'limit' || code === 'rate_limited' || code === 'unreachable')
-    return passkeyCopy(locale).errors[code];
+  const says: readonly PasskeyErrorCode[] = [
+    'exists',
+    'limit',
+    'rate_limited',
+    'unreachable',
+    'required',
+    'elsewhere',
+    'wait',
+  ];
+  if (says.includes(code)) return passkeyErrorText(error, locale);
   return t.failed;
 }
 

@@ -16,6 +16,12 @@ import type { HomeAppSession } from '../homeBox/v2/session';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { type PersonalPasskeyBegin, sessionOps } from '../session/managed-ops';
 import type { ApplianceSession } from '../session/types';
+import {
+  askPasskeyChange,
+  givePasskeyTouch,
+  type PasskeyTouchAsked,
+  type PasskeyTouchDeps,
+} from './passkey-change';
 import { type canonicalAssertion, type canonicalRegistration, PasskeyError } from './passkeys';
 
 /** A box's begin, a Whombat's or a Home box's: a Home box may have no own address yet (`host` null). */
@@ -26,6 +32,14 @@ export type TouchEndpoint = { peerId: string; proof: string };
 
 /** Your passkey's calls at one box, whichever kind it is. */
 export interface PersonalPort {
+  /**
+   * The touch a Whombat wants before a passkey new to it (Whombat passkeys.md PK-15): what it asks, null for nothing, and
+   * giving it. Absent on a Home box, which asks for none.
+   */
+  first?: {
+    ask(o: { deadlineMs?: number }): Promise<PasskeyTouchAsked | null>;
+    give(asked: PasskeyTouchAsked, deps: Omit<PasskeyTouchDeps, 'session'>): Promise<void>;
+  };
   begin(o: { deadlineMs?: number; rpId?: string }): Promise<PersonalBegin>;
   record(
     input: {
@@ -57,6 +71,15 @@ export interface PersonalPort {
 
 export function whombatPort(session: ApplianceSession): PersonalPort {
   return {
+    first: {
+      ask: (o) =>
+        askPasskeyChange(
+          session,
+          { do: 'add' },
+          o.deadlineMs !== undefined ? { deadlineMs: o.deadlineMs } : undefined,
+        ),
+      give: (asked, deps) => givePasskeyTouch({ ...deps, session }, asked),
+    },
     begin: (o) =>
       sessionOps.personalPasskeyBegin(session, {
         ...(o.deadlineMs !== undefined && { deadlineMs: o.deadlineMs }),

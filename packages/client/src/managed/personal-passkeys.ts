@@ -50,6 +50,7 @@ import {
   prfRefused,
   withBackupPrf,
 } from './passkey-backup-key';
+import { isThere } from './passkey-change';
 import {
   canonicalAssertion,
   canonicalRegistration,
@@ -85,8 +86,11 @@ export * from './personal-passkeys-signin';
 /** How long a Whombat may take to answer one step before it counts as not reached. */
 const STEP_DEADLINE_MS = 15_000;
 
-/** What the device asks the person to do: pick an existing passkey, save a new one, or touch it once more. */
-export type PersonalPasskeyStep = 'find' | 'create' | 'unlock';
+/**
+ * What the device asks the person to do: confirm with a passkey the Whombat has of them already, pick an existing one, save a
+ * new one, or touch it once more.
+ */
+export type PersonalPasskeyStep = 'confirm' | 'find' | 'create' | 'unlock';
 
 /** What arming the Whombat's backup key with the same touch did. */
 export type PersonalBackups = 'armed' | 'not_armed' | 'skipped';
@@ -237,7 +241,7 @@ export interface PersonalPasskeyMadeOnHome {
 }
 
 interface MakeCommon {
-  platform: Pick<PasskeyPlatform, 'create' | 'prf' | 'forget'>;
+  platform: Pick<PasskeyPlatform, 'create' | 'get' | 'prf' | 'forget'>;
   /** The box's PeerId as this device pinned it. */
   appliance: string;
   /** The passkey's name on the box (this device's label). */
@@ -280,6 +284,8 @@ async function makeAt(
   yourKeyBind: SetYourKeyBody | null;
   wipe(): void;
 }> {
+  const asked = await port.first?.ask({});
+  if (asked) await port.first?.give(asked, { ...input, onPrompt: () => input.onPrompt?.('confirm') });
   const begin = await port.begin(input.rpId ? { rpId: input.rpId } : {});
   const owner = newPasskeyOwner();
   let prf: Uint8Array | null = null;
@@ -351,9 +357,9 @@ async function makeAt(
 }
 
 /**
- * Makes your passkey on this Whombat (OPK-04): one touch makes it with the PRF (one more where the platform gives the
- * PRF only on use), the device makes the owner key, seals its seed with the PRF and signs the list naming this
- * Whombat, and the box keeps it. Ask for an existing one first (`linkPersonalPasskey`): make one only when the person
+ * Makes your passkey on this Whombat (OPK-04): a touch of one the person has here already, when the Whombat wants it
+ * (PK-15); then one touch makes it with the PRF (one more where the platform gives the PRF only on use), the device makes
+ * the owner key, seals its seed with the PRF and signs the list naming this Whombat, and the box keeps it. Ask for an existing one first (`linkPersonalPasskey`): make one only when the person
  * has none. With `armBackups` (the Whombat's own person) the same PRF gives the Whombat its backup key.
  * `PasskeyCancelled` when dismissed; `PasskeyError('unsupported')` when the passkey gives no PRF (nothing is kept).
  * A passkey made but kept by no Whombat (no PRF, the second touch dismissed, the box refused it) is forgotten on the
@@ -478,6 +484,14 @@ function newestList(
   };
 }
 
+/** Why a box didn't take part, when it said so itself; null: not reached, or for another reason. */
+const sameReason = (error: unknown): string | null =>
+  error instanceof OperationError
+    ? operationReason(error)
+    : error instanceof PasskeyError && ['required', 'elsewhere', 'wait'].includes(error.code)
+      ? error.code
+      : null;
+
 /** Empty answers from control after which a link stops asking other Whombats for its list. */
 const RECORD_EMPTY_ANSWERS = 3;
 
@@ -487,7 +501,8 @@ const RECORD_EMPTY_ANSWERS = 3;
  * boxes), so a link from one app keeps every box the other app opens, and after two apps linked at once the next link
  * names both apps' boxes. The answered list keeps which boxes are Home boxes.
  *
- * It begins at each box (at most four at a time; one that doesn't answer is reported, never waited on), one assertion over
+ * A Whombat that has another passkey of the person's for the app asks for a touch of it first, one Whombat after the other
+ * (PK-15). It begins at each box (at most four at a time; one that doesn't answer is reported, never waited on), one assertion over
  * every (box, nonce) pair and one key of this device's, the list (this device's, and control's through one of them with
  * the same touch), the owner key opened with the touch's PRF to add the new boxes (a new signed revision), then
  * `personalPasskey.link` at each. One touch where the platform gives the PRF with the assertion, else one more.
@@ -532,8 +547,37 @@ export async function linkPersonalPasskey(input: {
     };
   };
   const failed: unknown[] = [];
+  // The touch a Whombat wants before a passkey new to it: all asked at once, then given one by one. Linking the one it
+  // has already adds nothing.
+  const linking = input.credentialId ?? input.list?.record.credentialId;
+  const wanted = await eachLimited(targets, PERSONAL_PASSKEY_PARALLEL, async (target, index) => {
+    try {
+      const asked = await portOf(target).first?.ask({ deadlineMs });
+      return asked && !isThere(asked, linking) ? asked : null;
+    } catch (error) {
+      failed.push(error);
+      fail(target, index, error);
+      return null;
+    }
+  });
+  for (const [index, asked] of wanted.entries()) {
+    const target = targets[index];
+    if (!asked || !target) continue;
+    try {
+      await portOf(target).first?.give(asked, {
+        platform: input.platform,
+        appliance: target.appliance,
+        endpoint: input.endpoint,
+        onPrompt: () => input.onPrompt?.('confirm'),
+      });
+    } catch (error) {
+      failed.push(error);
+      fail(target, index, error);
+    }
+  }
   const answered = (
     await eachLimited(targets, PERSONAL_PASSKEY_PARALLEL, async (target, index) => {
+      if (outcomes[index]) return null;
       try {
         const begin = await portOf(target).begin({
           deadlineMs,
@@ -554,9 +598,11 @@ export async function linkPersonalPasskey(input: {
   for (const b of answered.slice(PERSONAL_PASSKEY_LINK_MAX))
     fail(b.target, b.index, new PasskeyError('failed'));
   if (begun.length === 0) {
-    // One reason everywhere (a Whombat without its own address, say) is said as itself, not as “not reached”.
-    const reasons = new Set(failed.map((e) => (e instanceof OperationError ? operationReason(e) : null)));
-    if (failed[0] instanceof OperationError && reasons.size === 1) throw failed[0];
+    // One reason everywhere (a Whombat without its own address, or no touch where it wants one) is said as itself, not as
+    // “not reached”.
+    const reasons = new Set(failed.map(sameReason));
+    const [reason] = reasons;
+    if (reasons.size === 1 && reason) throw failed[0];
     throw new PasskeyError('unreachable');
   }
   // Group begun boxes by RP ID so mixed-version boxes (e.g. `app.whombat.com` alongside older `whombat.app`)
