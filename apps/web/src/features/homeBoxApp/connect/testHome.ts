@@ -4,7 +4,7 @@ import { createMemoryHistory } from '@tanstack/react-router';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { homeBoxPath } from '@whombat/client/home-box-app';
 import { FAKE_HOME_BOX } from '@whombat/client/home-box-app/fake';
-import { createElement } from 'react';
+import { createElement, StrictMode } from 'react';
 import { vi } from 'vitest';
 import { App } from '../../../app/App';
 import type { fixtureHomeBoxHub } from '../../../app/homeBoxAppFixtures';
@@ -31,7 +31,8 @@ export function openHome(url: string, stories: Stories = {}) {
     const hub = services.homeBoxes as ReturnType<typeof fixtureHomeBoxHub>;
     const openWhombat = vi.spyOn(hub, 'openWhombat');
     const calls = vi.spyOn(hub.app.session, 'call');
-    const view = render(createElement(App, { services, history }));
+    // As the app itself starts: what a page does when it opens or closes must stand being done twice.
+    const view = render(createElement(StrictMode, null, createElement(App, { services, history })));
     return { hub, calls, openWhombat, view };
   }
   let now = start();

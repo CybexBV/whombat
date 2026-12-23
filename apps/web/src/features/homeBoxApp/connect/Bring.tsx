@@ -37,7 +37,12 @@ export type BringRunHook = Pick<
 
 export function BringRun({ bring, open }: { bring: BringRunHook; open: OpenBringWay }) {
   const { w, phase, problem, rows, groups } = bring;
-  const views = new Map(rows.map((r) => [r.key, r]));
+  // What holds up more than one connection, such as a passkey that is too new, is said once above them.
+  const waits = rows.filter((r) => r.line && (r.tone === 'step' || r.tone === 'bad'));
+  const [first] = waits;
+  const shared =
+    first && waits.every((r) => r.line === first.line) && holds(groups, waits) > 1 ? first.line : null;
+  const views = new Map(rows.map((r) => [r.key, r.line === shared ? { ...r, line: null } : r]));
   const again = rows.some((r) => r.again);
   const settled = phase === 'idle' || phase === 'done';
   return (
@@ -52,6 +57,11 @@ export function BringRun({ bring, open }: { bring: BringRunHook; open: OpenBring
         <p role="status" className={s.soft}>
           {bring.done}
         </p>
+      ) : null}
+      {shared ? (
+        <Note icon={CircleAlert} tone="warn" data="bring-shared">
+          {shared}
+        </Note>
       ) : null}
       {groups.length ? (
         <ul className={s.lines}>
@@ -102,6 +112,10 @@ export function BringRun({ bring, open }: { bring: BringRunHook; open: OpenBring
     </div>
   );
 }
+
+/** How many connections these rows are of. */
+const holds = (groups: BringRunHook['groups'], rows: BringRowView[]) =>
+  groups.filter((group) => group.all.some(({ item }) => rows.some((r) => r.key === item.key))).length;
 
 /**
  * ESPHome's devices are one connection. What is the same for all of them, such as a passkey to add first, is said once
@@ -156,7 +170,7 @@ function Row({
 }) {
   const { way } = row;
   return (
-    <div className={b.row} data-connect-brought-row={row.tone}>
+    <div className={cx(b.row, row.line && b.says)} data-connect-brought-row={row.tone}>
       <div className={s.words}>
         {small ? <span>{row.name}</span> : <h3 className={s.h3}>{row.name}</h3>}
         <span className={b.is} data-tone={row.tone} role="status">

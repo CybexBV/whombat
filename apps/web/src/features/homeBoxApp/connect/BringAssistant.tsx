@@ -231,19 +231,17 @@ export function BringChosen({
   return (
     <section className={cx(s.page, className)} data-connect-bring-chosen="">
       <div className={s.card}>
-        <div className={b.switch}>
-          <div>
-            <h2 className={s.h2} id="connect-bring-title">
-              {w.title}
-            </h2>
-            <p className={cx(s.small, s.mut)}>{w.later}</p>
-          </div>
-          <Toggle
-            checked={bring.on}
-            onCheckedChange={bring.setOn}
-            aria-labelledby="connect-bring-title"
-            data-connect-bring-on=""
-          />
+        <div>
+          <h2 className={s.h2}>{w.title}</h2>
+          <label className={b.switch} htmlFor="connect-bring-on">
+            <span className={cx(s.small, s.mut)}>{w.later}</span>
+            <Toggle
+              id="connect-bring-on"
+              checked={bring.on}
+              onCheckedChange={bring.setOn}
+              data-connect-bring-on=""
+            />
+          </label>
         </div>
         {going ? (
           <BringRun bring={bring} open={openWay} />

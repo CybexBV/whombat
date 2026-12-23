@@ -434,7 +434,14 @@ function Managed({
     if (shown.current && !open) now.current.close();
     shown.current = open;
   }, [open]);
-  useEffect(() => () => now.current.manager?.close(), []);
+  // Leaving the step closes it, a moment later: React opens a page twice in development, and that is no leaving.
+  const leaving = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => {
+    clearTimeout(leaving.current);
+    return () => {
+      leaving.current = setTimeout(() => now.current.manager?.close());
+    };
+  }, []);
   return manager ? (
     <HomeConnectorManage manager={manager} openDevice={openDevice} learning={learning} settings={openLink} />
   ) : null;

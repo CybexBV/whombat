@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import {
   connectionsWords,
+  connectorAddressWords,
   connectorPageWords,
   connectorStory,
   homeDeviceSetupWords,
@@ -228,6 +229,15 @@ describe('the bar of steps', () => {
     await address(at);
     await get(found);
     expect(lit()).toBe(String(then));
+  });
+
+  it('goes on with the key of one that needs it', async () => {
+    openHome(page('c-motion-blinds'), { connectors: 'address' });
+    await address('192.168.4.50');
+    await press(connectorAddressWords('en').found.yesAdd);
+    const key = await get('[data-home-connector-manage="step"] input');
+    expect(key.getAttribute('type')).toBe('password');
+    expect(lit()).toBe('1');
   });
 
   it('goes with a bridge, a stick and a code', async () => {

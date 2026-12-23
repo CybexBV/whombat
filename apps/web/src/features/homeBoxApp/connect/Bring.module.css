@@ -44,6 +44,13 @@
   flex: none;
 }
 
+/* A sentence beside a button would be a narrow column on a phone. */
+@container connect (max-width: 520px) {
+  .says > :first-child {
+    flex-basis: 100%;
+  }
+}
+
 /* Before the yes ---------------------------------------------------------------------------------------------- */
 
 .head {
@@ -72,6 +79,7 @@
   display: flex;
   align-items: center;
   gap: 14px;
+  min-height: 44px;
 }
 
 .switch > :first-child {
