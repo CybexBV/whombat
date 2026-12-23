@@ -90,10 +90,13 @@ it in their chats, and Whombat watches it and gives it a page.
 - Connections Whombat Home can use too (UniFi Protect — or UniFi Network when Protect on that console accepts its key —
   Frigate, ESPHome, Victron GX and Victron EV Charging Station) can come along when the owner sets up Whombat Home.
   The owner’s app asks the Whombat directly with one passkey touch — logins never leave without a passkey that works
-  where the person is (connections that need no login, like Victron, still come along without one) — and each login is
-  sealed so only that Home box can read it: UniFi shares its key, Frigate (with an admin login on port 8971) gets a new
-  read-only viewer account named after the home, ESPHome shares each encrypted device’s key, and Victron needs no login. Nothing else connected to the Whombat is named, and the Whombat’s audit log records
-  which connection was given to which home without storing any login or key.
+  where the person is and has been on this Whombat for at least 24 hours (unless the account itself is less than 24
+  hours old; connections that need no login, like Victron, still come along without one) — and each login is sealed so
+  only that Home box can read it: UniFi shares its key, Frigate (with an admin login on port 8971) reuses or creates a
+  read-only viewer account named after the home (removing Frigate in Home later leaves that viewer account in Frigate),
+  ESPHome shares each encrypted device’s key, and Victron needs no login. Unrelated connections are never touched, the
+  owner gets a security notification when logins are handed over, and the Whombat’s audit log records which connection
+  was given to which home without storing any login or key.
 - Picnic (marked Beta, using Picnic’s unofficial app API in the Netherlands, Germany and France) signs in once with
   email, password and an SMS code; Whombat keeps only the sign-in token and drops the password. Through
   `connection_call`, you can match weekly offers against favorites and order history in one call, post interactive
