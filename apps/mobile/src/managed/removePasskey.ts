@@ -19,6 +19,7 @@ export function removePasskeyHere(input: {
   /** What to do while the phone asks for the touch. */
   onPrompt: (text: string) => void;
   locale: string | null;
+  account?: Parameters<typeof removeWithTouch>[0]['account'];
 }): ReturnType<typeof removeWithTouch> {
   const t = passkeyCopy(input.locale);
   const cancel = mobileTranslator(input.locale).t('managed2.cancel');

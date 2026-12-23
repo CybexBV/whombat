@@ -400,11 +400,14 @@ export async function makePersonalPasskeyOnHome(
   return { way: done.made.way, list: done.list, yourKeyBind: done.yourKeyBind };
 }
 
-/** The box refused a new passkey (it kept nothing): its own answer, not a lost connection. */
+/**
+ * The box refused a new passkey (it kept nothing): its own answer, not a lost connection. `required` and `wait` (PK-15)
+ * come this late when another device added or removed one meanwhile, or the touch before it ran out.
+ */
 function refusedForGood(error: unknown): boolean {
   if (!(error instanceof OperationError)) return false;
-  const code = passkeyErrorOf(error);
-  return code === 'invalid' || code === 'not_allowed' || code === 'limit';
+  const code = passkeyErrorOf(error) ?? '';
+  return ['invalid', 'not_allowed', 'limit', 'required', 'wait'].includes(code);
 }
 
 /* Linking it (OPK-05) ---------------------------------------------------------------------------------------- */

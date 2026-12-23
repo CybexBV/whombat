@@ -42,7 +42,6 @@ import {
   passkeyEnrolledDevices,
   passkeyErrorText,
   passkeyMeta,
-  passkeyRemoveAtControl,
   platformName,
   previewDiagnostics,
   readOwnAddress,
@@ -1382,22 +1381,11 @@ function PasskeysSection({
     if (!window.confirm(t.removeConfirm(p.name))) return;
     setNote(null);
     try {
-      const { removed, addFrom } = await removePasskeyHere({
-        session,
-        appliance: managed.appliancePeerId,
-        endpoint: managed.devicePeerId ?? null,
-        id: p.id,
-        onPrompt: setNote,
-      });
-      setNote(addFrom ? t.waitUntil(addFrom) : null);
-      if (!removed) return;
-      await passkeyRemoveAtControl({
-        control: managed.control,
-        passkey: p,
-        me,
-        appliance: managed.appliancePeerId,
-      });
-      toast.show(t.removed);
+      const here = { session, appliance: managed.appliancePeerId, endpoint: managed.devicePeerId ?? null };
+      const account = { control: managed.control, passkey: p, me };
+      const done = await removePasskeyHere({ ...here, id: p.id, account, onPrompt: setNote });
+      setNote(done.addFrom ? t.waitUntil(done.addFrom) : null);
+      if (done.removed) toast.show(t.removed);
     } catch (e) {
       setNote(passkeyErrorText(e));
     }

@@ -19,7 +19,13 @@ import {
 } from '@whombat/protocol/session';
 import { OperationError, bootSessionOps as sessionOps } from '../session/managed-ops-boot';
 import type { ApplianceSession } from '../session/types';
-import { canonicalAssertion, PasskeyError, type PasskeyPlatform, passkeyErrorOf } from './passkeys';
+import {
+  canonicalAssertion,
+  PasskeyError,
+  type PasskeyPlatform,
+  passkeyErrorOf,
+  passkeyRemoveAtControl,
+} from './passkeys';
 
 /** The touch a Whombat wants before a change. */
 export interface PasskeyTouchAsked {
@@ -116,13 +122,14 @@ export const isThere = (asked: PasskeyTouchAsked, linking: string | null | undef
 
 /**
  * Removes one of the person's passkeys from a Whombat, with a touch first where that spares them the wait before the next
- * one. No touch here (dismissed, lost, another page): `withoutTouch` asks whether to go on, and says what it costs.
- * `remove` makes the change; left out, `passkey.remove`.
+ * one. No touch here (dismissed, lost, another page, a challenge this device doesn't sign): `withoutTouch` asks whether to
+ * go on, and says what it costs: removing is always possible. With `account`, control's own record of it goes too.
  */
 export async function removeWithTouch(
   deps: PasskeyTouchDeps & {
     id: string;
     withoutTouch: () => boolean | Promise<boolean>;
+    account?: Omit<Parameters<typeof passkeyRemoveAtControl>[0], 'appliance'>;
   },
 ): Promise<{ removed: boolean; addFrom: string | null }> {
   const change = { do: 'remove', id: deps.id } as const;
@@ -130,10 +137,10 @@ export async function removeWithTouch(
     const asked = await askPasskeyChange(deps.session, change);
     if (asked) await givePasskeyTouch(deps, asked);
   } catch (error) {
-    const code = passkeyErrorOf(error);
-    if (code !== 'required' && code !== 'elsewhere') throw error;
+    if (!['required', 'elsewhere', 'options_mismatch'].includes(passkeyErrorOf(error) ?? '')) throw error;
     if (!(await deps.withoutTouch())) return { removed: false, addFrom: null };
   }
   const { addFrom } = await sessionOps.passkeyRemove(deps.session, deps.id);
+  if (deps.account) await passkeyRemoveAtControl({ ...deps.account, appliance: deps.appliance });
   return { removed: true, addFrom: addFrom ?? null };
 }

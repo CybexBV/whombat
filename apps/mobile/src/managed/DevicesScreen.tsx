@@ -27,7 +27,6 @@ import {
   passkeyEnrolledDevices,
   passkeyErrorText,
   passkeyMeta,
-  passkeyRemoveAtControl,
   passkeySetupText,
   platformName,
 } from '@whombat/client/managed';
@@ -460,7 +459,7 @@ function PasskeysCard({
       setNote(passkeyErrorText(e, rawLocale));
     }
   };
-  const remove = (id: string, accountId: string, name: string) =>
+  const remove = ({ id, accountId, ownerHandle, name }: PasskeysList['passkeys'][number]) =>
     Alert.alert(t.remove, t.removeConfirm(name), [
       { text: mobileTranslator(rawLocale).t('managed2.cancel'), style: 'cancel' },
       {
@@ -474,15 +473,13 @@ function PasskeysCard({
             id,
             onPrompt: setNote,
             locale: rawLocale,
+            account: { control, passkey: { id, accountId, ownerHandle }, me },
           })
-            .then(async ({ removed, addFrom }) => {
-              setNote(removed ? (addFrom ? t.waitUntil(addFrom) : t.removed) : null);
-              if (!removed) return;
-              const { ownerHandle } = list?.passkeys.find((p) => p.id === id) ?? {};
-              const passkey = { id, accountId, ownerHandle };
-              await passkeyRemoveAtControl({ control, passkey, me, appliance: appliancePeerId });
-            })
-            .catch((e: unknown) => setNote(passkeyErrorText(e, rawLocale)))
+            .then(
+              ({ removed, addFrom }) =>
+                setNote(removed ? (addFrom ? t.waitUntil(addFrom) : t.removed) : null),
+              (e: unknown) => setNote(passkeyErrorText(e, rawLocale)),
+            )
             .finally(() => {
               load();
               void tap?.refresh();
@@ -579,7 +576,7 @@ function PasskeysCard({
                   label={t.remove}
                   variant="secondary"
                   accessibilityHint={mobileTranslator(rawLocale).t('managed2.removesHint', { name: p.name })}
-                  onPress={() => remove(p.id, p.accountId, p.name)}
+                  onPress={() => remove(p)}
                 />
               }
             />

@@ -360,9 +360,30 @@ describe('removing one', () => {
     expect(await remove(lost, [null]).work).toEqual({ removed: true, addFrom: UNTIL });
     const elsewhere = box(asks('elsewhere'), UNTIL);
     expect(await remove(elsewhere, []).work).toEqual({ removed: true, addFrom: UNTIL });
+    // One this device doesn't sign (another Whombat's challenge) never keeps a passkey from being removed.
+    const other = remove(box(wantsTouch(CABIN), UNTIL), [HERE]);
+    expect(await other.work).toEqual({ removed: true, addFrom: UNTIL });
+    expect([other.d.gets, other.withoutTouch.mock.calls]).toEqual([[], [[]]]);
     const kept = box(wantsTouch(HOME));
     expect(await remove(kept, [null], false).work).toEqual({ removed: false, addFrom: null });
     expect(kept.ops()).not.toContain('passkey.remove');
+  });
+
+  it('removes the account’s own record with it, and never without it', async () => {
+    const deletePasskey = vi.fn(async () => {});
+    const account = {
+      control: { deletePasskey },
+      passkey: { id: HERE, accountId: 'acc_mara' },
+      me: 'acc_mara',
+    };
+    const deps = { platform: null, appliance: HOME, endpoint: ME, id: HERE, account };
+    const quick = box(asks('nothing')).session;
+    await removeWithTouch({ ...deps, session: quick, withoutTouch: () => false });
+    expect(deletePasskey).toHaveBeenCalledWith(HERE);
+    deletePasskey.mockClear();
+    const kept = box(wantsTouch(HOME)).session;
+    await removeWithTouch({ ...deps, session: kept, withoutTouch: () => false });
+    expect(deletePasskey).not.toHaveBeenCalled();
   });
 
   it('just removes it where nothing is asked, and changes nothing when the Whombat isn’t reached', async () => {

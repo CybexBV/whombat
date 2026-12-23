@@ -17,6 +17,7 @@ export function removePasskeyHere(input: {
   id: string;
   /** What to do while the browser asks for the touch. */
   onPrompt: (text: string) => void;
+  account?: Parameters<typeof removeWithTouch>[0]['account'];
 }): ReturnType<typeof removeWithTouch> {
   return removeWithTouch({
     ...input,
