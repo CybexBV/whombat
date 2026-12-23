@@ -216,9 +216,9 @@ export interface OutboundResponse {
   body: Buffer;
   /** `truncateAt` cut the answer short. */
   truncated?: boolean;
-  /** The checked IP address this request connected to (before any test dial map). */
+  /** With a pin or `requireAddress`: the checked IP address this request connected to (before any test dial map). */
   peerAddress?: string;
-  /** Upper-case colon-separated SHA-256 leaf certificate fingerprint of the fresh TLS socket this answer came over. */
+  /** With those, over https: the SHA-256 (upper case, colons) of the certificate on the very socket this answer came over. */
   peerCertSha256?: string;
 }
 
@@ -357,9 +357,13 @@ function colonFingerprint(hex: string): string {
  *   home-network services) before handing the socket back, so credentials never leave on a mismatched certificate.
  * - Without `pin`: verifies the certificate chain and hostname/SNI normally (`rejectUnauthorized: true`).
  * Always reports the connected TLS socket and its verified leaf SHA-256 fingerprint to `onHandshake`.
+ *
+ * The request gets its socket only after the handshake, so its own timeout can't end one that never finishes:
+ * `timeoutMs` does.
  */
 function freshHttpsAgent(
   pin: string | null,
+  timeoutMs: number,
   ca?: string | Buffer,
   onHandshake?: (socket: tls.TLSSocket, certSha256: string) => void,
 ): https.Agent {
@@ -388,7 +392,12 @@ function freshHttpsAgent(
           session: undefined,
         };
     const socket = tls.connect(tlsOptions);
+    socket.setTimeout(timeoutMs, () => {
+      socket.destroy();
+      done(new OutboundError('timeout', `No secure connection within ${timeoutMs} ms.`));
+    });
     socket.once('secureConnect', () => {
+      socket.setTimeout(0);
       if (socket.isSessionReused()) {
         socket.destroy();
         done(new OutboundError('certificate', 'Refused a resumed TLS session.'));
@@ -429,7 +438,8 @@ export function outboundConnectOptions(
 ): { url: URL; lookup: LookupFunction; agent?: https.Agent } {
   const url = checkOutboundUrl(raw, policy);
   const pin = policy.pinnedCertSha256 !== undefined ? normalisedPin(policy.pinnedCertSha256) : null;
-  return { url, lookup: safeLookup(policy), ...(pin ? { agent: freshHttpsAgent(pin) } : {}) };
+  const timeoutMs = policy.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  return { url, lookup: safeLookup(policy), ...(pin ? { agent: freshHttpsAgent(pin, timeoutMs) } : {}) };
 }
 
 /** Sends one request under the policy. Resolves with any status (3xx included); throws `OutboundError`. */
@@ -461,8 +471,11 @@ export function outboundRequest(
   let chosenAddress: string | undefined = isIP(host) ? host : undefined;
   let handshakeSocket: tls.TLSSocket | null = null;
   let handshakeCertSha256: string | null = null;
-  const agent = isHttps
-    ? freshHttpsAgent(pin, policy.ca, (socket, certSha256) => {
+  // Only who has to know which machine answered pays for it. Every other request connects as Node does it.
+  const known = pin !== null || policy.requireAddress !== undefined;
+  const proven = isHttps && known;
+  const agent = proven
+    ? freshHttpsAgent(pin, timeoutMs, policy.ca, (socket, certSha256) => {
         handshakeSocket = socket;
         handshakeCertSha256 = certSha256;
       })
@@ -491,7 +504,7 @@ export function outboundRequest(
         agent,
       },
       (res) => {
-        if (isHttps && (res.socket !== handshakeSocket || !handshakeCertSha256)) {
+        if (proven && (res.socket !== handshakeSocket || !handshakeCertSha256)) {
           req.destroy();
           fail(new OutboundError('certificate', 'The TLS socket did not match the verified handshake.'));
           return;
@@ -507,7 +520,7 @@ export function outboundRequest(
             headers: res.headers,
             body: Buffer.concat(chunks),
             ...(truncated ? { truncated } : {}),
-            ...(chosenAddress ? { peerAddress: chosenAddress } : {}),
+            ...(known && chosenAddress ? { peerAddress: chosenAddress } : {}),
             ...(handshakeCertSha256 ? { peerCertSha256: handshakeCertSha256 } : {}),
           });
         };

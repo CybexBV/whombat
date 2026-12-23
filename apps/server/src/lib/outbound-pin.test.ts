@@ -5,7 +5,7 @@
  */
 import { X509Certificate } from 'node:crypto';
 import { createServer, type Server } from 'node:https';
-import type { AddressInfo } from 'node:net';
+import { type AddressInfo, createServer as createTcpServer, type Socket } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   MAIL_CERT,
@@ -191,4 +191,35 @@ describe('exact address binding and live TLS certificate reporting', () => {
       await new Promise<void>((resolve) => serverB.close(() => resolve()));
     }
   });
+});
+
+describe('a server that takes the connection and then says nothing', () => {
+  it('is given up on in time, however the request connects', async () => {
+    const taken: Socket[] = [];
+    const silent = createTcpServer((socket) => {
+      taken.push(socket.on('error', () => {}));
+    });
+    await new Promise<void>((resolve) => silent.listen(0, '127.0.0.1', resolve));
+    const quiet = `https://pve.home.test:${(silent.address() as AddressInfo).port}/`;
+    try {
+      const ways: Partial<OutboundPolicy>[] = [
+        {},
+        { pinnedCertSha256: PIN_A },
+        { requireAddress: '192.168.50.10' },
+      ];
+      const ended = await Promise.all(
+        ways.map(async (way) => {
+          const at = Date.now();
+          const { reason } = await refusal(
+            outboundRequest(quiet, init, { ...policy(undefined), timeoutMs: 400, ...way }),
+          );
+          return { reason, soon: Date.now() - at < 3_000 };
+        }),
+      );
+      expect(ended).toEqual(ways.map(() => ({ reason: 'timeout', soon: true })));
+    } finally {
+      for (const socket of taken) socket.destroy();
+      await new Promise<void>((resolve) => silent.close(() => resolve()));
+    }
+  }, 15_000);
 });
