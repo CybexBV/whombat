@@ -137,6 +137,8 @@ export function bringWorld(
     pass: (ms: number) => {
       clock += ms;
     },
+    /** This app's own clock. */
+    now: () => clock,
     passed: () => clock - Date.parse('2026-12-23T09:00:00Z'),
     async start(more: Partial<BringStart> = {}) {
       return first.run.start({ whombat, items: bringByDefault(await read()), ...more });

@@ -208,6 +208,8 @@ type Undoing =
       node: { ref: PushNodeRef; brought: Brought } | null;
     }
   | { kind: 'device'; device: string; address: string };
+/** Home has it already, by whoever's doing. */
+type Here = { here: true; connection: ConnectionRow };
 /** `parts`: the endpoints that came. Null until they were read; then only how many were asked for is known. */
 interface Brought {
   parts: ReadonlySet<string> | null;
@@ -624,25 +626,25 @@ export function createBringRun(options: BringRunOptions) {
       const done = await inTurn(() =>
         save({ kind: 'save', draft: draft.draft, settings }, { family, address, renews }),
       );
-      if (done.here)
-        return edit(item.key, { is: 'here', at: null, home: done.connection?.connection ?? null });
+      if (done.here) return edit(item.key, { is: 'here', at: null, home: done.connection.connection });
       open = null;
-      const row = done.connection ?? (await savedRow(family, address));
+      // By this app's own clock, as the box's may be off. Whether it is still in time, the box says when it comes to it.
+      const until = new Date(now() + CONNECTION_UNDO_MINUTES * 60_000).toISOString();
+      const row = done.connection;
       const cameras = settings.items.length;
       // The old login is no use to go back to, and taking the connection away would be more than undoing this.
       const undo: Undoing | null =
-        renews || !row || !done.undo
+        renews || !row
           ? null
           : {
               kind: 'connection',
-              undo: done.undo.undo,
+              undo: done.undo,
               connection: row.connection,
               node:
                 row.via?.push === 'esphome'
                   ? { ref: row.via.node, brought: { parts: new Set(), asked: 0 } }
                   : null,
             };
-      const until = done.undo?.until ?? null;
       came(
         item,
         { home: row?.connection ?? null, things: isCameraFamily(family) ? cameras : null },
@@ -674,8 +676,8 @@ export function createBringRun(options: BringRunOptions) {
       if (out.status === 'refused') {
         // Added by another tab, or by hand, since the list was read.
         if (out.why === 'already_added') {
-          const row = await savedRow(family, address);
-          edit(item.key, { is: 'here', at: null, home: row?.connection ?? null });
+          const { connection: home } = (await twin(family, address)).connection;
+          edit(item.key, { is: 'here', at: null, home });
           return null;
         }
         if (out.why === 'full' || out.why === 'no_room') oneStep('full');
@@ -851,32 +853,32 @@ export function createBringRun(options: BringRunOptions) {
   async function savedRow(family: ConnectionFamily, address: string): Promise<ConnectionRow | null> {
     return (await savedNow()).find((r) => r.family === family && r.address === address) ?? null;
   }
+  /** Home says that it has something at this address: the same thing, or something of another kind that is in the way. */
+  async function twin(family: ConnectionFamily, address: string): Promise<Here> {
+    return { here: true, connection: (await savedRow(family, address)) ?? oneStep('taken') };
+  }
 
   /**
-   * One change, previewed and confirmed. The box looks for a twin only when a draft begins, so another tab may have saved
-   * the same one since: the list is read first, and the save names that list's revision, which the box refuses once anything
-   * changed. When the confirmation's answer is lost, the list says whether it was saved, and the same request goes once
-   * more: the box does a request once and answers it the same.
+   * One change, previewed and confirmed. Another tab may have saved the same one since the draft began: the list is read
+   * first, and the save names that list's revision, which the box refuses once anything changed.
+   *
+   * It came only when the box says that this request saved it. A request whose answer got lost goes again as it was, and the
+   * box answers it the same. When no answer comes at all, the list says that it is there but not whose doing that is, so
+   * it is `here`, and there is no Undo that could take somebody else's away.
    */
   async function save(
     change: ConnectionChange,
     at: { family: ConnectionFamily; address: string; renews: string | null },
-  ): Promise<{
-    here?: true;
-    connection: ConnectionRow | null;
-    undo: { undo: string; until: string } | null;
-  }> {
-    const look = async () => {
-      const { connections, revision } = await twice(() => readBringConnections({ call: home }));
-      const row = connections.find((r) => r.family === at.family && r.address === at.address) ?? null;
-      return { row, revision };
-    };
+  ): Promise<Here | { here?: never; connection: ConnectionRow | null; undo: string }> {
+    const { family, address, renews } = at;
     for (let i = 0; i < SAVE_TRIES; i++) {
-      const { row, revision } = await look();
-      if (row && !at.renews) return { here: true, connection: row, undo: null };
+      const { connections, revision } = await twice(() => readBringConnections({ call: home }));
+      const row = connections.find((r) => r.family === family && r.address === address);
+      if (row && !renews) return { here: true, connection: row };
       const shown = await twice(() => setup({ action: 'preview', revision, change }));
       if (shown.status === 'refused') {
         if (shown.why === 'stale') continue;
+        if (shown.why === 'already_added') return twin(family, address);
         if (isDraftGone(shown.why)) throw new DraftGone();
         if (shown.why === 'needs_understood') oneStep('understood');
         if (shown.why === 'invalid_choice') oneStep('choose');
@@ -890,28 +892,18 @@ export function createBringRun(options: BringRunOptions) {
         request: newControlRequest(),
       } as const;
       let out: ConnectionsSetupOutput;
-      let there: ConnectionRow | null = null;
       try {
-        out = await setup(confirm);
+        out = await twice(() => setup(confirm));
       } catch (error) {
-        if (!(error instanceof BringLost)) throw error;
-        await wait(NODE_WAIT_MS);
-        // A renewed one was there before too, so the list says nothing about it.
-        if (!at.renews) there = (await look()).row;
-        try {
-          out = await setup(confirm);
-        } catch (again) {
-          if (there) return { connection: there, undo: null };
-          throw again;
-        }
+        const there = error instanceof BringLost && !renews ? await savedRow(family, address) : null;
+        if (there) return { here: true, connection: there };
+        throw error;
       }
+      // The second time the box names no connection. The list does.
       if (out.status === 'saved')
-        return {
-          connection: out.connection ?? there,
-          undo: { undo: out.undo, until: out.undoUntil },
-        };
+        return { connection: out.connection ?? (await savedRow(family, address)), undo: out.undo };
       if (out.status !== 'refused') return stop('failed');
-      if (there) return { connection: there, undo: null };
+      if (out.why === 'already_added') return twin(family, address);
       // Somebody else previewed or changed something in this moment: show it to the box again.
       if (out.why !== 'stale' && out.why !== 'unknown_confirm' && out.why !== 'expired')
         return stop('failed');
@@ -1026,7 +1018,8 @@ export function createBringRun(options: BringRunOptions) {
       edit(key, { is: was, undo: { ...(row.undo as BringUndoState), problem, uses } });
       return false;
     };
-    if (Date.parse(row.undo.until) <= now()) return keepUndo('expired');
+    // The box knows when its own time is over. For a device it added by its address, this app keeps the time.
+    if (how.kind === 'device' && Date.parse(row.undo.until) <= now()) return keepUndo('expired');
     edit(key, { is: 'undoing', undo: { ...row.undo, problem: null, uses: [] } });
     try {
       const uses = await inTurn(() => (how.kind === 'device' ? forget(how) : back(how)));

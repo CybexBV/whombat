@@ -16,6 +16,7 @@ import {
   type BringCandidate,
   type BringFamily,
   type BringLogin,
+  CONNECTION_FIXED_PORTS,
   type ConnectionFamily,
   type ConnectionIdentity,
   type ConnectionRow,
@@ -142,6 +143,8 @@ export type BringStep =
   | 'no_address'
   | 'broker'
   | 'other_here'
+  /** Home has something of another kind at that address. */
+  | 'taken'
   | 'not_offered'
   | 'full'
   /* Met on the way. */
@@ -247,6 +250,9 @@ export function matchBring(
             home: row.connection,
             renews: row.state === 'auth' && c.state === 'ready',
           };
+        const port = CONNECTION_FIXED_PORTS[family];
+        if (at.address !== null && home.connections.some((r) => r.address === at.address && r.port === port))
+          return step('taken');
         if (at.address === null) return step(c.state === 'ready' ? 'no_address' : CANDIDATE_STEPS[c.state]);
         if (!home.room.has(family)) return step('not_offered');
         if (!home.room.get(family)) return step('full');

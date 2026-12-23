@@ -5,7 +5,7 @@
 import type { ConnectionsSetupInput, PushSetupInput } from '@whombat/home-api/v2';
 import { describe, expect, it } from 'vitest';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
-import { readBringHome } from './bringAlong';
+import { type BringRow, bringAlongWords, bringRowView, readBringHome } from './bringAlong';
 import { FAKE_BRING_CONNECTIONS as HAS } from './fakeBringAlong';
 import { type BringBetween, type BringWorld, bringWorld } from './fakeBringWorld';
 
@@ -251,5 +251,103 @@ describe('two tabs that add the same GX', () => {
     // Home has it, and no answer said whose doing that was: so no Undo that could take somebody else's away.
     expect(w.run.state().rows).toMatchObject([{ is: 'here', undo: null }]);
     expect(await w.has()).toEqual(['c-victron']);
+  });
+});
+
+describe('a save whose answer got lost', () => {
+  const confirms = (ask: { call: string; action: string | undefined }) =>
+    ask.call === 'connections.setup' && ask.action === 'confirm';
+
+  it('isn’t this one’s when another tab saved the same address meanwhile', async () => {
+    let first = true;
+    const w: BringWorld = bringWorld({
+      has: [HAS.protect],
+      between: async (ask) => {
+        if (!confirms(ask) || !first) return ask.go();
+        first = false;
+        await w.tab().run.start({ whombat: w.whombat, items: await w.read() });
+        throw away();
+      },
+    });
+    await w.start();
+    expect(w.run.state().rows).toMatchObject([{ is: 'here', undo: null, home: expect.any(String) }]);
+    expect(await w.has()).toEqual(['Porch cameras']);
+  });
+
+  it('is this one’s, with its Undo, when the box says so the second time', async () => {
+    const w = bringWorld({ has: [HAS.protect] });
+    w.lose({ side: 'home', call: 'connections.setup', action: 'confirm', how: 'lose' });
+    await w.start();
+    // The box names no connection when it says the same again, so the list does.
+    expect(w.run.state().rows).toMatchObject([{ is: 'came', home: expect.any(String) }]);
+    expect(await w.run.undo('con_unifi-protect')).toBe(true);
+    expect(await w.has()).toEqual([]);
+  });
+
+  it('is only here when no answer ever came', async () => {
+    const w = bringWorld({ has: [HAS.protect] });
+    const loss = { side: 'home', call: 'connections.setup', action: 'confirm', how: 'lose' } as const;
+    w.lose(loss, loss);
+    await w.start();
+    expect(w.run.state().rows).toMatchObject([{ is: 'here', undo: null, home: expect.any(String) }]);
+  });
+});
+
+describe('an address Home has already when it comes to saving', () => {
+  it.each(['preview', 'confirm'])('is here, and nothing is saved twice (%s)', async (action) => {
+    let first = true;
+    const w: BringWorld = bringWorld({
+      has: [HAS.protect],
+      between: async (ask) => {
+        if (ask.call === 'connections.setup' && ask.action === action && first) {
+          first = false;
+          await w.tab().run.start({ whombat: w.whombat, items: await w.read() });
+          return { status: 'refused', why: 'already_added', revision: 7 };
+        }
+        return ask.go();
+      },
+    });
+    await w.start();
+    expect(w.run.state().rows).toMatchObject([{ is: 'here', undo: null, home: expect.any(String) }]);
+    expect(await w.has()).toEqual(['Porch cameras']);
+  });
+
+  it('is a step when something of another kind is saved there', async () => {
+    const w = bringWorld({
+      has: [HAS.protect],
+      between: async (ask) =>
+        ask.call === 'connections.setup' && ask.action === 'preview'
+          ? { status: 'refused', why: 'already_added', revision: 7 }
+          : ask.go(),
+    });
+    await w.start();
+    expect(w.rows()).toEqual({ 'UniFi Protect': 'taken' });
+  });
+});
+
+describe('how long it can be undone', () => {
+  const view = (w: BringWorld, key: string) =>
+    bringRowView(row(w, key) as BringRow, bringAlongWords('en'), { now: w.now() });
+
+  it.each([-31, 31])('counts from here, with the box’s clock %i minutes off', async (minutes) => {
+    const w = bringWorld({ has: [HAS.protect, HAS.victron], boxAhead: minutes * 60_000 });
+    await w.start();
+    for (const key of ['con_unifi-protect', 'con_victron']) expect(view(w, key).undo?.can).toBe(true);
+    w.pass(29 * 60_000);
+    for (const key of ['con_unifi-protect', 'con_victron']) {
+      expect(view(w, key).undo?.can).toBe(true);
+      expect(await w.run.undo(key)).toBe(true);
+    }
+    expect(await w.has()).toEqual([]);
+  });
+
+  it('is over when the box says so, also before this app’s own time is', async () => {
+    const w = bringWorld({ has: [HAS.protect] });
+    await w.start();
+    w.pass(31 * 60_000);
+    expect(view(w, 'con_unifi-protect').undo?.can).toBe(false);
+    expect(await w.run.undo('con_unifi-protect')).toBe(false);
+    expect(row(w, 'con_unifi-protect')?.undo?.problem).toBe('expired');
+    expect(await w.has()).toEqual(['Porch cameras']);
   });
 });
