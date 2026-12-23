@@ -34,6 +34,9 @@ beforeAll(() => {
 });
 beforeEach(() => send.mockReset());
 
+type ResultMessage = Pick<Message, 'id' | 'text' | 'jobResult' | 'deletedAt'> &
+  Partial<Pick<Message, 'attachments' | 'conversationId'>>;
+
 const ENDED = '2026-11-16T22:31:32.000Z';
 const resultMessage = (over: Partial<JobResult> = {}, id = `msg_result-${Math.random()}`) => ({
   id,
@@ -42,18 +45,22 @@ const resultMessage = (over: Partial<JobResult> = {}, id = `msg_result-${Math.ra
   deletedAt: null,
 });
 
-function show(message: Pick<Message, 'id' | 'text' | 'jobResult' | 'deletedAt'>) {
+function show(message: ResultMessage) {
   return render(
     <QueryClientProvider client={testQueryClient()}>
       <ToastProvider>
-        <JobResultBody burrow="b" message={message} timeZone="Europe/Amsterdam" />
+        <JobResultBody
+          burrow="b"
+          message={{ attachments: [], conversationId: 'cnv_1' as Message['conversationId'], ...message }}
+          timeZone="Europe/Amsterdam"
+        />
       </ToastProvider>
     </QueryClientProvider>,
   );
 }
 
 /** With “More detail” opened. */
-function showOpen(message: Pick<Message, 'id' | 'text' | 'jobResult' | 'deletedAt'>) {
+function showOpen(message: ResultMessage) {
   setReplyOpen(message.id, true);
   return show(message);
 }
@@ -205,6 +212,33 @@ describe('a job’s result', () => {
     // The open point waits until T3 Code is done.
     const third = screen.getByRole('group', { name: /old desktops/ });
     expect((within(third).getByRole('button', { name: 'Not yet' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('shows the before and after of a screen side by side, by its name', () => {
+    const file = (id: string): Message['attachments'][number] => ({
+      id: id as Message['attachments'][number]['id'],
+      name: `${id}.png`,
+      contentType: 'image/png',
+      size: 1000,
+      url: `/api/v1/burrows/b/attachments/${id}`,
+      kind: 'image',
+      width: 390,
+      height: 844,
+    });
+    show({
+      ...resultMessage({
+        pictures: [
+          { name: 'Cockpit on a phone', beforeId: 'att_b', afterId: 'att_a' },
+        ] as JobResult['pictures'],
+      }),
+      attachments: [file('att_b'), file('att_a')],
+    });
+    const shown = screen.getByRole('region', { name: 'Cockpit on a phone' });
+    expect(
+      within(shown)
+        .getAllByRole('figure')
+        .map((f) => f.querySelector('figcaption')?.textContent),
+    ).toEqual([JOB_RESULT_WORDS.chart.before, JOB_RESULT_WORDS.chart.now]);
   });
 
   it('draws nothing for an ordinary message', () => {

@@ -6,6 +6,7 @@
  * message.
  */
 import { z } from 'zod';
+import { AttachmentId } from '../ids.js';
 import { Count, Timestamp } from './common.js';
 import { DeployEnvironmentName, DeployUrl } from './deployment.js';
 import { HandoffOutcome, HandoffPullRequest } from './handoff.js';
@@ -47,6 +48,19 @@ export const JobResultSend = z.object({
 });
 export type JobResultSend = z.infer<typeof JobResultSend>;
 
+/** At most this many screens a job shows pictures of: two files each stay inside a message's ten. */
+export const JOB_PICTURES_MAX = 4;
+/** A screen's name, in characters. */
+export const JOB_PICTURE_NAME_MAX = 60;
+
+/** One screen the job changed: what it shows and its pictures, files of the message. No `beforeId`: it is new. */
+export const JobPicture = z.object({
+  name: z.string().trim().min(1).max(JOB_PICTURE_NAME_MAX),
+  beforeId: AttachmentId.nullable(),
+  afterId: AttachmentId,
+});
+export type JobPicture = z.infer<typeof JobPicture>;
+
 export const JobResult = z.object({
   /** The T3 Code thread that did the job: its hand-over's id. */
   handoffId: z.string().min(1).max(300),
@@ -74,6 +88,8 @@ export const JobResult = z.object({
   url: z.string().max(2000).nullable(),
   /** The report was longer than `JOB_REPORT_MAX`: the message keeps its start. */
   cut: z.boolean(),
+  /** The screens it changed, in the order T3 Code sent them; absent without pictures. */
+  pictures: z.array(JobPicture).max(JOB_PICTURES_MAX).optional(),
   /** What the person answered to the report's open points, oldest first. */
   sends: z.array(JobResultSend).max(JOB_RESULT_SENDS_MAX),
 });

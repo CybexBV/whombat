@@ -7,7 +7,7 @@
  * whatever was shortened) is under “More detail”. The report is T3 Code's own markdown: every part is found by its
  * heading, and anything that doesn't fit a part is kept as text, never dropped. Pure, no DOM and no React Native.
  */
-import type { JobResult, JobResultAnswer, Message } from '@whombat/core';
+import type { Attachment, JobResult, JobResultAnswer, Message } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
 import { handoffWords, T3_CODE_NAME } from './handoff';
 import { clientTree } from './i18n/catalog';
@@ -494,6 +494,31 @@ export function jobResultView(
     cut: r.cut,
     program: r.program,
   };
+}
+
+/** One screen a job changed: its name and its pictures, files of the message. */
+export interface JobPictureView {
+  name: string;
+  before: Attachment | null;
+  after: Attachment;
+}
+
+/**
+ * A result message's before and after pictures, and the files that are none of them (`others`), which show as on any
+ * message. A picture whose file is gone isn't shown.
+ */
+export function jobPictures(m: Pick<Message, 'jobResult' | 'attachments' | 'deletedAt'>): {
+  pictures: JobPictureView[];
+  others: Attachment[];
+} {
+  const sent = m.deletedAt ? [] : (m.jobResult?.pictures ?? []);
+  const byId = new Map(m.attachments.map((a) => [a.id, a]));
+  const pictures = sent.flatMap((p) => {
+    const after = byId.get(p.afterId);
+    return after ? [{ name: p.name, before: (p.beforeId && byId.get(p.beforeId)) || null, after }] : [];
+  });
+  const shown = new Set(pictures.flatMap((p) => [p.before?.id, p.after.id]));
+  return { pictures, others: m.attachments.filter((a) => !shown.has(a.id)) };
 }
 
 /** One line of “What changed” as it shows. */

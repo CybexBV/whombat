@@ -132,7 +132,8 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   as T3 Code wrote it and whose `jobResult` carries the facts (tests, changes, pull request, time, AI) and the person's
   answers. The apps show its numbers as a chart, its changes and its choices under the agent's words, and the rest under
   “More detail”; it notifies nobody. An end that only says what the thread waits for (`onlyWaits`) is held back too, for at
-  most an hour. A deploy the agent records in the thread marks the result live. The wake says
+  most an hour. The thread sends before and after pictures of the screens it changes to a link of its own on the direct
+  listener (`t3code/pictures.ts`), which wait on its launch until the next result takes them. A deploy the agent records in the thread marks the result live. The wake says
   it was reported, and the agent tells the person in a few sentences of its own what came of it and what is theirs to
   decide, and takes the next step their request needs without being asked; only when nobody could be woken does the
   report itself notify. A report is never lost to a later run:

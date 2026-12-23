@@ -104,6 +104,8 @@ function useAnnounce(text: string | null) {
 export interface JobResultMessageProps {
   messageId: string;
   view: JobResultView;
+  /** Its before and after pictures, drawn with the conversation's way to its files. */
+  pictures: ReactNode;
   /** The assistant's own words on this job stand right over it. */
   told: boolean;
   /** The message's time, as the author line of every message says it. */
@@ -116,6 +118,7 @@ export interface JobResultMessageProps {
 export const JobResultMessage = memo(function JobResultMessage({
   messageId,
   view,
+  pictures,
   told,
   time,
   accessibilityActions,
@@ -192,6 +195,7 @@ export const JobResultMessage = memo(function JobResultMessage({
         // biome-ignore lint/suspicious/noArrayIndexKey: a report's charts are positional
         <JobChart key={i} section={s} />
       ))}
+      {pictures}
       {shown.changes.length ? (
         <View style={{ gap: 8, marginTop: 8 }} testID="job-result-changes">
           <Text size={15} weight={600} lh={1.35} accessibilityRole="header">

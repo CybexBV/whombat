@@ -5,7 +5,13 @@
  * person once if the turn finishes without an answer.
  */
 import { createHash } from 'node:crypto';
-import { canonicalJson, type DispatchState, isTurnLive } from '@whombat/core';
+import {
+  canonicalJson,
+  type DispatchState,
+  isTurnLive,
+  JOB_REPORT_AGAIN,
+  JOB_REPORT_MARK,
+} from '@whombat/core';
 import { and, asc, eq, isNull, lt, notInArray, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { defineCommand } from '../commit/types';
@@ -22,6 +28,8 @@ import { loadMessageRow } from '../read/messages';
 import { loadPrincipalRow, shortName } from '../read/principals';
 import type { DispatchRow } from '../runtime/context';
 import type { Services } from '../services';
+import { launchOfThread, PICTURES_MARK, pictureLinkLines } from './pictures';
+import { pictureWays } from './ways';
 
 /** T3 Code tools whose agent calls carry a Whombat-owned `clientRequestId`. */
 export type T3IdempotentTool = 't3_thread_launch' | 't3_thread_send';
@@ -410,6 +418,8 @@ export async function prepareT3Call(
     burrowId: string;
     agentId: string;
     connectionId: string;
+    /** T3 Code's address: the picture link names the box's address nearest to it. */
+    baseUrl: string;
     dispatch: Pick<DispatchRow, 'id' | 'conversationId' | 'threadRootId'> & { attempts?: number };
     personId: string | null;
     tool: string;
@@ -430,7 +440,14 @@ export async function prepareT3Call(
     ordinal,
   });
   const args: Record<string, unknown> = { ...call.args, clientRequestId: requestId };
-  if (call.tool !== 't3_thread_launch') return { ok: true, args };
+  if (call.tool !== 't3_thread_launch') {
+    // More work for a thread that reports to the person: its picture link again, as its first message may be long ago.
+    const launched =
+      typeof args.message === 'string' && args.message.includes(JOB_REPORT_AGAIN)
+        ? await launchOfThread(services.db, call.connectionId, target)
+        : null;
+    return { ok: true, args: launched ? withPictureLink(services, call.baseUrl, args, launched) : args };
+  }
   const rawTitle = typeof args.title === 'string' ? args.title.trim() : '';
   const title = (rawTitle || 'A T3 Code thread').slice(0, MAX_TITLE);
   let res: Awaited<ReturnType<typeof services.pipeline.commit<typeof launchSent.schema, unknown>>>;
@@ -465,7 +482,25 @@ export async function prepareT3Call(
       return { ok: false, message: outcome.message };
     }
   }
-  return { ok: true, args };
+  // Added last: the link names the id the launch really carries, and the launch's own hash stays the agent's words.
+  const reports = typeof args.message === 'string' && args.message.includes(JOB_REPORT_MARK);
+  return {
+    ok: true,
+    args: reports ? withPictureLink(services, call.baseUrl, args, String(args.clientRequestId)) : args,
+  };
+}
+
+/** The call with the launch's picture link in its message, when the box has an address T3 Code may reach. */
+function withPictureLink(
+  services: Services,
+  t3Address: string,
+  args: Record<string, unknown>,
+  requestId: string,
+): Record<string, unknown> {
+  const message = String(args.message);
+  const lines = pictureLinkLines(services, pictureWays(services, t3Address), requestId);
+  if (!lines.length || message.includes(PICTURES_MARK)) return args;
+  return { ...args, message: `${message.trimEnd()}\n\n${lines.join('\n')}` };
 }
 
 /**

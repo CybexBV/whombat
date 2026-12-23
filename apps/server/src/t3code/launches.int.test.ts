@@ -568,6 +568,7 @@ describe('sweepLaunches', () => {
     const prepare = async (message: string) => {
       const result = await prepareT3Call(t.services, {
         burrowId: t.burrowId,
+        baseUrl: 'http://t3.home.test',
         agentId: IDS.dusty,
         connectionId,
         dispatch,

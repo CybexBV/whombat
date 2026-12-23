@@ -584,3 +584,43 @@ button.download {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* A job's before and after pictures: side by side while both are wide enough to see, else one under the other. */
+.jobPictures {
+  container: job-pictures / inline-size;
+  display: grid;
+  gap: 18px;
+  margin-top: 16px;
+}
+
+.jobPictureName {
+  margin: 0 0 8px;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.jobPair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, max-content));
+  gap: 12px;
+}
+
+.jobPair figure {
+  min-width: 0;
+  margin: 0;
+}
+
+.jobPair figcaption {
+  margin-bottom: 6px;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+/* A computer's screen beside another is too small to see on a phone. */
+@container job-pictures (max-width: 440px) {
+  .jobPair[data-wide] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

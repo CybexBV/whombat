@@ -634,6 +634,13 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
                   jobResult: jobResultFixture(ago(t.result), { handoffId }),
                 },
               ],
+              // What the assistant says of it shows over the report, as one message.
+              [
+                assistantId,
+                ago(t.result - 0.5),
+                'The cleanup passed its tests. There are three choices for you below.',
+                {},
+              ],
             ]
           : [];
       thread(chat, msg(t.id, chatId, mara.id, ago(t.at), t.text), [

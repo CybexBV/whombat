@@ -899,6 +899,12 @@
       "readers": "0141_retire_projects",
       "writers": "0141_retire_projects",
       "note": "Automations (docs/decisions/bp-automations.md): nullable events_from_seq integer on automations, the burrow's latest event when an automation's triggers began listening, so a rule never starts on an event from before it was published or switched on. Older releases read and write past it and leave it as it was, which can only let more events through, as they did; floors stay those of 0146."
+    },
+    "0148_job_pictures": {
+      "class": "expand",
+      "readers": "0141_retire_projects",
+      "writers": "0141_retire_projects",
+      "note": "T3 Code jobs (docs/decisions/t3code.md): nullable pictures jsonb on t3_launches, the before and after pictures a job's thread sent that no result message shows yet. Older releases read and write past it and leave it null, and their messages show the files a result already carries as ordinary attachments; floors stay those of 0147."
     }
   }
 }

@@ -138,6 +138,8 @@ export interface DirectListenerOptions {
   onStream(stream: ByteStream, meta: DirectMeta): Promise<DirectOutcome>;
   /** The page for browsers; null when this box has no web build. */
   web?: DirectWeb | null;
+  /** The one POST this listener takes, a job's picture link (`t3code/pictures.ts`), which answers it and says so. */
+  posts?: (req: IncomingMessage, res: ServerResponse, path: string) => boolean;
   /** The certificate for a TLS server name (the Tailscale name), or null. */
   tls?: ((servername: string) => Promise<SecureContext | null>) | undefined;
   guard?: DirectGuard;
@@ -616,6 +618,7 @@ export class DirectListener {
       return;
     }
     if (this.options.door?.routes?.(req, res, path)) return;
+    if (req.method === 'POST' && this.options.posts?.(req, res, path)) return;
     const reqOrigin = typeof req.headers.origin === 'string' ? req.headers.origin : null;
     if (path === DIRECT_PATH && req.method === 'OPTIONS') {
       res.setHeader('vary', 'Origin');
