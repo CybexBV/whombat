@@ -477,11 +477,11 @@ export const HOME_CONNECTOR_STORIES_MEDIA = treeCatalogs(
         },
         private: { title: 'Beelden blijven privé', text: 'Niemand ziet ze tot jij toegang geeft.' },
       },
-      steps: { find: 'Vind hem', login: 'Maak een login', cameras: 'Kies camera’s' },
+      steps: { find: 'Vind hem', login: 'Maak een inlog', cameras: 'Kies camera’s' },
       where:
         'Het is het adres van de computer waar Frigate op draait, dat in je browser staat als je Frigate opent.',
       login: {
-        title: 'Maak een login voor Home',
+        title: 'Maak een inlog voor Home',
         open: { text: 'Open Frigate en log in als beheerder', button: 'Open Frigate' },
         make: {
           text: 'Voeg in de instellingen een gebruiker toe met deze naam en de rol viewer',
@@ -503,10 +503,10 @@ export const HOME_CONNECTOR_STORIES_MEDIA = treeCatalogs(
         port: {
           ask: 'Ik open Frigate op poort 5000',
           answer:
-            'Die pagina laat iedereen binnen zonder login, dus Home gebruikt hem niet. Frigate heeft er nog een met login, op poort 8971. Draait het in Docker, open die poort dan daar.',
+            'Die pagina laat iedereen binnen zonder inlog, dus Home gebruikt hem niet. Frigate heeft er nog een met inlog, op poort 8971. Draait het in Docker, open die poort dan daar.',
         },
         safe: {
-          ask: 'Kan deze login iets veranderen?',
+          ask: 'Kan deze inlog iets veranderen?',
           answer:
             'Niet met de rol viewer. Geef Home een eigen gebruiker, dan kun je die verwijderen zonder aan de jouwe te komen.',
         },
@@ -554,7 +554,7 @@ export const HOME_CONNECTOR_STORIES_MEDIA = treeCatalogs(
       know: {
         music:
           'Wat er speelt, kies je in de HEOS-app. Home start, pauzeert en regelt het volume en de ingang.',
-        login: 'Er is geen login nodig. Iedereen op je thuisnetwerk kan deze speakers al gebruiken.',
+        login: 'Er is geen inlog nodig. Iedereen op je thuisnetwerk kan deze speakers al gebruiken.',
       },
       questions: {
         all: {

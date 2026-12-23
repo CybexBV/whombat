@@ -392,10 +392,10 @@ export const HOME_CONNECTOR_PAGE_WORDS = treeCatalogs(
       mine: {
         ask: 'Hoe weet ik dat het van mij is?',
         answer:
-          'Home laat zien wie er antwoordde voordat het een login stuurt. Vergelijk dat met wat het apparaat zelf laat zien. Is het niet van jou, stop dan: er is niets verstuurd.',
+          'Home laat zien wie er antwoordde voordat het een inlog stuurt. Vergelijk dat met wat het apparaat zelf laat zien. Is het niet van jou, stop dan: er is niets verstuurd.',
       },
       keeps: {
-        ask: 'Waar gaat deze login heen?',
+        ask: 'Waar gaat deze inlog heen?',
         answer:
           'Hij blijft op je Home-box en in de versleutelde back-up. Niemand kan hem teruglezen, jij ook niet. Je kunt hem altijd wijzigen.',
       },
@@ -432,7 +432,7 @@ export const HOME_CONNECTOR_PAGE_WORDS = treeCatalogs(
           'Kijk of het aanstaat en op het netwerk zit. Gaf je router het een nieuw adres, vul dat dan hier in. De naam, kamer en routines blijven.',
       },
       loginGone: {
-        ask: 'De login werkt niet meer',
+        ask: 'De inlog werkt niet meer',
         answer:
           'Iemand heeft hem daar gewijzigd of verwijderd. Maak een nieuwe en vul die hier in. Namen, kamers en routines blijven.',
       },

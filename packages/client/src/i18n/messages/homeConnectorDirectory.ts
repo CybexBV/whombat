@@ -490,7 +490,7 @@ export const HOME_CONNECTOR_DIRECTORY_WORDS = treeCatalogs(
       own_link: 'Whombat Link op deze Home-box voor de download',
       matching_device: 'Een passend apparaat dat Home heeft gevonden',
       local_api_key: 'Een API-sleutel die je op het apparaat maakt',
-      local_account: 'Een login op het apparaat zelf',
+      local_account: 'Een inlog op het apparaat zelf',
       home_address: 'Het adres op je thuisnetwerk',
       network_gateway: 'Een kastje tussen het apparaat en je netwerk',
       mqtt_broker_here: 'Een MQTT-broker op je thuisnetwerk',

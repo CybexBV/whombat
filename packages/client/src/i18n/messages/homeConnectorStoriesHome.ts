@@ -868,11 +868,11 @@ export const HOME_CONNECTOR_STORIES_HOME = treeCatalogs(
         },
         topics: { title: 'Alleen wat nodig is', text: 'Home laat zien welke topics het leest en schrijft.' },
       },
-      steps: { find: 'Vind je broker', login: 'Geef Home een login', devices: 'Kies apparaten' },
+      steps: { find: 'Vind je broker', login: 'Geef Home een inlog', devices: 'Kies apparaten' },
       where:
         'Het is het adres van de computer waar je broker op draait. Je andere MQTT-programma’s hebben het in hun instellingen.',
       login: {
-        title: 'Geef Home een eigen login',
+        title: 'Geef Home een eigen inlog',
         make: {
           text: 'Voeg op je broker een gebruiker toe met deze naam',
           hint: 'Kies een wachtwoord dat je nergens anders gebruikt.',
@@ -900,9 +900,9 @@ export const HOME_CONNECTOR_STORIES_HOME = treeCatalogs(
           answer: '8883 met versleuteling, 1883 zonder. Neem de poort die je andere programma’s gebruiken.',
         },
         none: {
-          ask: 'Mijn broker heeft geen login',
+          ask: 'Mijn broker heeft geen inlog',
           answer:
-            'Laat beide leeg. Home vraagt het je dan altijd voordat het iets schakelt. Een login is veiliger.',
+            'Laat beide leeg. Home vraagt het je dan altijd voordat het iets schakelt. Een inlog is veiliger.',
         },
         missing: {
           ask: 'Een apparaat staat er niet bij',
