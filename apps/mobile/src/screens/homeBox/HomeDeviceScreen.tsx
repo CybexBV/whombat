@@ -153,6 +153,7 @@ export function HomeDeviceScreen({ navigation, route }: Props) {
                   brand={view.brand}
                   maker={device.data?.device.maker ?? null}
                   kind={device.data?.device.kind ?? null}
+                  called={`${device.data?.device.where ?? ''} ${view.name}`}
                   size={20}
                   tile
                 />

@@ -1,9 +1,9 @@
 /**
  * Vendor logo and fallback mark for Whombat Home on the web (Home API 2.6, HOM-145): draws bundled offline SVGs from
  * `@whombat/brand` inside a calm neutral tile on cards or inline on filter chips and device rows, falling back to a
- * device-kind Lucide icon when a brand has no cleared logo (KNX, Menerga, or an unknown future vendor).
+ * device-kind Lucide icon when a brand has no mark (a P1 port, or an unknown future vendor).
  */
-import { homeBrandMarkName } from '@whombat/brand';
+import { HOME_WORDMARKS, homeBrandMarkName } from '@whombat/brand';
 import { BrandMark } from '@whombat/brand/react';
 import { homeBrandLabel } from '@whombat/client/home-box-app';
 import {
@@ -49,6 +49,7 @@ export function HomeBrandMark({
   brand,
   maker,
   kind,
+  called,
   size = 18,
   tile = false,
   className,
@@ -56,18 +57,20 @@ export function HomeBrandMark({
   brand?: string | null;
   maker?: string | null;
   kind?: string | null;
+  /** What the device is called, model and name: it tells a Marantz receiver from a Denon. */
+  called?: string | null;
   size?: number;
   /** Wrap inside a uniform rounded neutral tile (36px for discovery and vendor cards). */
   tile?: boolean;
   className?: string;
 }) {
-  const mark = homeBrandMarkName(brand, maker);
+  const mark = homeBrandMarkName(brand, maker, called);
   const label = homeBrandLabel(brand, (maker as never) ?? null);
-  const fallbackIcon =
-    (kind && KIND_ICONS[kind]) ||
-    (maker === 'knx' ? Cable : maker === 'menerga' ? Wind : maker === 'p1' ? Gauge : Cpu);
+  const fallbackIcon = (kind && KIND_ICONS[kind]) || (maker === 'p1' ? Gauge : Cpu);
 
-  const inner = mark ? <BrandMark mark={mark} size={size} /> : <Icon icon={fallbackIcon} size={size} />;
+  // A word needs most of the tile's width to be read.
+  const drawn = tile && mark && HOME_WORDMARKS.has(mark) ? 30 : size;
+  const inner = mark ? <BrandMark mark={mark} size={drawn} /> : <Icon icon={fallbackIcon} size={size} />;
 
   if (tile) {
     return (

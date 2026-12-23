@@ -1,9 +1,9 @@
 /**
  * Offline vendor brand mark for Whombat Home on mobile (HOM-145): draws bundled SVGs from `@whombat/brand` with zero
- * remote fetches, falling back cleanly to a neutral device-kind icon whenever a brand has no cleared trademark mark
- * (such as KNX or Menerga) or is unknown. Always decorative; vendor name is rendered beside it.
+ * remote fetches, falling back cleanly to a neutral device-kind icon whenever a brand has no mark (a P1 port) or is
+ * unknown. Always decorative; vendor name is rendered beside it.
  */
-import { homeBrandMarkName } from '@whombat/brand';
+import { HOME_WORDMARKS, homeBrandMarkName } from '@whombat/brand';
 import type { DeviceKind, Maker } from '@whombat/client/home-box';
 import { View } from 'react-native';
 import { useTheme } from '../../theme/theme';
@@ -59,8 +59,6 @@ function fallbackIcon(kind?: DeviceKind | null, maker?: Maker | null): LucideIco
     case 'interface':
       return Cable;
     default:
-      if (maker === 'knx') return Cable;
-      if (maker === 'menerga') return Fan;
       if (maker === 'charger') return Car;
       if (maker === 'victron') return Zap;
       // A P1 port is the meter's own socket, with no maker behind it: a plain meter.
@@ -73,6 +71,7 @@ export function HomeBrandMark({
   brand,
   maker,
   kind,
+  called,
   size = 18,
   tile = false,
   color,
@@ -80,16 +79,20 @@ export function HomeBrandMark({
   brand?: string | null;
   maker?: Maker | null;
   kind?: DeviceKind | null;
+  /** What the device is called, model and name: it tells a Marantz receiver from a Denon. */
+  called?: string | null;
   size?: number;
   tile?: boolean;
   color?: string;
 }) {
   const theme = useTheme();
-  const mark = homeBrandMarkName(brand, maker);
+  const mark = homeBrandMarkName(brand, maker, called);
+  // A word needs most of the tile's width to be read.
+  const drawn = tile && mark && HOME_WORDMARKS.has(mark) ? 30 : size;
   const Fallback = fallbackIcon(kind, maker);
   const iconColor = color ?? theme.colors.ink2;
   const graphic = mark ? (
-    <BrandMark mark={mark} size={size} color={color ?? theme.colors.ink} />
+    <BrandMark mark={mark} size={drawn} color={color ?? theme.colors.ink} />
   ) : (
     <Fallback size={size} color={iconColor} strokeWidth={1.75} />
   );

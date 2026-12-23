@@ -21,7 +21,7 @@ import type {
   ConnectorDirectoryView,
 } from './connectorDirectoryView';
 import { connectorFacts } from './connectorFacts';
-import { type ConnectorLogo, connectorLogo } from './connectorLogo';
+import { type ConnectorLogo, calledWords, connectorLogo } from './connectorLogo';
 import { connectorPageWords } from './connectorPage';
 import { connectorStory } from './connectorStories';
 import { discoveryBulkAddable, homeBrandLabel } from './discovery';
@@ -122,7 +122,7 @@ export function connectorAdd({ view, locale }: ConnectorAddInput): ConnectorAdd 
               .join(' · '),
       note: count === 1 && !maybe ? first.note : null,
       count,
-      logo: connectorLogo(family),
+      logo: connectorLogo(family, calledWords(items.map((f) => f.item))),
       fit: maybe ? 'maybe' : 'is',
       button: maybe ? w.button.look : all ? w.button.addAll : w.button.connect,
       action: count === 1 && !maybe ? first.action : null,
@@ -146,7 +146,7 @@ export function connectorAdd({ view, locale }: ConnectorAddInput): ConnectorAdd 
       text: f.item.model ?? homeBrandLabel(f.item.brand, null, locale),
       note: f.note,
       count: 1,
-      logo: connectorLogo({ id: '', brand: f.item.brand }),
+      logo: connectorLogo({ id: '', brand: f.item.brand }, calledWords([f.item])),
       fit: 'is',
       button: w.button.connect,
       action: f.action,

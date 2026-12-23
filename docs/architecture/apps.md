@@ -346,7 +346,7 @@ connector that reads it and how sure Home is (`family`, `fit`). For an older box
 On Home API 2.47 and later the app checks the optional `setup` flags returned by `connectors` before using the directory,
 Hue guide or KNX mapping. A box without those flags keeps its existing setup paths.
 
-Every connector has a page: its maker's logo (`connectorLogo.ts`; an icon where the maker doesn't allow it), what it does
+Every connector has a page: its maker's logo (`connectorLogo.ts`; an icon where nobody makes it, two makers' above each other for AV receiver), what it does
 for the person, and one card with the next step. `connectorPage.ts` decides for both apps what that is: finish a setup,
 take what the person's Whombat is connected to, connect what was found, or give an address. All steps of a setup happen in
 that card (web `features/homeBoxApp/connect/`, phone `homeBoxApp/connectorStage.tsx`). The words are the connector's story
