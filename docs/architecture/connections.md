@@ -202,6 +202,24 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   address and credentials (`callTarget`), a service the entity's domain or features don't offer is refused, and a
   lock or alarm that needs a code is left to Home Assistant. Smart home triggers follow its entities on one live
   socket per connection (automations.md).
+- **Bringing connections to Whombat Home** (`apps/server/src/home-bring/`): the owner's app asks the Whombat through
+  `homeBox.call` (`bring.candidates`, `bring.begin`, `bring.handOver`, Home API 2.62), answered for the Whombat's owner
+  alone — never a member, an admin or the assistant — while the Whombat and the Home box never talk to each other.
+  `bring.candidates` probes only the six kinds Home can use (`unifi_protect`, `unifi_network` when no `unifi_protect`
+  entry covers that console and Protect accepts its key, `frigate`, `esphome`, `victron`, `victron_evcs`) in the owner's
+  own burrows, concurrently inside an 8-second budget, enforcing Home's fixed ports (UniFi 443, Frigate 8971, Victron
+  Modbus 502, ESPHome nodes 6053), resolving host names to home-network IPv4 addresses, reporting each connection's
+  pinned certificate (`fields.fingerprint`) and service model (`about`), and leaving every other connection unnamed.
+  `bring.begin` issues a 5-minute in-memory ticket bound to the session, owner account, endpoint, Home box and approved
+  connections; when the owner has a passkey under that relying party, the first `bring.handOver` checks one WebAuthn
+  touch over `passkeyBringChallenge` (and refuses a silent downgrade from a browser page). Before sealing each login,
+  Whombat verifies the draft lock's Ed25519 signature by the key inside `box`, its expiry, family, live address and
+  certificate, then seals the login with HPKE base mode (`X25519`, `HKDF-SHA256`, `AES-128-GCM`, `SEALED_LOGIN_INFO`,
+  lock text as additional data): UniFi hands over its stored key (`shared`), Frigate with an admin login on 8971
+  creates a dedicated `viewer` user with a random password (`made`, never modifying an existing user and confirming
+  safely if an answer is lost), ESPHome reads each encrypted device's Noise key over the Device Builder socket (`own`),
+  and Victron needs no login (`none`). Every sealed handover records a signed `connection.handed_over` burrow audit
+  event naming only what was given to which home, with no secret, ticket or ciphertext stored or logged anywhere.
 - **Link Gateway** (`link_gateway`) connects one phone through the box's USB port. The owner taps
   **Pair over USB** on the Pixel, then connects within two minutes. The server receives the credential
   encrypted to its one-use public key. A sealed code field is available for manual setup.

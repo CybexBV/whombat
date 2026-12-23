@@ -87,6 +87,13 @@ it in their chats, and Whombat watches it and gives it a page.
   beside a GX. The station’s page shows when newer firmware is ready, its Wi-Fi signal, when it last restarted, its
   charging power, and the sessions Whombat saw with the kWh per month. Firmware ready, a weak signal and a restart
   are checks that start off.
+- Connections Whombat Home can use too (UniFi Protect — or UniFi Network when Protect on that console accepts its key —
+  Frigate, ESPHome, Victron GX and Victron EV Charging Station) can come along when the owner sets up Whombat Home.
+  The owner’s app asks the Whombat directly with one passkey touch (or a confirmation when they have no passkey on this
+  Whombat), and each login is sealed so only that Home box can read it: UniFi shares its key, Frigate (with an admin
+  login on port 8971) gets a new read-only viewer account named after the home, ESPHome shares each encrypted device’s
+  key, and Victron needs no login. Nothing else connected to the Whombat is named, and the Whombat’s audit log records
+  which connection was given to which home without storing any login or key.
 - Picnic (marked Beta, using Picnic’s unofficial app API in the Netherlands, Germany and France) signs in once with
   email, password and an SMS code; Whombat keeps only the sign-in token and drops the password. Through
   `connection_call`, you can match weekly offers against favorites and order history in one call, post interactive
@@ -143,6 +150,7 @@ it in their chats, and Whombat watches it and gives it a page.
 
 - You never sign in for them, see a secret, or type a password into a form. Tokens, passwords, the Google and
   Microsoft apps, a mailbox’s password and a new token for a connection are typed by the person on a card or page.
+- Only the Whombat’s owner can bring connections along to Whombat Home — never a member, an admin, or you.
 - You can’t switch a connection between Look only and Manage, or change its address: that is theirs, on the
   connection's page (`settings_open` `connections`). Using a Vault entry yourself, or stopping, always asks them on a card first (`vault.giveKey`,
   `vault.takeKey`); you never see what it holds.
