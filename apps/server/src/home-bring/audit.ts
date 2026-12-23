@@ -9,7 +9,7 @@ import type { BringFamily, BringLogin } from '@whombat/home-api/v2';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { CatalogConnectionRow } from '../connections/types';
 import { principals } from '../db/schema/index';
-import { languageOf } from '../i18n/catalog';
+import { tServer } from '../i18n/catalog';
 import { configuredAccountLocale } from '../i18n/locale';
 import type { Services } from '../services';
 
@@ -34,21 +34,16 @@ export function handOverAuditText(
   input: Pick<HandOverAuditEntry, 'loginKind' | 'home' | 'deviceName'> & { connectionName: string },
   locale?: string | null,
 ): string {
-  const lang = languageOf(locale);
   const connection = input.connectionName.trim() || 'Connection';
   const home = input.home.trim() || 'Home';
   if (input.loginKind === 'shared') {
-    return lang === 'nl' ? `${connection} gedeeld met ${home}` : `Shared ${connection} with ${home}`;
+    return tServer(locale, 'home.bring.audit.shared', { connection, home });
   }
   if (input.loginKind === 'made') {
-    return lang === 'nl'
-      ? `Een Home-inlog gemaakt op ${connection} voor ${home}`
-      : `Made a Home login on ${connection} for ${home}`;
+    return tServer(locale, 'home.bring.audit.made', { connection, home });
   }
   const device = input.deviceName?.trim() || 'device';
-  return lang === 'nl'
-    ? `Sleutel van ${device} op ${connection} gedeeld met ${home}`
-    : `Shared ${device} on ${connection} with ${home}`;
+  return tServer(locale, 'home.bring.audit.own', { connection, device, home });
 }
 
 /** Finds the owner's active non-member person principal in `burrowId` to sign the audit event. */

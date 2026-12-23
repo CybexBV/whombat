@@ -166,4 +166,14 @@ export const HOME = splitPairs({
   ],
   'home.hosts.worthALook': ['Worth a look', 'Even naar kijken'],
   'home.hosts.alert': ['Alert', 'Melding'],
+
+  'home.bring.audit.shared': ['Shared {connection} with {home}', '{connection} gedeeld met {home}'],
+  'home.bring.audit.made': [
+    'Made a Home login on {connection} for {home}',
+    'Een Home-inlog gemaakt op {connection} voor {home}',
+  ],
+  'home.bring.audit.own': [
+    'Shared {device} on {connection} with {home}',
+    'Sleutel van {device} op {connection} gedeeld met {home}',
+  ],
 });
