@@ -245,6 +245,13 @@ describe('services and containers', () => {
     ).toHaveLength(1);
   });
 
+  it('takes an app’s own version only when it is one', () => {
+    const at = (image: string, version: string) =>
+      matchInventory(only(server({ containers: [container(image, version)] })), lists([GRAFANA]));
+    expect(at('grafana/grafana:12', '12')).toEqual([]);
+    expect(at('grafana/grafana:12.4.1', '12')).toHaveLength(1);
+  });
+
   it('keeps to records about Nextcloud’s server, not its apps', () => {
     const nextcloud = (title: string) =>
       record(

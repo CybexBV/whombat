@@ -107,6 +107,10 @@ export const SECURITY = splitPairs({
     'Whombat doesn’t compare Windows PCs. Keep Windows Update on.',
     'Whombat vergelijkt geen Windows-pc’s. Laat Windows Update aanstaan.',
   ],
+  'security.place.failed': [
+    'Whombat couldn’t read what is installed there just now.',
+    'Whombat kon net niet lezen wat daar geïnstalleerd is.',
+  ],
   'security.place.offline': ['Not reachable now', 'Nu niet bereikbaar'],
   'security.place.services': [
     { one: '1 connected service compared', other: '{count} connected services compared' },

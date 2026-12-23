@@ -34,7 +34,7 @@ export interface SecurityPlaceRow {
   thing: string;
   name: string;
   state: 'read' | 'partly' | 'unread' | 'unsupported';
-  /** Why, for the words: `packages` (compared), `updates` (only what waits), `mac`, `windows`, `helper`… */
+  /** Why, for the words: `packages` (compared), `updates` (only what waits), `mac`, `windows`, `helper`, `failed`… */
   why: string;
   count?: number;
 }

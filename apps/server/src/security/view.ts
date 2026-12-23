@@ -112,6 +112,7 @@ const PLACE_WORDS: Readonly<Record<string, ServerMessageKey>> = {
   mac: 'security.place.mac',
   windows: 'security.place.windows',
   offline: 'security.place.offline',
+  failed: 'security.place.failed',
 };
 
 export function toPlace(p: SecurityPlaceRow, locale: string): SecurityPlace {
