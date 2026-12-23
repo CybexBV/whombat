@@ -5,8 +5,8 @@ them. Files: `flake.nix`, `flake.lock`, `nix/**`, `provisioning/**`, `vm-tests/*
 `docs/runbooks/{hardware-qualification,provisioning,factory-reset,rma}.md`.
 
 ## NX-01 Pinned stable Nixpkgs: `nixos-26.11`
-`flake.lock` pins `github:NixOS/nixpkgs/nixos-26.11` at `dd3cfcafd3168dacca0c76edcb40f60247041ade`
-(2026-12-03; `.version` = 26.11; systemd 262.2, PostgreSQL 17, Go 1.27.4). 26.11 is the current stable release;
+`flake.lock` pins `github:NixOS/nixpkgs/nixos-26.11` at `1fbe61b5b2777efca71359c92e61e1a638760997`
+(2026-12-20; `.version` = 26.11; systemd 262.2, PostgreSQL 17, Go 1.27.4). 26.11 is the current stable release;
 26.05's support ends on 2026-12-31 (NX-532). No input follows `nixos-unstable`; lanzaboote's `nixpkgs` input
 `follows` ours, so every package — including lanzaboote's Rust tool and stub — is built from the pinned
 revision. Bump deliberately (`nix flake update nixpkgs`) and re-run every check; a bump is a host (class 2)
@@ -4542,7 +4542,7 @@ John, 2026-10-20: “For maximum compatibility with newer computers, laptops, an
 using the latest kernel that NixOS provides us instead of the LTS. We don't really care about the long-term support
 because we will update frequently anyway.”
 
-- **`nix/modules/kernel.nix`**: `boot.kernelPackages = pkgs.linuxPackages_latest` (**7.3.7** at dd3cfcaf; the LTS is
+- **`nix/modules/kernel.nix`**: `boot.kernelPackages = pkgs.linuxPackages_latest` (**7.3.10** at 1fbe61b5; the LTS is
   6.18.66). Imported by `nix/modules/default.nix` (the appliance on every platform), the installer (`installer.nix`)
   and the recovery environment (`recovery.nix`), so all three find the same disks and cards. It moves with each nixpkgs
   bump, as the LTS's point releases did; a new major line (7.3, …) arrives the same way, when nixpkgs' stable branch
@@ -7220,8 +7220,8 @@ keep the test independent of both products' builds; each product's own install i
 - **The migration test builds the old runtime from its own pinned appliance flake.** A rollback runs that release’s
   engine and activation check. A baseline from before the appliance joined this repository uses the packaging
   from whombat-20261127.3 with the baseline’s own runtime sources and dependency hash. Only the migration test
-  brings the old release into the test machine. Use whombat-20261212.4 (schema 207, Hermes 1.0.2) for the
-  migration test. Earlier releases that still write the licence columns cannot roll back after migration 0130.
+  brings the old release into the test machine. The old release is
+  whombat-20261221.1 (schema 224): since migration 0141 a release before it can't go back without a checkpoint.
   The test checks a person's edited and removed skills on the way back and the way forward.
 - Checked: `checks.engine` (the bundle and a release's runtime carry the catalog and no Hermes, nothing of Hermes's
   program or Python in the runtime's closure, the image's unit and the manager's units, the bundle's check as the unit
@@ -7229,3 +7229,17 @@ keep the test independent of both products' builds; each product's own install i
   journal, a turn on Digger in the sandbox), `backup-destinations` (Digger's files and the session stores Hermes left,
   one only in its write-ahead log, back after a restore) and `update-migration` (the unit runs the new runtime's Digger
   check after an update and the old runtime's own after a go-back).
+
+## NX-547 The pin moves for security, not only for a new release of NixOS (2026-12-23; John: yes to the fixes the first scan found)
+
+The nightly scan of what Whombat ships (`docs/release/sbom.md`) found the pin of 2026-12-03 behind: its Chromium 158,
+which draws the box's screen and is the agents' browser, had 102 known critical problems and its kernel 7.3.7 eight.
+The pin moves to the channel's commit of 2026-12-20: Chromium 159.0.8154.112 and Linux 7.3.10. glibc, systemd, PostgreSQL,
+Node.js, Go and pnpm keep their versions, so nothing else had to change.
+
+- **When to move it:** when the scan names a critical problem in the image that the channel's newest commit has fixed, or
+  one attackers use. A fix the channel doesn't have yet waits for it: no package is patched or taken from another
+  channel here. Open after this move: Go 1.27.5, Node.js 24.24.0 and OpenSSL 3.5.10, which the channel had not taken.
+- **What it costs:** a host release (a reboot in the box's own hours), and the servers' agents signed again only when
+  their bytes change.
+
