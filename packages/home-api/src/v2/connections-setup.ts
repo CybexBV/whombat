@@ -59,6 +59,11 @@ export const HOME_BRING_MINOR = 62;
 export const CONNECTION_DRAFT_SECONDS = 15 * 60;
 /** How long a saved change can be undone by the owner. A removed or replaced secret is erased when it ends. */
 export const CONNECTION_UNDO_MINUTES = 30;
+/**
+ * How often a box reaches out in a minute for `begin`, `signIn` and `test` together; past it they answer `busy`. A connection
+ * takes two, and a Whombat may bring a home's worth at once. Ten below 2.62.
+ */
+export const CONNECTION_REACHES_A_MINUTE = 40;
 /** How long a draft's lock takes a sealed login. A new one replaces it, and one sealed login uses it up. */
 export const CONNECTION_LOCK_SECONDS = 5 * 60;
 /** The most connections a Home box keeps, all families together; each family has its own limit (`limits`). */
