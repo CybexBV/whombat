@@ -781,6 +781,16 @@ describe('what the page keeps in view', () => {
     expect(fixOf({ ...on, status: 'completed', createdAt: at(1800) })).toBe('done');
     // One finished before that check ran didn't fix it.
     expect(fixOf({ ...on, status: 'completed', createdAt: at(90_000) })).toBeUndefined();
+    // A thread that only asks about the check isn't fixing it.
+    expect(fixOf({ ...on, title: 'Recurring full check failure', status: 'running' })).toBeUndefined();
+    // A finished one stays known once newer threads pushed it off the page's own list.
+    const later = read({
+      code: code([{ threadId: 'x', title: 'Something else', status: 'running' }]),
+      nightThreads: code([{ ...on, status: 'completed', createdAt: at(1800) }]).threads,
+      ship: ship({ night }),
+    });
+    expect(later.kind === 'flows' && later.ship?.night?.fix).toBe('done');
+    expect(later.kind === 'flows' && later.threads.map((t) => t.title)).toEqual(['Something else']);
     const view = read({ ship: ship({ night }) });
     if (view.kind !== 'flows') throw new Error('not flows');
     expect(DeskWidgetView.safeParse(view).success).toBe(true);

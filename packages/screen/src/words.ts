@@ -387,6 +387,8 @@ function screenCatalog(word: Word) {
         fix: word('flows.need.fix'),
         asked: word('flows.need.asked'),
         nights: word('flows.need.nights'),
+        nightNew: word('flows.need.nightNew'),
+        nightNewText: word('flows.need.nightNewText'),
         fixing: word('flows.need.fixing'),
         fixingText: word('flows.need.fixingText'),
         failedTests: word('flows.need.failedTests'),

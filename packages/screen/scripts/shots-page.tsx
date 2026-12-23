@@ -436,10 +436,13 @@ function software(view: DeskFlowsView, theme: 'dark' | 'light' = 'dark') {
 }
 
 /** The night's view on the box, where the assistant can be asked to fix it. */
-function night(more: Partial<ScreenProps> = {}, fix?: 'working') {
+function night(
+  more: Partial<ScreenProps> = {},
+  over: Partial<NonNullable<NonNullable<DeskFlowsView['ship']>['night']>> = {},
+) {
   const view = FIXTURE_FLOWS_VIEW_NIGHT;
   const ship = view.ship as NonNullable<DeskFlowsView['ship']>;
-  const shown = fix && ship.night ? { ...view, ship: { ...ship, night: { ...ship.night, fix } } } : view;
+  const shown = ship.night ? { ...view, ship: { ...ship, night: { ...ship.night, ...over } } } : view;
   return box(
     { ...FIXTURE_SOFTWARE_GRID, views: [shown] },
     { ...art, onAskAssistant: () => {}, ...more },
@@ -548,7 +551,9 @@ export const SHOTS: Record<string, () => ReactNode> = {
   /** Pressed: the assistant is on it. Then: what the press opens, and a thread at work on it. */
   'f-software-night-asked': () => night(),
   'f-software-night-needs': () => night(),
-  'f-software-night-fixing': () => night({}, 'working'),
+  'f-software-night-fixing': () => night({}, { fix: 'working' }),
+  'f-software-night-new': () => night({}, { fresh: true }),
+  'f-software-night-new-dutch': () => night({ locale: 'nl-NL' }, { fresh: true }),
   'f-software-dutch': () =>
     box(FIXTURE_SOFTWARE_GRID, { ...art, locale: 'nl-NL' }, { width: 1440, height: 900 }),
   /** Checks that failed halfway through the work: calm words, nothing amber. */
