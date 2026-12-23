@@ -5,8 +5,10 @@
 import { formatHomeMaker, type HomeViewOptions, homeBoxErrorText } from '@whombat/client/home-box';
 import {
   connectorDirectoryWords,
+  connectorPageWords,
   type DiscoveredDevice,
   discoveryNeedText,
+  fillWords,
   homeDiscoveryWords,
   readHomeDiscovery,
 } from '@whombat/client/home-box-app';
@@ -40,7 +42,6 @@ export function ReviewFound({
   close: () => void;
 }) {
   const { colors } = useTheme();
-  const { t } = useMobileT();
   const dw = homeDiscoveryWords(o.locale);
   const w = connectorDirectoryWords(o.locale);
   const page = useStagePage();
@@ -94,7 +95,7 @@ export function ReviewFound({
     return (
       <ConnectorDone
         page={page}
-        title={t('homeConnect.connected', { name: page?.name ?? item.name })}
+        title={fillWords(connectorPageWords(o.locale).done.title, { name: page?.name ?? item.name })}
         line={item.maker === 'knx' ? dw.knxConfigured : added.length ? w.devices(added.length) : null}
         doors={doors}
         close={close}
@@ -164,7 +165,9 @@ export function AddByAddress({
     return (
       <ConnectorDone
         page={page}
-        title={t('homeConnect.connected', { name: page?.name ?? formatHomeMaker(maker, o.locale) })}
+        title={fillWords(connectorPageWords(o.locale).done.title, {
+          name: page?.name ?? formatHomeMaker(maker, o.locale),
+        })}
         line={maker === 'knx' ? dw.knxConfigured : null}
         doors={doors}
         close={close}

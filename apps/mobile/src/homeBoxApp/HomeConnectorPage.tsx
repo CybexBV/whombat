@@ -119,7 +119,7 @@ function Next({ here, controls, family, page, together }: Props) {
         {all.length ? (
           <Button
             wrap
-            label={t('homeConnect.pressTogether', { count: String(all.length) })}
+            label={w.found.all(all.length)}
             onPress={() =>
               void together.start(
                 { family: family.id, name: page.name, logo: page.logo },
@@ -277,7 +277,12 @@ function Connected({
       note={row.note}
       tone={c.attention ? 'warn' : 'ok'}
       open={
-        single ? { label: `${t('homeConnect.look')}: ${row.name}`, run: () => openDevice(single.id) } : null
+        single
+          ? {
+              label: `${connectorPageWords(o.locale).button.look}: ${row.name}`,
+              run: () => openDevice(single.id),
+            }
+          : null
       }
       button={rowButton({
         label: row.button,
@@ -322,7 +327,6 @@ function Start({
   family: Family;
   page: ConnectorPage;
 }) {
-  const { t } = useMobileT();
   const { d, o, choose } = controls;
   const w = connectorPageWords(o.locale);
   const { next, start } = page;
@@ -376,7 +380,7 @@ function Start({
     );
   const label =
     how === 'button' && next === 'missing'
-      ? t('homeConnect.fillIn')
+      ? w.button.fillIn
       : !settled && !first && (how === 'button' || how === 'project')
         ? w.button.notListed
         : (usable?.label ?? '');

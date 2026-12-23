@@ -4,10 +4,12 @@
  * button pressed, then its lights) and a Matter device (its pairing code typed or its QR code scanned with the camera,
  * the steps as they happen and what went wrong in plain words). Owners and admins.
  */
-import type { HomeViewOptions } from '@whombat/client/home-box';
+import { type HomeViewOptions, homeList } from '@whombat/client/home-box';
 import { useHomeOverview } from '@whombat/client/home-box/react';
 import {
   connectionsWords,
+  connectorPageWords,
+  fillWords,
   formatCountdown,
   homeAppErrorText,
   homeDeviceSetupWords,
@@ -364,7 +366,16 @@ function HueFlow({
         page={page}
         title={out.name ? w.hue.paired.replace('{name}', out.name) : w.hue.pairedNoName}
         line={out.devices.length ? w.hue.found(out.devices.length) : w.hue.noneFound}
-        came={out.devices.map((d) => d.name)}
+        came={
+          out.devices.length
+            ? fillWords(connectorPageWords(o.locale).done.cameras, {
+                names: homeList(
+                  out.devices.map((d) => d.name),
+                  o.locale,
+                ),
+              })
+            : null
+        }
         doors={doors}
         close={close}
       />

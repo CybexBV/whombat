@@ -3,7 +3,7 @@
  * and the save. The steps are `useConnectionGuide`'s; this draws the one it is at. A login is only in its own field: it
  * is emptied as it is sent, when the app leaves the front and when the form closes.
  */
-import type { HomeViewOptions } from '@whombat/client/home-box';
+import { type HomeViewOptions, homeList } from '@whombat/client/home-box';
 import {
   CONNECTION_LOGINS,
   type ConnectionFamily,
@@ -26,6 +26,7 @@ import {
   connectionSecretLabel,
   connectionsWords,
   connectionWithTls,
+  connectorPageWords,
   type FoundItem,
   fillWords,
   type ItemChoice,
@@ -44,7 +45,6 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { TextInput } from 'react-native';
 import { View } from 'react-native';
-import { useMobileT } from '../i18n';
 import { useAppNavigation } from '../navigation/appNavigation';
 import { DashSlider } from '../screens/homeBox/dashboards/parts';
 import { Text } from '../theme/Text';
@@ -461,7 +461,7 @@ function Choose({
   const cameras = isCameraFamily(family);
   const items = cameras || isPlayerFamily(family);
   const chosen = new Map(settings.items.map((i) => [i.item, i]));
-  const { t } = useMobileT();
+  const pw = connectorPageWords(o.locale);
   const all = g.found.flatMap((f) => (f.kind === 'devices' ? [] : [f]));
   const every = all.every((f) => chosen.has(f.item));
   const offline = start.kind === 'change' && !g.draft;
@@ -479,7 +479,7 @@ function Choose({
       {items && all.length > 2 ? (
         <QuietButton
           icon={every ? Square : SquareCheck}
-          label={every ? w.choose.none : t('homeConnect.allOfThem')}
+          label={every ? pw.found.none : pw.found.every}
           disabled={busy}
           onPress={() => {
             // Nobody is left ticked, and nothing is remembered to tick again.
@@ -866,27 +866,37 @@ function Done({ here, family, start, g, w, o, next, close }: Step) {
   const { change } = g;
   const page = useStagePage();
   const connection = change.saved?.connection ?? null;
-  const { cameras } = useConnectionCameras(
+  const { cameras: seen } = useConnectionCameras(
     here,
     isCameraFamily(family) && !change.undone ? (connection?.connection ?? null) : null,
   );
   const name = connection?.name ?? w.family[family];
   const doors = useConnectorDoors(here, name, {
     // With more than one, the page for pictures asks which.
-    camera: cameras.length === 1 ? (cameras[0]?.key ?? null) : null,
+    camera: seen.length === 1 ? (seen[0]?.key ?? null) : null,
     devices: family === 'mqtt' || family === 'esphome' ? () => next.devices(family) : null,
   });
   const navigation = useAppNavigation();
-  const { t } = useMobileT();
+  const { done } = connectorPageWords(o.locale);
   const problem = change.problem ? connectionChangeProblemText(change.problem, w) : null;
   const items = g.settings?.items.map((item) => item.name) ?? [];
+  const names = homeList(items, o.locale);
+  const cameras = isCameraFamily(family);
+  const title =
+    cameras && items.length && start.kind === 'add'
+      ? done.camerasTitle(items.length)
+      : fillWords(done.title, { name });
+  const came =
+    items.length && (cameras || isPlayerFamily(family))
+      ? fillWords(cameras ? done.cameras : done.players, { names })
+      : null;
   return (
     <ConnectorDone
       testID="connection-done"
       page={page}
-      title={change.undone ? w.undone : t('homeConnect.connected', { name })}
-      came={change.undone ? [] : items}
-      line={isCameraFamily(family) && !change.undone ? w.choose.nobody : null}
+      title={change.undone ? w.undone : title}
+      came={change.undone ? null : came}
+      line={cameras && !change.undone ? w.choose.nobody : null}
       doors={start.kind === 'add' && !change.undone ? doors : null}
       close={close}
     >

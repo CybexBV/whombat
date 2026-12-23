@@ -28,18 +28,13 @@ export function TogetherCard({
   const theme = useTheme();
   const room = useTextRoom();
   const { rawLocale } = useI18n();
-  const { t, tp } = useMobileT();
+  const { t } = useMobileT();
+  const w = connectorPageWords(rawLocale);
   const { d, choose, show } = controls;
   const family = d.families.find((f) => f.id === batch.family);
   const added = batch.rows.filter((row) => row.is === 'added').length;
   const all = batch.rows.length;
-  const summary = batch.busy
-    ? t('homeConnect.adding')
-    : added === all
-      ? tp('homeConnect.added', added)
-      : added
-        ? t('homeConnect.addedSome', { added: String(added), of: String(all) })
-        : t('homeConnect.addedNone');
+  const summary = batch.busy ? w.found.adding : added ? w.found.doneOf(added) : t('homeConnect.addedNone');
   // What Home knows of it now: the address or the need may have changed since the press.
   const again = (id: string): ConnectorDirectoryFound | undefined =>
     [...(family?.found ?? []), ...d.found].find((f) => f.item.id === id && f.action);
@@ -65,7 +60,7 @@ export function TogetherCard({
         </View>
         {batch.rows.map(({ item, is, text }) => {
           const next = is === 'needs' || is === 'failed' ? again(item.id) : undefined;
-          const said = is === 'added' ? t('homeConnect.addedOne') : text;
+          const said = is === 'added' ? w.found.added : text;
           const label = t('homeConnect.onItsOwn');
           const tone = is === 'added' || is === 'waiting' ? theme.colors.mut : theme.colors.warnText;
           return (

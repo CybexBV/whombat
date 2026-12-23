@@ -15,7 +15,7 @@ import {
 } from '@whombat/client/home-box-app';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { AccessibilityInfo, findNodeHandle, View } from 'react-native';
-import { useI18n, useMobileT } from '../i18n';
+import { useI18n } from '../i18n';
 import { useAppNavigation } from '../navigation/appNavigation';
 import { HomeCard } from '../screens/homeBox/parts';
 import { Text } from '../theme/Text';
@@ -88,7 +88,7 @@ export function ConnectorAfter({ after, doors }: { after: readonly StoryAfter[];
   const theme = useTheme();
   const room = useTextRoom();
   const { rawLocale } = useI18n();
-  const { t } = useMobileT();
+  const w = connectorPageWords(rawLocale);
   const open = after.flatMap((one) => {
     const run = doors(one.door);
     return run ? [{ ...one, run }] : [];
@@ -97,10 +97,10 @@ export function ConnectorAfter({ after, doors }: { after: readonly StoryAfter[];
   return (
     <View style={{ gap: 12 }} testID="connector-after">
       <Text size={18} weight={700} lh={1.25} tracking={-0.01} accessibilityRole="header">
-        {connectorPageWords(rawLocale).title.after}
+        {w.title.after}
       </Text>
       {open.map((one) => {
-        const label = t(SHOWS.has(one.door) ? 'homeConnect.look' : 'homeConnect.setUp');
+        const label = SHOWS.has(one.door) ? w.button.look : w.done.setUp;
         return (
           <View
             key={one.key}
@@ -140,7 +140,7 @@ export function ConnectorAfter({ after, doors }: { after: readonly StoryAfter[];
       })}
       {open.some((one) => one.door === 'routine' || one.door === 'scene') ? (
         <Text size={14} lh={1.45} color={theme.colors.mut}>
-          {t('homeConnect.checkEach')}
+          {w.done.checks}
         </Text>
       ) : null}
     </View>
@@ -158,7 +158,7 @@ export function CameIn({
   children?: ReactNode;
 }) {
   const theme = useTheme();
-  const { t } = useMobileT();
+  const { rawLocale } = useI18n();
   return (
     <View style={{ gap: 12 }}>
       <View style={{ borderWidth: 1, borderColor: theme.colors.line, borderRadius: 12, overflow: 'hidden' }}>
@@ -166,7 +166,7 @@ export function CameIn({
           <Touchable
             key={device.id}
             accessibilityRole="button"
-            accessibilityLabel={`${t('homeConnect.look')}: ${device.name}`}
+            accessibilityLabel={`${connectorPageWords(rawLocale).button.look}: ${device.name}`}
             feedback="wash"
             onPress={() => open(device.id)}
             style={{
@@ -192,12 +192,10 @@ export function CameIn({
   );
 }
 
-const NAMED = 3;
-
 export function ConnectorDone({
   page,
   title,
-  came = [],
+  came = null,
   line = null,
   doors,
   children,
@@ -207,8 +205,8 @@ export function ConnectorDone({
   page: Pick<ConnectorPage, 'logo' | 'name' | 'after'> | null;
   /** “UniFi Protect is connected”, or what was put back. */
   title: string;
-  /** What came in, by name. */
-  came?: readonly string[];
+  /** What came in, said by name. */
+  came?: string | null;
   /** What to know about it now: that nobody sees pictures yet. */
   line?: string | null;
   doors: Doors | null;
@@ -219,7 +217,6 @@ export function ConnectorDone({
 }) {
   const theme = useTheme();
   const { rawLocale } = useI18n();
-  const { t } = useMobileT();
   const stage = useStage();
   const head = useRef<View>(null);
   // Once, as it appears: a later read of the home leaves the person where they are.
@@ -231,13 +228,6 @@ export function ConnectorDone({
       if (node) AccessibilityInfo.setAccessibilityFocus(node);
     });
   }, [stage]);
-  const more = came.length - NAMED;
-  const names = came.slice(0, NAMED).join(', ');
-  const cameText = !came.length
-    ? null
-    : more > 0
-      ? t('homeConnect.cameInMore', { names, count: String(more) })
-      : t('homeConnect.cameIn', { names });
   return (
     <View testID={testID ?? 'connector-done'}>
       <HomeCard>
@@ -246,7 +236,7 @@ export function ConnectorDone({
             ref={head}
             accessible
             accessibilityRole="header"
-            accessibilityLabel={[title, cameText, line].filter(Boolean).join(' ')}
+            accessibilityLabel={[title, came, line].filter(Boolean).join(' ')}
             style={{ alignItems: 'center', gap: 8, paddingTop: 10 }}
           >
             {page ? (
@@ -274,7 +264,7 @@ export function ConnectorDone({
             <Text size={24} weight={700} lh={1.15} tracking={-0.02} style={{ textAlign: 'center' }}>
               {title}
             </Text>
-            {[cameText, line].map((said) =>
+            {[came, line].map((said) =>
               said ? (
                 <Text key={said} size={15} lh={1.45} color={theme.colors.mut} style={{ textAlign: 'center' }}>
                   {said}

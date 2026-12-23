@@ -178,7 +178,7 @@ describe('what a connector’s page says to do now', () => {
     expect(lines.indexOf('Dishwasher')).toBeLessThan(lines.indexOf(pw.title.after));
     expect(lines.indexOf(pw.title.after)).toBeLessThan(lines.indexOf(pw.title.gets));
     const [routine] = story('c-shelly').after;
-    await press(screen, `${t('homeConnect.setUp')}: ${routine?.title}`);
+    await press(screen, `${pw.done.setUp}: ${routine?.title}`);
     expect(nav.dispatch).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'HomeRuleEdit' }));
     await press(screen, pw.button.another);
     expect(field(screen, pw.address.labelPlain)).toBeDefined();
@@ -248,13 +248,14 @@ describe('connecting by login', () => {
     await press(screen, cw.check.review);
     await pressSoon(screen, cw.save);
     await until(screen, () => testID(screen, 'connection-done'));
+    expect(screen.texts()).toContain(pw.done.camerasTitle(1));
     expect(said(screen)).toContain('Front door');
     expect(screen.texts()).toContain(cw.choose.nobody);
     // Nobody sees a picture yet, so that is one of the suggestions. It goes on with this camera filled in.
     const pictures = story('c-unifi-protect').after.find((one) => one.door === 'pictures');
-    await until(screen, () => !!button(screen, `${t('homeConnect.setUp')}: ${pictures?.title}`));
+    await until(screen, () => !!button(screen, `${pw.done.setUp}: ${pictures?.title}`));
     await screen.settle();
-    await press(screen, `${t('homeConnect.setUp')}: ${pictures?.title}`);
+    await press(screen, `${pw.done.setUp}: ${pictures?.title}`);
     expect(nav.dispatch).toHaveBeenLastCalledWith({
       name: 'HomeBoxSettings',
       params: expect.objectContaining({ section: 'security', cameraAccess: 'porch/front-door' }),
@@ -294,10 +295,10 @@ describe('connecting by login', () => {
         .filter((n) => n.props.accessibilityRole === 'checkbox')
         .map((n) => n.props.accessibilityState.checked);
     expect(ticks()).toEqual([false, false, false]);
-    await press(screen, t('homeConnect.allOfThem'));
+    await press(screen, pw.found.every);
     expect(ticks()).toEqual([true, true, true]);
-    expect(button(screen, t('homeConnect.allOfThem'))).toBeUndefined();
-    await press(screen, cw.choose.none);
+    expect(button(screen, pw.found.every)).toBeUndefined();
+    await press(screen, pw.found.none);
     expect(ticks()).toEqual([false, false, false]);
   });
 
@@ -376,7 +377,7 @@ describe('connecting by login', () => {
     await until(screen, () => testID(screen, 'connection-done'));
     // Its devices come next, on the same connector.
     const devices = story('mqtt').after.find((one) => one.door === 'devices');
-    await press(screen, `${t('homeConnect.setUp')}: ${devices?.title}`);
+    await press(screen, `${pw.done.setUp}: ${devices?.title}`);
     await until(screen, () =>
       screen.all('Pressable').some((n) => n.props.testID === 'home-push-filter-mqtt'),
     );
@@ -417,7 +418,7 @@ it('adds a device by its address, after what to do there first, to its own page'
   await press(screen, aw.where.look);
   await pressSoon(screen, aw.found.yesAdd);
   await until(screen, () => testID(screen, 'address-done'));
-  const open = screen.buttons().find((b) => b.label.startsWith(`${t('homeConnect.look')}: `));
+  const open = screen.buttons().find((b) => b.label.startsWith(`${pw.button.look}: `));
   await open?.press();
   expect(nav.dispatch).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'HomeDevice' }));
 });
@@ -529,7 +530,7 @@ describe('Add a device in a home full of devices', () => {
     await pressFor(screen, pw.button.addAll, 'HomeWizard');
     await until(screen, () => screen.texts().includes('2 added'));
     expect(requested().filter((call) => call === 'discovery.add')).toHaveLength(1);
-    expect(screen.texts().filter((line) => line === t('homeConnect.addedOne'))).toHaveLength(2);
+    expect(screen.texts().filter((line) => line === pw.found.added)).toHaveLength(2);
     await press(screen, `${pw.button.look}: HomeWizard`);
     await until(screen, () => testID(screen, 'connector-next-connected'));
   });
@@ -550,7 +551,7 @@ describe('Add a device in a home full of devices', () => {
     const { screen } = await draw(f);
     await press(screen, pw.add.title);
     await pressFor(screen, pw.button.addAll, 'HomeWizard');
-    await until(screen, () => screen.texts().includes(t('homeConnect.addedSome', { added: '1', of: '2' })));
+    await until(screen, () => screen.texts().includes(pw.found.doneOf(1)));
     expect(screen.texts()).toContain(homeDiscoveryWords('en').needs.enable_local_api);
     await press(screen, `${t('homeConnect.onItsOwn')}: ${second.name}`);
     expect(testID(screen, 'review-found')).toBe(true);

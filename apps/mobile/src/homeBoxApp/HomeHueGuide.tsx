@@ -3,6 +3,8 @@ import {
   type ConnectorDirectoryAction,
   type ConnectorDirectoryFamily,
   connectorLogo,
+  connectorPageWords,
+  fillWords,
   type HueGuideReview,
   type HueGuideWords,
   hueGuideWords,
@@ -108,7 +110,6 @@ const STEP: Readonly<Record<string, HomeConnectorStep>> = {
 
 export function HomeHueGuide({ here, action, family, go = false, close }: Props) {
   const { rawLocale } = useI18n();
-  const { t } = useMobileT();
   const g = useVisibleGuide(here, close);
   const page = useStagePage();
   const doors = useConnectorDoors(here, family.title);
@@ -120,7 +121,7 @@ export function HomeHueGuide({ here, action, family, go = false, close }: Props)
     return (
       <ConnectorDone
         page={page}
-        title={t('homeConnect.connected', { name: family.title })}
+        title={fillWords(connectorPageWords(rawLocale).done.title, { name: family.title })}
         doors={doors}
         close={() => {
           g.reset();
