@@ -45,9 +45,10 @@ export type HomeRemoteHelpProblem = z.infer<typeof HomeRemoteHelpProblem>;
 
 /**
  * Why nothing came along from a Whombat (2.62, `bring-along.ts`): the person has no passkey there that works where they are, or
- * sent no touch (`passkey_required`), the touch didn't check, or the yes ended (`expired`: ask again).
+ * sent no touch (`passkey_required`), has only ones the Whombat has known for less than a day (`passkey_new`), the touch didn't
+ * check, or the yes ended (`expired`: ask again).
  */
-export const BRING_REFUSALS = ['passkey_required', 'passkey_failed', 'expired'] as const;
+export const BRING_REFUSALS = ['passkey_required', 'passkey_new', 'passkey_failed', 'expired'] as const;
 export const BringRefusal = z.enum(BRING_REFUSALS);
 export type BringRefusal = z.infer<typeof BringRefusal>;
 

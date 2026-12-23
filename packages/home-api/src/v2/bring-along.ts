@@ -14,9 +14,12 @@
  *   draft's lock (`connections.setup` `lock`) and passes it on. The Home box takes the sealed login with `signIn`.
  * - **Never without a passkey.** A Whombat can't tell a real Home box from one somebody made up, so a stolen session could
  *   hand a login to a box of its own. A person without a passkey that works where they are hears `passkey_required` from
- *   `bring.begin`, on a page without `https` too, and no login leaves. What takes no login still comes along.
+ *   `bring.begin`, on a page without `https` too, and no login leaves. What takes no login still comes along. A passkey added
+ *   less than a day ago doesn't count (`passkey_new`), unless the account itself is that new.
  * - **What the Whombat checks.** The lock's signature is that box's, it hasn't ended, and its family, address and
- *   certificate are the connection's own. A login never goes to an address the Whombat doesn't use it at.
+ *   certificate are the connection's own. A login never goes to an address the Whombat doesn't use it at. Where it stores no
+ *   certificate, because a public authority signed it, it connects to the lock's address itself, checks the name, and seals
+ *   only when the Home box saw that same certificate.
  * - **Whose login.** `none`: it takes none. `shared`: the Whombat's own key, which works for both from then on; UniFi makes
  *   keys only for someone who signs in, and a Whombat keeps no password. `made`: the Whombat makes Home a login of its own
  *   there, which can only look. `own`: a device's own key.
