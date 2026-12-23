@@ -99,7 +99,7 @@ export class ScheduleTicker {
     this.#looking.set(row.id, reading);
   }
 
-  /** Waits for the checks being read (tests, and a server that stops). */
+  /** Waits for the checks being read (tests). */
   async looked(): Promise<void> {
     while (this.#looking.size) await Promise.all(this.#looking.values());
   }
