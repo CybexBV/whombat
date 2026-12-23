@@ -61,7 +61,7 @@ implies no endorsement.
 | `gmail.svg` | Gmail | Simple Icons `gmail` (<https://fonts.gstatic.com/s/i/productlogos/gmail_2020q4/v8/192px.svg>) | CC0-1.0 |
 | `google.svg` | Google | Google's Sign-In branding “G” | Google brand terms |
 | `grafana.svg` | Grafana | Simple Icons `grafana` (<https://grafana.com>) | CC0-1.0 |
-| `heos.svg` | HEOS | the symbol in Denon's own manual of the AVR-X2800H (<https://manuals.denon.com/AVRX2800H/NA/EN/download.php?filename=/AVRX2800H/NA/EN/pdf/AVRX2800H_NA_EN.pdf>, page 152, fetched 23 December 2026), its outlines filled as in the HEOS app's icon, which is near-black, so in `currentColor` | HEOS brand (Denon) |
+| `heos.svg` | HEOS | the symbol in Denon's own manual of the AVR-X2800H (<https://manuals.denon.com/AVRX2800H/NA/EN/download.php?filename=/AVRX2800H/NA/EN/pdf/AVRX2800H_NA_EN.pdf>, page 152, fetched 23 December 2026), its outlines filled as in the HEOS app's icon, which is near-black, so in `currentColor` | HEOS brand |
 | `hetzner.svg` | Hetzner | Simple Icons `hetzner` (<https://www.hetzner.com>) | CC0-1.0 |
 | `homeassistant.svg` | Home Assistant | Simple Icons `homeassistant` (<https://github.com/home-assistant/assets/blob/0f69676da79c3881e7dfca6d6c0a5739f88273d8/logo/home-assistant-logo.zip>) | CC0-1.0 |
 | `homewizard.svg` | HomeWizard | the bolt of homewizard.com's own logo (`/wp-content/themes/smart-home-child-6/images/blackhwlogo.svg`), its lime-to-blue gradient as one colour | HomeWizard brand |
@@ -90,7 +90,7 @@ implies no endorsement.
 | `microsoft.svg` | Microsoft | Microsoft's logo (four squares) | Microsoft brand terms |
 | `mollie.svg` | Mollie | the “m” of docs.mollie.com `Mollie-Logo-Black-2023-Clearspace.svg`, on its app icon’s tile | Mollie brand |
 | `moneybird.svg` | Moneybird | moneybird.nl `/assets/images/moneybird-logo-mark-blue.svg` | Moneybird brand |
-| `motion_blinds.svg` | Motion Blinds | the symbol of the logo on motionblinds.com (drawn in its home page, <https://motionblinds.com/>, fetched 23 December 2026), without the name beside it; black, so in `currentColor` | Motion Blinds brand (Coulisse) |
+| `motion_blinds.svg` | Motion Blinds | the symbol of the logo on motionblinds.com (drawn in its home page, <https://motionblinds.com/>, fetched 23 December 2026), without the name beside it; black, so in `currentColor` | Coulisse brand |
 | `mqtt.svg` | MQTT | Simple Icons `mqtt` (<https://mqtt.org>) | CC0-1.0 |
 | `netbsd.svg` | NetBSD | Simple Icons `netbsd` (<https://www.netbsd.org>) | CC0-1.0 |
 | `nextcloud.svg` | Nextcloud | Simple Icons `nextcloud` (<https://nextcloud.com/press/>) | CC0-1.0 |
