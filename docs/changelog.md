@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 23 December 2026
 
+- Your Whombat’s own system is up to date again: the browser behind its screen and your assistant’s web pages, and the
+  core of the system, have the newest security fixes. It restarts once for this, at the hours you chose for updates.
+- Installing Whombat no longer stops at the very end because the new disk was still busy.
 - When you ask your assistant something, you see the whole answer right away, without pressing Show more.
 - Whombat checks every hour whether anything you run has a known security problem: your servers, their containers and
   your connected services. Your assistant looks at the serious ones, and tells you when one affects you and can't wait,
