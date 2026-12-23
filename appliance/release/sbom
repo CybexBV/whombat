@@ -3,7 +3,8 @@
 # component of a commit. See docs/release/sbom.md.
 #
 #   release/sbom [--rev COMMIT] [--name N] [--cloud COMMIT] [--pins FILE] [--scratch DIR] [--out DIR]
-#                [--no-android] [--no-nix] [--no-scan]
+#                [--no-android] [--no-nix | --nix-only | --nix-from DIR] [--no-scan]
+#   release/sbom --rescan DIR --out DIR
 #
 # What is inventoried are pins: which commit of which component. For a commit of this repository (--rev, default
 # HEAD) they are the component list, manifest/components.json, with that commit filled in (manifest/pins-at; --name
@@ -28,6 +29,15 @@
 # 4. release/lib/summarize.ts merges everything into licenses.{json,md}, vulnerabilities.{json,md} (triage from
 #    release/policy/triage.json) and provenance.json, and writes SHA256SUMS over the output.
 #
+# What a release ships never changes, what is known about it does: <out> keeps everything a scan reads (sbom/,
+# govulncheck/, pins.json, steps.jsonl), and `--rescan DIR` scans such an output again with today's databases. It
+# builds nothing and needs no commit; it reads the NixOS closure from its SBOM (grype alone: vulnix wants the store
+# paths themselves), and writes vulnerabilities.{json,md} to another folder. A scan that failed, or an SBOM that
+# was never made, is named in `failed` of vulnerabilities.json, whose `complete` is then false; it exits 3.
+#
+# A runtime-only release runs the system of an earlier host release: `--nix-from DIR` takes the closure's SBOM from the
+# output made of that release's commit, and `--nix-only` makes an output with nothing but the closure's.
+#
 # Writes <out> (default release/out/<productVersion>/) and a work directory under ~/.cache/whombat-mgd/release-sbom/.
 # Never pushes, publishes or signs anything. Network: nixpkgs binary cache, npm/Gradle/Go module caches as the
 # builds need them, and the vulnerability databases.
@@ -40,7 +50,7 @@ mkdir -p "$TMPDIR"
 export NIX_CONFIG="${NIX_CONFIG:-}"$'\n'"experimental-features = nix-command flakes"
 state="${WB_MGD_HOME:-$HOME/.cache/whombat-mgd}"
 
-scratch="" out="" android=1 nixos=1 scan=1 pins="" rev="" name="" cloud=""
+scratch="" out="" android=1 nixos=1 scan=1 pins="" rev="" name="" cloud="" rescan="" parts=1 nix_from=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --pins) pins="$(realpath "$2")"; shift 2 ;;
@@ -49,20 +59,40 @@ while [ $# -gt 0 ]; do
     --cloud) cloud="$2"; shift 2 ;;
     --scratch) scratch="$2"; shift 2 ;;
     --out) out="$2"; shift 2 ;;
+    --rescan) rescan="$(realpath "$2")"; shift 2 ;;
     --no-android) android=0; shift ;;
     --no-nix) nixos=0; shift ;;
+    --nix-only) parts=0; shift ;;
+    --nix-from) nix_from="$(realpath "$2")"; nixos=0; shift 2 ;;
     --no-scan) scan=0; shift ;;
-    -h|--help) sed -n '2,32p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,/^set -euo/{/^#/s/^# \{0,1\}//p}' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
+
+if [ -n "$rescan" ]; then
+  [ -z "$scratch$pins$rev$name$cloud" ] && [ "$android$nixos$scan$parts" = 1111 ] || {
+    echo "--rescan takes an earlier output as it is: only --out goes with it" >&2; exit 2; }
+  [ -n "$out" ] || { echo "--rescan needs --out: the folder for the new vulnerabilities.json" >&2; exit 2; }
+  for f in pins.json steps.jsonl sbom; do
+    [ -e "$rescan/$f" ] || { echo "$rescan has no $f: it is not an output of release/sbom that can be scanned again" >&2; exit 2; }
+  done
+  [ "$(realpath -m "$out")" != "$rescan" ] || { echo "--out is the folder to scan: name another one" >&2; exit 2; }
+fi
+
+[ "$parts" = 1 ] || [ "$nixos" = 1 ] || { echo "--nix-only with --no-nix or --nix-from leaves nothing to do" >&2; exit 2; }
+[ -z "$nix_from" ] || [ -f "$nix_from/sbom/nix-appliance-toplevel.cdx.json" ] || {
+  echo "$nix_from has no sbom/nix-appliance-toplevel.cdx.json" >&2; exit 2; }
 
 run_id="$(date -u +%Y%m%dT%H%M%SZ)"
 work="$state/release-sbom/$run_id"
 mkdir -p "$work/raw" "$work/scan" "$work/logs"
 # The pins: a file as given, else the component list at the commit, else (a tree from before the list) the pins the
 # repository holds.
-if [ -n "$pins" ]; then
+if [ -n "$rescan" ]; then
+  pins="$rescan/pins.json"
+  pins_from="$rescan/pins.json"
+elif [ -n "$pins" ]; then
   [ -z "$rev$name$cloud" ] || { echo "--pins names every commit itself: no --rev, --name or --cloud with it" >&2; exit 2; }
   pins_from="$pins"
 elif [ -f "$repo/manifest/components.json" ]; then
@@ -83,16 +113,21 @@ fi
 product="$(jq -r .productVersion "$pins")"
 out="${out:-$repo/release/out/$product}"
 rm -rf "$out"
-mkdir -p "$out/sbom"
+mkdir -p "$out"
+# What a scan reads: this run's own output, or the earlier one that is scanned again.
+kept="${rescan:-$out}"
+[ -n "$rescan" ] || mkdir -p "$out/sbom" "$out/govulncheck"
 log() { printf '▸ %s\n' "$*" >&2; }
 expand() { local p="$1"; printf '%s' "${p/#\~/$HOME}"; }
 steps="$work/steps.jsonl"   # one line per step: {step, component, status, detail}
-: > "$steps"
+# How its SBOMs came to be stays part of a rescan: one that was never made can't look scanned.
+if [ -n "$rescan" ]; then jq -c 'select(.step == "sbom")' "$rescan/steps.jsonl" > "$steps"; else : > "$steps"; fi
 record() { jq -cn --arg step "$1" --arg component "$2" --arg status "$3" --arg detail "${4:-}" \
   '{step:$step, component:$component, status:$status, detail:$detail}' >> "$steps"; }
 
 # ---------------------------------------------------------------------------------------------------------------
-# Tools from the appliance's pinned nixpkgs (the flake.lock of the pinned appliance commit).
+# Tools from the appliance's pinned nixpkgs (the flake.lock of the pinned appliance commit; a rescan takes this
+# checkout's: the scanners must know today's databases).
 appliance_src="$(expand "$(jq -r '[.components[] | select(.repository=="whombat-appliance")][0].source' "$pins")")"
 appliance_commit="$(jq -r '[.components[] | select(.repository=="whombat-appliance")][0].commit' "$pins")"
 # The appliance's commit is looked for in the checkout the pins name, then this one, then the archives; its flake and
@@ -101,11 +136,14 @@ root=$repo
 # shellcheck source=release/lib/source.sh
 . "$here/lib/source.sh"
 appliance_at() { WB_ARCHIVE_GIT="$appliance_src:$(source_archives | paste -sd: -)" "$@"; }
-nixpkgs_rev="$(appliance_at source_show "$appliance_commit" flake.lock | jq -r .nodes.nixpkgs.locked.rev)"
+if [ -n "$rescan" ]; then lock="$(cat "$repo/flake.lock")"; else lock="$(appliance_at source_show "$appliance_commit" flake.lock)"; fi
+nixpkgs_rev="$(jq -r '.nodes[.nodes[.root].inputs.nixpkgs].locked.rev' <<<"$lock")"
 nixpkgs="github:NixOS/nixpkgs/$nixpkgs_rev"
 tools="$state/release-sbom/tools-$nixpkgs_rev"
 mkdir -p "$tools"
-for t in grype osv-scanner cyclonedx-gomod sbomnix govulncheck; do
+needed=(grype osv-scanner govulncheck)
+[ -n "$rescan" ] || needed+=(cyclonedx-gomod sbomnix)
+for t in "${needed[@]}"; do
   if [ ! -e "$tools/$t" ]; then
     log "tool $t from $nixpkgs"
     nix build --out-link "$tools/$t" "$nixpkgs#$t" >&2
@@ -114,19 +152,103 @@ done
 T() { printf '%s/%s/bin/%s' "$tools" "$1" "${2:-$1}"; }
 gradle_plugin="3.4.1"
 {
-  jq -n --arg nixpkgs "$nixpkgs" --arg pnpm "$(pnpm --version)" --arg node "$(node --version)" \
-    --arg go "$(go version)" --arg nix "$(nix --version)" --arg gradlePlugin "$gradle_plugin" \
+  jq -n --arg nixpkgs "$nixpkgs" --arg pnpm "$([ -n "$rescan" ] || pnpm --version)" --arg node "$(node --version)" \
+    --arg go "$([ -n "$rescan" ] || go version)" --arg nix "$(nix --version)" --arg gradlePlugin "$gradle_plugin" \
     '{nixpkgs:$nixpkgs, host:{pnpm:$pnpm, node:$node, go:$go, nix:$nix},
       cyclonedxGradlePlugin:("org.cyclonedx:cyclonedx-gradle-plugin:" + $gradlePlugin)}'
-  for t in grype osv-scanner cyclonedx-gomod sbomnix govulncheck; do
+  for t in "${needed[@]}"; do
     jq -n --arg name "$t" --arg store "$(readlink "$tools/$t")" '{($name): $store}'
   done
 } | jq -s 'reduce .[] as $x ({}; . * $x) | {tools: .}' > "$work/tools.json"
 
 # ---------------------------------------------------------------------------------------------------------------
+# 3. Vulnerability scans of what $kept holds, $scan_jobs files at a time. Each scanner's answer must be the JSON it
+#    promises: a scanner that ended well but wrote something else counts as failed, never as “nothing found”.
+scan_jobs="${WB_SCAN_JOBS:-8}"
+said() { jq -e "$2" "$1" >/dev/null 2>&1; }
+
+scan_grype() { # <sbom file>
+  local b; b="$(basename "$1" .cdx.json)"
+  if "$(T grype)" "sbom:$1" -o json --file "$work/scan/$b.grype.json" 2> "$work/logs/$b.grype.log" \
+    && said "$work/scan/$b.grype.json" '.matches | type == "array"'; then record scan "$b" ok "grype"
+  else rm -f "$work/scan/$b.grype.json"; record scan "$b" failed "grype"; fi
+}
+
+# osv-scanner recognises CycloneDX by the .cdx.json name; exit 1 means "vulnerabilities found".
+scan_osv() { # <sbom file>
+  local b code=0; b="$(basename "$1" .cdx.json)"
+  "$(T osv-scanner)" scan source --format json -L "$1" > "$work/scan/$b.osv.json" 2> "$work/logs/$b.osv.log" || code=$?
+  if [ "$code" -le 1 ] && said "$work/scan/$b.osv.json" 'has("results")'; then record scan "$b" ok "osv-scanner"
+  else rm -f "$work/scan/$b.osv.json"; record scan "$b" failed "osv-scanner exit $code"; fi
+}
+
+# What govulncheck needs of a Go binary, taken out of it when the release was built (`-mode extract`).
+scan_go() { # <blob>
+  local b; b="$(basename "$1" .blob)"
+  if "$(T govulncheck)" -mode binary -format json "$1" > "$work/scan/$b.govulncheck.json" \
+    2> "$work/logs/$b.govulncheck.log"; then record scan "$b" ok "govulncheck -mode binary"
+  else rm -f "$work/scan/$b.govulncheck.json"; record scan "$b" failed "govulncheck -mode binary"; fi
+}
+
+scan_all() {
+  local f b
+  export GRYPE_DB_CACHE_DIR="$state/release-sbom/grype-db" GRYPE_DB_AUTO_UPDATE=false
+  log "grype db update"
+  "$(T grype)" db update >&2 || record scan grype-db failed "grype db update"
+  "$(T grype)" db status -o json > "$work/scan/grype-db.json" || record scan grype-db failed "grype db status"
+  log "scan $(find "$kept/sbom" -name '*.cdx.json' | wc -l) SBOMs, $scan_jobs at a time"
+  for f in "$kept"/sbom/*.cdx.json "$kept"/govulncheck/*.blob; do
+    [ -f "$f" ] || continue
+    while [ "$(jobs -rp | wc -l)" -ge "$scan_jobs" ]; do wait -n || true; done
+    b="$(basename "$f" .cdx.json)"
+    case "$b" in
+      *.blob) scan_go "$f" & ;;
+      nix-appliance-toplevel)
+        if [ -n "$rescan" ]; then scan_grype "$f" &
+        else scan_closure "$f" & fi ;;
+      nix-*) scan_grype "$f" & ;;
+      *) { scan_grype "$f"; scan_osv "$f"; } & ;;
+    esac
+  done
+  wait
+}
+
+scan_closure() { # the NixOS closure while it is in the store
+  if [ -s "$work/appliance-toplevel.outpath" ] \
+    && (cd "$work/scan" && "$(T sbomnix vulnxscan)" "$(cat "$work/appliance-toplevel.outpath")" \
+          --out nix-appliance-toplevel.vulns.csv > "$work/logs/vulnxscan.log" 2>&1); then
+    record scan nix-appliance-toplevel ok "vulnxscan (vulnix + grype + osv)"
+  else record scan nix-appliance-toplevel failed "vulnxscan (see $work/logs/vulnxscan.log)"; fi
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# 4. Summaries, provenance, digests.
+finish() {
+  log "summarize"
+  cp "$steps" "$out/steps.jsonl"
+  [ -n "$rescan" ] || cp "$pins" "$out/pins.json"
+  local again=()
+  [ -z "$rescan" ] || again=(--rescan "$rescan")
+  node "$here/lib/summarize.ts" --pins "$pins" --pins-from "$pins_from" --work "$work" --out "$out" --scratch "$scratch" \
+    --policy "$here/policy/licenses.json" --triage "$here/policy/triage.json" --run-id "$run_id" "${again[@]}"
+  (cd "$out" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+  log "done: $out (work: $work)"
+  jq -r '"steps: \([.[] | select(.status=="ok")] | length) ok, \([.[] | select(.status=="failed")] | length) failed, \([.[] | select(.status=="skipped")] | length) skipped"' \
+    -s "$steps" >&2
+}
+
+if [ -n "$rescan" ]; then
+  scan_all
+  finish
+  jq -e .complete "$out/vulnerabilities.json" >/dev/null || {
+    echo "the rescan is not complete: $(jq -r '.failed | join("; ")' "$out/vulnerabilities.json")" >&2; exit 3; }
+  exit 0
+fi
+
+# ---------------------------------------------------------------------------------------------------------------
 # 1. Clean clones built from the pins (manifest/build). It writes its report beside the pins; a report the
 #    repository holds is restored byte for byte, the fresh one is kept with the output.
-if [ -z "$scratch" ]; then
+if [ -z "$scratch" ] && [ "$parts" = 1 ]; then
   # A report that is a file of the repository is put back as it was; one beside generated pins is this run's own.
   report_backup=""
   if [ "$build_report" = "$repo/manifest/build-report.json" ] || git -C "$repo" ls-files --error-unmatch "$build_report" >/dev/null 2>&1; then
@@ -145,10 +267,11 @@ if [ -z "$scratch" ]; then
     exit 1
   fi
 fi
-[ -f "$scratch/build-report.json" ] || { echo "no build-report.json in $scratch" >&2; exit 1; }
-cp "$scratch/build-report.json" "$work/build-report.json"
+[ "$parts" = 0 ] || [ -f "$scratch/build-report.json" ] || { echo "no build-report.json in $scratch" >&2; exit 1; }
+[ "$parts" = 0 ] || cp "$scratch/build-report.json" "$work/build-report.json"
 # The scratch must be at exactly the pinned commits.
-jq -r '.components[] | "\(.id) \(.commit)"' "$pins" | while read -r id commit; do
+components() { [ "$parts" = 0 ] || jq "$@" "$pins"; }
+components -r '.components[] | "\(.id) \(.commit)"' | while read -r id commit; do
   head="$(git -C "$scratch/$id" rev-parse HEAD)"
   [ "$head" = "$commit" ] || { echo "$scratch/$id is at $head, pinned $commit" >&2; exit 1; }
   [ -z "$(git -C "$scratch/$id" status --porcelain --untracked-files=no)" ] || {
@@ -188,7 +311,7 @@ root_of() { # <component id>
   if [ -n "$d" ] && [ -d "$scratch/$1/$d" ]; then printf '%s' "$scratch/$1/$d"; else printf '%s' "$scratch/$1"; fi
 }
 
-jq -c '.components[]' "$pins" | while read -r c; do
+components -c '.components[]' | while read -r c; do
   id="$(jq -r .id <<<"$c")"
   dir="$(root_of "$id")"
   log "SBOM $id"
@@ -239,6 +362,9 @@ EOF
     mod="$dir"
     [ -f "$dir/go.mod" ] || continue
     sbom_go_app "$id" "$mod" "$bin" "$id-$bin.cdx.json"
+    # The symbols and modules govulncheck reads, without the program: a later rescan needs no build.
+    "$(T govulncheck)" -mode extract "$dir/bin/$bin" > "$out/govulncheck/$id-$bin.blob" 2> "$work/logs/$id-$bin.extract.log" \
+      || { rm -f "$out/govulncheck/$id-$bin.blob"; record sbom "$id" failed "govulncheck -mode extract bin/$bin"; }
   done
 done
 
@@ -249,13 +375,18 @@ if [ "$nixos" = 1 ]; then
   for attr in whombat-provider-codex whombat-provider-claude; do
     if nix eval --raw "$flake#packages.x86_64-linux.$attr.name" >/dev/null 2>&1; then providers+=("$attr"); fi
   done
-  [ ${#providers[@]} -gt 0 ] || record sbom "nix:providers" skipped "this commit has no provider CLI packages"
+  [ ${#providers[@]} -gt 0 ] || record sbom "nix:providers" none "this commit has no provider CLI packages"
+  # The image a box runs, where the commit has it by name; the bare profile holds less than half of it.
+  system=appliance-toplevel image=nixosConfigurations.self-installed-prod.config.system.build.toplevel
+  if nix eval --raw "$flake#$image.name" >/dev/null 2>&1; then system=$image; fi
   for attr in appliance-toplevel "${providers[@]}"; do
     log "SBOM nix $attr"
-    if nix build --no-link --print-out-paths "$flake#$attr" > "$work/$attr.outpath" 2> "$work/logs/nix-$attr.log" \
-      && (cd "$work" && "$(T sbomnix)" "$flake#$attr" --cdx "$out/sbom/nix-$attr.cdx.json" \
+    target="$attr"
+    [ "$attr" != appliance-toplevel ] || target="$system"
+    if nix build --no-link --print-out-paths "$flake#$target" > "$work/$attr.outpath" 2> "$work/logs/nix-$attr.log" \
+      && (cd "$work" && "$(T sbomnix)" "$flake#$target" --cdx "$out/sbom/nix-$attr.cdx.json" \
             --spdx "$out/sbom/nix-$attr.spdx.json" --csv "$work/nix-$attr.csv" >> "$work/logs/nix-$attr.log" 2>&1); then
-      record sbom "nix:$attr" ok "sbomnix $flake#$attr (runtime closure) → nix-$attr.{cdx,spdx}.json; out $(cat "$work/$attr.outpath")"
+      record sbom "nix:$attr" ok "sbomnix $flake#$target (runtime closure) → nix-$attr.{cdx,spdx}.json; out $(cat "$work/$attr.outpath")"
     else
       record sbom "nix:$attr" failed "sbomnix $attr (see $work/logs/nix-$attr.log)"
     fi
@@ -267,56 +398,13 @@ if [ "$nixos" = 1 ]; then
       > "$work/$attr.src.json.tmp" 2>> "$work/logs/nix-$attr.log"; then mv "$work/$attr.src.json.tmp" "$work/$attr.src.json"
     else rm -f "$work/$attr.src.json.tmp"; record sbom "nix:$attr" failed "source eval"; fi
   done
+elif [ -n "$nix_from" ]; then
+  cp "$nix_from"/sbom/nix-* "$out/sbom/"
+  jq -c 'select(.step == "sbom" and (.component | startswith("nix:")))' "$nix_from/steps.jsonl" >> "$steps"
 else
   record sbom "nix" skipped "--no-nix"
 fi
 
 # ---------------------------------------------------------------------------------------------------------------
-# 3. Vulnerability scans.
-if [ "$scan" = 1 ]; then
-  export GRYPE_DB_CACHE_DIR="$state/release-sbom/grype-db" GRYPE_DB_AUTO_UPDATE=false
-  log "grype db update"
-  "$(T grype)" db update >&2
-  "$(T grype)" db status -o json > "$work/scan/grype-db.json"
-  for f in "$out"/sbom/*.cdx.json; do
-    b="$(basename "$f" .cdx.json)"
-    case "$b" in nix-appliance-toplevel) continue ;; esac   # scanned by vulnxscan below
-    log "scan $b"
-    "$(T grype)" "sbom:$f" -o json --file "$work/scan/$b.grype.json" 2> "$work/logs/$b.grype.log" \
-      && record scan "$b" ok "grype" || record scan "$b" failed "grype"
-    case "$b" in nix-*) continue ;; esac
-    # osv-scanner recognises CycloneDX by the .cdx.json name; exit 1 means "vulnerabilities found".
-    set +e
-    "$(T osv-scanner)" scan source --format json -L "$f" > "$work/scan/$b.osv.json" 2> "$work/logs/$b.osv.log"
-    code=$?
-    set -e
-    if [ "$code" -le 1 ]; then record scan "$b" ok "osv-scanner"; else record scan "$b" failed "osv-scanner exit $code"; fi
-  done
-  jq -r '.components[] | .id as $id | .artifacts[] | select(.from.type=="tar" and .from.cwd=="bin") | .from.paths[] | "\($id) \(.)"' "$pins" \
-    | while read -r id bin; do
-      f="$(root_of "$id")/bin/$bin"
-      [ -f "$f" ] || { record scan "$id-$bin" failed "govulncheck: no binary $f"; continue; }
-      if "$(T govulncheck)" -mode binary -format json "$f" > "$work/scan/$id-$bin.govulncheck.json" \
-          2> "$work/logs/$id-$bin.govulncheck.log"; then record scan "$id-$bin" ok "govulncheck -mode binary"
-      else record scan "$id-$bin" failed "govulncheck -mode binary"; fi
-    done
-  if [ "$nixos" = 1 ] && [ -s "$work/appliance-toplevel.outpath" ]; then
-    log "vulnxscan appliance-toplevel (vulnix downloads NVD data on first use)"
-    if (cd "$work/scan" && "$(T sbomnix vulnxscan)" "$(cat "$work/appliance-toplevel.outpath")" \
-          --out nix-appliance-toplevel.vulns.csv > "$work/logs/vulnxscan.log" 2>&1); then
-      record scan nix-appliance-toplevel ok "vulnxscan (vulnix + grype + osv)"
-    else record scan nix-appliance-toplevel failed "vulnxscan (see $work/logs/vulnxscan.log)"; fi
-  fi
-else
-  record scan all skipped "--no-scan"
-fi
-
-# ---------------------------------------------------------------------------------------------------------------
-# 4. Summaries, provenance, digests.
-log "summarize"
-node "$here/lib/summarize.ts" --pins "$pins" --pins-from "$pins_from" --work "$work" --out "$out" --scratch "$scratch" \
-  --policy "$here/policy/licenses.json" --triage "$here/policy/triage.json" --run-id "$run_id"
-(cd "$out" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
-log "done: $out (work: $work)"
-jq -r '"steps: \([.[] | select(.status=="ok")] | length) ok, \([.[] | select(.status=="failed")] | length) failed, \([.[] | select(.status=="skipped")] | length) skipped"' \
-  -s "$steps" >&2
+if [ "$scan" = 1 ]; then scan_all; else record scan all skipped "--no-scan"; fi
+finish
