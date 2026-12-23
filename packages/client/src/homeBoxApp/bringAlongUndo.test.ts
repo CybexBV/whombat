@@ -208,11 +208,11 @@ describe('two tabs that add the same GX', () => {
         return go();
       },
     });
-    const { run: other } = w.tab();
+    const { run: other, whombat } = w.tab();
     const items = await w.read();
     const first = w.run.start({ whombat: w.whombat, items });
     await new Promise((r) => setTimeout(r, 10));
-    const second = other.start({ whombat: w.whombat, items });
+    const second = other.start({ whombat, items });
     await second;
     release();
     await first;
@@ -265,7 +265,8 @@ describe('a save whose answer got lost', () => {
       between: async (ask) => {
         if (!confirms(ask) || !first) return ask.go();
         first = false;
-        await w.tab().run.start({ whombat: w.whombat, items: await w.read() });
+        const other = w.tab();
+        await other.run.start({ whombat: other.whombat, items: await w.read() });
         throw away();
       },
     });
@@ -301,7 +302,8 @@ describe('an address Home has already when it comes to saving', () => {
       between: async (ask) => {
         if (ask.call === 'connections.setup' && ask.action === action && first) {
           first = false;
-          await w.tab().run.start({ whombat: w.whombat, items: await w.read() });
+          const other = w.tab();
+          await other.run.start({ whombat: other.whombat, items: await w.read() });
           return { status: 'refused', why: 'already_added', revision: 7 };
         }
         return ask.go();

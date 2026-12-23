@@ -223,7 +223,8 @@ describe('what a visit offers', () => {
     expect(at.run.state().offer?.items).toHaveLength(1);
     await at.run.offerAgain();
     expect(at.run.state().offer?.items).toHaveLength(1);
-    await at.tab().run.start({ whombat: at.whombat, items: await at.read() });
+    const other = at.tab();
+    await other.run.start({ whombat: other.whombat, items: await at.read() });
     await at.run.offerAgain();
     expect(at.run.state().offer).toBe(null);
   });

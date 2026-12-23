@@ -76,7 +76,8 @@ export function bringWorld(
   const app: Pick<HomeAppApi, 'call'> = {
     call: (call, input) => pass('home', call, input, () => direct.call(call, input)),
   };
-  const whombat: BringWhombat = {
+  /** The Whombat over one tab's own session with it. */
+  const whombatOf = (session: symbol): BringWhombat => ({
     device: 'dev_office',
     name: 'Office',
     appliance: KEYS.maraWhombat,
@@ -85,10 +86,10 @@ export function bringWorld(
     api: {
       call: (call, input) =>
         pass('whombat', call, input, async () =>
-          parseHomeV2Output(call, (await bring.answer(call, input)) as never),
+          parseHomeV2Output(call, (await bring.answer(call, input, session)) as never),
         ) as never,
     },
-  };
+  });
   const touch = createFakeTouch();
   function tab() {
     const states: string[] = [];
@@ -103,9 +104,10 @@ export function bringWorld(
     });
     run.subscribe(() => states.push(JSON.stringify(run.state())));
     run.use({ homeName: 'Linden Lane', passkeys: { platform: touch.platform } });
-    return { run, states };
+    return { run, states, whombat: whombatOf(Symbol('tab')) };
   }
   const first = tab();
+  const { whombat } = first;
   const read = async (handled: string[] = []) =>
     matchBring(
       bring.connections().map((c) => c.candidate),
@@ -120,7 +122,6 @@ export function bringWorld(
     box,
     bring,
     touch,
-    whombat,
     asked,
     direct,
     read,

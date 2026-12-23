@@ -408,7 +408,7 @@ describe('what goes wrong', () => {
     const other = w.tab();
     const items = bringByDefault(await w.read());
     const start = { whombat: w.whombat, items, on: true };
-    await Promise.all([w.run.start(start), other.run.start(start)]);
+    await Promise.all([w.run.start(start), other.run.start({ ...start, whombat: other.whombat })]);
     const both = [w.run, other.run].map((r) => r.state().rows.map((row) => row.is));
     items.forEach((_, i) => {
       const said = [both[0]?.[i], both[1]?.[i]];

@@ -98,7 +98,7 @@ export async function openFakeSeal(
 export function createFakeLocks(box: string, now: () => Date) {
   const kept = new Map<string, { lock: ConnectionLock; privateKey: Uint8Array }>();
   return {
-    make({ draft, family, address, identity }: ConnectionDraft): ConnectionLock {
+    make({ draft, family, address, identity, expires }: ConnectionDraft): ConnectionLock {
       const { privateKey, publicKey } = deriveKeyPair(randomBytes(32));
       const lock = signFakeLock(
         {
@@ -108,7 +108,10 @@ export function createFakeLocks(box: string, now: () => Date) {
           address: address as string,
           certificate: identity.kind === 'certificate' ? identity.fingerprint : null,
           key: base64url(publicKey),
-          until: new Date(now().getTime() + CONNECTION_LOCK_SECONDS * 1000).toISOString(),
+          // Never longer than its draft.
+          until: new Date(
+            Math.min(Date.parse(expires), now().getTime() + CONNECTION_LOCK_SECONDS * 1000),
+          ).toISOString(),
         },
         boxKey(box),
       );
@@ -154,6 +157,8 @@ export interface FakeBringConnection {
   candidate: BringCandidate;
   /** By device for ESPHome, else under `''`. Never in an answer. */
   logins: Readonly<Record<string, TypedLogin>>;
+  /** Who answers at its address when the Whombat looks itself, for one it stores no certificate of. */
+  sees?: string;
 }
 type Answer = { ok: true; output: unknown } | { ok: false; error: HomeError };
 const refuse = (error: HomeError): Answer => ({ ok: false, error });
@@ -169,34 +174,33 @@ export interface FakeBringOptions {
   now?: () => Date;
 }
 
+const ONE_SESSION = Symbol('session');
 const FAKE_PASSKEY = 'bWFyYXMtcGFzc2tleQ';
+
+/** An ESPHome that can't be asked names no devices. */
+const said = (c: BringCandidate): BringCandidate =>
+  c.family === 'esphome' && c.state !== 'ready' ? { ...c, devices: [] } : c;
 
 export function createFakeBring(options: FakeBringOptions) {
   const now = options.now ?? (() => new Date());
   let passkeys = options.passkeys ?? [FAKE_PASSKEY];
   let connections = [...options.connections];
+  /** One yes for each session with it, as every tab has one. A new yes takes the place of the last. */
   const tickets = new Map<
-    string,
-    { box: string; connections: string[]; until: number; touched: boolean; turns: Set<string> }
+    symbol,
+    { ticket: string; box: string; connections: string[]; until: number; touched: boolean }
   >();
   /** What went to which home, as the owner's record there says it. */
   const handed: { box: string; connection: string; device: string | null }[] = [];
 
-  function begin(input: HomeCallInput<'bring.begin'>): Answer {
-    if (input.connections.some((c) => !connections.some((k) => k.candidate.connection === c)))
-      return refuse({ code: 'invalid_input', paths: ['connections'] });
+  function begin(input: HomeCallInput<'bring.begin'>, session: symbol): Answer {
+    tickets.delete(session);
     if (!passkeys.length) return refuse({ code: 'bring', problem: 'passkey_required' });
     if (options.passkeyIsNew) return refuse({ code: 'bring', problem: 'passkey_new' });
     const ticket = `bt_${base64url(randomBytes(33)).slice(0, 43)}`;
     const until = now().getTime() + BRING_TICKET_SECONDS * 1000;
     const { box } = input;
-    tickets.set(ticket, {
-      box,
-      connections: [...input.connections],
-      until,
-      touched: false,
-      turns: new Set(),
-    });
+    tickets.set(session, { ticket, box, connections: [...input.connections], until, touched: false });
     const begun: BringBegun = {
       ticket,
       until: new Date(until).toISOString(),
@@ -216,13 +220,15 @@ export function createFakeBring(options: FakeBringOptions) {
     return { ok: true, output: begun };
   }
 
-  function touches(touch: PasskeyAssertion, ticket: string): boolean {
-    const t = tickets.get(ticket);
-    if (!t || !passkeys.includes(touch.id)) return false;
+  function touches(
+    touch: PasskeyAssertion,
+    t: { ticket: string; box: string; connections: string[] },
+  ): boolean {
+    if (!passkeys.includes(touch.id)) return false;
     try {
       const data = JSON.parse(text(fromBase64url(touch.response.clientDataJSON)));
       const challenge = passkeyBringChallengeBase64url({
-        ticket,
+        ticket: t.ticket,
         endpoint: options.endpoint,
         box: t.box,
         connections: t.connections,
@@ -233,14 +239,18 @@ export function createFakeBring(options: FakeBringOptions) {
     }
   }
 
-  async function handOver(input: HomeCallInput<'bring.handOver'>): Promise<Answer> {
-    const ticket = tickets.get(input.ticket);
-    if (!ticket || ticket.until <= now().getTime()) return refuse({ code: 'bring', problem: 'expired' });
+  async function handOver(input: HomeCallInput<'bring.handOver'>, session: symbol): Promise<Answer> {
+    const ticket = tickets.get(session);
+    if (ticket?.ticket !== input.ticket || ticket.until <= now().getTime())
+      return refuse({ code: 'bring', problem: 'expired' });
+    // The yes was for exactly those connections.
+    if (!input.items.every((i) => ticket.connections.includes(i.connection)))
+      return refuse({ code: 'bring', problem: 'expired' });
     if (!ticket.touched) {
       if (!input.touch) return refuse({ code: 'bring', problem: 'passkey_required' });
-      if (!touches(input.touch, input.ticket)) {
+      if (!touches(input.touch, ticket)) {
         // A wrong touch ends the yes, so nobody can keep guessing.
-        tickets.delete(input.ticket);
+        tickets.delete(session);
         return refuse({ code: 'bring', problem: 'passkey_failed' });
       }
       ticket.touched = true;
@@ -253,26 +263,31 @@ export function createFakeBring(options: FakeBringOptions) {
     const items: BringHandedOver['items'] = [];
     for (const { connection, device, lock } of input.items) {
       const known = connections.find((c) => c.candidate.connection === connection);
-      if (!known || !ticket.connections.includes(connection)) {
+      if (!known) {
         items.push(problem('not_connected'));
         continue;
       }
-      const { candidate, logins } = known;
+      const { candidate, logins, sees } = known;
+      const { family } = candidate;
       const part = device ? candidate.devices.find((d) => d.device === device) : null;
       const address = device ? (part?.address ?? null) : candidate.address;
       const login = logins[device ?? ''];
-      if (candidate.state !== 'ready')
-        items.push(problem(candidate.state === 'unreachable' ? 'unreachable' : candidate.state));
-      else if (
+      const pinned = candidate.certificate ?? sees ?? lock.certificate;
+      if (
         lock.box !== ticket.box ||
-        lock.family !== candidate.family ||
+        lock.family !== family ||
         Date.parse(lock.until) <= now().getTime() ||
-        !fakeLockIsBoxes(lock)
+        !fakeLockIsBoxes(lock) ||
+        (family === 'esphome' && !device)
       )
         items.push(problem('lock'));
+      else if (candidate.state !== 'ready') items.push(problem(candidate.state));
+      else if (family === 'esphome' && !part) items.push(problem('not_connected'));
+      // The certificate the Home box saw has to be the one there, by what the Whombat stores or by looking itself. An
+      // ESPHome device has none.
       else if (
         lock.address !== address ||
-        (candidate.certificate !== null && lock.certificate !== candidate.certificate)
+        (family === 'esphome' ? lock.certificate !== null : !pinned || lock.certificate !== pinned)
       )
         items.push(problem('moved'));
       else if (!login) items.push(problem('no_login'));
@@ -300,14 +315,14 @@ export function createFakeBring(options: FakeBringOptions) {
     endYes() {
       for (const t of tickets.values()) t.until = 0;
     },
-    async answer(call: string, input: unknown): Promise<Answer> {
+    async answer(call: string, input: unknown, session: symbol = ONE_SESSION): Promise<Answer> {
       switch (call) {
         case 'bring.candidates':
-          return { ok: true, output: { candidates: connections.map((c) => c.candidate) } };
+          return { ok: true, output: { candidates: connections.map((c) => said(c.candidate)) } };
         case 'bring.begin':
-          return begin(input as HomeCallInput<'bring.begin'>);
+          return begin(input as HomeCallInput<'bring.begin'>, session);
         case 'bring.handOver':
-          return handOver(input as HomeCallInput<'bring.handOver'>);
+          return handOver(input as HomeCallInput<'bring.handOver'>, session);
         default:
           return refuse({ code: 'unknown_call', call });
       }
