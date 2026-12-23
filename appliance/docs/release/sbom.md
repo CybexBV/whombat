@@ -17,6 +17,10 @@ release/sbom --rev <commit> --name <candidate>  # a release's commit, named afte
 release/sbom --pins <file>                      # a pins file as it is: an earlier release's candidate manifest
 release/sbom --scratch <dir>                    # reuse a kept `manifest/build --keep` scratch at the same commits
 release/sbom --no-android --no-nix --no-scan    # subsets
+release/sbom --parts-only                       # build no more than an SBOM reads: packages and Go programs
+release/sbom --nix-only                         # the system's closure alone
+release/sbom --nix-from <output>                # take the closure's SBOM from the output of the release whose host it runs
+release/sbom --rescan <output> --out <dir>      # look an earlier output up again in today's databases
 ```
 
 Which commit of which component is inventoried are the pins. For a commit of this repository they are the component
@@ -29,6 +33,30 @@ JDK 21; network for the nixpkgs binary cache, the Gradle plugin portal and the v
 pushes, publishes or signs anything. It rewrites nothing in the repository except `release/out/<version>/`
 (`manifest/build` writes its report beside the pins, in the run's work directory; a report the repository holds is
 restored byte for byte, and the fresh one is kept in the work directory and in `provenance.json`).
+
+## A release scanned again
+
+What a release ships never changes; what is known about it does. So its SBOMs are made once, and an output keeps
+everything a scan reads: `sbom/`, `govulncheck/` (what govulncheck needs of each Go binary, `-mode extract`),
+`pins.json` and `steps.jsonl`. `release/sbom --rescan <output> --out <dir>` scans that again with fresh databases. It
+builds nothing, needs no commit and takes a few minutes, and writes `vulnerabilities.{json,md}` with the triage list
+of the checkout it runs from. A runtime-only release runs the system of an earlier host release: make that one's
+output with `--nix-only` and name it with `--nix-from`. An output only meant for scanning is made with `--parts-only`.
+
+- The scanners are grype on every SBOM, the NixOS closure's too, osv-scanner on every other one, and govulncheck on
+  every Go binary. A rescan has no vulnix: it needs the store paths. Grype reads the same NVD data by the CPE names
+  sbomnix writes.
+- **A scan that missed something is never clean.** `vulnerabilities.json` says `complete`, and `failed` names each part
+  it can't speak for: a scanner or a database that failed, an SBOM that was never made, a part left out. A scanner that
+  ends well but doesn't answer in its own format has failed. A rescan that isn't complete exits 3.
+- Each finding says `exploited` (in CISA's list of vulnerabilities in use, from grype's database) and `settled`: its
+  triage decision ends the matter. `under-investigation` and `untriaged` don't settle anything, and `accepted-risk` does
+  only until its rule's `expires` (`YYYY-MM-DD`).
+- **A patch settles its own CVE.** Scanners compare versions and don't see nixpkgs' patches. sbomnix lists them: a
+  finding whose CVE a patch is named for, in every build of that package in the closure, is `not-affected` with the
+  patch as its reason, before any rule of the triage list.
+
+The maintainers' nightly job rescans the releases in Production and Beta this way and reports only what is new.
 
 ## What it does
 
@@ -53,7 +81,7 @@ restored byte for byte, and the fresh one is kept in the work directory and in `
    `-mobile-js` and Android SBOMs are the precise shipped sets of those apps.
 3. **Vulnerability scans:** grype (every SBOM except the Nix closure), osv-scanner (every non-Nix SBOM),
    govulncheck `-mode binary` (every shipped Go binary; symbol-level, so it says whether vulnerable code is
-   linked), and `vulnxscan` (sbomnix's Nix-aware scanner: vulnix + grype + OSV) on the NixOS closure.
+   linked), and `vulnxscan` (sbomnix's Nix-aware scanner: vulnix + grype + OSV) on the NixOS closure (a rescan: grype).
 4. **Summary** (`release/lib/summarize.ts`, no dependencies): `licenses.{json,md}` classified by
    `release/policy/licenses.json`, `vulnerabilities.{json,md}` annotated by `release/policy/triage.json`,
    `provenance.json`, and `SHA256SUMS` over the output.

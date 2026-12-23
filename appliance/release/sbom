@@ -3,7 +3,7 @@
 # component of a commit. See docs/release/sbom.md.
 #
 #   release/sbom [--rev COMMIT] [--name N] [--cloud COMMIT] [--pins FILE] [--scratch DIR] [--out DIR]
-#                [--no-android] [--no-nix | --nix-only | --nix-from DIR] [--no-scan]
+#                [--no-android] [--no-nix | --nix-only | --nix-from DIR] [--parts-only] [--no-scan]
 #   release/sbom --rescan DIR --out DIR
 #
 # What is inventoried are pins: which commit of which component. For a commit of this repository (--rev, default
@@ -38,6 +38,9 @@
 # A runtime-only release runs the system of an earlier host release: `--nix-from DIR` takes the closure's SBOM from the
 # output made of that release's commit, and `--nix-only` makes an output with nothing but the closure's.
 #
+# `--parts-only` builds no more than an SBOM reads: the installed packages and the Go programs, not the web bundles or
+# the contracts release. For an inventory to scan; a release's own record (provenance.json) needs the whole build.
+#
 # Writes <out> (default release/out/<productVersion>/) and a work directory under ~/.cache/whombat-mgd/release-sbom/.
 # Never pushes, publishes or signs anything. Network: nixpkgs binary cache, npm/Gradle/Go module caches as the
 # builds need them, and the vulnerability databases.
@@ -50,7 +53,7 @@ mkdir -p "$TMPDIR"
 export NIX_CONFIG="${NIX_CONFIG:-}"$'\n'"experimental-features = nix-command flakes"
 state="${WB_MGD_HOME:-$HOME/.cache/whombat-mgd}"
 
-scratch="" out="" android=1 nixos=1 scan=1 pins="" rev="" name="" cloud="" rescan="" parts=1 nix_from=""
+scratch="" out="" android=1 nixos=1 scan=1 pins="" rev="" name="" cloud="" rescan="" parts=1 nix_from="" parts_only=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --pins) pins="$(realpath "$2")"; shift 2 ;;
@@ -62,6 +65,7 @@ while [ $# -gt 0 ]; do
     --rescan) rescan="$(realpath "$2")"; shift 2 ;;
     --no-android) android=0; shift ;;
     --no-nix) nixos=0; shift ;;
+    --parts-only) parts_only=1; shift ;;
     --nix-only) parts=0; shift ;;
     --nix-from) nix_from="$(realpath "$2")"; nixos=0; shift 2 ;;
     --no-scan) scan=0; shift ;;
@@ -71,7 +75,7 @@ while [ $# -gt 0 ]; do
 done
 
 if [ -n "$rescan" ]; then
-  [ -z "$scratch$pins$rev$name$cloud" ] && [ "$android$nixos$scan$parts" = 1111 ] || {
+  [ -z "$scratch$pins$rev$name$cloud" ] && [ "$android$nixos$scan$parts$parts_only" = 11110 ] || {
     echo "--rescan takes an earlier output as it is: only --out goes with it" >&2; exit 2; }
   [ -n "$out" ] || { echo "--rescan needs --out: the folder for the new vulnerabilities.json" >&2; exit 2; }
   for f in pins.json steps.jsonl sbom; do
@@ -102,6 +106,12 @@ elif [ -f "$repo/manifest/components.json" ]; then
 else
   pins="$repo/manifest/pins.json"
   pins_from="manifest/pins.json"
+fi
+if [ "$parts_only" = 1 ]; then
+  jq '.components[] |= ((.build |= map(select(.run[0] == "go" or .run[0] == "make" or .run[:2] == ["pnpm", "install"])))
+      | (.artifacts |= map(select(.from.type == "tar" and .from.cwd == "bin"))))' "$pins" > "$work/pins-parts.json"
+  pins="$work/pins-parts.json"
+  pins_from="$pins_from, only what an SBOM reads (--parts-only)"
 fi
 # manifest/build reads the same pins, and writes its report beside them unless they are the repository's own.
 export WB_MGD_PINS="$pins"
