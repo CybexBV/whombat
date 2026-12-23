@@ -7,7 +7,7 @@ import type { ConnectorChip, ConnectorLogo, ConnectorPage, StoryGet } from '@who
 import { connectorPageWords } from '@whombat/client/home-box-app';
 import { nativeThemes } from '@whombat/tokens';
 import { type ReactNode, useState } from 'react';
-import { View } from 'react-native';
+import { useWindowDimensions, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useI18n, useMobileT } from '../i18n';
 import { HomeCard } from '../screens/homeBox/parts';
@@ -15,7 +15,7 @@ import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { BrandMark } from '../ui/BrandMark';
 import { mixColor } from '../ui/HomeMark';
-import { ChevronDown, ChevronUp, type LucideIcon } from '../ui/icons';
+import { ChevronDown, ChevronRight, ChevronUp, type LucideIcon } from '../ui/icons';
 import { useLargeText } from '../ui/largeText';
 import { Touchable } from '../ui/Touchable';
 import { CONNECTOR_ICON } from './connectorIcons';
@@ -155,11 +155,17 @@ export function ConnectorHero({
   );
 }
 
+/** The page's and the card's sides, and the room a step's longest word takes. */
+const SIDES = 80;
+const STEP_WORD = 88;
+
 /** Where the person is: a bar for each step with its name, or the one they are at in a line with large text. */
 export function StepBar({ steps, at }: { steps: readonly { label: string }[]; at: number }) {
   const theme = useTheme();
   const { t } = useMobileT();
-  const large = useLargeText();
+  const { width, fontScale } = useWindowDimensions();
+  // A third of the card has to hold the longest word of a step, such as “wachtwoord”.
+  const large = useLargeText() || (width - SIDES) / steps.length / fontScale < STEP_WORD;
   const here = steps[Math.min(at, steps.length - 1)];
   if (!here) return null;
   const n = Math.min(at + 1, steps.length);
@@ -249,6 +255,7 @@ export function ConnectorRow({
   detail,
   note,
   tone = 'plain',
+  open,
   children,
   button,
 }: {
@@ -257,6 +264,8 @@ export function ConnectorRow({
   detail?: string | null;
   note?: string | null;
   tone?: 'plain' | 'ok' | 'warn';
+  /** What the row itself opens: the one device it is. */
+  open?: { label: string; run: () => void } | null;
   /** Under it: the devices of a connection. */
   children?: ReactNode;
   button?: ReactNode;
@@ -265,6 +274,26 @@ export function ConnectorRow({
   const large = useLargeText();
   const color =
     tone === 'warn' ? theme.colors.warnText : tone === 'ok' ? theme.colors.okText : theme.colors.ink2;
+  const words = (
+    <>
+      <LogoTile logo={logo} />
+      <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: large ? 190 : 120, minWidth: 0, gap: 2 }}>
+        <Text size={15} weight={600} lh={1.3}>
+          {name}
+        </Text>
+        {detail ? (
+          <Text size={13.5} lh={1.4} color={theme.colors.mut}>
+            {detail}
+          </Text>
+        ) : null}
+        {note ? (
+          <Text size={13.5} lh={1.4} color={color}>
+            {note}
+          </Text>
+        ) : null}
+      </View>
+    </>
+  );
   return (
     <View
       style={{
@@ -276,22 +305,30 @@ export function ConnectorRow({
       }}
     >
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, padding: 12 }}>
-        <LogoTile logo={logo} />
-        <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: large ? 190 : 120, minWidth: 0, gap: 2 }}>
-          <Text size={15} weight={600} lh={1.3}>
-            {name}
-          </Text>
-          {detail ? (
-            <Text size={13.5} lh={1.4} color={theme.colors.mut}>
-              {detail}
-            </Text>
-          ) : null}
-          {note ? (
-            <Text size={13.5} lh={1.4} color={color}>
-              {note}
-            </Text>
-          ) : null}
-        </View>
+        {open ? (
+          <Touchable
+            accessibilityRole="button"
+            accessibilityLabel={open.label}
+            accessibilityHint={[detail, note].filter(Boolean).join(', ')}
+            feedback="fade"
+            ringRadius={12}
+            onPress={open.run}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 12,
+              flexGrow: 1,
+              flexShrink: 1,
+              flexBasis: 180,
+              minHeight: 44,
+            }}
+          >
+            {words}
+            <ChevronRight size={17} color={theme.colors.mut} />
+          </Touchable>
+        ) : (
+          words
+        )}
         {button ?? null}
       </View>
       {children}
@@ -303,6 +340,7 @@ export function ConnectorRow({
 export function QuietButton({
   icon: Icon,
   label,
+  accessibilityLabel = label,
   onPress,
   disabled = false,
   busy = false,
@@ -312,6 +350,7 @@ export function QuietButton({
 }: {
   icon?: LucideIcon;
   label: string;
+  accessibilityLabel?: string;
   onPress: () => void;
   disabled?: boolean;
   busy?: boolean;
@@ -323,7 +362,7 @@ export function QuietButton({
   return (
     <Touchable
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel}
       accessibilityHint={hint}
       accessibilityState={{ disabled, busy, ...(expanded !== undefined && { expanded }) }}
       disabled={disabled}

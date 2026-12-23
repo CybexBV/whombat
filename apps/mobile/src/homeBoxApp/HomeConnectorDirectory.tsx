@@ -404,7 +404,8 @@ function DirectoryVisit({
   const setup = form && !tools && !reviewing;
   const content = (
     <>
-      <HomeConnectionLine here={here} />
+      {/* On a connector's page it is one more fact nobody needs: without the home there is no page. */}
+      {page ? null : <HomeConnectionLine here={here} />}
       {listing && !inventory.inspected && !inventory.group ? (
         <HomeConnectionsAttention here={here} summary={d.connections ?? null} o={o} />
       ) : null}

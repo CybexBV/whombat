@@ -44,6 +44,8 @@ export interface Stage {
   help(question?: string): void;
   /** Where the device is, once somebody said so: a link to its own page needs it. */
   address: RefObject<string | null>;
+  /** What the person typed in the page's own field, there again when they come back to it. */
+  typed: RefObject<string>;
   /** Puts the cursor in the address field on screen, where there is one. */
   toAddress: RefObject<(() => void) | null>;
   back: RefObject<(() => boolean) | null>;
@@ -82,6 +84,7 @@ export function ConnectorStage({
     problem: null,
   });
   const address = useRef<string | null>(null);
+  const typed = useRef('');
   const toAddress = useRef<(() => void) | null>(null);
   const { story } = page;
   const questions = connectorQuestions(page, step, rawLocale);
@@ -114,6 +117,7 @@ export function ConnectorStage({
         else help.open();
       },
       address,
+      typed,
       toAddress,
       back,
       toTop: () => now.current.toTop(),

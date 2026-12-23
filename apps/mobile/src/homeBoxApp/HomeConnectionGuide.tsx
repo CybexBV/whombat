@@ -43,6 +43,7 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { TextInput } from 'react-native';
 import { View } from 'react-native';
+import { useMobileT } from '../i18n';
 import { useAppNavigation } from '../navigation/appNavigation';
 import { DashSlider } from '../screens/homeBox/dashboards/parts';
 import { Text } from '../theme/Text';
@@ -382,7 +383,8 @@ function SignIn({ family, g, w, busy }: Step) {
       ) : null}
       <SecretInput
         label={connectionSecretLabel(family, w)}
-        hint={w.login.kept}
+        // The step says where it stays; without one it is said here.
+        hint={how?.some((one) => one.field && one.hint) ? null : w.login.kept}
         error={wrong ? w.login[wrong] : null}
         login={login}
         w={w}
@@ -815,13 +817,14 @@ function Done({ here, family, start, g, w, o, next, close }: Step) {
     devices: family === 'mqtt' || family === 'esphome' ? () => next.devices(family) : null,
   });
   const navigation = useAppNavigation();
+  const { t } = useMobileT();
   const problem = change.problem ? connectionChangeProblemText(change.problem, w) : null;
   const items = g.settings?.items.map((item) => item.name) ?? [];
   return (
     <ConnectorDone
       testID="connection-done"
       page={page}
-      title={change.undone ? w.undone : fillWords(w.saved, { name })}
+      title={change.undone ? w.undone : t('homeConnect.connected', { name })}
       came={change.undone ? [] : items}
       line={isCameraFamily(family) && !change.undone ? w.choose.nobody : null}
       doors={start.kind === 'add' && !change.undone ? doors : null}

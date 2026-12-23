@@ -284,8 +284,11 @@ function Facts({ rows }: { rows: [string, string][] }) {
   return (
     <>
       {rows.map(([name, value]) => (
-        <View key={name} style={{ flexDirection: 'row', alignItems: 'baseline', gap: 12 }}>
-          <Text size={14} color={colors.mut} style={{ flex: 1 }}>
+        <View
+          key={name}
+          style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 12 }}
+        >
+          <Text size={14} lh={1.45} color={colors.mut} style={{ flexGrow: 1 }}>
             {name}
           </Text>
           <Text size={14.5} weight={500} style={{ flexShrink: 1, textAlign: 'right' }}>

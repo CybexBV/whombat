@@ -17,9 +17,10 @@ import { HomeCard, HomeCardHead } from '../screens/homeBox/parts';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { FormField } from '../ui/formField';
-import { Check } from '../ui/icons';
+import { Check, Eye, EyeOff } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Touchable } from '../ui/Touchable';
+import { QuietButton } from './connectorLook';
 import { Choices, FieldLabel, SelectField } from './parts';
 import { Note } from './setupNote';
 
@@ -314,8 +315,8 @@ export function SecretInput({
         // `secret` masks it; shown, it stays as private for the keyboard and autofill.
         {...(login.shown ? { ...localInput, textContentType: 'none' as const } : { secret: true })}
       />
-      <Button
-        variant="secondary"
+      <QuietButton
+        icon={login.shown ? EyeOff : Eye}
         label={login.shown ? w.login.hide : w.login.show}
         accessibilityLabel={`${login.shown ? w.login.hide : w.login.show} · ${label}`}
         onPress={() => login.show(!login.shown)}
@@ -432,8 +433,8 @@ export function Identities({
       ))}
       {sides.some((x) => x.identity.kind === 'certificate') ? (
         <>
-          <Button
-            variant="secondary"
+          <QuietButton
+            icon={shown ? EyeOff : Eye}
             label={shown ? w.identity.hide : w.identity.show}
             onPress={() => show(!shown)}
           />

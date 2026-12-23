@@ -17,11 +17,12 @@ import { type ReactNode, useEffect, useRef } from 'react';
 import { AccessibilityInfo, findNodeHandle, View } from 'react-native';
 import { useI18n, useMobileT } from '../i18n';
 import { useAppNavigation } from '../navigation/appNavigation';
-import { HomeCard, HomeRow } from '../screens/homeBox/parts';
+import { HomeCard } from '../screens/homeBox/parts';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
-import { Check } from '../ui/icons';
+import { Check, ChevronRight } from '../ui/icons';
 import { Button } from '../ui/primitives';
+import { Touchable } from '../ui/Touchable';
 import { homeVersionOf } from './appSensorsHere';
 import { LogoTile, StoryTile } from './connectorLook';
 import { useStage } from './connectorStage';
@@ -78,6 +79,9 @@ export function useConnectorDoors(
   };
 }
 
+/** These only show something; there is nothing to set up. */
+const SHOWS: ReadonlySet<StoryDoor> = new Set(['energy', 'dashboard']);
+
 /** “Start with one of these”, with only what leads somewhere. */
 export function ConnectorAfter({ after, doors }: { after: readonly StoryAfter[]; doors: Doors }) {
   const theme = useTheme();
@@ -117,16 +121,18 @@ export function ConnectorAfter({ after, doors }: { after: readonly StoryAfter[];
           </View>
           <Button
             variant="secondary"
-            label={t('homeConnect.setUp')}
-            accessibilityLabel={`${t('homeConnect.setUp')}: ${one.title}`}
+            label={t(SHOWS.has(one.door) ? 'homeConnect.look' : 'homeConnect.setUp')}
+            accessibilityLabel={`${t(SHOWS.has(one.door) ? 'homeConnect.look' : 'homeConnect.setUp')}: ${one.title}`}
             onPress={one.run}
             style={{ paddingHorizontal: 16 }}
           />
         </View>
       ))}
-      <Text size={14} lh={1.45} color={theme.colors.mut}>
-        {t('homeConnect.checkEach')}
-      </Text>
+      {open.some((one) => one.door === 'routine' || one.door === 'scene') ? (
+        <Text size={14} lh={1.45} color={theme.colors.mut}>
+          {t('homeConnect.checkEach')}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -147,14 +153,28 @@ export function CameIn({
     <View style={{ gap: 12 }}>
       <View style={{ borderWidth: 1, borderColor: theme.colors.line, borderRadius: 12, overflow: 'hidden' }}>
         {devices.map((device, i) => (
-          <HomeRow
+          <Touchable
             key={device.id}
-            first={i === 0}
-            name={device.name}
-            value={t('homeConnect.look')}
-            label={`${t('homeConnect.look')}: ${device.name}`}
+            accessibilityRole="button"
+            accessibilityLabel={`${t('homeConnect.look')}: ${device.name}`}
+            feedback="wash"
             onPress={() => open(device.id)}
-          />
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 12,
+              minHeight: 52,
+              paddingHorizontal: 14,
+              paddingVertical: 8,
+              borderTopWidth: i ? 1 : 0,
+              borderTopColor: theme.colors.line,
+            }}
+          >
+            <Text size={15} weight={600} lh={1.35} style={{ flex: 1 }}>
+              {device.name}
+            </Text>
+            <ChevronRight size={17} color={theme.colors.mut} />
+          </Touchable>
         ))}
       </View>
       {children}

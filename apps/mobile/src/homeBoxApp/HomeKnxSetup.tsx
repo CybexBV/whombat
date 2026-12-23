@@ -14,7 +14,7 @@ import {
   knxSetupWords,
 } from '@whombat/client/home-box-app';
 import { type KnxSetup, useKnxSetup } from '@whombat/client/home-box-app/react';
-import type { ReactNode } from 'react';
+import { useEffect, useRef } from 'react';
 import { View } from 'react-native';
 import { useI18n } from '../i18n';
 import { HomeCard, HomeCardHead, HomeHeading } from '../screens/homeBox/parts';
@@ -35,6 +35,8 @@ import { Note } from './setupParts';
 interface Props {
   here: HomeBoxHere;
   discovery?: string | null | undefined;
+  /** The person already chose that interface: its review opens at once. */
+  go?: boolean | undefined;
   /** A wall button heard elsewhere in the app: its form opens filled in. */
   button?: KnxButtonStart | null | undefined;
   openDevice: (device: string) => void;
@@ -73,20 +75,25 @@ const body = { padding: 16, paddingTop: 4, gap: 10 };
 /** Where the person is in setting up KNX, above its own cards: the interface first, then the devices. */
 export function KnxSteps({
   w,
+  tunnel,
   ready,
   mapped,
-  children,
 }: {
   w: KnxSetupWords;
+  /** How its interface is, while it isn't ready. */
+  tunnel: KnxSetupStatus['tunnel'] | null;
   /** The interface has a tunnel for Home. */
   ready: boolean;
   /** How many devices Home has from it. */
   mapped: number;
-  children?: ReactNode;
 }) {
   return (
     <StepCard enter title={w.title} step={!ready ? 'find' : mapped ? 'check' : 'choose'} testID="knx-steps">
-      {children}
+      {!ready && tunnel ? (
+        <Text size={14.5} lh={1.5}>
+          {[w.tunnel[tunnel], w.interfaceHint].join(' ')}
+        </Text>
+      ) : null}
     </StepCard>
   );
 }
@@ -102,15 +109,37 @@ export function HomeKnxSetup(props: Props) {
   );
 }
 
-function HomeKnxLights({ here, discovery, openDevice }: Props) {
+/** The interface a person already chose, taken up once Home has read what is there. */
+export function useKnxChosen(
+  k: Pick<KnxSetup, 'access' | 'found' | 'busy'> & {
+    status: Pick<KnxSetupStatus, 'interface' | 'tunnel'> | null;
+    previewInterface: KnxSetup['previewInterface'];
+  },
+  discovery: string | null | undefined,
+  go: boolean | undefined,
+) {
+  const asked = useRef(false);
+  const item =
+    go && k.access === 'ready' && k.status && !k.busy ? k.found.find((f) => f.id === discovery) : null;
+  const used = k.status?.tunnel !== 'off' && item?.address === k.status?.interface;
+  const { previewInterface } = k;
+  useEffect(() => {
+    if (!item || used || asked.current) return;
+    asked.current = true;
+    void previewInterface(item.id);
+  }, [item, used, previewInterface]);
+}
+
+function HomeKnxLights({ here, discovery, go, openDevice }: Props) {
   const { rawLocale } = useI18n();
   const k = useKnxSetup(here);
   const w = knxSetupWords(rawLocale);
   const { status, notice, review } = k;
   const ready = k.access === 'ready';
+  useKnxChosen(k, discovery, go);
   return (
     <View style={{ gap: 16 }}>
-      <KnxSteps w={w} ready={k.canMap} mapped={status?.mapped ?? 0} />
+      <KnxSteps w={w} tunnel={status?.tunnel ?? null} ready={k.canMap} mapped={status?.mapped ?? 0} />
       {!ready ? (
         <Note live warn={k.access !== 'checking'}>
           {w.access[k.access]}
@@ -188,7 +217,8 @@ function SetupOptions({ k, w, discovery, openDevice }: Form & Pick<Props, 'disco
 export function Interface({ k, w }: InterfaceForm) {
   const theme = useTheme();
   const status = k.status;
-  if (!status) return null;
+  // Until there is one, the step above says to choose it.
+  if (!status || status.tunnel === 'not_set') return null;
   return (
     <HomeCard>
       <HomeCardHead icon={Cable} title={w.interface} sub={status.interface} />

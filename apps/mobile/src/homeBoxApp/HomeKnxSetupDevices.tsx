@@ -49,7 +49,7 @@ import {
 } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Touchable } from '../ui/Touchable';
-import { Gateways, Interface, KnxSteps } from './HomeKnxSetup';
+import { Gateways, Interface, KnxSteps, useKnxChosen } from './HomeKnxSetup';
 import { KnxDeviceForm } from './HomeKnxSetupDeviceForm';
 import { chooseKnxProject } from './HomeKnxSetupFile';
 import { KnxDevicesReview } from './HomeKnxSetupReview';
@@ -87,12 +87,14 @@ const SEARCH_FROM = 7;
 export function HomeKnxDevices({
   here,
   discovery,
+  go,
   button,
   openDevice,
   toTop,
 }: {
   here: HomeBoxHere;
   discovery?: string | null | undefined;
+  go?: boolean | undefined;
   button?: KnxButtonStart | null | undefined;
   openDevice: (device: string) => void;
   toTop?: (() => void) | undefined;
@@ -102,6 +104,7 @@ export function HomeKnxDevices({
   const w = knxDevicesWords(rawLocale);
   const sw = knxSetupWords(rawLocale);
   useKnxButtonStart(k, button, w);
+  useKnxChosen(k, discovery, go);
   const { status, notice, draft } = k;
   const page = !draft ? 'list' : draft.rows.length ? 'form' : 'kinds';
   const shown = useRef(page);
@@ -120,7 +123,14 @@ export function HomeKnxDevices({
   );
   return (
     <View style={{ gap: 16 }}>
-      {draft ? null : <KnxSteps w={sw} ready={k.canMap} mapped={status?.devices.length ?? 0} />}
+      {draft ? null : (
+        <KnxSteps
+          w={sw}
+          tunnel={status?.tunnel ?? null}
+          ready={k.canMap}
+          mapped={status?.devices.length ?? 0}
+        />
+      )}
       {k.access !== 'ready' ? (
         <Note live warn={k.access !== 'checking'}>
           {sw.access[k.access]}
@@ -205,6 +215,8 @@ function DeviceList({ k, w, openDevice }: KnxForm & { openDevice: (device: strin
   const devices = k.status?.devices ?? [];
   const next = devices.find((device) => device.device === latest);
   const groups = knxDeviceGroups(k, query, w);
+  // Without an interface there is nothing to add yet.
+  const waiting = !k.canMap && !devices.length;
   const row = (device: KnxMappedDevice) => (
     <DeviceRow
       key={device.device}
@@ -216,6 +228,7 @@ function DeviceList({ k, w, openDevice }: KnxForm & { openDevice: (device: strin
       openDevice={openDevice}
     />
   );
+  if (waiting) return null;
   return (
     <>
       {next ? row(next) : null}

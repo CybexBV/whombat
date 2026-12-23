@@ -11,6 +11,7 @@ import {
   homeDiscoveryWords,
   homeHandoffWords,
   homePowers,
+  knxSetupWords,
 } from '@whombat/client/home-box-app';
 import { FAKE_ADDRESSES } from '@whombat/client/home-box-app/fake';
 import type { ReactNode } from 'react';
@@ -259,6 +260,7 @@ describe('connecting by login', () => {
     expect(field(screen, pw.address.label)?.props.value).toBe('192.168.4.2');
     await back(screen);
     expect(testID(screen, 'connector-next-missing')).toBe(true);
+    expect(field(screen, pw.address.label)?.props.value).toContain('192.168.4.2');
     await back(screen);
     expect(tile(screen, 'c-unifi-protect')).toBeDefined();
   });
@@ -352,6 +354,15 @@ it('adds a device by its address, after what to do there first, to its own page'
   const open = screen.buttons().find((b) => b.label.startsWith(`${t('homeConnect.look')}: `));
   await open?.press();
   expect(nav.dispatch).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'HomeDevice' }));
+});
+
+it('opens the review of the KNX interface the person chose, and asks before it is used', async () => {
+  const { screen, requested } = await draw();
+  await openTile(screen, 'c-knx');
+  await pressFor(screen, pw.button.connect, 'KNX/IP Interface');
+  expect(testID(screen, 'knx-steps')).toBe(true);
+  await until(screen, () => screen.buttons().some((b) => b.label === knxSetupWords('en').saveInterface));
+  expect(requested()).not.toContain('sources.set');
 });
 
 it('opens Zigbee for joining and names what joined, in that page', async () => {

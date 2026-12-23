@@ -63,6 +63,7 @@ export function HomeConnectorSetup(props: SetupProps) {
         <HomeKnxSetup
           here={here}
           discovery={action.discovery}
+          go={go}
           openDevice={openDevice}
           button={button}
           toTop={toTop}

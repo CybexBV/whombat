@@ -29,7 +29,7 @@ import type { AddTogether } from './addTogether';
 import { homeVersionOf } from './appSensorsHere';
 import type { DirectoryControls } from './connectorControls';
 import { ConnectorGets, ConnectorRow, InfoNote, QuietButton, QuietFold } from './connectorLook';
-import { StepCard, useStageField } from './connectorStage';
+import { StepCard, useStage, useStageField } from './connectorStage';
 import { addableDiscovery } from './foundDevice';
 import { ConnectorAfter, useConnectorDoors } from './HomeConnectorDone';
 import { MoreRows } from './HomeConnectorRows';
@@ -79,8 +79,8 @@ function Next({ here, controls, family, page, together }: Props) {
   const looked = next === 'missing';
   const title = looked ? w.title.missing : page.title;
   const step = settled ? 'repair' : 'find';
-  // The connected ones already lead to what is set up; the same button again would say nothing new.
-  const led = new Set(page.connected.map((row) => row.action?.kind));
+  // What a connected row leads to itself isn't said again below it.
+  const led = new Set(page.connected.filter(rowLeads).map((row) => row.action?.kind));
   const rest = family.actions.filter(
     (a) => a.kind !== start.action?.kind && a.kind !== 'found' && !led.has(a.kind) && controls.available(a),
   );
@@ -106,7 +106,9 @@ function Next({ here, controls, family, page, together }: Props) {
           {page.text}
         </Text>
       ) : null}
-      {page.before && next !== 'blocked' ? <InfoNote icon={Info}>{page.before}</InfoNote> : null}
+      {page.before && next !== 'blocked' && start.how !== 'link' ? (
+        <InfoNote icon={Info}>{page.before}</InfoNote>
+      ) : null}
       <Rows rows={page.pending} controls={controls} family={family} page={page} primary />
       <Part title={next === 'half' && page.connected.length ? w.title.connected : null}>
         <MoreRows items={page.connected} o={o} initial={4}>
@@ -154,6 +156,10 @@ function Next({ here, controls, family, page, together }: Props) {
   );
 }
 
+/** Whether a connected one needs a button: its own setup, or a form for all of them while something is wrong. */
+const rowLeads = ({ action, source }: Row<Connection>) =>
+  !!action && (source.attention || (action.kind !== 'sources' && action.kind !== 'push'));
+
 function Part({ title, children }: { title: string | null; children: ReactNode }) {
   return (
     <>
@@ -191,7 +197,8 @@ function Rows({
           logo={page.logo}
           name={row.name}
           detail={row.detail}
-          note={row.note}
+          // What to do first is said once above them; a row says why it can't be connected.
+          note={row.action && page.before ? null : row.note}
           tone={row.action ? 'plain' : 'warn'}
           button={
             <RowButton
@@ -260,26 +267,31 @@ function Connected({
     const name = names.get(id);
     return name ? [{ id, name }] : [];
   });
+  const single = c.devices === 1 ? (known[0] ?? null) : null;
   return (
     <ConnectorRow
       logo={page.logo}
       name={row.name}
-      detail={[row.detail, w.devices(c.devices)].filter(Boolean).join(' · ')}
+      // One device by its own name is the row itself.
+      detail={[row.detail, single ? null : w.devices(c.devices)].filter(Boolean).join(' · ') || null}
       note={row.note}
       tone={c.attention ? 'warn' : 'ok'}
+      open={
+        single ? { label: `${t('homeConnect.look')}: ${row.name}`, run: () => openDevice(single.id) } : null
+      }
       button={
         <RowButton
           label={row.button}
           name={row.name}
           detail={c.address}
-          action={row.action}
+          action={rowLeads(row) ? row.action : null}
           controls={controls}
           family={family}
           primary={c.attention}
         />
       }
     >
-      {c.devices ? (
+      {c.devices && !single ? (
         <View style={{ borderTopWidth: 1, borderTopColor: theme.colors.line }}>
           <MoreRows items={known} o={o} initial={4} inset>
             {(device, i) => (
@@ -341,7 +353,7 @@ function Start({
   ) : null;
   if (how === 'address' && usable)
     return (
-      <>
+      <View style={{ gap: shown ? 14 : 0 }}>
         {shown ? (
           <AddressStart
             controls={controls}
@@ -362,7 +374,7 @@ function Start({
           </>
         )}
         {settled ? null : look}
-      </>
+      </View>
     );
   const label =
     how === 'button' && next === 'missing'
@@ -371,7 +383,7 @@ function Start({
         ? w.button.notListed
         : (usable?.label ?? '');
   return (
-    <>
+    <View style={{ gap: first ? 6 : 0 }}>
       {usable && !again ? (
         first || how === 'link' ? (
           <Button wrap label={label} onPress={() => choose(usable, family, true)} />
@@ -384,7 +396,7 @@ function Start({
         )
       ) : null}
       {settled ? null : look}
-    </>
+    </View>
   );
 }
 
@@ -419,7 +431,15 @@ function AddressStart({
 }) {
   const { o, choose } = controls;
   const w = connectorPageWords(o.locale);
-  const field = useAddressInput();
+  const stage = useStage();
+  const typed = useAddressInput(stage?.typed.current);
+  const field = {
+    ...typed,
+    setText: (text: string) => {
+      typed.setText(text);
+      if (stage) stage.typed.current = text;
+    },
+  };
   const input = useRef<TextInput>(null);
   useEffect(() => {
     if (focus) input.current?.focus();
