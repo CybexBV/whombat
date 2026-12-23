@@ -163,6 +163,11 @@ app build in memory (`session/route-counts.ts`), logs them once a day and answer
   that list and the owner seed encrypted with the passkey PRF; the client verifies it before pinning any identity.
   Personal sign-in can return the names of Whombats that sent this passkey’s list themselves. These display
   hints stay outside the signed record and the lists exchanged with boxes.
+  Once an account has a passkey for app.whombat.com here, every way to add another wants a touch of one it has
+  (`managed/passkey-change.ts`, session minor 146, [passkeys.md](../decisions/passkeys.md) PK-15): `passkey.confirm.begin`
+  says what comes first and `passkey.confirm` keeps the yes in the session, for one change and five minutes. Removing is
+  immediate; the last one removed without a touch makes the next wait a day (`accounts.passkey_wait_until`) and sends a
+  security notice. Web and phone go through `packages/client/src/managed/passkey-change.ts`.
   An enrolled session explicitly links the credential on each additional box with a fresh assertion bound to the box
   and session. Each box verifies enrollment itself. Removing it on one box leaves the shared cloud credential and
   other boxes intact. Legacy per-box credentials remain supported and stay available while a replacement is verified.
