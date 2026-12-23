@@ -50,6 +50,8 @@ export const PASSKEY_WAIT_MS = PASSKEY_WAIT_S * 1000;
 const TOUCH_TIMEOUT_MS = 120_000;
 /** A yes not used yet still answers a begin while this much of its time is left: enough to make a passkey. */
 const YES_LEFT_MS = TOUCH_TIMEOUT_MS + 30_000;
+/** How far a clock may have been put right just after an account was made. */
+const CLOCK_SLACK_MS = 5 * 60 * 1000;
 /** A wait that ends further ahead than this was written while the clock was wrong: it holds nobody up. */
 const WAIT_SANE_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -204,8 +206,9 @@ export class PasskeyChangeService {
     if (!this.isHosted(row)) return false;
     if ((await this.hostedLive(db, accountId)).some((id) => id !== row.id)) return false;
     const account = await this.account(db, accountId);
-    // The account's first day: still setting up, and nothing yet to protect the way later days have.
-    return !account || now.getTime() - account.createdAt.getTime() >= PASSKEY_WAIT_MS;
+    const age = account ? now.getTime() - account.createdAt.getTime() : null;
+    // The account's first day: still setting up. One that starts after now says that a clock was wrong, not that.
+    return age === null || age < -CLOCK_SLACK_MS || age >= PASSKEY_WAIT_MS;
   }
 
   /* The touch ---------------------------------------------------------------------------------------------------- */
@@ -421,12 +424,3 @@ export class PasskeyChangeService {
     return until;
   }
 }
-
-/** The session ops (`passkey.confirm.*`). */
-type Context = { trust: TrustService; session: SessionScope | null; principal: SessionPrincipal };
-export const PASSKEY_CHANGE_SESSION_HANDLERS = {
-  'passkey.confirm.begin': (c: Context, input: { change: PasskeyChange }) =>
-    c.trust.passkeyChanges.begin(c.principal, c.session, input),
-  'passkey.confirm': (c: Context, input: { nonce: string; response: WebAuthnAuthenticationResponse }) =>
-    c.trust.passkeyChanges.confirm(c.principal, c.session, input),
-} as const;

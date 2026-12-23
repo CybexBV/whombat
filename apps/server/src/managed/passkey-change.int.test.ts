@@ -549,7 +549,14 @@ describe('removing a passkey', () => {
     expect(codeOf(await ADD['personalPasskey.register'](app, key()))).toBe('passkey_required');
     expect((await begin(app, { do: 'remove', id: mine.auth.id })).ask).toBe('nothing');
     expect(out(await remove(app, mine.auth.id))).toEqual({ ok: true });
-    expect(codeOf(await ADD['personalPasskey.register'](app, key()))).toBe('result');
+    const again = key();
+    expect(codeOf(await ADD['personalPasskey.register'](app, again))).toBe('result');
+    // An account that starts after now isn't new: a clock was wrong.
+    await m.t.services.db
+      .update(accounts)
+      .set({ createdAt: new Date(Date.now() + 3 * DAY) })
+      .where(eq(accounts.id, mara.accountId));
+    expect(out(await remove(app, again.auth.id)).addFrom).toEqual(expect.any(String));
   });
 
   it('leaves the wait where it is when someone else takes the removed one over', async () => {

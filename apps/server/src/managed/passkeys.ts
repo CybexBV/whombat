@@ -44,6 +44,7 @@ import { removeBackupKeysOf, removeBackupKeysOfAccount } from './backup-key-stor
 import type { SessionScope } from './claim';
 import { loadConsoleBurrows } from './console-burrows';
 import type { SessionTransport } from './direct/transport';
+import type { PasskeyChangeService } from './passkey-change';
 import {
   classifyPasskeyErrorReason,
   logPasskeyRefusal,
@@ -1154,3 +1155,29 @@ export class PasskeyService {
     return rows.length;
   }
 }
+
+/** The session ops of the passkeys that open this Whombat (`passkey.*`, `passkeys.*`), and joining with one. */
+type Context = { trust: TrustService; session: SessionScope | null; principal: SessionPrincipal };
+type InputOf<K extends 'registerBegin' | 'register' | 'link' | 'remove'> = Parameters<PasskeyService[K]>[2];
+export const PASSKEY_SESSION_HANDLERS = {
+  'enroll.passkey': (c: Context, input: Parameters<PasskeyService['enroll']>[1]) => {
+    const { peerId, publicKey } = c.principal;
+    return c.trust.passkeys.enroll({ peerId, publicKey }, input, c.session?.transport);
+  },
+  'passkey.register.begin': (c: Context, input: InputOf<'registerBegin'>) =>
+    c.trust.passkeys.registerBegin(c.principal, c.session, input),
+  'passkey.register': (c: Context, input: InputOf<'register'>) =>
+    c.trust.passkeys.register(c.principal, c.session, input),
+  'passkey.link': (c: Context, input: InputOf<'link'>) =>
+    c.trust.passkeys.link(c.principal, c.session, input),
+  'passkeys.list': (c: Context) => c.trust.passkeys.list(c.principal),
+  'passkey.remove': (c: Context, input: InputOf<'remove'>) =>
+    c.trust.passkeys.remove(c.principal, c.session, input),
+  'passkeys.policy': (c: Context, input: { deviceBoundOnly: boolean }) =>
+    c.trust.passkeys.setPolicy(c.principal, input),
+  // The touch before one is added or removed (PK-15).
+  'passkey.confirm.begin': (c: Context, input: Parameters<PasskeyChangeService['begin']>[2]) =>
+    c.trust.passkeyChanges.begin(c.principal, c.session, input),
+  'passkey.confirm': (c: Context, input: Parameters<PasskeyChangeService['confirm']>[2]) =>
+    c.trust.passkeyChanges.confirm(c.principal, c.session, input),
+} as const;
