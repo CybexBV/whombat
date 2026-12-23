@@ -29,15 +29,24 @@ function scopeOf(here: Home) {
   };
 }
 
+/** Which brand and device are open, for an app that keeps that in its own address. */
+export interface ConnectorInventoryAt {
+  group: string | null;
+  device: string | null;
+}
+
 export function useConnectorInventory(
   here: Home,
   d: ConnectorDirectory,
   locale?: string | null,
   startInCatalogue = false,
+  at: ConnectorInventoryAt | null = null,
 ) {
   const [catalogue, setCatalogue] = useState(startInCatalogue);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [device, setDevice] = useState<string | null>(null);
+  const [opened, setSelected] = useState<string | null>(null);
+  const [inspectedId, setDevice] = useState<string | null>(null);
+  const selected = at ? at.group : opened;
+  const device = at ? at.device : inspectedId;
   const [search, setSearch] = useState('');
   const [by, setBy] = useState<ConnectorGrouping>('allDevices');
   const [expanded, setExpanded] = useState(false);
