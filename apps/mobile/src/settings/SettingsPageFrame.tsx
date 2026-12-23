@@ -21,12 +21,14 @@ import type { SettingsScroll } from './settingsScroll';
  * the Settings tab without a stack. `scrollEnabled` false holds it still while something on it is dragged; `onRefresh`
  * lets a pull read the page again. A page drawn to a larger title (`titleSize`, a Home box's People at 34) sets it at
  * the page's edge, with its `lead` right under it. `scroll` hands the page's scrolling to a part that opens something
- * in place (`useSettingsScroll`); without it the page scrolls as ever.
+ * in place (`useSettingsScroll`); without it the page scrolls as ever. `head` stands in for the title where a page has
+ * a top of its own that says its name (a connector's).
  */
 export function SettingsPage({
   title,
   titleSize,
   lead,
+  head,
   children,
   scrollEnabled = true,
   back,
@@ -38,6 +40,7 @@ export function SettingsPage({
   title: string;
   titleSize?: number;
   lead?: string;
+  head?: ReactNode;
   children: ReactNode;
   scrollEnabled?: boolean;
   back?: string;
@@ -89,23 +92,25 @@ export function SettingsPage({
             onRefresh ? <ThemedRefreshControl refreshing={refreshing} onRefresh={onRefresh} /> : undefined
           }
         >
-          <View style={{ gap: 6 }}>
-            <Text
-              size={titleSize ?? 25}
-              weight={700}
-              lh={1.15}
-              tracking={-0.02}
-              accessibilityRole="header"
-              style={{ paddingHorizontal: titleSize ? 0 : 6 }}
-            >
-              {title}
-            </Text>
-            {lead ? (
-              <Text size={15.5} lh={1.45} color={theme.colors.mut}>
-                {lead}
+          {head ?? (
+            <View style={{ gap: 6 }}>
+              <Text
+                size={titleSize ?? 25}
+                weight={700}
+                lh={1.15}
+                tracking={-0.02}
+                accessibilityRole="header"
+                style={{ paddingHorizontal: titleSize ? 0 : 6 }}
+              >
+                {title}
               </Text>
-            ) : null}
-          </View>
+              {lead ? (
+                <Text size={15.5} lh={1.45} color={theme.colors.mut}>
+                  {lead}
+                </Text>
+              ) : null}
+            </View>
+          )}
           {children}
         </ScrollView>
       </KeyboardAvoidingView>
