@@ -83,7 +83,7 @@ for (const [lang, theme, width] of VIEWS) {
     // A cold development server compiles the page on its first visit.
     await expect(root.getByRole('searchbox')).toBeVisible({ timeout: 40_000 });
     await root.getByRole('searchbox').fill('KNX');
-    await root.locator('[data-home-connector-found] [data-home-connector-action="knx"]').first().click();
+    await root.locator('[data-connect-found="c-knx"] [data-home-connector-action]').click();
     const setup = page.locator('[data-home-knx="devices"]');
     await setup.locator('[aria-current="true"]').getByRole('button', { name: sw.reviewInterface }).click();
     await button(setup, sw.saveInterface).click();

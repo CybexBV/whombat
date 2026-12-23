@@ -9,26 +9,13 @@ import {
   connectorAddressWords,
   connectorDirectoryWords,
   connectorManageWords,
-  homeBoxPath,
+  connectorPageWords,
 } from '@whombat/client/home-box-app';
-import { FAKE_ADDRESSES as A, FAKE_HOME_BOX } from '@whombat/client/home-box-app/fake';
-import { expect, OUT, openApp, settle, THEMES, type Theme, test } from './support/harness';
+import { FAKE_ADDRESSES as A } from '@whombat/client/home-box-app/fake';
+import { fillAddress, openHome, picture, type View } from './support/connect';
+import { expect, OUT, THEMES, test } from './support/harness';
 
-const HOME = homeBoxPath(FAKE_HOME_BOX.key);
 const SHOTS = process.env.HOME_ADDRESS_SHOTS ?? resolve(OUT, 'home-address');
-
-async function open(page: Page, scenario: string | null, theme: Theme, lang: 'en' | 'nl', width: number) {
-  await page.addInitScript((story) => {
-    localStorage.setItem('whombat:fixture-homeboxes', 'owner');
-    if (story) localStorage.setItem('whombat:fixture-home-connectors', story);
-  }, scenario);
-  await openApp(page, {
-    path: `${HOME}/connectors?lang=${lang}`,
-    theme,
-    width,
-    height: width === 390 ? 844 : 900,
-  });
-}
 
 for (const lang of ['en', 'nl'] as const)
   for (const theme of THEMES)
@@ -36,130 +23,119 @@ for (const lang of ['en', 'nl'] as const)
       const w = connectorAddressWords(lang);
       const d = connectorDirectoryWords(lang);
       const m = connectorManageWords(lang);
+      const p = connectorPageWords(lang);
       const name = `${lang}-${theme}-${width}`;
-      const GUIDE = '[data-home-connector-address]';
-      const shot = async (page: Page, step: string, selector = GUIDE) => {
-        const el = page.locator(selector).first();
-        await el.waitFor();
-        const tall = await el.evaluate((x) => Math.ceil(x.getBoundingClientRect().height) + 500);
-        await page.setViewportSize({ width, height: Math.max(tall, 900) });
-        await settle(page, 60);
-        const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-        expect(wide, `${step} fits`).toBeLessThanOrEqual(0);
-        await el.screenshot({ path: resolve(SHOTS, `${step}-${name}.png`), animations: 'disabled' });
-      };
+      const view: View = { lang, theme, width };
+      const shot = (page: Page, step: string) =>
+        picture(page, resolve(SHOTS, `${step}-${name}.png`), view, page.locator('[data-home-connectors]'));
       const press = (page: Page, label: string) =>
         page.getByRole('button', { name: label, exact: true }).last().click();
-      const family = async (page: Page, title: string) => {
-        await press(page, d.inventory.addConnector);
+      /** From the first page to the connector: what a person types is its name. */
+      const family = async (page: Page, id: string, title: string) => {
+        await press(page, p.add.title);
         await page.getByRole('searchbox').fill(title);
-        await page.locator('[data-home-connector-list="browse"] button', { hasText: title }).first().click();
+        await page.locator(`[data-connect-tile="${id}"]`).click();
+        await page.locator('[data-connect-address]').waitFor();
       };
       const look = async (page: Page, address: string, unit?: string) => {
-        await page.getByLabel(w.where.address).fill(address);
         if (unit) await page.getByLabel(w.where.unit).fill(unit);
-        await press(page, w.where.look);
+        await fillAddress(page, address);
       };
+      /** Another connector in the same home, without a reload that would forget what was added. */
+      const another = async (page: Page, id: string, title: string) => {
+        for (let i = 0; i < 2; i += 1) await page.locator('[data-home-connector-back]').click();
+        // What was searched for is still there.
+        await page.getByRole('searchbox').fill(title);
+        await page.locator(`[data-connect-tile="${id}"]`).click();
+        await page.locator('[data-connect-address]').waitFor();
+      };
+      const problem = '[data-household-notice="address-problem"]';
 
       test.describe(`Home by address (${name})`, () => {
         test('a heat pump, step by step', async ({ page }) => {
-          await open(page, 'address', theme, lang, width);
-          await family(page, 'NIBE S-series');
-          await shot(page, '1-family', '[data-home-connector-detail]');
-          await press(page, w.add);
-          await shot(page, '2-before');
-          await press(page, w.before.next);
-          await press(page, w.where.more);
-          await shot(page, '3-address');
+          await openHome(page, '/connectors', view, { connectors: 'address' });
+          await family(page, 'c-nibe-s-series', 'NIBE S-series');
+          await shot(page, '1-connector');
           await look(page, A.nobody);
-          await page.locator('[data-household-notice="address-problem"]').waitFor();
-          await shot(page, '4-nobody');
+          await page.locator(problem).waitFor();
+          await shot(page, '2-nobody');
           await look(page, A.heatPump);
-          await page.locator('[data-home-address-busy]').waitFor();
-          await page
-            .locator(GUIDE)
-            .screenshot({ path: resolve(SHOTS, `5-looking-${name}.png`), animations: 'disabled' });
+          const busy = page.locator('[data-home-address-busy]');
+          await busy.waitFor();
+          await busy.screenshot({ path: resolve(SHOTS, `3-looking-${name}.png`), animations: 'disabled' });
           await page.getByRole('button', { name: w.found.yesAdd }).waitFor();
-          await shot(page, '6-is-this-yours');
+          await shot(page, '4-is-this-yours');
           await press(page, w.found.yesAdd);
-          await page.locator('[data-household-notice="address-added"]').waitFor();
-          await shot(page, '7-added');
-          await press(page, m.done);
+          await page.locator('[data-connect-card="done"]').waitFor();
+          await shot(page, '5-added');
+          await press(page, p.done.button);
           // Its page, through Connectors: the address with its technical details.
-          await page.locator('[data-home-connector-back]').click();
-          await page.locator('[data-home-connector-back]').click();
+          const back = page.locator('[data-home-connector-back]');
+          await back.click();
+          await back.click();
           await page.locator('[data-connector-group="nibe"]').click();
           await page.locator('[data-connector-device]').first().click();
           await press(page, d.inventory.details);
           await page.getByRole('button', { name: w.change, exact: true }).waitFor();
-          await shot(page, '8-details', '[data-connector-inventory]');
+          await shot(page, '6-details');
           await press(page, w.change);
           await look(page, A.heatPumpMoved);
           await page.getByText(w.found.same).waitFor();
-          await shot(page, '9-same-device');
+          await shot(page, '7-same-device');
           await press(page, w.found.yesMove);
-          await page.locator('[data-step="done"]').waitFor();
-          await shot(page, '10-moved');
+          await page.locator('[data-connect-card="done"]').waitFor();
+          await shot(page, '8-moved');
         });
 
         test('an inverter and a gateway', async ({ page }) => {
-          await open(page, 'address', theme, lang, width);
-          await family(page, 'SolarEdge inverter');
-          await press(page, w.add);
-          await press(page, w.before.next);
+          await openHome(page, '/connectors', view, { connectors: 'address' });
+          await family(page, 'c-solaredge', 'SolarEdge');
           await look(page, A.inverter);
           await page.getByRole('button', { name: w.found.yesAdd }).waitFor();
-          await shot(page, '11-named');
+          await shot(page, '9-named');
           await press(page, w.found.yesAdd);
-          await press(page, m.done);
-          await press(page, w.add);
-          await press(page, w.before.next);
+          await press(page, p.done.button);
+          await press(page, p.button.another);
           await look(page, A.inverterMoved);
-          await page.locator('[data-household-notice="address-problem"]').waitFor();
-          await shot(page, '12-already-added');
-          await page.locator('[data-home-connector-back]').click();
-          await page.locator('[data-home-connector-back]').click();
-          await page.getByRole('searchbox').fill('MODBUS 40');
-          await page
-            .locator('[data-home-connector-list="browse"] button', { hasText: 'MODBUS 40' })
-            .first()
-            .click();
-          await press(page, w.add);
-          await press(page, w.before.next);
-          await shot(page, '13-gateway');
+          await page.locator(problem).waitFor();
+          await shot(page, '10-already-added');
+          await another(page, 'c-nibe-modbus-40', 'MODBUS 40');
+          // Several can sit behind one gateway: Home tries the usual number first.
+          await look(page, A.heatPumpGateway);
+          await press(page, w.found.no);
+          await page.getByLabel(w.where.unit).waitFor();
+          await shot(page, '11-gateway');
           await look(page, A.heatPumpGateway, '2');
           await page.getByText(w.found.noReadings).waitFor();
-          await shot(page, '14-no-readings');
+          await shot(page, '12-no-readings');
         });
 
         test('blinds with a key, and a stop', async ({ page }) => {
-          await open(page, 'address', theme, lang, width);
-          await family(page, 'Motion Blinds');
-          await press(page, w.add);
-          await press(page, w.before.next);
-          await shot(page, '15-fixed-port');
+          await openHome(page, '/connectors', view, { connectors: 'address' });
+          await family(page, 'c-motion-blinds', 'Motion Blinds');
+          await shot(page, '13-fixed-port');
           await look(page, A.blinds);
           await press(page, w.found.yesAdd);
           const key = page.locator('[data-home-connector-manage="step"] input');
           await key.fill('12ab-34cd-56ef78');
           await expect(key).toHaveAttribute('type', 'password');
-          await shot(page, '16-key', '[data-home-connector-manage]');
+          await shot(page, '14-key');
           await press(page, m.add);
           await page.locator('[data-home-connector-manage="added"]').waitFor();
-          await shot(page, '17-blinds-added', '[data-home-connector-manage]');
-          await press(page, m.done);
-          await press(page, w.add);
-          await press(page, w.before.next);
+          await shot(page, '15-blinds-added');
+          await press(page, p.done.button);
+          await press(page, p.button.another);
           await look(page, A.full);
           await page.locator('[data-step="stopped"]').waitFor();
-          await shot(page, '18-stopped');
+          await shot(page, '16-stopped');
         });
 
         test('Link first', async ({ page }) => {
-          await open(page, null, theme, lang, width);
-          await family(page, 'Orcon ventilation');
+          await openHome(page, '/connectors', view);
+          await press(page, p.add.title);
+          await page.locator('[data-connect-tile="c-orcon"]').click();
           await page.getByText(w.note.link).waitFor();
-          await shot(page, '19-link-first', '[data-home-connector-detail]');
+          await shot(page, '17-link-first');
         });
       });
     }
