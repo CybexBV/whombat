@@ -65,6 +65,7 @@ function whombat(device: string, appliance: string, status: 'open' | 'closed' = 
       status,
       info: {
         channel: 'app',
+        protocol: { major: 1, minor: 143 },
         account: { id: 'acc_mara' },
         appliance: { id: appliance },
         endpointId: 'ep_browser',

@@ -698,7 +698,13 @@ function Notice({
   );
 }
 
-const LazyBringLater = lazy(() => import('./connect/BringLater').then((m) => ({ default: m.BringLater })));
+// A quiet extra: when it doesn't load, Home is the page it always was.
+const LazyBringLater = lazy(() =>
+  import('./connect/BringLater').then(
+    (m) => ({ default: m.BringLater }),
+    () => ({ default: () => null }),
+  ),
+);
 
 /** What came along from the owner's Whombat since last time, on the pages Home opens on, and nowhere someone is busy. */
 function BringLaterHere() {
