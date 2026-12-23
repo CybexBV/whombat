@@ -1,0 +1,212 @@
+// release/sbom --rescan (docs/release/sbom.md, “A release scanned again”) with stand-in scanners: a kept output is
+// scanned again without a build; what is known to be exploited, patched by nixpkgs or decided in the triage list is
+// told apart; a scanner that fails, one that answers something else, and an SBOM that was never made each leave the
+// scan incomplete (exit 3), never clean.
+package release_test
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// The stand-ins, as `nix build` would bring them. Each answers from $FAKE/<scanner>/<SBOM>.json, or with nothing found.
+const fakeNix = `#!/usr/bin/env bash
+set -euo pipefail
+[ "$1" = --version ] && { echo "nix (stand-in)"; exit 0; }
+[ "$1 $2" = "build --out-link" ] || { echo "not a rescan's: nix $*" >&2; exit 1; }
+ln -s "$FAKE/tools/${4##*#}" "$3"
+`
+
+const fakeGrype = `#!/usr/bin/env bash
+set -euo pipefail
+if [ "$1 $2" = "db update" ]; then exit "${FAKE_DB_EXIT:-0}"; fi
+if [ "$1 $2" = "db status" ]; then echo '{"built":"2026-12-23T06:00:00Z","schemaVersion":"v6"}'; exit 0; fi
+name=$(basename "${1#sbom:}" .cdx.json)
+answer=$FAKE/grype/$name.json
+[ "$2 $3 $4" = "-o json --file" ]
+if [ -f "$answer" ]; then cp "$answer" "$5"; else echo '{"matches":[]}' >"$5"; fi
+`
+
+const fakeOsv = `#!/usr/bin/env bash
+name=$(basename "${@: -1}" .cdx.json)
+[ "$name" != "${FAKE_OSV_FAILS:-}" ] || { echo "can't reach osv.dev" >&2; exit 127; }
+if [ -f "$FAKE/osv/$name.json" ]; then cat "$FAKE/osv/$name.json"; exit 1; fi
+echo '{"results":[]}'
+`
+
+const fakeGovulncheck = `#!/usr/bin/env bash
+[ "$1 $2 $3 $4" = "-mode binary -format json" ] || exit 1
+echo '{"config":{"scanner_version":"v1","db_last_modified":"2026-12-23T00:00:00Z"}}'
+`
+
+type finding struct {
+	ID        string `json:"id"`
+	Package   string `json:"package"`
+	Severity  string `json:"severity"`
+	Scope     string `json:"scope"`
+	Exploited bool   `json:"exploited"`
+	Settled   bool   `json:"settled"`
+	Triage    struct {
+		Status        string `json:"status"`
+		Justification string `json:"justification"`
+	} `json:"triage"`
+}
+
+type scanned struct {
+	Complete bool      `json:"complete"`
+	Failed   []string  `json:"failed"`
+	Findings []finding `json:"findings"`
+}
+
+type rescan struct {
+	t                *testing.T
+	fake, kept, home string
+	env              []string
+}
+
+func put(t *testing.T, path, text string, mode os.FileMode) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A kept output with the parts of a program, the system and one Go binary.
+func newRescan(t *testing.T) *rescan {
+	t.Helper()
+	base := t.TempDir()
+	r := &rescan{t: t, fake: filepath.Join(base, "fake"), kept: filepath.Join(base, "kept"), home: base}
+	for tool, text := range map[string]string{"grype": fakeGrype, "osv-scanner": fakeOsv, "govulncheck": fakeGovulncheck} {
+		put(t, filepath.Join(r.fake, "tools", tool, "bin", tool), text, 0o755)
+	}
+	put(t, filepath.Join(r.fake, "bin", "nix"), fakeNix, 0o755)
+	put(t, filepath.Join(r.kept, "pins.json"), `{"productVersion":"1.2.3","components":[
+	  {"id":"program","repository":"whombat-appliance","source":"/nowhere","commit":"0","artifacts":[]}]}`, 0o644)
+	put(t, filepath.Join(r.kept, "sbom", "program.cdx.json"), `{"specVersion":"1.6","components":[
+	  {"name":"left","version":"1.0.0"},{"name":"tool","version":"2.0.0","scope":"excluded"}]}`, 0o644)
+	put(t, filepath.Join(r.kept, "sbom", "nix-appliance-toplevel.cdx.json"), `{"specVersion":"1.6","components":[
+	  {"name":"zip","version":"6.0","pedigree":{"patches":[{"type":"unofficial","resolves":[{"type":"security",
+	    "id":"CVE-2026-1","references":["file:///nix/store/0123456789abcdfghijklmnpqrsvwxyz-CVE-2026-1.patch"]}]}]}},
+	  {"name":"half","version":"1","pedigree":{"patches":[{"resolves":[{"type":"security","id":"CVE-2026-3"}]}]}},
+	  {"name":"half","version":"1"}]}`, 0o644)
+	put(t, filepath.Join(r.kept, "govulncheck", "program-run.blob"), "blob", 0o644)
+	r.steps(`{"step":"sbom","component":"program","status":"ok","detail":""}`,
+		`{"step":"sbom","component":"nix:providers","status":"none","detail":""}`,
+		`{"step":"scan","component":"all","status":"skipped","detail":"--no-scan"}`)
+	return r
+}
+
+func (r *rescan) steps(lines ...string) {
+	put(r.t, filepath.Join(r.kept, "steps.jsonl"), strings.Join(lines, "\n")+"\n", 0o644)
+}
+
+func (r *rescan) answer(scanner, sbom, text string) {
+	put(r.t, filepath.Join(r.fake, scanner, sbom+".json"), text, 0o644)
+}
+
+// match is one match of grype's report.
+func match(id, severity, name, version, more string) string {
+	return `{"vulnerability":{"id":"` + id + `","severity":"` + severity + `"` + more + `},"artifact":{"name":"` + name +
+		`","version":"` + version + `"}}`
+}
+
+func (r *rescan) run(want int) scanned {
+	r.t.Helper()
+	out := filepath.Join(r.t.TempDir(), "out")
+	cmd := exec.Command("./sbom", "--rescan", r.kept, "--out", out)
+	cmd.Env = append(append(os.Environ(), "FAKE="+r.fake, "WB_MGD_HOME="+filepath.Join(r.home, "state"),
+		"TMPDIR="+r.home, "PATH="+filepath.Join(r.fake, "bin")+":"+os.Getenv("PATH")), r.env...)
+	text, err := cmd.CombinedOutput()
+	code := 0
+	if exit := (&exec.ExitError{}); errors.As(err, &exit) {
+		code = exit.ExitCode()
+	} else if err != nil {
+		r.t.Fatal(err)
+	}
+	if code != want {
+		r.t.Fatalf("exit %d, want %d: %s", code, want, text)
+	}
+	raw, err := os.ReadFile(filepath.Join(out, "vulnerabilities.json"))
+	if err != nil {
+		r.t.Fatalf("%v: %s", err, text)
+	}
+	var s scanned
+	if err := json.Unmarshal(raw, &s); err != nil {
+		r.t.Fatal(err)
+	}
+	return s
+}
+
+func (s scanned) find(t *testing.T, id string) finding {
+	t.Helper()
+	for _, f := range s.Findings {
+		if f.ID == id {
+			return f
+		}
+	}
+	t.Fatalf("no finding %s in %+v", id, s.Findings)
+	return finding{}
+}
+
+func TestARescanFindsWhatIsKnownToday(t *testing.T) {
+	r := newRescan(t)
+	if s := r.run(0); !s.Complete || len(s.Findings) != 0 {
+		t.Fatalf("nothing known: %+v", s)
+	}
+	r.answer("grype", "program", `{"matches":[`+
+		match("CVE-2026-10", "Medium", "left", "1.0.0", `,"knownExploited":[{"cve":"CVE-2026-10"}]`)+","+
+		match("CVE-2026-11", "High", "tool", "2.0.0", "")+`]}`)
+	r.answer("osv", "program", `{"results":[{"packages":[{"package":{"name":"left","version":"1.0.0"},
+	  "groups":[{"ids":["GHSA-x"],"max_severity":"9.8"}],"vulnerabilities":[{"id":"GHSA-x"}]}]}]}`)
+	r.answer("grype", "nix-appliance-toplevel", `{"matches":[`+
+		match("CVE-2026-1", "Critical", "zip", "6.0", "")+","+
+		match("CVE-2026-2", "Critical", "zip", "6.0", "")+","+
+		match("CVE-2026-3", "High", "half", "1", "")+`]}`)
+	s := r.run(0)
+	if f := s.find(t, "CVE-2026-10"); !f.Exploited || f.Settled || f.Scope != "shipped" {
+		t.Errorf("one that attackers use: %+v", f)
+	}
+	if f := s.find(t, "CVE-2026-11"); f.Scope != "dev" || !f.Settled {
+		t.Errorf("a build tool's: %+v", f)
+	}
+	if f := s.find(t, "GHSA-x"); f.Severity != "Critical" || f.Settled {
+		t.Errorf("osv-scanner's: %+v", f)
+	}
+	// Only the CVE the patch is for is settled by it, and only when every build of the package has the patch.
+	if f := s.find(t, "CVE-2026-1"); !f.Settled || !strings.Contains(f.Triage.Justification, "CVE-2026-1.patch") {
+		t.Errorf("a patched one: %+v", f)
+	}
+	for _, id := range []string{"CVE-2026-2", "CVE-2026-3"} {
+		if f := s.find(t, id); f.Settled {
+			t.Errorf("%s has no patch in every build: %+v", id, f)
+		}
+	}
+}
+
+func TestARescanThatMissedAPartIsNotComplete(t *testing.T) {
+	for name, change := range map[string]func(r *rescan){
+		"osv-scanner program": func(r *rescan) { r.env = []string{"FAKE_OSV_FAILS=program"} },
+		"grype":               func(r *rescan) { r.answer("grype", "program", `{"error":"no database"}`) },
+		"grype db update":     func(r *rescan) { r.env = []string{"FAKE_DB_EXIT=1"} },
+		"Android": func(r *rescan) {
+			r.steps(`{"step":"sbom","component":"program","status":"failed","detail":"Android Gradle SBOM"}`)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRescan(t)
+			change(r)
+			s := r.run(3)
+			if s.Complete || len(s.Failed) != 1 || !strings.Contains(s.Failed[0], strings.Fields(name)[0]) {
+				t.Fatalf("complete %v, failed %q", s.Complete, s.Failed)
+			}
+		})
+	}
+}

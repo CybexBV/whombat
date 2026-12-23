@@ -140,6 +140,18 @@ interface Comp {
   category: Category;
   scope: 'shipped' | 'dev';
   note?: string;
+  /** The advisories whose fix is a patch this very build applies (id → patch file), from the SBOM's pedigree. */
+  patched: Map<string, string>;
+}
+
+/** sbomnix reads the patches of a Nix package and which CVE each one is named for. */
+function patchesOf(c: any): Map<string, string> {
+  const found = new Map<string, string>();
+  for (const patch of c.pedigree?.patches ?? [])
+    for (const x of patch.resolves ?? [])
+      if (x.type === 'security' && x.id)
+        found.set(x.id, String(x.references?.[0] ?? '').replace(/^.*\/[a-z0-9]{32}-/, ''));
+  return found;
 }
 
 function licenseStrings(c: any): string[] {
@@ -212,6 +224,7 @@ for (const f of sbomFiles) {
       category,
       scope: c.scope === 'excluded' ? 'dev' : 'shipped',
       note: ann?.note,
+      patched: patchesOf(c),
     });
   }
 }
@@ -269,7 +282,7 @@ if (!args.rescan) writeFileSync(
         note,
         sboms,
       })),
-      components: comps,
+      components: comps.map(({ patched: _, ...c }) => c),
     },
     null,
     1,
@@ -515,7 +528,22 @@ const DECIDED = ['affected', 'fix-planned', 'not-affected', 'false-positive', 'n
 const today = new Date().toISOString().slice(0, 10);
 const isSettled = (t: NonNullable<Finding['triage']>) =>
   DECIDED.includes(t.status) || (t.status === 'accepted-risk' && t.expires !== undefined && t.expires >= today);
+/** The patch that fixes a finding, when every build of that package and version in the SBOM applies it. */
+function patchFor(x: Finding): string | undefined {
+  const builds = comps.filter((c) => c.sbom === x.sbom && c.name === x.package && c.version === x.version);
+  const id = [x.id, ...x.aliases].find((i) => builds.length > 0 && builds.every((c) => c.patched.has(i)));
+  return id && `${id}: ${builds[0]?.patched.get(id)}`;
+}
 for (const x of findings) {
+  const patch = patchFor(x);
+  if (patch) {
+    x.triage = {
+      status: 'not-affected',
+      justification: `vulnerable_code_not_present: this build applies nixpkgs' patch for it (${patch}); the scanners compare versions only.`,
+    };
+    x.settled = true;
+    continue;
+  }
   const rule = (triage.rules ?? []).find((r: any) => matchRule(r, x));
   x.triage = rule
     ? { status: rule.status, justification: rule.justification, owner: rule.owner, expires: rule.expires }
