@@ -95,6 +95,14 @@ describe('Open to the internet (internet-exposure.md)', () => {
   });
 });
 
+describe('Security (security-watch.md)', () => {
+  it('opens /security on its own screen in either form, apart from Settings’ Security', () => {
+    expect(appScreenUrlForPath('/security')).toBe('whombat://security');
+    expect(appScreenUrlForPath('/burrow-hq/security')).toBe('whombat://security');
+    expect(appScreenUrlForPath('/settings/security')).not.toBe('whombat://security');
+  });
+});
+
 describe('Servers and Connections as places (servers-connections-places.md)', () => {
   it('opens /servers and /connected on their list screens, in either form', () => {
     expect(appScreenUrlForPath('/servers')).toBe('whombat://servers');

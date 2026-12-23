@@ -255,6 +255,8 @@ export type RootStackParamList = DashParams & {
   ConnectionsPlace: { back?: string; opened?: boolean; idle?: boolean } | undefined;
   /** Open to the internet (Whombat internet-exposure.md), from the end of Servers and a new opening's line. */
   Internet: { back?: string } | undefined;
+  /** Known security problems in what the person runs (Whombat security-watch.md), from the end of Servers. */
+  Security: { back?: string } | undefined;
   /** The audit log (MQ-03): filters as the web's `?actor=&kind=&who=&open=`, strings checked by the screen. */
   AuditLog: { actor?: string; kind?: string; who?: string; open?: string } | undefined;
   /**
@@ -699,6 +701,7 @@ export const LINKING_SCREENS = {
   // Whombat Home's addresses (`home/…`, `homebox/…`) have no screen here: they go on to Whombat Home before the
   // navigator reads a link (`homeForward.ts`, docs/decisions/product-apps.md).
   Internet: 'internet',
+  Security: 'security',
   AuditLog: 'log',
   // Settings' pages (docs/decisions/settings-pages.md): each page's own address, beside the older ones it always had.
   // The assistant's page, at a part (`?part=memory`); an older app's `settings/agent/memory` opens that part too.
@@ -1045,10 +1048,11 @@ export function appScreenUrlForPath(path: string): string | null {
 /**
  * Servers and Connections as places (servers-connections-places.md): the web's `/servers` and `/connected`, burrow-less
  * or after a burrow (a first segment that is a screen's isn't one: `/things/servers` is the old servers' list).
- * `/servers?add=1` is Add a server, `?repoint=1` Point them here. `/internet` is Open to the internet.
+ * `/servers?add=1` is Add a server, `?repoint=1` Point them here. `/internet` is Open to the internet and
+ * `/security` Security.
  */
 function placeScreenUrl(pathname: string, query: Map<string, string>): string | null {
-  const m = /^(?:\/([^/]+))?\/(servers|connected|internet)\/?$/.exec(pathname);
+  const m = /^(?:\/([^/]+))?\/(servers|connected|internet|security)\/?$/.exec(pathname);
   if (!m || (m[1] !== undefined && BURROW_SECTIONS.includes(m[1]))) return null;
   return m[2] === 'servers' ? serverAskUrl(query) : `${APP_SCHEME}://${m[2]}`;
 }
