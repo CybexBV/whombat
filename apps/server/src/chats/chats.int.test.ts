@@ -1027,6 +1027,33 @@ describe('a private question from the Home app', () => {
     expect(nextPrompt).toContain('Instellingen → Integraties');
     expect(nextPrompt).not.toContain('post_card');
   });
+  it('puts a plain answer to a read-only question in its thread, and nothing anywhere else', async () => {
+    const answer = await t.commit(IDS.mara, startChat, {
+      text: 'Why did we use so much power yesterday?',
+      homeQuestion: { topic: 'energy', chat: mine.dmId, assistant: mine.agentId },
+    });
+    if (answer.status !== 'ok') throw new Error(answer.status);
+    const root = answer.result.messageId;
+    const [turn] = await turnsOf(root);
+    if (!turn) throw new Error('no turn');
+    const auth = { dispatchId: turn.id, agentId: mine.agentId, burrowId: t.burrowId };
+    const other = await start('Another thread.');
+    for (const [name, args] of [
+      ['post_message', { conversationId: mine.dmId, text: 'The boiler ran twice.' }],
+      ['reply_in_thread', { messageId: other.messageId, text: 'The boiler ran twice.' }],
+      ['reply_in_thread', { messageId: root, text: 'MORE: the hours' }],
+      ['reply_in_thread', { messageId: root, text: 'See this.', attachmentIds: ['att_1'] }],
+    ] as const)
+      expect((await callTool(t.services, auth, name, args)).isError, name).toBe(true);
+    // The runner posts a turn's last words with this tool, which the assistant itself is never shown.
+    const posted = await callTool(t.services, auth, 'reply_in_thread', {
+      messageId: root,
+      text: 'The boiler ran twice.',
+    });
+    expect(posted.isError, JSON.stringify(posted.content)).not.toBe(true);
+    const replies = await t.services.db.select().from(messages).where(eq(messages.threadRootId, root));
+    expect(replies.map((r) => r.text)).toEqual(['The boiler ran twice.']);
+  });
 });
 
 describe('task chats from before Chat (ONE-DW14…ONE-DW16)', () => {
