@@ -4,8 +4,8 @@
  * Whombat, and its answer is read back here. A plain state machine; `connectorHelpReact.ts` draws from it.
  *
  * - **What goes along.** The person's words, the connector's public name, the step, what Home found and why the last try
- *   failed in fixed words, and the lines the page shows everyone. Never an address, a key, a name of something in the home
- *   or a picture: a line of the page that carries an address loses it here (`helpRequest`).
+ *   failed in fixed words, and Home's own story of that step, which is the same in every home. The page can't add a line to
+ *   it (`helpRequest`), so no address, key, name of something in the home or stranger's text comes in that way.
  * - **How it goes.** Through the same checks as every other question from Home (`askFromHome`): the choice of assistant is
  *   read again right before, and nothing is sent when it changed. A question that looks like it holds a key, a code or an
  *   address isn't sent, and the person keeps their text.
@@ -36,6 +36,7 @@ import { createSessionRealtime } from '../session/realtime';
 import type { HomeAgentRefusal } from './agentChoice';
 import type { HomeConnection } from './connection';
 import { connectionsWords } from './connectionsSetup';
+import { connectorStory, connectorStoryGuide } from './connectorStories';
 import {
   askFromHome,
   type HomeAskConsent,
@@ -66,17 +67,14 @@ export interface ConnectorHelpPage<A = unknown> {
   title: string;
   builtForHome?: boolean;
   step: HomeConnectorStep;
-  /** The lines the page shows at this step, the same in every home. */
-  guide: readonly string[];
   found: HomeConnectorHelp['found'];
-  /** Home's fixed word for why the last try failed (`ConnectionProblem`), or null. */
+  /** Home's fixed word for why the last try failed (`ConnectionProblem`), or null. Any other word is left out. */
   problem: string | null;
   evidence?: HomeConnectorRequest['evidence'];
   requires?: HomeConnectorRequest['requires'];
   answers: readonly HomeHelpAnswer<A>[];
 }
 
-const ADDRESS = /(?:https?:\/\/)?\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?/g;
 /** A name the assistant may hear: the connector's public one, without what a name can't have. */
 export function helpFamilyName(
   page: Pick<ConnectorHelpPage, 'title' | 'builtForHome'>,
@@ -91,13 +89,19 @@ export function helpFamilyName(
   return !page.builtForHome && HomeConnectorLabel.safeParse(name).success ? name : w.family;
 }
 
-/** The facts that go along with a question, all of them in Home's own words. */
-export function helpRequest(page: ConnectorHelpPage, w: ConnectorHelpWords): HomeConnectorRequest {
-  const guide = page.guide
-    .map((line) => line.replace(ADDRESS, '…').replace(/\s+/g, ' ').trim().slice(0, 300).trim())
-    .filter((line) => line.length > 0)
-    .slice(0, HOME_CONNECTOR_GUIDE_MAX);
-  const problem = page.problem && /^[a-z][a-z_]{1,39}$/.test(page.problem) ? page.problem : null;
+/** Home's own sentence for why a try failed. Null for a word Home doesn't have. */
+function problemWords(problem: string | null, locale?: string | null): string | null {
+  const known: Readonly<Record<string, string>> = connectionsWords(locale).problem;
+  return problem && Object.hasOwn(known, problem) ? (known[problem] ?? null) : null;
+}
+
+/** The facts that go along with a question, all of them in Home's own words. `locale`: the language of the page. */
+export function helpRequest(
+  page: ConnectorHelpPage,
+  w: ConnectorHelpWords,
+  locale?: string | null,
+): HomeConnectorRequest {
+  const story = page.builtForHome ? null : connectorStory(page.familyId, locale);
   return HomeConnectorRequest.parse({
     intent: 'help',
     family: helpFamilyName(page, w),
@@ -105,14 +109,17 @@ export function helpRequest(page: ConnectorHelpPage, w: ConnectorHelpWords): Hom
     requires: (page.requires ?? []).slice(0, 6),
     // Words only: this question never lets anything be set up.
     allowed: false,
-    help: { step: page.step, guide, found: page.found, problem },
+    help: {
+      step: page.step,
+      guide: story ? connectorStoryGuide(story, page.step).slice(0, HOME_CONNECTOR_GUIDE_MAX) : [],
+      found: page.found,
+      problem: problemWords(page.problem, locale) ? page.problem : null,
+    },
   } satisfies HomeConnectorRequest);
 }
 
 function problemLine(problem: string | null, family: string, w: ConnectorHelpWords, locale?: string | null) {
-  if (!problem) return null;
-  const known = connectionsWords(locale).problem as Readonly<Record<string, string>>;
-  const words = known[problem];
+  const words = problemWords(problem, locale);
   return words ? fillWords(w.problem, { problem: fillWords(words, { family }) }) : null;
 }
 
@@ -134,7 +141,7 @@ export function helpGoesAlong(
   w: ConnectorHelpWords,
   locale?: string | null,
 ): string {
-  const request = helpRequest(page, w);
+  const request = helpRequest(page, w, locale);
   const guide = request.help?.guide ?? [];
   return [
     helpWords(question),
@@ -152,7 +159,7 @@ export async function connectorHelpSnapshot(
   locale?: string | null,
 ): Promise<HomeSnapshot> {
   const w = connectorHelpWords(locale);
-  const request = helpRequest(page, w);
+  const request = helpRequest(page, w, locale);
   const info = factLines(request, w, locale).join('\n');
   return {
     title: request.family,
@@ -496,7 +503,7 @@ export function createConnectorHelp<A = unknown>(options: ConnectorHelpOptions) 
         (t) => t.step === page.step && t.device === destination.id && t.key === destination.chat.key,
       );
       if (thread) {
-        const { help, family } = helpRequest(page, w);
+        const { help, family } = helpRequest(page, w, locale);
         // The thread has the facts of its first question. What became of the page since goes with this one.
         const news =
           help && (help.problem !== thread.problem || help.found !== thread.found)
@@ -538,7 +545,7 @@ export function createConnectorHelp<A = unknown>(options: ConnectorHelpOptions) 
           },
           active,
         );
-        const { help } = helpRequest(page, w);
+        const { help } = helpRequest(page, w, locale);
         const mine: Open = {
           step: page.step,
           device: destination.id,
