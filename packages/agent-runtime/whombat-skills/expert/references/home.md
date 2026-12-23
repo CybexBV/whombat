@@ -439,8 +439,9 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   need its own Link to fetch the connector. Got a new address? Open the device in Connectors → Technical details →
   Change address; its name, room, history and routines stay. Never ask for a key in Chat.
 - Weather (from Home 2.60, the owner): Settings → Weather. Choose your own outdoor sensors, switch on Area forecast,
-  enter your solar panels and say what may use it. Home fetches the forecast of a whole square of five by five degrees;
-  the home’s position stays on the box. The forecast needs the home’s place in Settings first. Climate uses your own
+  enter your solar panels and say what may use it. Home fetches the forecast of a whole square and never says where in it
+  the home is: one by one degree in the Netherlands, Germany and around, hour by hour, and five by five degrees
+  elsewhere. The page shows the square. The forecast needs the home’s place in Settings first. Climate uses your own
   sensors only.
 - What can start a routine (from Home 2.60, the owner): Routines → What can start a routine. Add a calendar (one on a
   dashboard, an .ics file, or a file on a server at home), a message from another device (a webhook), an MQTT message or
