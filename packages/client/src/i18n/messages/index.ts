@@ -54,6 +54,10 @@ import { HOME_CONNECTIONS_WORDS } from './homeConnections';
 import { HOME_CONNECTOR_ADDRESS_WORDS } from './homeConnectorAddress';
 import { HOME_CONNECTOR_DIRECTORY_WORDS } from './homeConnectorDirectory';
 import { HOME_CONNECTOR_MANAGE_WORDS } from './homeConnectorManage';
+import { HOME_CONNECTOR_PAGE_WORDS } from './homeConnectorPage';
+import { HOME_CONNECTOR_STORIES_ENERGY } from './homeConnectorStoriesEnergy';
+import { HOME_CONNECTOR_STORIES_HOME } from './homeConnectorStoriesHome';
+import { HOME_CONNECTOR_STORIES_MEDIA } from './homeConnectorStoriesMedia';
 import { HOME_DASHBOARDS_WORDS } from './homeDashboards';
 import { HOME_DEVICE_SETUP_WORDS } from './homeDeviceSetup';
 import { HOME_DISCOVERY_WORDS } from './homeDiscovery';
@@ -196,6 +200,10 @@ const AREAS = [
   HOME_EVENTS_SETUP_WORDS,
   HOME_CONNECTOR_DIRECTORY_WORDS,
   HOME_CONNECTOR_MANAGE_WORDS,
+  HOME_CONNECTOR_PAGE_WORDS,
+  HOME_CONNECTOR_STORIES_ENERGY,
+  HOME_CONNECTOR_STORIES_HOME,
+  HOME_CONNECTOR_STORIES_MEDIA,
   HOME_HUE_GUIDE_WORDS,
   HOME_KNX_DEVICES_WORDS,
   HOME_KNX_SETUP_WORDS,
