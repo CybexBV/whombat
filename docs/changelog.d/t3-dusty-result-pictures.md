@@ -1,1 +1,0 @@
-- When a job in T3 Code changes how something looks, its result shows pictures from before and after, side by side.
