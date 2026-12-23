@@ -33,7 +33,7 @@ De mac is AA:BB:CC:DD:EE:FF
 Its MAC is aa-bb-cc-dd-ee-ff
 The switch says aabb.ccdd.eeff
 Is it unvr.local?
-Ik open john-unvr.local/protect
+Ik open mara-unvr.local/protect
 Ik zie esphome-kas.local. in de lijst
 Is nas.lan enough?
 I reach it at myhouse.duckdns.org
@@ -41,9 +41,9 @@ Mijn huis zit op abc123.ui.nabu.casa
 Open https://192.168.1.20/protect
 Ik open http://[fd00::12]:8971/api
 Is http://frigate:5000 right?
-Kan ik https://john-unvr.local/protect openen?
+Kan ik https://mara-unvr.local/protect openen?
 The hidden one is 192.168.\u200b1.20
-My account is john@example.com
+My account is mara@example.com
 Mijn account is jan@voorbeeld.nl
 rtsp://10.0.0.8/stream1 doesn't work
 `;
@@ -62,7 +62,7 @@ My passphrase is "correct horse battery"
 Mijn wachtwoord is “geheim huis”
 the password is 'summer'
 My inlog is admin and pass Abc12!xy9
-My username is john and my pw is My!Pass!99
+My username is mara and my pw is My!Pass!99
 ww: kaas4
 Mijn ww is Kaas_boer
 Mijn inlog is beheer/Kaas12
@@ -90,7 +90,7 @@ https://example.com/start?token=abcdef
 My pin was 2024
 Password hunter2 doesn't work
 Wachtwoord Kaas12 doet het niet
-My login is john / Summer24
+My login is mara / Summer24
 I typed Admin!234 as the password
 `;
 const code = `
