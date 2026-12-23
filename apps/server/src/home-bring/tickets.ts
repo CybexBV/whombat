@@ -2,28 +2,22 @@
  * In-memory tickets and passkey step-up confirmation for `bring.begin` and `bring.handOver`.
  *
  * A login never leaves a Whombat without a passkey touch. Because a Whombat cannot tell a real Home box from one
- * somebody made up, `bring.begin` answers `passkey_required` and creates no ticket whenever no passkey of this owner's
- * account works for this session (no passkey on the Whombat, a plain-HTTP page, an unrecognized browser origin, or
- * only passkeys under another relying party).
+ * somebody made up, `bring.begin` requires a passkey that works for this session (`passkey_required` otherwise, with
+ * no ticket) and has been known to this Whombat for at least 24 hours — or was added within the first 24 hours of the
+ * account's life here so a new owner is not blocked (`passkey_new` when only newer passkeys exist). Eligibility is
+ * checked both when building `allowCredentials` and again when verifying the touch.
  *
- * Each ticket lives in memory bound to one live session (`WeakMap<SessionScope, BringTicketState>`), so closing the
- * session destroys it automatically and no other device or session can ever present it. It is single-purpose: bound
- * to the owner's account, the session endpoint, the Home box PeerId and the ordered list of connection ids approved in
- * `bring.begin`, and expires after `BRING_TICKET_SECONDS` (5 minutes). The first `bring.handOver` verifies one
- * WebAuthn touch over `passkeyBringChallenge`; once confirmed, subsequent `bring.handOver` calls on the same ticket
- * finish the remaining connections without asking for another touch until the ticket ends.
- *
- * What an attacker with a stolen session can and cannot do:
- * - They cannot pass `bring.begin` or `bring.handOver` without a valid passkey touch bound to the exact ticket, caller
- *   session endpoint, Home box PeerId and connections — not even when the owner has no passkey here, connects over
- *   plain HTTP, sends a made-up browser Origin, or holds a passkey only under another relying party. A wrong touch
- *   burns the unconfirmed ticket immediately.
- * - Even with a touch, every login returned by `bring.handOver` is HPKE-sealed to a lock signed by the Home box's
- *   Ed25519 identity key (`crypto.ts`) and matched against the connection's live address and certificate.
- * - What a stolen enrolled session can still do today: read `bring.candidates` (never any secret or login), and add a
- *   passkey of its own through `passkey.register` or `personalPasskey.register` (which today require only an enrolled
- *   session, a fresh session nonce and a valid WebAuthn creation response, with no existing-passkey touch, while
- *   logging a signed `passkey.registered` appliance event) and then touch that passkey for a Home box of its own.
+ * Security properties and the facts they rely on:
+ * - Session-scoped ticket: each ticket lives in memory (`WeakMap<SessionScope, BringTicketState>`), is bound to the
+ *   owner's account, session endpoint, Home box PeerId and ordered connection list, and expires after
+ *   `BRING_TICKET_SECONDS` (5 minutes). Closing the session destroys it automatically.
+ * - Single-use WebAuthn touch: the first `bring.handOver` verifies one touch over `passkeyBringChallenge` covering the
+ *   exact ticket, caller endpoint, box and connections. A wrong touch burns only that unconfirmed ticket (never a newer
+ *   ticket that replaced it). Once confirmed, subsequent calls on the same ticket finish the remaining connections
+ *   without another touch; replaying a touch returns `passkey_failed` without burning the confirmed ticket so a lost
+ *   answer retries cleanly.
+ * - Owner visibility: every sealed handover writes a signed burrow audit event and pushes a fixed-word security notice
+ *   to the owner's devices; adding a new passkey pushes a separate fixed-word security notice as well.
  */
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import {
@@ -43,20 +37,34 @@ import {
   type WebAuthnAuthenticationResponse,
 } from '@whombat/protocol/session';
 import { and, desc, eq, isNull, or } from 'drizzle-orm';
-import { appliancePasskeys } from '../db/schema/index';
+import { accounts, appliancePasskeys } from '../db/schema/index';
 import type { SessionScope } from '../managed/claim';
 import type { SessionTransport } from '../managed/direct/transport';
 import type { SessionPrincipal } from '../managed/trust';
 import type { TrustService } from '../managed/trust-service';
 import type { Services } from '../services';
-import type { CreatedFrigateAccount } from './logins';
+import type { CreatedFrigateAccount, FrigateInFlightResult } from './logins';
 
 export type BringRpId = (typeof HOME_PASSKEY_RP_IDS)[number];
+
+/** How long a passkey must be known to this Whombat before it can approve a login handover (24 hours). */
+export const BRING_PASSKEY_MATURITY_MS = 24 * 60 * 60 * 1_000;
 
 const BRING_TICKET_TTL_MS = BRING_TICKET_SECONDS * 1_000;
 const ALLOW_CREDENTIALS_MAX = 16;
 const STEP_UP_TIMEOUT_MS = 120_000;
 const TRANSPORT_RE = /^[a-z][a-z-]{0,31}$/;
+
+/**
+ * Whether a passkey counts for bringing logins to Home: either this Whombat has known it for at least 24 hours, or it
+ * was added within the first 24 hours of the account's own life on this Whombat.
+ */
+export function isPasskeyMatureForBring(passkeyCreatedAt: Date, accountCreatedAt: Date, now: Date): boolean {
+  return (
+    now.getTime() - passkeyCreatedAt.getTime() >= BRING_PASSKEY_MATURITY_MS ||
+    passkeyCreatedAt.getTime() - accountCreatedAt.getTime() <= BRING_PASSKEY_MATURITY_MS
+  );
+}
 
 export interface BringTicketState {
   readonly ticket: string;
@@ -72,8 +80,10 @@ export interface BringTicketState {
   readonly allowedCredentialIds: ReadonlySet<string>;
   confirmed: boolean;
   confirming: boolean;
-  /** In-memory cache of Frigate viewer accounts created during this ticket so a lost answer retries safely. */
+  /** In-memory cache of Frigate viewer accounts created/reused during this ticket so a lost answer retries safely. */
   readonly frigateCreated: Map<string, CreatedFrigateAccount>;
+  /** Coalesces concurrent Frigate viewer lookups/creations on the same confirmed ticket and connection. */
+  readonly frigateInFlight: Map<string, Promise<FrigateInFlightResult>>;
 }
 
 export type BringPasskeyOptionsResult =
@@ -84,7 +94,8 @@ export type BringPasskeyOptionsResult =
       readonly verifyKind: 'hosted' | 'box';
       readonly allowedIds: ReadonlySet<string>;
     }
-  | { readonly kind: 'required' };
+  | { readonly kind: 'required' }
+  | { readonly kind: 'new' };
 
 /** Abstraction over Whombat's passkey step-up so unit tests can exercise every refusal path without WebAuthn DB rows. */
 export interface BringPasskeyPort {
@@ -127,27 +138,44 @@ function cleanTransports(transports: readonly string[]): string[] | undefined {
   return valid.length > 0 ? valid : undefined;
 }
 
-function clearTicket(session: SessionScope): void {
+/** Clears the session's ticket, or only when `expected` is still the active ticket on `session`. */
+function clearTicket(session: SessionScope, expected?: BringTicketState): void {
   const existing = activeTickets.get(session);
-  if (existing) existing.frigateCreated.clear();
+  if (!existing) return;
+  if (expected !== undefined && existing !== expected) return;
+  existing.frigateCreated.clear();
+  existing.frigateInFlight.clear();
   activeTickets.delete(session);
 }
 
 /** Default passkey port backed by the runtime's `TrustService` (hosted, personal and box-page step-up). */
 export function defaultBringPasskeyPort(services: Services, trust: TrustService): BringPasskeyPort {
-  async function loadRows(accountId: string, rpId: BringRpId) {
+  async function loadAccountCreatedAt(accountId: string): Promise<Date | null> {
+    const [row] = await services.db
+      .select({ createdAt: accounts.createdAt })
+      .from(accounts)
+      .where(eq(accounts.id, accountId))
+      .limit(1);
+    return row?.createdAt ?? null;
+  }
+
+  async function loadAllRows(accountId: string, rpId: BringRpId) {
     const legacyMatchesHosted = rpId === HOSTED_APP_RP_ID && trust.relyingParty()?.rpId === HOSTED_APP_RP_ID;
     const rpCondition = legacyMatchesHosted
       ? or(eq(appliancePasskeys.rpId, HOSTED_APP_RP_ID), isNull(appliancePasskeys.rpId))
       : eq(appliancePasskeys.rpId, rpId);
+    // Load all live rows before filtering maturity so freshly added passkeys cannot push mature ones past the 16-entry cap.
     return services.db
-      .select({ id: appliancePasskeys.id, transports: appliancePasskeys.transports })
+      .select({
+        id: appliancePasskeys.id,
+        transports: appliancePasskeys.transports,
+        createdAt: appliancePasskeys.createdAt,
+      })
       .from(appliancePasskeys)
       .where(
         and(eq(appliancePasskeys.accountId, accountId), isNull(appliancePasskeys.removedAt), rpCondition),
       )
-      .orderBy(desc(appliancePasskeys.createdAt))
-      .limit(ALLOW_CREDENTIALS_MAX);
+      .orderBy(desc(appliancePasskeys.createdAt));
   }
 
   function resolveSurface(
@@ -184,13 +212,22 @@ export function defaultBringPasskeyPort(services: Services, trust: TrustService)
       const surface = resolveSurface(requestedRpId, transport);
       if (surface.kind !== 'usable') return { kind: 'required' };
 
-      const rows = await loadRows(accountId, surface.rpId);
-      if (rows.length === 0) return { kind: 'required' };
+      const [rows, accountCreatedAt] = await Promise.all([
+        loadAllRows(accountId, surface.rpId),
+        loadAccountCreatedAt(accountId),
+      ]);
+      if (rows.length === 0 || !accountCreatedAt) return { kind: 'required' };
+
+      const now = services.clock();
+      const eligible = rows
+        .filter((r) => isPasskeyMatureForBring(r.createdAt, accountCreatedAt, now))
+        .slice(0, ALLOW_CREDENTIALS_MAX);
+      if (eligible.length === 0) return { kind: 'new' };
 
       const options: HomeRemoteHelpRequestOptions = {
         challenge,
         rpId: surface.rpId,
-        allowCredentials: rows.map((r) => {
+        allowCredentials: eligible.map((r) => {
           const transports = cleanTransports(r.transports);
           return {
             id: r.id,
@@ -206,24 +243,47 @@ export function defaultBringPasskeyPort(services: Services, trust: TrustService)
         options,
         rpId: surface.rpId,
         verifyKind: surface.verifyKind,
-        allowedIds: new Set(rows.map((r) => r.id)),
+        allowedIds: new Set(eligible.map((r) => r.id)),
       };
     },
 
     async confirm({ accountId, verifyKind, allowedIds, response, challenge, transport }) {
       if (!allowedIds.has(response.id)) return false;
-      if (verifyKind === 'box') {
-        return trust.boxPasskeys.at(transport).confirm(accountId, response, challenge, transport);
+      // Re-check passkey liveness and 24-hour maturity at touch time too.
+      const [[row], accountCreatedAt] = await Promise.all([
+        services.db
+          .select({ createdAt: appliancePasskeys.createdAt })
+          .from(appliancePasskeys)
+          .where(
+            and(
+              eq(appliancePasskeys.id, response.id),
+              eq(appliancePasskeys.accountId, accountId),
+              isNull(appliancePasskeys.removedAt),
+            ),
+          )
+          .limit(1),
+        loadAccountCreatedAt(accountId),
+      ]);
+      if (
+        !row ||
+        !accountCreatedAt ||
+        !isPasskeyMatureForBring(row.createdAt, accountCreatedAt, services.clock())
+      ) {
+        return false;
       }
-      return trust.passkeys.confirm(accountId, response, challenge, transport);
+      if (verifyKind === 'box') {
+        return trust.boxPasskeys.confirmFor(accountId, response, challenge, transport, 'bring.handOver');
+      }
+      return trust.passkeys.confirm(accountId, response, challenge, transport, 'bring.handOver');
     },
   };
 }
 
 /**
- * Starts one bring-along handover for this session: checks that the owner has a passkey that works here, then mints a
- * fresh single-purpose ticket bound to the session, owner account, caller endpoint, Home box and ordered connection
- * ids, replacing any previous ticket on this session. Answers `passkey_required` with no ticket otherwise.
+ * Starts one bring-along handover for this session: checks that the owner has a mature passkey that works here, then
+ * mints a fresh single-purpose ticket bound to the session, owner account, caller endpoint, Home box and ordered
+ * connection ids, replacing any previous ticket on this session. Answers `passkey_required` or `passkey_new` with no
+ * ticket otherwise.
  */
 export async function beginBring(
   services: Services,
@@ -256,6 +316,9 @@ export async function beginBring(
     requestedRpId: input.rpId,
     transport: session.transport,
   });
+  if (resolved.kind === 'new') {
+    return { ok: false, problem: 'passkey_new' };
+  }
   if (resolved.kind !== 'options') {
     return { ok: false, problem: 'passkey_required' };
   }
@@ -275,6 +338,7 @@ export async function beginBring(
     confirmed: false,
     confirming: false,
     frigateCreated: new Map(),
+    frigateInFlight: new Map(),
   };
   activeTickets.set(session, state);
 
@@ -311,7 +375,7 @@ export async function verifyBringTicketAndTouch(
 
   const now = services.clock();
   if (state.expiresAt.getTime() <= now.getTime()) {
-    clearTicket(session);
+    clearTicket(session, state);
     return { ok: false, problem: 'expired' };
   }
   if (
@@ -354,8 +418,8 @@ export async function verifyBringTicketAndTouch(
       state.confirming = false;
     }
     if (!ok) {
-      // Burn an unconfirmed ticket on a failed touch so an attacker cannot keep guessing assertions against it.
-      clearTicket(session);
+      // Burn only this unconfirmed ticket (never a newer ticket that replaced it while confirmation was in flight).
+      clearTicket(session, state);
       return { ok: false, problem: 'passkey_failed' };
     }
     state.confirmed = true;

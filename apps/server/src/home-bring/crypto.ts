@@ -7,28 +7,20 @@
  * lock's full text as additional authenticated data so neither the app carrying the response nor another box or draft
  * can open it.
  *
- * What an attacker with a stolen session can and cannot do:
- * - They cannot read any handed-over login: every login is sealed to the Home box's one-time X25519 key, whose private
- *   half never leaves that box's memory.
- * - They cannot forge a lock with their own X25519 key for the owner's Home box: every lock must carry a valid Ed25519
- *   signature from the public key embedded inside the ticket's Home box PeerId.
- * - They cannot redirect a login to a rogue server or man-in-the-middle address or certificate on the home network:
- *   Whombat verifies the connection's live address, fixed port and pinned certificate right before sealing, and binds
- *   them into both the signature check and the HPKE additional data.
- * - They cannot obtain any sealed login without a passkey touch — not even if the owner has no passkey on this Whombat,
- *   connects over plain HTTP, sends a made-up browser Origin, or only has a passkey under another relying party
- *   (`bring.begin` answers `passkey_required` and makes no ticket). The touch signs the exact ticket, caller session
- *   endpoint, Home box PeerId and connection list.
- * - They cannot extract logins for any other connection kind on the Whombat, nor Whombat's own Frigate admin password
- *   (Frigate only creates a separate read-only viewer account).
- * - What a stolen enrolled session can still do today: read `bring.candidates` (names, models, home-network IPv4
- *   addresses and pinned certificates of the six Home-compatible kinds, never any secret), and register a new passkey
- *   of its own via `passkey.register` or `personalPasskey.register` (which today accept any enrolled session with a
- *   fresh session nonce and valid WebAuthn creation response without requiring a touch from an existing passkey,
- *   recording a signed `passkey.registered` appliance event) and then touch that passkey for a box of its own.
+ * Security properties and the facts they rely on:
+ * - Confidentiality to one Home draft: every login is HPKE-sealed to the draft's one-time X25519 public key, whose
+ *   private half stays in that Home box's memory.
+ * - Box identity binding: every lock must carry a strict Ed25519 signature by the public key inside the ticket's Home
+ *   box PeerId, and a valid non-low-order X25519 public key (checked before any service is contacted).
+ * - Live target and certificate binding: for TLS families, Whombat connects directly to the lock's exact resolved
+ *   address over a fresh non-resumed TLS socket (verifying the stored pin or public authority and hostname) and seals
+ *   only when that socket's leaf certificate matches `lock.certificate` and the stored connection still has its
+ *   original `callTarget`. For ESPHome, Whombat matches the device's live IPv4 and requires `lock.certificate === null`.
+ * - Scope and least privilege: only the supported catalog kinds are read; Frigate creates a dedicated read-only viewer
+ *   account rather than handing over Whombat's admin password.
  */
 import { verifyEd25519Strict } from '@whombat/core/audit';
-import { HpkeError, hpkeOpenBase, hpkeSealBase } from '@whombat/core/feedback/drop';
+import { HpkeError, hpkeOpenBase, hpkeSealBase, hpkeSetupBaseS } from '@whombat/core/feedback/drop';
 import {
   type ConnectionFamily,
   type ConnectionLock,
@@ -46,6 +38,8 @@ import {
 } from '@whombat/protocol';
 
 const SEALED_INFO_BYTES = utf8Encode(SEALED_LOGIN_INFO);
+/** Fixed non-secret 32-byte seed used solely to validate that a lock's X25519 key is not a low-order point. */
+const LOCK_KEY_CHECK_IKM = new Uint8Array(32).fill(0x11);
 
 /** Thrown when the lock's X25519 public key is malformed or rejected by X25519 (such as a low-order point). */
 export class InvalidLockKeyError extends Error {
@@ -70,12 +64,13 @@ export type VerifiedLock =
   | { ok: false; problem: 'lock' };
 
 /**
- * Checks every cryptographic and scope claim on a Home box's draft lock:
+ * Checks every cryptographic and scope claim on a Home box's draft lock before any remote service is contacted:
  * 1. The lock belongs to the Home box the owner approved in `bring.begin`.
  * 2. The lock's family matches the connection being handed over.
  * 3. The lock has not expired at `now`.
  * 4. The Ed25519 signature over `connectionLockText` verifies strictly under the public key inside `lock.box`.
- * 5. The lock carries a 32-byte X25519 public key.
+ * 5. The lock carries a valid 32-byte X25519 public key (rejecting all-zero and every low-order point, including
+ *    points with the top bit set).
  */
 export function verifyConnectionLock(
   lock: ConnectionLock,
@@ -96,6 +91,15 @@ export function verifyConnectionLock(
   const publicKey = decodeFixedBase64url(lock.key, 32);
   if (!publicKey || publicKey.every((b) => b === 0)) return { ok: false, problem: 'lock' };
 
+  // Validate the X25519 point up front using the same DH check HPKE uses, so low-order keys (with or without bit 255)
+  // are rejected before any remote request or Frigate user creation runs.
+  try {
+    hpkeSetupBaseS(publicKey, SEALED_INFO_BYTES, LOCK_KEY_CHECK_IKM);
+  } catch (err) {
+    if (err instanceof HpkeError) return { ok: false, problem: 'lock' };
+    throw err;
+  }
+
   const lockText = connectionLockText(lock);
   if (!verifyEd25519Strict(signature, utf8Encode(lockText), boxPublicKey)) {
     return { ok: false, problem: 'lock' };
@@ -105,12 +109,12 @@ export function verifyConnectionLock(
 }
 
 /**
- * Checks that a lock's address and certificate match what the connection uses right now.
+ * Pre-flight target check before contacting a service:
  * - The lock's address must be one of the connection's current resolved home-network IPv4 addresses.
  * - For non-TLS families (ESPHome nodes over TCP 6053), the lock must carry no certificate.
- * - For TLS families (UniFi Protect, Frigate), a pinned certificate on the Whombat must match exactly;
- *   when the Whombat pinned none because a public authority signed it, the lock must still carry a certificate
- *   (refusing any plain-HTTP downgrade) and the Home box's own certificate check stands.
+ * - For TLS families (UniFi Protect, Frigate), the lock must carry a certificate, and if Whombat pinned a certificate
+ *   it must match that pin before any request goes out. The live TLS socket's actual leaf certificate is still checked
+ *   again via `lockMatchesVerifiedTlsSocket` before anything is sealed.
  */
 export function lockMatchesCurrentTarget(
   lock: Pick<ConnectionLock, 'address' | 'certificate'>,
@@ -118,8 +122,30 @@ export function lockMatchesCurrentTarget(
 ): boolean {
   if (!current.addresses.includes(lock.address)) return false;
   if (!current.expectsTls) return lock.certificate === null;
+  if (lock.certificate === null) return false;
   if (current.certificate !== null) return lock.certificate === current.certificate;
-  return lock.certificate !== null;
+  return true;
+}
+
+/**
+ * Post-handshake check for TLS families: the response must have come over a fresh TLS socket connected directly to
+ * `lock.address` whose verified leaf certificate matches `lock.certificate` (and the stored pin when present).
+ */
+export function lockMatchesVerifiedTlsSocket(
+  lock: Pick<ConnectionLock, 'address' | 'certificate'>,
+  verified: {
+    peerAddress: string | undefined;
+    peerCertSha256: string | undefined;
+    pinnedCertificate: string | null;
+  },
+): boolean {
+  if (lock.certificate === null) return false;
+  if (verified.peerAddress !== lock.address) return false;
+  if (!verified.peerCertSha256) return false;
+  if (verified.pinnedCertificate !== null && verified.peerCertSha256 !== verified.pinnedCertificate) {
+    return false;
+  }
+  return verified.peerCertSha256 === lock.certificate;
 }
 
 /**

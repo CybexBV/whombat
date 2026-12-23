@@ -5,6 +5,7 @@
  * Answered for the Whombat's owner alone — never a member, an admin, or the assistant. The Whombat and the Home box
  * never communicate directly; the owner's app carries signed locks and sealed logins between the two sessions.
  */
+import { randomBytes } from 'node:crypto';
 import {
   BRING_CALL_NAMES,
   type BringBeginInput,
@@ -24,6 +25,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { principals } from '../db/schema/index';
 import type { SessionScope } from '../managed/claim';
 import type { SessionOpContext } from '../managed/dispatcher';
+import { SECURITY_NOTICES } from '../managed/security-push';
 import { isMemberSession, type SessionPrincipal } from '../managed/trust';
 import type { TrustService } from '../managed/trust-service';
 import type { Services } from '../services';
@@ -131,6 +133,7 @@ export async function answerHomeBring(
       home: verified.ticket.home,
       items: input.items,
       frigateCreated: verified.ticket.frigateCreated,
+      frigateInFlight: verified.ticket.frigateInFlight,
     },
     options,
   );
@@ -140,6 +143,7 @@ export async function answerHomeBring(
     | { status: 'sealed'; login: Extract<(typeof outcomes)[number], { status: 'sealed' }>['login'] }
     | { status: 'problem'; problem: Extract<(typeof outcomes)[number], { status: 'problem' }>['problem'] }
   > = [];
+  let sealedCount = 0;
 
   for (const outcome of outcomes) {
     if (outcome.status === 'problem') {
@@ -166,7 +170,20 @@ export async function answerHomeBring(
       },
       'home-bring: sealed a connection login for a Home box',
     );
+    sealedCount += 1;
     items.push({ status: 'sealed', login: outcome.login });
+  }
+
+  if (sealedCount > 0) {
+    void trust.push
+      ?.security(
+        [principal.account.id],
+        `bring-handed-over:${randomBytes(8).toString('hex')}`,
+        SECURITY_NOTICES.connectionsShared,
+      )
+      .catch((err: unknown) => {
+        services.log.warn({ err: String(err) }, 'home-bring: the shared-connections notice was not pushed');
+      });
   }
 
   return answerOk(BringHandedOver.parse({ items }));

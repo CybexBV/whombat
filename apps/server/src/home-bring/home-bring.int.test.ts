@@ -40,6 +40,7 @@ import {
   base64urlEncode,
   passkeyBringChallengeBase64url,
   passkeyRegisterChallengeBase64url,
+  passkeyRemoteHelpChallengeBase64url,
   peerIdFromEd25519PublicKey,
 } from '@whombat/protocol';
 import { eq, sql } from 'drizzle-orm';
@@ -47,15 +48,16 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocketServer } from 'ws';
 import { verifyBurrowChain } from '../audit/verify';
 import type { CatalogConnectionRow } from '../connections/types';
-import { accounts, commandReceipts, events } from '../db/schema/index';
+import { accounts, appliancePasskeys, commandReceipts, events } from '../db/schema/index';
 import { type FakeModbus, startFakeModbus } from '../devices/testing/fake-modbus';
 import type { SessionScope } from '../managed/claim';
+import { SECURITY_NOTICES, type SecurityNotice } from '../managed/security-push';
 import { TEST_WAYS, type TestSessionClient, testIdentity } from '../managed/testing';
 import { auditPage } from '../read/audit';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { insertConnection } from '../test/connections';
 import { useManagedRuntime } from '../test/managed';
-import { SELF_SIGNED_CERT_A, SELF_SIGNED_KEY_A } from '../test/self-signed';
+import { MAIL_CERT, MAIL_KEY, SELF_SIGNED_CERT_A, SELF_SIGNED_KEY_A } from '../test/self-signed';
 import { SoftwareAuthenticator } from '../test/webauthn';
 import { useVaultNetForTests } from '../vault/net';
 import { modbusCheck } from '../victron/check';
@@ -66,10 +68,12 @@ import { defaultSignedFetch, defaultUnsignedFetch, esphomeDeviceRef } from './ta
 const HOSTED_ORIGIN = 'https://app.whombat.com';
 const HOSTED_RP_ID = 'app.whombat.com';
 const PIN_A = new X509Certificate(SELF_SIGNED_CERT_A).fingerprint256.toUpperCase();
+const PIN_MAIL = new X509Certificate(MAIL_CERT).fingerprint256.toUpperCase();
 
 // Unique secret canaries across every connection kind — none may ever appear outside custody or the sealed response.
 const UNIFI_API_KEY = 'cnry-unifi-protect-key-7Qp4Lm9Xv2Wz8Rk3';
 const UNIFI_NET_API_KEY = 'cnry-unifi-network-key-9Tr5Jn2Yc6Vb4Qm8';
+const UNIFI_UNPINNED_KEY = 'cnry-unifi-unpinned-key-3Km8Wp5Nx2Qv7Rt4';
 const FRIGATE_ADMIN_PW = 'cnry-frigate-admin-pw-4Hx8Dk1Sp6Mf3Ln9';
 const ESPHOME_PW = 'cnry-esphome-builder-pw-6Zy3Cw8Kt5Bj2Vn7';
 const ESPHOME_NOISE_KEY = Buffer.from('cnry-esphome-noise-key-32-bytes!', 'utf8').toString('base64');
@@ -238,6 +242,56 @@ async function startFakeUnifiTls(expectedKey: string, shortname: string) {
     async close() {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
+/**
+ * Starts a pair of HTTPS servers bound to the same port on `127.0.0.1` (trusted `SELF_SIGNED_CERT_A` for
+ * `pve.home.test`) and `127.0.0.2` (untrusted `MAIL_CERT` for `mail.home.test`) so multi-A unpinned TLS checks
+ * prove the key never leaves to an untrusted peer and a forged cert fingerprint is refused.
+ */
+async function startFakeUnpinnedUnifiPair(expectedKey: string) {
+  let evilRequests = 0;
+  const real: HttpsServer = createHttpsServer(
+    { cert: SELF_SIGNED_CERT_A, key: SELF_SIGNED_KEY_A },
+    (req, res) => {
+      if (req.method === 'GET' && req.url === '/api/system') {
+        writeJson(res, 200, { hardware: { shortname: 'UNVR' } });
+        return;
+      }
+      if (req.method === 'GET' && req.url === '/proxy/protect/integration/v1/meta/info') {
+        if (req.headers['x-api-key'] !== expectedKey) {
+          writeJson(res, 401, { error: 'unauthorized' });
+          return;
+        }
+        writeJson(res, 200, { applicationVersion: '6.0.0' });
+        return;
+      }
+      writeJson(res, 404, { error: 'not found' });
+    },
+  );
+  await new Promise<void>((resolve) => real.listen(0, '127.0.0.1', resolve));
+  const port = (real.address() as AddressInfo).port;
+
+  const evil: HttpsServer = createHttpsServer({ cert: MAIL_CERT, key: MAIL_KEY }, (_req, res) => {
+    evilRequests += 1;
+    writeJson(res, 200, { applicationVersion: '6.0.0' });
+  });
+  await new Promise<void>((resolve) => evil.listen(port, '127.0.0.2', resolve));
+
+  return {
+    port,
+    get evilRequests() {
+      return evilRequests;
+    },
+    async close() {
+      real.closeAllConnections();
+      evil.closeAllConnections();
+      await Promise.all([
+        new Promise<void>((resolve) => real.close(() => resolve())),
+        new Promise<void>((resolve) => evil.close(() => resolve())),
+      ]);
     },
   };
 }
@@ -412,6 +466,7 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
   let esphomeStub: Awaited<ReturnType<typeof startFakeEsphome>>;
   let unifiProtectStub: Awaited<ReturnType<typeof startFakeUnifiTls>>;
   let unifiNetStub: Awaited<ReturnType<typeof startFakeUnifiTls>>;
+  let unpinnedUnifiStub: Awaited<ReturnType<typeof startFakeUnpinnedUnifiPair>>;
   let frigateTlsStub: Awaited<ReturnType<typeof startFakeFrigateTls>>;
   let frigateOpenStub: Awaited<ReturnType<typeof startFakeOpenFrigateHttp>>;
   let victronGxStub: FakeModbus;
@@ -429,17 +484,49 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
   let victronCustomPortId = '';
   let unifiProtectId = '';
   let unifiNetworkId = '';
+  let unifiUnpinnedId = '';
   let frigateTlsId = '';
+  let frigateUnpinnedId = '';
   let victronGxId = '';
   let victronEvcsId = '';
   let unrelatedId = '';
 
   const capturedLogs: string[] = [];
+  const refusalLogs: Array<Record<string, unknown>> = [];
+  const securityPushes: Array<{ accountIds: readonly string[]; what: string; notice: SecurityNotice }> = [];
   const capturedFrames: string[] = [];
   const capturedAllResponses: string[] = [];
   const capturedErrorsAndAudit: string[] = [];
   const issuedTickets: string[] = [];
   const sealedValues: SealedLogin[] = [];
+
+  const registerPasskey = async (
+    client: TestSessionClient,
+    authenticator: SoftwareAuthenticator,
+    name: string,
+  ) => {
+    const regBegin = (await client.request('passkey.register.begin', {})) as unknown as {
+      output: { applianceNonce: string; rpId: string; user: { id: string } };
+    };
+    expect(regBegin.output.rpId).toBe(HOSTED_RP_ID);
+    const controlNonce = randomBytes(32).toString('hex');
+    const regResp = authenticator.create({
+      rpId: HOSTED_RP_ID,
+      origin: HOSTED_ORIGIN,
+      challenge: passkeyRegisterChallengeBase64url({
+        controlNonce,
+        applianceNonce: regBegin.output.applianceNonce,
+        appliance: m.appliance.peerId,
+      }),
+      userId: regBegin.output.user.id,
+    });
+    const registered = (await client.request('passkey.register', {
+      controlNonce,
+      response: regResp,
+      name,
+    })) as unknown as { t: string };
+    expect(registered.t).toBe('result');
+  };
 
   const ask = async (
     client: TestSessionClient,
@@ -478,6 +565,10 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
     };
     const rewriteUrl = (rawUrl: string): string => {
       const u = new URL(rawUrl);
+      if (u.hostname === 'pve.home.test') {
+        u.port = String(u.port === '8971' ? frigateTlsStub.port : unpinnedUnifiStub.port);
+        return u.toString();
+      }
       const stubPort = portMap[u.hostname];
       if (stubPort) u.port = String(stubPort);
       return u.toString();
@@ -501,6 +592,7 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
       esphomeStub,
       unifiProtectStub,
       unifiNetStub,
+      unpinnedUnifiStub,
       frigateTlsStub,
       frigateOpenStub,
       victronGxStub,
@@ -509,17 +601,21 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
       startFakeEsphome(),
       startFakeUnifiTls(UNIFI_API_KEY, 'UNVRPRO'),
       startFakeUnifiTls(UNIFI_NET_API_KEY, 'UDMPRO'),
+      startFakeUnpinnedUnifiPair(UNIFI_UNPINNED_KEY),
       startFakeFrigateTls(),
       startFakeOpenFrigateHttp(),
       startFakeVictronGx(),
       startFakeVictronEvcs(),
     ]);
 
-    // Capture every log line emitted through `services.log` for the secret canary.
+    // Capture every log line emitted through `services.log` for the secret canary and refusal-op checks.
     const origLog = m.t.services.log;
     m.t.services.log = {
       info: (obj, msg) => {
         capturedLogs.push(`info: ${JSON.stringify([obj, msg])}`);
+        if (msg === 'passkey ceremony refused' && obj && typeof obj === 'object') {
+          refusalLogs.push(obj as Record<string, unknown>);
+        }
         origLog.info(obj, msg);
       },
       warn: (obj, msg) => {
@@ -537,27 +633,39 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
     };
     m.t.services.bus.onFrame((frame) => capturedFrames.push(JSON.stringify(frame)));
 
-    const HOSTS: Record<string, string> = {
-      'esphome.home.test': '10.100.20.30',
-      'plug.home.test': '10.100.20.43',
-      'frigate-open.home.test': '10.100.20.25',
-      'unifi-custom.home.test': '10.100.20.15',
-      'gx-custom.home.test': '10.100.20.55',
-      'unifi.home.test': '10.100.20.10',
-      'unifi-net.home.test': '10.100.20.11',
-      'frigate.home.test': '10.100.20.20',
-      'gx.home.test': '10.100.20.50',
-      'evcs.home.test': '10.100.20.51',
+    const push = m.runtime.trust.push;
+    if (push) {
+      const origSecurity = push.security.bind(push);
+      push.security = async (accountIds, what, notice) => {
+        securityPushes.push({ accountIds: [...accountIds], what, notice });
+        return origSecurity(accountIds, what, notice);
+      };
+    }
+
+    const HOSTS: Record<string, string[]> = {
+      'esphome.home.test': ['10.100.20.30'],
+      'plug.home.test': ['10.100.20.43'],
+      'frigate-open.home.test': ['10.100.20.25'],
+      'unifi-custom.home.test': ['10.100.20.15'],
+      'gx-custom.home.test': ['10.100.20.55'],
+      'unifi.home.test': ['10.100.20.10'],
+      'unifi-net.home.test': ['10.100.20.11'],
+      'pve.home.test': ['10.100.20.12', '10.100.20.66'],
+      'frigate.home.test': ['10.100.20.20'],
+      'gx.home.test': ['10.100.20.50'],
+      'evcs.home.test': ['10.100.20.51'],
     };
 
     m.runtime.trust.ways = () => TEST_WAYS;
     useVaultNetForTests(m.t.services, {
       resolve: async (host) => {
-        const ip = HOSTS[host];
-        if (!ip) throw Object.assign(new Error(`ENOTFOUND ${host}`), { code: 'ENOTFOUND' });
-        return [{ address: ip, family: 4 }];
+        const ips = HOSTS[host];
+        if (!ips) throw Object.assign(new Error(`ENOTFOUND ${host}`), { code: 'ENOTFOUND' });
+        return ips.map((address) => ({ address, family: 4 }));
       },
-      dialAddress: (address) => (address.startsWith('10.100.20.') ? '127.0.0.1' : address),
+      dialAddress: (address) =>
+        address === '10.100.20.66' ? '127.0.0.2' : address.startsWith('10.100.20.') ? '127.0.0.1' : address,
+      ca: SELF_SIGNED_CERT_A,
       deviceTimeoutMs: 2_000,
     });
 
@@ -674,6 +782,17 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
       auth: unifiAuth,
       secret: UNIFI_NET_API_KEY,
     });
+    unifiUnpinnedId = await insertConnection(m.t.services, {
+      catalogId: 'unifi_protect',
+      burrowId: TEST_BURROW_ID,
+      connectedById: IDS.mara,
+      label: 'Barn Protect',
+      handle: 'protect-unpinned',
+      fields: { url: 'https://pve.home.test' },
+      signIn: 'token',
+      auth: unifiAuth,
+      secret: UNIFI_UNPINNED_KEY,
+    });
     // Sign in once against our real TLS Frigate stub using the admin password so the stored session cookie is real
     // (because `sessionSignIn` re-reads port 8971 from Postgres, while unprivileged tests use ephemeral ports).
     const frigateLoginRes = await defaultUnsignedFetch(
@@ -707,6 +826,19 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
       accessToken: frigateSessionToken,
       accessExpiresAt: new Date(m.t.services.clock().getTime() + 60 * 60_000),
     });
+    frigateUnpinnedId = await insertConnection(m.t.services, {
+      catalogId: 'frigate',
+      burrowId: TEST_BURROW_ID,
+      connectedById: IDS.mara,
+      label: 'Sideyard Frigate',
+      handle: 'frigate-unpinned',
+      fields: { url: 'https://pve.home.test:8971', username: 'admin' },
+      signIn: 'token',
+      auth: frigateAuth,
+      secret: FRIGATE_ADMIN_PW,
+      accessToken: frigateSessionToken,
+      accessExpiresAt: new Date(m.t.services.clock().getTime() + 60 * 60_000),
+    });
     victronGxId = await insertConnection(m.t.services, {
       catalogId: 'victron',
       burrowId: TEST_BURROW_ID,
@@ -734,6 +866,7 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
       esphomeStub?.close(),
       unifiProtectStub?.close(),
       unifiNetStub?.close(),
+      unpinnedUnifiStub?.close(),
       frigateTlsStub?.close(),
       frigateOpenStub?.close(),
       victronGxStub?.close(),
@@ -741,7 +874,12 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
     ]);
   });
 
-  it('refuses bring.begin with passkey_required when no passkey works (none, plain-http, made-up origin, other RP), then runs passkey-confirmed hand-over over real homeBox.call', async () => {
+  it('refuses bring.begin with passkey_required when no passkey works (none, plain-http, made-up origin, other RP), then runs day-1 owner passkey-confirmed hand-over over real homeBox.call', async () => {
+    // Make Mara a newly created account (< 24h old) so registering her first passkey works immediately (new owner isn't stuck).
+    await m.t.services.db
+      .update(accounts)
+      .set({ createdAt: new Date(m.t.services.clock().getTime() - 5 * 60_000) })
+      .where(eq(accounts.id, ownerEnrolled.accountId));
     const receiptsBeforeNoPasskey = (await m.t.services.db.select().from(commandReceipts)).length;
     const handOverAuditCount = async () =>
       (await m.t.services.db.select().from(events).where(eq(events.type, 'connection.handed_over'))).length;
@@ -763,28 +901,17 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
     expect(await handOverAuditCount()).toBe(0);
     expect((await m.t.services.db.select().from(commandReceipts)).length).toBe(receiptsBeforeNoPasskey);
 
-    // Register a real owner passkey under `app.whombat.com`.
-    const regBegin = (await owner.request('passkey.register.begin', {})) as unknown as {
-      output: { applianceNonce: string; rpId: string; user: { id: string } };
-    };
-    expect(regBegin.output.rpId).toBe(HOSTED_RP_ID);
-    const controlNonce = randomBytes(32).toString('hex');
-    const regResp = ownerPasskey.create({
-      rpId: HOSTED_RP_ID,
-      origin: HOSTED_ORIGIN,
-      challenge: passkeyRegisterChallengeBase64url({
-        controlNonce,
-        applianceNonce: regBegin.output.applianceNonce,
-        appliance: m.appliance.peerId,
-      }),
-      userId: regBegin.output.user.id,
-    });
-    const registered = (await owner.request('passkey.register', {
-      controlNonce,
-      response: regResp,
-      name: 'Owner Touch ID',
-    })) as unknown as { t: string };
-    expect(registered.t).toBe('result');
+    // Register a real owner passkey under `app.whombat.com` and confirm the fixed security push fires.
+    // Because Mara's account is less than 24 hours old, this day-1 passkey counts immediately so a new owner isn't stuck.
+    const pushesBeforeReg = securityPushes.length;
+    await registerPasskey(owner, ownerPasskey, 'Owner Touch ID');
+    expect(securityPushes.slice(pushesBeforeReg)).toEqual([
+      {
+        accountIds: [ownerEnrolled.accountId],
+        what: `passkey-registered:${ownerPasskey.id}`,
+        notice: SECURITY_NOTICES.passkeyRegistered,
+      },
+    ]);
 
     // Measure receipts after `passkey.register` so we assert `bring.*` itself writes zero command receipts.
     const receiptsBefore = (await m.t.services.db.select().from(commandReceipts)).length;
@@ -994,7 +1121,10 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
       error: { code: 'bring', problem: 'expired' },
     });
 
-    // Real WebAuthn assertion over `passkeyBringChallenge` succeeds and seals Kitchen Sensor's Noise key.
+    // Real WebAuthn assertion over `passkeyBringChallenge` succeeds, seals Kitchen Sensor's Noise key, and pushes once.
+    const sharedPushesBeforeFirst = securityPushes.filter(
+      (p) => p.notice === SECURITY_NOTICES.connectionsShared,
+    ).length;
     const realTouch = ownerPasskey.get({
       rpId: HOSTED_RP_ID,
       origin: HOSTED_ORIGIN,
@@ -1020,6 +1150,9 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
       kind: 'noise_key',
       key: ESPHOME_NOISE_KEY,
     });
+    expect(securityPushes.filter((p) => p.notice === SECURITY_NOTICES.connectionsShared).length).toBe(
+      sharedPushesBeforeFirst + 1,
+    );
 
     // Replaying a touch on an already-confirmed ticket answers `passkey_failed` WITHOUT burning the ticket,
     // so a follow-up call without `touch` still seals the next device cleanly.
@@ -1151,7 +1284,266 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
     expect((await m.t.services.db.select().from(commandReceipts)).length).toBe(receiptsBefore);
   });
 
-  it('seals UniFi Protect, UniFi Network and Frigate over pinned TLS, probes Victron Modbus, records EN/NL signed audit, and leaks zero secrets', async () => {
+  it('K1 & K2: enforces 24-hour passkey maturity on established accounts, answers passkey_new, pushes fixed notices, and logs refusals as bring.handOver', async () => {
+    const now = m.t.services.clock();
+    // Use a fresh enrolled device of Mara's so this suite has its own `homeBox.call` rate-limit bucket.
+    const k1Enrolled = await m.enroll(IDS.mara);
+    const k1Owner = await m.client(k1Enrolled);
+
+    // Age Mara's account (10 days old) and her original passkey (2 days old) in Postgres.
+    await m.t.services.db
+      .update(accounts)
+      .set({ createdAt: new Date(now.getTime() - 10 * 24 * 60 * 60 * 1_000) })
+      .where(eq(accounts.id, ownerEnrolled.accountId));
+    await m.t.services.db
+      .update(appliancePasskeys)
+      .set({ createdAt: new Date(now.getTime() - 2 * 24 * 60 * 60 * 1_000) })
+      .where(eq(appliancePasskeys.id, ownerPasskey.id));
+
+    const auditCount = async () =>
+      (await m.t.services.db.select().from(events).where(eq(events.type, 'connection.handed_over'))).length;
+    const sharedPushCount = () =>
+      securityPushes.filter((p) => p.notice === SECURITY_NOTICES.connectionsShared).length;
+
+    const auditBefore = await auditCount();
+    const sharedBefore = sharedPushCount();
+
+    // K1: a newly added passkey from the session fires `passkeyRegistered`, is excluded from `allowCredentials`,
+    // and cannot confirm `bring.handOver` even when it signs the exact challenge.
+    const stolenPasskey = new SoftwareAuthenticator();
+    const pushesBeforeStolen = securityPushes.length;
+    await registerPasskey(k1Owner, stolenPasskey, 'Added From Session');
+    expect(securityPushes.slice(pushesBeforeStolen)).toEqual([
+      {
+        accountIds: [ownerEnrolled.accountId],
+        what: `passkey-registered:${stolenPasskey.id}`,
+        notice: SECURITY_NOTICES.passkeyRegistered,
+      },
+    ]);
+
+    const begunMature = BringBegun.parse(
+      (
+        await ask(k1Owner, 'bring.begin', {
+          box: homeBox.peerId,
+          home: 'Linden Lane',
+          connections: [esphomeId],
+        })
+      ).output?.output,
+    );
+    issuedTickets.push(begunMature.ticket);
+    expect(begunMature.passkey.allowCredentials.map((c) => c.id)).toEqual([ownerPasskey.id]);
+    expect(begunMature.passkey.allowCredentials.some((c) => c.id === stolenPasskey.id)).toBe(false);
+
+    const kLock = makeLock(homeBox, {
+      lock: 'lk_k2m3n4p5q6r7s2t4',
+      family: 'esphome',
+      address: '10.100.20.41',
+      certificate: null,
+    });
+    const kItem = {
+      connection: esphomeId,
+      device: esphomeDeviceRef(esphomeId, 'kitchen.yaml'),
+      lock: kLock.lock,
+    };
+
+    expect(
+      (
+        await ask(k1Owner, 'bring.handOver', {
+          ticket: begunMature.ticket,
+          touch: stolenPasskey.get({
+            rpId: HOSTED_RP_ID,
+            origin: HOSTED_ORIGIN,
+            challenge: begunMature.passkey.challenge,
+          }),
+          items: [kItem],
+        })
+      ).output,
+    ).toEqual({ ok: false, api: HOME_API, error: { code: 'bring', problem: 'passkey_failed' } });
+
+    // K2: real touches for remote help, another box, uv=false, or a passkey removed after begin all fail AND log
+    // `op: 'bring.handOver'` (never `remoteHelp.start`).
+    const refusalsBefore = refusalLogs.length;
+
+    const bHelp = BringBegun.parse(
+      (
+        await ask(k1Owner, 'bring.begin', {
+          box: homeBox.peerId,
+          home: 'Linden Lane',
+          connections: [esphomeId],
+        })
+      ).output?.output,
+    );
+    issuedTickets.push(bHelp.ticket);
+    const helpTouch = ownerPasskey.get({
+      rpId: HOSTED_RP_ID,
+      origin: HOSTED_ORIGIN,
+      challenge: passkeyRemoteHelpChallengeBase64url({
+        nonce: randomBytes(32).toString('hex'),
+        endpoint: k1Enrolled.peerId,
+        level: 'look',
+        duration: 'hour',
+      }),
+    });
+    expect(
+      (await ask(k1Owner, 'bring.handOver', { ticket: bHelp.ticket, touch: helpTouch, items: [kItem] }))
+        .output,
+    ).toEqual({ ok: false, api: HOME_API, error: { code: 'bring', problem: 'passkey_failed' } });
+
+    const bOtherBox = BringBegun.parse(
+      (
+        await ask(k1Owner, 'bring.begin', {
+          box: homeBox.peerId,
+          home: 'Linden Lane',
+          connections: [esphomeId],
+        })
+      ).output?.output,
+    );
+    issuedTickets.push(bOtherBox.ticket);
+    const otherBoxTouch = ownerPasskey.get({
+      rpId: HOSTED_RP_ID,
+      origin: HOSTED_ORIGIN,
+      challenge: passkeyBringChallengeBase64url({
+        ticket: bOtherBox.ticket,
+        endpoint: k1Enrolled.peerId,
+        box: otherBox.peerId,
+        connections: [esphomeId],
+      }),
+    });
+    expect(
+      (
+        await ask(k1Owner, 'bring.handOver', {
+          ticket: bOtherBox.ticket,
+          touch: otherBoxTouch,
+          items: [kItem],
+        })
+      ).output,
+    ).toEqual({ ok: false, api: HOME_API, error: { code: 'bring', problem: 'passkey_failed' } });
+
+    const bNoUv = BringBegun.parse(
+      (
+        await ask(k1Owner, 'bring.begin', {
+          box: homeBox.peerId,
+          home: 'Linden Lane',
+          connections: [esphomeId],
+        })
+      ).output?.output,
+    );
+    issuedTickets.push(bNoUv.ticket);
+    const noUvTouch = ownerPasskey.get({
+      rpId: HOSTED_RP_ID,
+      origin: HOSTED_ORIGIN,
+      challenge: bNoUv.passkey.challenge,
+      uv: false,
+    });
+    expect(
+      (await ask(k1Owner, 'bring.handOver', { ticket: bNoUv.ticket, touch: noUvTouch, items: [kItem] }))
+        .output,
+    ).toEqual({ ok: false, api: HOME_API, error: { code: 'bring', problem: 'passkey_failed' } });
+
+    const newRefusals = refusalLogs.slice(refusalsBefore);
+    expect(newRefusals.length).toBeGreaterThanOrEqual(3);
+    expect(newRefusals.every((r) => r.op === 'bring.handOver')).toBe(true);
+    expect(refusalLogs.some((r) => r.op === 'remoteHelp.start')).toBe(false);
+
+    // K2d: passkey removed after `bring.begin` -> `passkey_failed` at touch time.
+    const removableKey = new SoftwareAuthenticator();
+    await registerPasskey(k1Owner, removableKey, 'Removable Mature');
+    await m.t.services.db
+      .update(appliancePasskeys)
+      .set({ createdAt: new Date(now.getTime() - 2 * 24 * 60 * 60 * 1_000) })
+      .where(eq(appliancePasskeys.id, removableKey.id));
+    const bRemoved = BringBegun.parse(
+      (
+        await ask(k1Owner, 'bring.begin', {
+          box: homeBox.peerId,
+          home: 'Linden Lane',
+          connections: [esphomeId],
+        })
+      ).output?.output,
+    );
+    issuedTickets.push(bRemoved.ticket);
+    const removedTouch = removableKey.get({
+      rpId: HOSTED_RP_ID,
+      origin: HOSTED_ORIGIN,
+      challenge: bRemoved.passkey.challenge,
+    });
+    await m.t.services.db
+      .update(appliancePasskeys)
+      .set({ removedAt: now })
+      .where(eq(appliancePasskeys.id, removableKey.id));
+    expect(
+      (await ask(k1Owner, 'bring.handOver', { ticket: bRemoved.ticket, touch: removedTouch, items: [kItem] }))
+        .output,
+    ).toEqual({ ok: false, api: HOME_API, error: { code: 'bring', problem: 'passkey_failed' } });
+
+    // K1b: when ONLY the < 24h passkey remains live on an established account, `bring.begin` answers `passkey_new`
+    // and issues no ticket.
+    await m.t.services.db
+      .update(appliancePasskeys)
+      .set({ removedAt: now })
+      .where(eq(appliancePasskeys.id, ownerPasskey.id));
+    expect(
+      (
+        await ask(k1Owner, 'bring.begin', {
+          box: homeBox.peerId,
+          home: 'Linden Lane',
+          connections: [esphomeId],
+        })
+      ).output,
+    ).toEqual({ ok: false, api: HOME_API, error: { code: 'bring', problem: 'passkey_new' } });
+
+    // Restore mature `ownerPasskey` and remove `stolenPasskey`.
+    await m.t.services.db
+      .update(appliancePasskeys)
+      .set({ removedAt: null })
+      .where(eq(appliancePasskeys.id, ownerPasskey.id));
+    await m.t.services.db
+      .update(appliancePasskeys)
+      .set({ removedAt: now })
+      .where(eq(appliancePasskeys.id, stolenPasskey.id));
+
+    // A confirmed `bring.handOver` call that seals ZERO items (all problems) sends ZERO `connectionsShared` pushes.
+    const bZero = BringBegun.parse(
+      (
+        await ask(k1Owner, 'bring.begin', {
+          box: homeBox.peerId,
+          home: 'Linden Lane',
+          connections: [esphomeId],
+        })
+      ).output?.output,
+    );
+    issuedTickets.push(bZero.ticket);
+    const wrongAddrLock = makeLock(homeBox, {
+      lock: 'lk_k2m3n4p5q6r7s2t5',
+      family: 'esphome',
+      address: '10.100.20.99',
+      certificate: null,
+    });
+    const zeroRes = await ask(k1Owner, 'bring.handOver', {
+      ticket: bZero.ticket,
+      touch: ownerPasskey.get({
+        rpId: HOSTED_RP_ID,
+        origin: HOSTED_ORIGIN,
+        challenge: bZero.passkey.challenge,
+      }),
+      items: [
+        {
+          connection: esphomeId,
+          device: esphomeDeviceRef(esphomeId, 'kitchen.yaml'),
+          lock: wrongAddrLock.lock,
+        },
+      ],
+    });
+    expect(zeroRes.output?.ok).toBe(true);
+    expect(BringHandedOver.parse(zeroRes.output?.output).items).toEqual([
+      { status: 'problem', problem: 'moved' },
+    ]);
+
+    expect(await auditCount()).toBe(auditBefore);
+    expect(sharedPushCount()).toBe(sharedBefore);
+  });
+
+  it('seals UniFi Protect, UniFi Network and Frigate over pinned and unpinned TLS (P1, P12), probes Victron Modbus, records EN/NL signed audit, and leaks zero secrets', async () => {
     const deps = loopbackPortDeps();
     const principal = owner.connection.principal;
     const scope: SessionScope = { claimBegin: null };
@@ -1225,7 +1617,7 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
       devices: [],
     });
 
-    // 2. Full handover for UniFi Protect, UniFi Network and Frigate (with real passkey touch & pinned TLS).
+    // 2. Full handover for UniFi Protect (pinned + unpinned multi-A), UniFi Network, and Frigate (pinned + unpinned).
     const begunRes = await answerHomeBring(
       m.t.services,
       m.runtime.trust,
@@ -1238,7 +1630,7 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
         input: {
           box: homeBox.peerId,
           home: 'Linden Lane',
-          connections: [unifiProtectId, unifiNetworkId, frigateTlsId],
+          connections: [unifiProtectId, unifiNetworkId, frigateTlsId, unifiUnpinnedId, frigateUnpinnedId],
         },
       },
       deps,
@@ -1266,6 +1658,36 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
       address: '10.100.20.20',
       certificate: PIN_A,
     });
+    // P1 & P12 over real TLS sockets (no stored pin on `pve.home.test` resolving to `.12` real + `.66` evil):
+    const forgedCert = `${'EE:'.repeat(31)}EE`;
+    const evilUnpinnedLock = makeLock(homeBox, {
+      lock: 'lk_s5t6u7v2w3x4y5z2',
+      family: 'unifi_protect',
+      address: '10.100.20.66',
+      certificate: PIN_MAIL,
+    });
+    const forgedUnpinnedLock = makeLock(homeBox, {
+      lock: 'lk_t6u7v2w3x4y5z2a3',
+      family: 'unifi_protect',
+      address: '10.100.20.12',
+      certificate: forgedCert,
+    });
+    const forgedUnpinnedFrigateLock = makeLock(homeBox, {
+      lock: 'lk_u7v2w3x4y5z2a3b4',
+      family: 'frigate',
+      address: '10.100.20.12',
+      certificate: forgedCert,
+    });
+    const realUnpinnedLock = makeLock(homeBox, {
+      lock: 'lk_v2w3x4y5z2a3b4c5',
+      family: 'unifi_protect',
+      address: '10.100.20.12',
+      certificate: PIN_A,
+    });
+
+    const sharedBeforeBatch = securityPushes.filter(
+      (p) => p.notice === SECURITY_NOTICES.connectionsShared,
+    ).length;
 
     const touch = ownerPasskey.get({
       rpId: HOSTED_RP_ID,
@@ -1274,7 +1696,7 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
         ticket: begun.ticket,
         endpoint: ownerEnrolled.peerId,
         box: homeBox.peerId,
-        connections: [unifiProtectId, unifiNetworkId, frigateTlsId],
+        connections: [unifiProtectId, unifiNetworkId, frigateTlsId, unifiUnpinnedId, frigateUnpinnedId],
       }),
     });
     const handed = await answerHomeBring(
@@ -1290,9 +1712,13 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
           ticket: begun.ticket,
           touch,
           items: [
+            { connection: unifiUnpinnedId, lock: evilUnpinnedLock.lock },
+            { connection: unifiUnpinnedId, lock: forgedUnpinnedLock.lock },
+            { connection: frigateUnpinnedId, lock: forgedUnpinnedFrigateLock.lock },
             { connection: unifiProtectId, lock: protectLock.lock },
             { connection: unifiNetworkId, lock: netLock.lock },
             { connection: frigateTlsId, lock: frigateLock.lock },
+            { connection: unifiUnpinnedId, lock: realUnpinnedLock.lock },
           ],
         },
       },
@@ -1301,13 +1727,35 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
     expect(handed.ok).toBe(true);
     if (!handed.ok) throw new Error('handOver failed');
     const out = BringHandedOver.parse(handed.output);
-    expect(out.items.map((i) => i.status)).toEqual(['sealed', 'sealed', 'sealed']);
+    expect(out.items.map((i) => i.status)).toEqual([
+      'problem',
+      'problem',
+      'problem',
+      'sealed',
+      'sealed',
+      'sealed',
+      'sealed',
+    ]);
+    // P1: untrusted peer at `10.100.20.66` failed TLS BEFORE the API key was sent; forged cert on `.12` returned `moved`.
+    expect(out.items[0]).toEqual({ status: 'problem', problem: 'unreachable' });
+    expect(unpinnedUnifiStub.evilRequests).toBe(0);
+    expect(out.items[1]).toEqual({ status: 'problem', problem: 'moved' });
+    expect(out.items[2]).toEqual({ status: 'problem', problem: 'moved' });
+    // One `connectionsShared` push for the entire multi-item sealing call (not 4 pushes).
+    expect(securityPushes.filter((p) => p.notice === SECURITY_NOTICES.connectionsShared).length).toBe(
+      sharedBeforeBatch + 1,
+    );
 
-    const [sProtect, sNet, sFrigate] = out.items;
-    if (sProtect?.status !== 'sealed' || sNet?.status !== 'sealed' || sFrigate?.status !== 'sealed') {
-      throw new Error('expected all three sealed');
+    const [, , , sProtect, sNet, sFrigate, sUnpinned] = out.items;
+    if (
+      sProtect?.status !== 'sealed' ||
+      sNet?.status !== 'sealed' ||
+      sFrigate?.status !== 'sealed' ||
+      sUnpinned?.status !== 'sealed'
+    ) {
+      throw new Error('expected all four sealed');
     }
-    sealedValues.push(sProtect.login, sNet.login, sFrigate.login);
+    sealedValues.push(sProtect.login, sNet.login, sFrigate.login, sUnpinned.login);
 
     expect(await openSealedLogin(protectLock.lock, sProtect.login, protectLock.lockPrivateKey)).toEqual({
       kind: 'api_key',
@@ -1316,6 +1764,12 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
     expect(await openSealedLogin(netLock.lock, sNet.login, netLock.lockPrivateKey)).toEqual({
       kind: 'api_key',
       key: UNIFI_NET_API_KEY,
+    });
+    expect(
+      await openSealedLogin(realUnpinnedLock.lock, sUnpinned.login, realUnpinnedLock.lockPrivateKey),
+    ).toEqual({
+      kind: 'api_key',
+      key: UNIFI_UNPINNED_KEY,
     });
     const openedFrigate = await openSealedLogin(frigateLock.lock, sFrigate.login, frigateLock.lockPrivateKey);
     expect(openedFrigate.kind).toBe('account');
@@ -1326,6 +1780,60 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
     expect(frigateTlsStub.created).toEqual([
       { username: 'whombat_home_linden_lane', password: openedFrigate.password, role: 'viewer' },
     ]);
+
+    // P4 over real TLS + custody HMAC: a brand-new ticket for the same Home box reuses the existing viewer user
+    // without creating a second Frigate user.
+    const reuseScope: SessionScope = { claimBegin: null };
+    const begunReuseRes = await answerHomeBring(
+      m.t.services,
+      m.runtime.trust,
+      principal,
+      reuseScope,
+      {
+        api: HOME_API,
+        lang: 'en',
+        call: 'bring.begin',
+        input: { box: homeBox.peerId, home: 'Linden Lane', connections: [frigateTlsId] },
+      },
+      deps,
+    );
+    expect(begunReuseRes.ok).toBe(true);
+    if (!begunReuseRes.ok) throw new Error('reuse begin failed');
+    const begunReuse = BringBegun.parse(begunReuseRes.output);
+    issuedTickets.push(begunReuse.ticket);
+    const reuseHandOver = await answerHomeBring(
+      m.t.services,
+      m.runtime.trust,
+      principal,
+      reuseScope,
+      {
+        api: HOME_API,
+        lang: 'en',
+        call: 'bring.handOver',
+        input: {
+          ticket: begunReuse.ticket,
+          touch: ownerPasskey.get({
+            rpId: HOSTED_RP_ID,
+            origin: HOSTED_ORIGIN,
+            challenge: begunReuse.passkey.challenge,
+          }),
+          items: [{ connection: frigateTlsId, lock: frigateLock.lock }],
+        },
+      },
+      deps,
+    );
+    expect(reuseHandOver.ok).toBe(true);
+    if (reuseHandOver.ok) {
+      const reusedItem = BringHandedOver.parse(reuseHandOver.output).items[0];
+      expect(reusedItem?.status).toBe('sealed');
+      if (reusedItem?.status === 'sealed') {
+        sealedValues.push(reusedItem.login);
+        expect(await openSealedLogin(frigateLock.lock, reusedItem.login, frigateLock.lockPrivateKey)).toEqual(
+          openedFrigate,
+        );
+      }
+    }
+    expect(frigateTlsStub.created).toHaveLength(1);
 
     // Prove the newly created Frigate user actually logs in over TLS as a read-only viewer (403 on POST /api/users).
     const viewerLogin = await defaultUnsignedFetch(
@@ -1408,17 +1916,19 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
       limit: 50,
     });
     const handOverEvents = page.events.filter((e) => e.type === 'connection.handed_over');
-    expect(handOverEvents.length).toBe(6);
+    expect(handOverEvents.length).toBe(8);
     expect(handOverEvents.every((e) => e.verified)).toBe(true);
     const texts = handOverEvents.map((e) => e.text);
     expect(texts).toContain('Shared Kitchen Sensor on ESPHome Builder with Linden Lane');
     expect(texts).toContain('Shared Hall Plug on ESPHome Builder with Linden Lane');
     expect(texts).toContain('Shared Front Door Protect with Linden Lane');
     expect(texts).toContain('Shared Garage Console with Linden Lane');
+    expect(texts).toContain('Shared Barn Protect with Linden Lane');
     expect(texts).toContain('Made a Home login on Backyard Frigate for Linden Lane');
     expect(texts).toContain('Front Door Protect gedeeld met Linden Lane');
     capturedAllResponses.push(
       `handOver: ${JSON.stringify(handed)}`,
+      `reuseHandOver: ${JSON.stringify(reuseHandOver)}`,
       `nlHandOver: ${JSON.stringify(nlHandOver)}`,
     );
     capturedErrorsAndAudit.push(`auditPage: ${JSON.stringify(page)}`);
@@ -1442,6 +1952,7 @@ describe('bringing Whombat connections along to Whombat Home (integration + secr
     const plainSecrets = [
       ...vaultSecretForms(UNIFI_API_KEY),
       ...vaultSecretForms(UNIFI_NET_API_KEY),
+      ...vaultSecretForms(UNIFI_UNPINNED_KEY),
       ...vaultSecretForms(FRIGATE_ADMIN_PW, 'admin'),
       ...vaultSecretForms(openedFrigate.password, openedFrigate.username),
       ...vaultSecretForms(ESPHOME_PW, 'esphome_admin'),

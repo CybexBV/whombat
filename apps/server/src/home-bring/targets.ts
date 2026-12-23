@@ -2,9 +2,10 @@
  * Live candidate discovery and target inspection for bringing Whombat connections to Whombat Home.
  *
  * Only the six catalog kinds Home can use (`unifi_protect`, `unifi_network`, `frigate`, `esphome`, `victron`,
- * `victron_evcs`) in the owner's own burrows are ever queried or inspected. Every other connection on the Whombat is
- * invisible here. Probes run concurrently inside one 8-second wall-clock budget so a hanging or failing service never
- * delays or breaks the others.
+ * `victron_evcs`) in the owner's own burrows are ever queried or inspected. Unrelated catalog kinds are never touched.
+ * Because `unifi_network` consoles are probed live to check whether Protect accepts their key, the owner's own app
+ * could infer from response timing that a console was checked; nobody else may call `bring.candidates`. Probes run
+ * concurrently inside one 8-second wall-clock budget so a hanging or failing service never delays or breaks the others.
  */
 import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
@@ -62,6 +63,10 @@ export const HOME_FIXED_PORTS = {
   esphomeNode: 6053,
 } as const;
 
+/** At most this many candidate hostnames are looked up per ESPHome device, and across all devices in one call. */
+export const ESPHOME_DEVICE_LOOKUPS_MAX = 4;
+export const ESPHOME_TOTAL_LOOKUPS_MAX = 32;
+
 const BASE32 = 'abcdefghijklmnopqrstuvwxyz234567';
 const MAX_PROBE_BYTES = 256 * 1024;
 
@@ -101,6 +106,22 @@ export class EsphomeOpenError extends Error {
   }
 }
 
+export type BringFetchRequest = {
+  method: string;
+  url: string;
+  headers?: Record<string, string>;
+  body?: string;
+  /** Pin the socket to this exact resolved IP address (verified against DNS and destination rules). */
+  requireAddress?: string;
+  /** Connection `callTarget` fingerprint checked right before signing. */
+  target?: string;
+};
+
+export type BringFetchResponse = Pick<
+  OutboundResponse,
+  'status' | 'body' | 'headers' | 'peerAddress' | 'peerCertSha256'
+>;
+
 export interface BringProbeDeps {
   /** Override candidate deadline in ms (default 8 s). */
   readonly candidateDeadlineMs?: number;
@@ -108,16 +129,16 @@ export interface BringProbeDeps {
   readonly signedFetch?: (
     services: Services,
     row: CatalogConnectionRow,
-    req: { method: string; url: string; headers?: Record<string, string>; body?: string },
+    req: BringFetchRequest,
     deadlineMs: number,
-  ) => Promise<Pick<OutboundResponse, 'status' | 'body' | 'headers'>>;
+  ) => Promise<BringFetchResponse>;
   /** Override unsigned HTTP requests (used in unit tests without sockets). */
   readonly unsignedFetch?: (
     services: Services,
     row: CatalogConnectionRow,
-    req: { method: string; url: string; headers?: Record<string, string>; body?: string },
+    req: BringFetchRequest,
     deadlineMs: number,
-  ) => Promise<Pick<OutboundResponse, 'status' | 'body' | 'headers'>>;
+  ) => Promise<BringFetchResponse>;
   /** Override opening an ESPHome Device Builder WebSocket (used in unit tests). */
   readonly openEsphome?: (
     services: Services,
@@ -314,18 +335,33 @@ export function parseJsonBody(body: Buffer): unknown {
 export async function defaultSignedFetch(
   services: Services,
   row: CatalogConnectionRow,
-  req: { method: string; url: string; headers?: Record<string, string>; body?: string },
+  req: BringFetchRequest,
   deadlineMs: number,
-): Promise<Pick<OutboundResponse, 'status' | 'body' | 'headers'>> {
-  return signedConnectionFetch(services, row, req, { deadlineMs, maxBytes: MAX_PROBE_BYTES });
+): Promise<BringFetchResponse> {
+  return signedConnectionFetch(
+    services,
+    row,
+    {
+      method: req.method,
+      url: req.url,
+      ...(req.headers ? { headers: req.headers } : {}),
+      ...(req.body !== undefined ? { body: req.body } : {}),
+    },
+    {
+      deadlineMs,
+      maxBytes: MAX_PROBE_BYTES,
+      ...(req.requireAddress ? { requireAddress: req.requireAddress } : {}),
+      ...(req.target ? { target: req.target } : {}),
+    },
+  );
 }
 
 export async function defaultUnsignedFetch(
   services: Services,
   row: CatalogConnectionRow,
-  req: { method: string; url: string; headers?: Record<string, string>; body?: string },
+  req: BringFetchRequest,
   deadlineMs: number,
-): Promise<Pick<OutboundResponse, 'status' | 'body' | 'headers'>> {
+): Promise<BringFetchResponse> {
   return connectionFetch(
     services,
     req.url,
@@ -334,7 +370,13 @@ export async function defaultUnsignedFetch(
       ...(req.headers ? { headers: req.headers } : {}),
       ...(req.body !== undefined ? { body: req.body } : {}),
     },
-    { effect: 'home_bring.probe', deadlineMs, maxBytes: MAX_PROBE_BYTES, ...pinOf(row) },
+    {
+      effect: 'home_bring.probe',
+      deadlineMs,
+      maxBytes: MAX_PROBE_BYTES,
+      ...pinOf(row),
+      ...(req.requireAddress ? { requireAddress: req.requireAddress } : {}),
+    },
   );
 }
 
@@ -453,25 +495,44 @@ export function parseEsphomeConfigured(connectionId: string, raw: unknown): Pars
   return out;
 }
 
-/** Resolves one ESPHome device's current home-network IPv4 addresses (empty if none is known). */
+/** Shared lookup budget across all ESPHome devices in one call. */
+export interface LookupBudget {
+  remaining: number;
+}
+
+/** Resolves one ESPHome device's current home-network IPv4 addresses within per-device and shared lookup limits. */
 export async function resolveEsphomeDeviceAddresses(
   services: Services,
   device: Pick<ParsedEsphomeDevice, 'rawAddresses'>,
   deadlineAt: number,
   deps: Pick<BringProbeDeps, 'resolveHost'> = {},
+  options: { budget?: LookupBudget; stopAtFirst?: boolean } = {},
 ): Promise<string[]> {
   const out: string[] = [];
+  const names: string[] = [];
+  // Prefer direct private IPv4 literals without spending DNS lookups.
   for (const raw of device.rawAddresses) {
-    // Direct private IPv4 literals win without a DNS lookup.
-    if (isIP(raw) === 4) {
+    const kind = isIP(raw);
+    if (kind === 4) {
       if (HomeNetworkAddress.safeParse(raw).success && !out.includes(raw)) out.push(raw);
       continue;
     }
-    if (isIP(raw) === 6) continue;
-    const resolved = await resolveHomeIpv4s(services, raw, deadlineAt, deps);
+    if (kind === 6) continue;
+    if (names.length < ESPHOME_DEVICE_LOOKUPS_MAX && !names.includes(raw)) {
+      names.push(raw);
+    }
+  }
+  if (options.stopAtFirst && out.length > 0) return out;
+
+  const budget = options.budget ?? { remaining: ESPHOME_TOTAL_LOOKUPS_MAX };
+  for (const name of names) {
+    if (Date.now() >= deadlineAt || budget.remaining <= 0) break;
+    budget.remaining -= 1;
+    const resolved = await resolveHomeIpv4s(services, name, deadlineAt, deps);
     for (const ip of resolved) {
       if (!out.includes(ip)) out.push(ip);
     }
+    if (options.stopAtFirst && out.length > 0) break;
   }
   return out;
 }
@@ -734,9 +795,13 @@ async function probeEsphome(
     const parsed = parseEsphomeConfigured(row.id, reply.result);
     // Devices that explicitly report no encryption cannot come along to Home.
     const encrypted = parsed.filter((d) => !d.noEncryption);
+    const lookupBudget: LookupBudget = { remaining: ESPHOME_TOTAL_LOOKUPS_MAX };
     const devices: BringDevice[] = await Promise.all(
       encrypted.map(async (d): Promise<BringDevice> => {
-        const ips = await resolveEsphomeDeviceAddresses(services, d, deadlineAt, deps);
+        const ips = await resolveEsphomeDeviceAddresses(services, d, deadlineAt, deps, {
+          budget: lookupBudget,
+          stopAtFirst: true,
+        });
         return { device: d.device, name: d.name, address: ips[0] ?? null };
       }),
     );
