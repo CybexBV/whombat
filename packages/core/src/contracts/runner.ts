@@ -10,7 +10,7 @@ import { AgentFace, AgentProvider, AgentRuntime } from '../domain/agent.js';
 import { Approval } from '../domain/approval.js';
 import { AutomationRunId } from '../domain/automation.js';
 import { CareStepId, ChangeWindow } from '../domain/care-plan.js';
-import { Count, Timestamp } from '../domain/common.js';
+import { Timestamp } from '../domain/common.js';
 import {
   ConnectionAccessLevel,
   ConnectionHandle,
