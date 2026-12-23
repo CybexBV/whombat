@@ -12,12 +12,13 @@ import (
 // ---- inspect: on-demand views, never stored --------------------------------------------
 
 var inspectKinds = map[string]bool{proto.InspectProcesses: true, proto.InspectPorts: true, proto.InspectServices: true,
-	proto.InspectUpdates: true}
+	proto.InspectUpdates: true, proto.InspectPackages: true}
 
 // apiInspect is GET /servers/{id}/inspect/{kind}: the host's processes,
-// listening ports, services or pending package updates, asked from the
+// listening ports, services, pending package updates or installed
+// packages, asked from the
 // agent now. Needs the console permission (it shows the host's internals);
-// the updates also the diagnose one (SWU-11).
+// the updates and the packages also the diagnose one (SWU-11).
 func (h *Hub) apiInspect(w http.ResponseWriter, r *http.Request, p *principal) error {
 	serverID, kind := r.PathValue("id"), r.PathValue("kind")
 	if !inspectKinds[kind] {
@@ -42,7 +43,7 @@ func (h *Hub) inspect(w http.ResponseWriter, r *http.Request, p *principal, serv
 	switch req.Kind {
 	case proto.InspectSnapshots:
 		need = needSnapshots
-	case proto.InspectUpdates:
+	case proto.InspectUpdates, proto.InspectPackages:
 		need = needUpdates
 	}
 	t, e := h.remotePrecheck(p, serverID, gid, need)
@@ -50,8 +51,9 @@ func (h *Hub) inspect(w http.ResponseWriter, r *http.Request, p *principal, serv
 		return h.deny(r, p, "inspect.denied", serverID, gid, "", e, map[string]string{"view": req.Kind})
 	}
 	// Viewing the host's internals is audited once per user, host and view
-	// every 10 minutes (the UI refreshes them).
-	if h.limits.screens.take(p.key() + "|" + serverID + "|" + req.Kind + "|" + gid) {
+	// every 10 minutes (the UI refreshes them). The installed packages show
+	// none of its internals, and Whombat reads them every hour by itself.
+	if req.Kind != proto.InspectPackages && h.limits.screens.take(p.key()+"|"+serverID+"|"+req.Kind+"|"+gid) {
 		h.auditReq(r, p, store.AuditRecord{Event: "inspect.viewed", Outcome: "ok", Server: serverID, Guest: guestOrEmpty(gid),
 			Details: map[string]string{"view": req.Kind}})
 	}
@@ -85,6 +87,8 @@ func (h *Hub) inspect(w http.ResponseWriter, r *http.Request, p *principal, serv
 		out["items"] = nonNil(resp.Services)
 	case proto.InspectUpdates:
 		out["items"] = nonNil(resp.Updates)
+	case proto.InspectPackages:
+		out["items"] = nonNil(resp.Packages)
 	case proto.InspectSnapshots:
 		out["items"] = nonNil(resp.Snapshots)
 	}

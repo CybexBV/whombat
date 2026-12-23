@@ -100,6 +100,8 @@ const TRIGGER_WORDS: Record<DispatchTrigger, string> = {
   ahead: 'looking ahead at something on your calendar',
   // An update note (update-notes.md).
   update_note: 'writing a note about an update',
+  // Known security problems (security-watch.md).
+  security: 'checking known security problems in what you run',
   // Quiet Finance document reading (finance.md).
   finance_read: 'reading a Finance document',
   // A thread's title (thread-titles.md).

@@ -49,6 +49,7 @@ import { ModelContextWindow, ModelFallbackReport, ModelId, TurnRanReport } from 
 import { RunnerStatus } from '../domain/providers.js';
 import { Run } from '../domain/run.js';
 import { SearchResult } from '../domain/search.js';
+import { SecurityDispatchContext } from '../domain/security.js';
 import { SpendUsage } from '../domain/spend.js';
 import {
   TASK_RESULT_MAX,
@@ -869,6 +870,8 @@ export const DispatchContext = z.object({
   ahead: AheadDispatchContext.nullable().optional(),
   /** What an update brought, for the turn's note (trigger `update_note`; Whombat update-notes.md). Null otherwise. */
   updateNote: UpdateNoteFacts.nullable().optional(),
+  /** Known security problems to judge (trigger `security`; Whombat security-watch.md). Null otherwise. */
+  security: SecurityDispatchContext.nullable().optional(),
   /**
    * One Finance document to read quietly with AI (trigger `finance_read`; Whombat finance.md). Contains only that
    * single document's metadata, never other books. Null or absent otherwise.

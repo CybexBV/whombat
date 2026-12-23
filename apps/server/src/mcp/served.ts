@@ -32,6 +32,7 @@ import {
   PAGE_PREVIEW_TOOL,
   PERSONAL_ACTION_TYPES,
   type PersonalActionType,
+  SECURITY_REPORT_TOOL_NAMES,
   SHOW_PAGES_TOOL,
   THREAD_TITLE_TOOL_NAMES,
   UPDATE_NOTE_TOOL_NAMES,
@@ -386,6 +387,11 @@ export interface TurnShape {
    */
   updateNote?: boolean;
   /**
+   * A check of known security problems (trigger `security`; docs/decisions/security-watch.md): Whombat's quiet turn that
+   * judges them. It reads strangers' words, so it is served `security_report` alone, which no other turn is. Absent: no.
+   */
+  security?: boolean;
+  /**
    * A thread's title (trigger `thread_title`; docs/decisions/thread-titles.md): Whombat's quiet turn that names a thread.
    * Served `thread_title` alone, which no other turn is. Absent: no.
    */
@@ -478,6 +484,7 @@ export const CAPPED_LOOK_TOOLS = [
   'watch_status',
   'watch_history',
   'internet_exposure',
+  'security_check',
   'what_changed',
   'whats_protected',
   'whombat_whats_new',
@@ -556,6 +563,9 @@ export function toolFitsTurn(name: McpToolName, turn: TurnShape): boolean {
   // An update note only writes its note.
   if (turn.updateNote) return (UPDATE_NOTE_TOOL_NAMES as readonly string[]).includes(name);
   if ((UPDATE_NOTE_TOOL_NAMES as readonly string[]).includes(name)) return false;
+  // A security check only gives its verdicts.
+  if (turn.security) return (SECURITY_REPORT_TOOL_NAMES as readonly string[]).includes(name);
+  if ((SECURITY_REPORT_TOOL_NAMES as readonly string[]).includes(name)) return false;
   // A thread's title only names it.
   if (turn.threadTitle) return (THREAD_TITLE_TOOL_NAMES as readonly string[]).includes(name);
   if ((THREAD_TITLE_TOOL_NAMES as readonly string[]).includes(name)) return false;
@@ -882,9 +892,16 @@ function listedOwnTool(name: McpToolName, sel: ServedSelection): boolean {
  * none (`visibleConnections`, outsiders-turns.md OT-11).
  */
 function trailingTools(sel: ServedSelection): McpToolName[] {
-  // A Looks ahead check, update note, thread title or Finance document reading pass has neither browser nor connection
+  // A Looks ahead check, update note, security check, thread title or Finance document reading pass has neither browser nor connection
   // tools.
-  if (sel.turn.ahead || sel.turn.updateNote || sel.turn.threadTitle || sel.turn.financeRead) return [];
+  if (
+    sel.turn.ahead ||
+    sel.turn.updateNote ||
+    sel.turn.security ||
+    sel.turn.threadTitle ||
+    sel.turn.financeRead
+  )
+    return [];
   const tools = [
     ...(sel.browser === 'none' || sel.turn.outside === true ? [] : BROWSER_TOOLS),
     ...(sel.connections ? CONNECTION_TOOL_NAMES : []),

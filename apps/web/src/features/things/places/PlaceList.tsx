@@ -4,8 +4,8 @@
  * row's sans face as the mock draws it), a server's processor at the end, and under the name how it is, with its status mark when it isn't fine.
  * A row is a link to its page (read while the pointer rests on it, page-speed.md); right-click offers Open and
  * Rename, F2 renames the row in focus (server-names.md). Under Servers' rows, the place's own rows side by side, Open
- * to the internet (internet-exposure.md) and What's protected (backup-trust.md), then a server that ran the install
- * command and waits to be added, with Review (Add a server's waiting list).
+ * to the internet (internet-exposure.md), Security (security-watch.md) and What's protected (backup-trust.md), then a
+ * server that ran the install command and waits to be added, with Review (Add a server's waiting list).
  */
 import { BrandMark } from '@whombat/brand/react';
 import {
@@ -14,13 +14,15 @@ import {
   type PlaceRow,
   placeSummaryParts,
   placeWords,
+  SECURITY_PATH,
+  securityText,
   type ThingPlace,
   thingRenameTarget,
 } from '@whombat/client';
 import { useProtectedSupported, useSessionProtocol } from '@whombat/client/react';
 import { protectedPageWords } from '@whombat/core';
-import { EXPOSURE_MINOR, protocolAtLeast } from '@whombat/protocol/session';
-import { Globe, Plus, ShieldCheck } from 'lucide-react';
+import { EXPOSURE_MINOR, protocolAtLeast, SECURITY_MINOR } from '@whombat/protocol/session';
+import { Globe, type LucideIcon, Plus, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { Fragment, type KeyboardEvent, type MouseEvent } from 'react';
 import { useNavigateHref } from '../../../app/routing/navigation';
 import { useRowMenu } from '../../../app/shell/ContextMenu';
@@ -41,7 +43,7 @@ export interface PlaceListProps {
   burrow: string;
   place: ThingPlace;
   rows: readonly PlaceRow[];
-  /** The page open beside the list (its thing id, or `EXPOSURE_PATH` for Open to the internet), or null. */
+  /** The page open beside the list (its thing id, or the path of one of the place's own pages: `EXPOSURE_PATH`), or null. */
   selected: string | null;
   /** Where the `+` goes; null where it can't add (no hosts service, a guest). */
   addHref: string | null;
@@ -82,10 +84,12 @@ export function PlaceList({
   const protocol = useSessionProtocol();
   const protectedSupported = useProtectedSupported();
   const internet = place === 'servers' && protocolAtLeast(protocol, EXPOSURE_MINOR);
+  const security = place === 'servers' && protocolAtLeast(protocol, SECURITY_MINOR);
   const protectedShown = protectedSupported && place === 'servers' && rows.length > 0;
   const waiting = pending > 0 && !!addHref;
   // Dusty with his toolbox only when there is nothing yet, once it is known: not over a failed read, and not while a
-  // server waits to be let in. Open to the internet is a fixed row of Servers, not a server, so he stands above it.
+  // server waits to be let in. Open to the internet and Security are fixed rows of Servers, not servers, so he stands
+  // above them.
   const nothing = !rows.length && !loading && !failure && !waiting;
   return (
     <div className={styles.list} data-place={place}>
@@ -149,8 +153,27 @@ export function PlaceList({
         ) : (
           <p className={styles.empty}>{words.empty}</p>
         )}
-        {internet ? <InternetRow selected={selected === EXPOSURE_PATH} /> : null}
-        {protectedShown ? <ProtectedRow first={!internet} /> : null}
+        {internet ? (
+          <OwnPageRow
+            id="internet"
+            href={EXPOSURE_PATH}
+            icon={Globe}
+            words={exposureText(i18n.tag)}
+            first
+            selected={selected === EXPOSURE_PATH}
+          />
+        ) : null}
+        {security ? (
+          <OwnPageRow
+            id="security"
+            href={SECURITY_PATH}
+            icon={ShieldAlert}
+            words={securityText(i18n.tag)}
+            first={!internet}
+            selected={selected === SECURITY_PATH}
+          />
+        ) : null}
+        {protectedShown ? <ProtectedRow first={!internet && !security} /> : null}
         {waiting ? (
           <div className={styles.waiting} data-server-waiting={pending}>
             <div className={styles.waitingText}>
@@ -169,22 +192,34 @@ export function PlaceList({
 }
 
 /**
- * Open to the internet at the end of Servers (Whombat internet-exposure.md): what the internet can reach through the
- * proxies, tunnels and routers Whombat is connected to. Only on a Whombat that can say.
+ * One of the place's own pages at the end of Servers, only on a Whombat that has it: Open to the internet (Whombat
+ * internet-exposure.md) and Security (security-watch.md). Set apart by the rule when it is the first of them.
  */
-function InternetRow({ selected }: { selected: boolean }) {
-  const i18n = useWebI18n();
-  const words = exposureText(i18n.tag);
+function OwnPageRow({
+  id,
+  href,
+  icon,
+  words,
+  first,
+  selected,
+}: {
+  id: string;
+  href: string;
+  icon: LucideIcon;
+  words: { title: string; row: string };
+  first: boolean;
+  selected: boolean;
+}) {
   return (
     <AppLink
-      href={EXPOSURE_PATH}
-      className={cx(styles.row, styles.extra, selected && styles.on)}
+      href={href}
+      className={cx(styles.row, first && styles.extra, selected && styles.on)}
       aria-current={selected ? 'page' : undefined}
       aria-label={`${words.title}, ${words.row}`}
-      data-row="internet"
+      data-row={id}
     >
       <span className={styles.logo} aria-hidden="true">
-        <Icon icon={Globe} size={20} />
+        <Icon icon={icon} size={20} />
       </span>
       <span className={styles.name}>{words.title}</span>
       <span />
@@ -196,7 +231,7 @@ function InternetRow({ selected }: { selected: boolean }) {
 }
 
 /**
- * What's protected beside Open to the internet, the same kind of row: what holds data and where its copies are, on a
+ * What's protected beside them, the same kind of row: what holds data and where its copies are, on a
  * Whombat that has the page. Set apart by the rule when it is the first of the place's own rows.
  */
 function ProtectedRow({ first }: { first: boolean }) {

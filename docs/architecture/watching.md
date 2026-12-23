@@ -251,6 +251,23 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   connection's health pass runs a watched test when due (every 15 minutes, a confirming run after a first failure, a
   run after a change on the connection; `rules.ts`) and adds its line after two failed runs, so the dot, incidents,
   pushes, holds and causes treat it as any line. The assistant reads or runs it with `service_test` (`tool.ts`).
+- **Known security problems** (`apps/server/src/security/`, [security-watch.md](../decisions/security-watch.md)): a home
+  job every five minutes (`home.security`, `watch.ts`) reads the public lists once an hour (`feeds.ts`: the CVE list's own
+  hourly releases, 30 days back the first time; CISA's list of problems attackers use; Debian's DSA and DLA lists; ETags,
+  each list on its own) into files under `$WHOMBAT_HOME/security` (`store.ts`), then what runs here (`inventory.ts`: every
+  online server's system, containers and installed packages from the hosts service's `inspect/packages`, and the versions
+  the health pass keeps of the connections) and compares them by rule (`match.ts`, with the makers' names in
+  `software.ts` and the version orders in `versions.ts`). `security.record` keeps one `security_findings` row per piece of
+  software with its advisories and places, and the places compared in `security_passes`; a place that can't be read keeps
+  its findings. Serious ones (high, critical, used in attacks) without a verdict that covers them go to one quiet turn
+  (trigger `security`, `DispatchContext.security` made by `turn.ts`, up to 8 findings, 6 turns a day, 08:00–22:00 unless
+  one is used in attacks) whose only tool is `security_report`. What it calls urgent is one message in the person's Chat
+  with one `look_plan` card (a `look_researches` row of its own, key `security:<id>`, which the look watcher leaves to
+  this job) and one push; Go ahead is the look's (`looks.fix`), and the next comparison follows a plan that was carried
+  out. A turn that ends without a verdict is tried once more; then, or after a day without an AI, Whombat tells what is
+  critical or used in attacks itself. `things.security` gives the Security page from the last pass and
+  `things.ignoreSecurity` ignores a finding until a new serious problem in it; the assistant reads both that and one CVE by
+  its id with `security_check` (`agent.ts`).
 - **What changed** (`apps/server/src/changes/`, [outside-changes.md](../decisions/outside-changes.md)): Whombat
   compares what it already reads. The connection health pass hands each kind's `KindSeen.tracked` (its version, its
   devices' firmware, its proxy hosts or tunnel routes) to `trackConnection`; a 10-minute home job

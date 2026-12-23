@@ -107,6 +107,13 @@ export const DispatchTrigger = z.enum([
    */
   'update_note',
   /**
+   * Known security problems that match what the person runs (Whombat security-watch.md): Whombat has the assistant judge
+   * them quietly, with `DispatchContext.security`: whether each really affects the person and can't wait. It writes
+   * nothing in a chat and ends with `security_report`, its only tool. Server and runner only: clients see it as
+   * `notify` (`summaryTrigger`).
+   */
+  'security',
+  /**
    * Finance AI reading (Whombat finance.md): when opted in for a business, Whombat reads a receipt photo or unreadable
    * PDF in a quiet turn with `DispatchContext.financeRead` and `finance_document_report` as its only tool. It sees
    * only that document, never other books, and writes nothing in a chat. Server and runner only: clients see it as
@@ -134,13 +141,14 @@ export const DispatchTrigger = z.enum([
 export type DispatchTrigger = z.infer<typeof DispatchTrigger>;
 
 /**
- * Whombat's quiet turns: a Looks ahead check, an update note, a Finance document reading pass, a thread's title, and an
+ * Whombat's quiet turns: a Looks ahead check, an update note, a check of known security problems, a Finance document reading pass, a thread's title, and an
  * old reading of changes' kinds that the claim ends. Nobody waits for them and nothing shows them at work; they never take in a person's message nor join another turn, resume no session,
  * get no failure card or Try again, and use only their own tools.
  */
 export const QUIET_TRIGGERS = [
   'ahead',
   'update_note',
+  'security',
   'finance_read',
   'thread_title',
   'code_kinds',
@@ -165,6 +173,7 @@ export const SummaryTrigger = DispatchTrigger.exclude([
   'delegation',
   'ahead',
   'update_note',
+  'security',
   'finance_read',
   'thread_title',
   'code_kinds',
@@ -187,6 +196,7 @@ export function summaryTrigger(trigger: DispatchTrigger): SummaryTrigger {
     trigger === 'delegation' ||
     trigger === 'ahead' ||
     trigger === 'update_note' ||
+    trigger === 'security' ||
     trigger === 'finance_read' ||
     trigger === 'thread_title' ||
     trigger === 'code_kinds' ||

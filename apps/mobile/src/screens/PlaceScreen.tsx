@@ -20,13 +20,14 @@ import {
   type PlaceSummaryPart,
   placeOpening,
   placeSummaryParts,
+  securityText,
   serversDown,
   type ThingPlace,
   thingRenameTarget,
 } from '@whombat/client';
 import { useProtectedSupported, useSessionProtocol } from '@whombat/client/react';
 import { protectedPageWords } from '@whombat/core';
-import { EXPOSURE_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import { EXPOSURE_MINOR, protocolAtLeast, SECURITY_MINOR } from '@whombat/protocol/session';
 import type { NativeTheme as Theme } from '@whombat/tokens';
 import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
@@ -47,7 +48,7 @@ import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { ThingIcon } from '../ui/assistant';
 import { BackBar, Screen } from '../ui/headers';
-import { Globe, Plus, ShieldCheck } from '../ui/icons';
+import { Globe, Plus, ShieldAlert, ShieldCheck } from '../ui/icons';
 import { InlineRename } from '../ui/inlineRename';
 import { KeyboardAvoidingView } from '../ui/keyboard';
 import { hasNativeMenu, MenuSheet, NativeMenu } from '../ui/nativeMenu';
@@ -86,6 +87,7 @@ export function PlaceScreen({ navigation, route }: Props) {
   const protocol = useSessionProtocol();
   const protectedSupported = useProtectedSupported();
   const internet = place === 'servers' && protocolAtLeast(protocol, EXPOSURE_MINOR);
+  const security = place === 'servers' && protocolAtLeast(protocol, SECURITY_MINOR);
   const protectedShown = protectedSupported && place === 'servers' && rows.length > 0;
 
   const open = (row: PhonePlaceRow) => {
@@ -267,9 +269,16 @@ export function PlaceScreen({ navigation, route }: Props) {
                 onPress={() => navigation.navigate('Internet', { back: words.title })}
               />
             ) : null}
+            {security ? (
+              <SecurityRow
+                first={!internet}
+                selected={beside?.name === 'Security'}
+                onPress={() => navigation.navigate('Security', { back: words.title })}
+              />
+            ) : null}
             {protectedShown ? (
               <ProtectedRow
-                first={!internet}
+                first={!internet && !security}
                 selected={beside?.name === 'Protected'}
                 onPress={() => navigation.navigate('Protected', { back: words.title })}
               />
@@ -502,7 +511,34 @@ function InternetRow({ selected, onPress }: { selected: boolean; onPress: () => 
 }
 
 /**
- * What's protected beside Open to the internet, the same kind of row (Whombat backup-trust.md): what holds data and
+ * Security after Open to the internet, the same kind of row (Whombat security-watch.md): the known security problems in
+ * what the person runs, on a Whombat that compares them.
+ */
+function SecurityRow({
+  first,
+  selected,
+  onPress,
+}: {
+  first: boolean;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  const { rawLocale } = useI18n();
+  const words = securityText(rawLocale);
+  return (
+    <OwnRow
+      first={first}
+      icon={ShieldAlert}
+      title={words.title}
+      line={words.row}
+      selected={selected}
+      onPress={onPress}
+    />
+  );
+}
+
+/**
+ * What's protected beside them, the same kind of row (Whombat backup-trust.md): what holds data and
  * where its copies are, on a Whombat that has the page; set apart by the hairline when it is the first.
  */
 function ProtectedRow({

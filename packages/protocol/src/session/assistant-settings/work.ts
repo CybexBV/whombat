@@ -332,6 +332,9 @@ export const WORK_SETTINGS = {
   'things.watch': read('overview', 'Read what Whombat watches on a connection or device'),
   'things.history': read('overview', 'Read what went wrong with a server, connection or device lately'),
   'things.exposure': read('overview', 'Read what the internet can reach'),
+  // The assistant reads findings with security_check; ignoring one is the person's word, on the page.
+  'things.security': NONE,
+  'things.ignoreSecurity': NONE,
   // A settings copy is the person's own file to download; the assistant reads what changed with what_changed.
   'things.settingsCopy': NONE,
 

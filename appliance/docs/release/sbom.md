@@ -3,9 +3,9 @@
 `release/sbom` produces, for the components of a commit, a CycloneDX software bill of
 materials per component, a merged license inventory with flags, a provenance record, and a vulnerability scan
 with triage. This page says how to run it, what it covers, what the 0.5.2 release candidate's results are, and
-what it doesn't cover.
+what it doesn't cover. Every night the releases in Production and Beta are scanned again (“A release scanned again”).
 
-Current output: `release/out/2026.09.25-dev.4/` — the **0.5.2 release candidate** (`productVersion`
+Last full output with a license inventory and provenance: `release/out/2026.09.25-dev.4/` — the **0.5.2 release candidate** (`productVersion`
 2026.09.25-dev.4, release id `rt-2026.09.25-dev.4`, contracts 0.5.2), run `20260925T212352Z` on 2026-09-25 from
 fresh clean clones (build run `2026-09-25-2123`).
 
@@ -17,6 +17,10 @@ release/sbom --rev <commit> --name <candidate>  # a release's commit, named afte
 release/sbom --pins <file>                      # a pins file as it is: an earlier release's candidate manifest
 release/sbom --scratch <dir>                    # reuse a kept `manifest/build --keep` scratch at the same commits
 release/sbom --no-android --no-nix --no-scan    # subsets
+release/sbom --parts-only                       # build no more than an SBOM reads: packages and Go programs
+release/sbom --nix-only                         # the system's closure alone
+release/sbom --nix-from <output>                # take the closure's SBOM from the output of the release whose host it runs
+release/sbom --rescan <output> --out <dir>      # look an earlier output up again in today's databases
 ```
 
 Which commit of which component is inventoried are the pins. For a commit of this repository they are the component
@@ -29,6 +33,46 @@ JDK 21; network for the nixpkgs binary cache, the Gradle plugin portal and the v
 pushes, publishes or signs anything. It rewrites nothing in the repository except `release/out/<version>/`
 (`manifest/build` writes its report beside the pins, in the run's work directory; a report the repository holds is
 restored byte for byte, and the fresh one is kept in the work directory and in `provenance.json`).
+
+A Go program carries the standard library of the Go that built it, which has advisories of its own. So the appliance's
+and the hosts service's programs are built with the Go of their pinned nixpkgs, as in the image; `--go
+whombat-relay=<version>` names the Go of a component that is built elsewhere.
+
+## A release scanned again
+
+What a release ships never changes; what is known about it does. So its SBOMs are made once, and an output keeps
+everything a scan reads: `sbom/`, `bundled-packages.txt`, `govulncheck/` (what govulncheck needs of each Go binary, `-mode extract`),
+`pins.json` and `steps.jsonl`. `release/sbom --rescan <output> --out <dir>` scans that again with fresh databases. It
+builds nothing, needs no commit and takes a few minutes, and writes `vulnerabilities.{json,md}` with the triage list
+of the checkout it runs from. A runtime-only release runs the system of an earlier host release: make that one's
+output with `--nix-only` and name it with `--nix-from`. An output only meant for scanning is made with `--parts-only`.
+
+- The scanners are grype on every SBOM, the NixOS closure's too, osv-scanner on every other one, and govulncheck on
+  every Go binary. A rescan has no vulnix: it needs the store paths. Grype reads the same NVD data by the CPE names
+  sbomnix writes.
+- **A scan that missed something is never clean.** `vulnerabilities.json` says `complete`, and `failed` names each part
+  it can't speak for: a scanner or a database that failed, an SBOM that was never made, a part left out. A scanner that
+  ends well but doesn't answer in its own format has failed. A rescan that isn't complete exits 3.
+- Each finding says `exploited` (in CISA's list of vulnerabilities in use, from grype's database) and `settled`: its
+  triage decision ends the matter. `affected` and `fix-planned` do so until attackers use it. `under-investigation` and `untriaged` don't settle anything, and `accepted-risk` does
+  only until its rule's `expires` (`YYYY-MM-DD`).
+- **A package is looked up by the name NVD has for it.** Under any other name it has no known problems, which looks
+  clean: Chromium is `google:chrome` there. `release/policy/package-names.json` has the names of the Nix packages
+  sbomnix guesses wrongly. A package that is new in the image, and isn't found under its own name, needs a line there.
+- govulncheck rates nothing, and grype doesn't match Go's own library: those CVEs take NVD's score from grype's
+  database (else the highest there is), so that a serious one isn't left as `Unknown`.
+- **Only what a bundle holds is shipped.** The SBOMs of the whole workspace (`whombat-contracts`, `whombat-runtime`,
+  `whombat-app`) name every package installed in it. `bundled-packages.txt` holds the ones inside the runtime bundle, as
+  its bundler lists them in the notices of `#whombat-runtime`; the web app, the phone app and the widget have SBOMs of
+  their own. A workspace package in none of them has the scope `workspace`, and the triage list calls it `not-shipped`.
+- **A patch settles its own CVE.** Scanners compare versions and don't see nixpkgs' patches. sbomnix lists them: a
+  finding whose CVE a patch is named for, in every build of that package in the closure, is `not-affected` with the
+  patch as its reason, before any rule of the triage list.
+
+This repository is public. The rule of a problem that isn't fixed yet says what fixes it, never how it could be used
+against a box or a service; that goes in the maintainers' own records.
+
+The maintainers' nightly job rescans the releases in Production and Beta this way and reports only what is new.
 
 ## What it does
 
@@ -53,7 +97,7 @@ restored byte for byte, and the fresh one is kept in the work directory and in `
    `-mobile-js` and Android SBOMs are the precise shipped sets of those apps.
 3. **Vulnerability scans:** grype (every SBOM except the Nix closure), osv-scanner (every non-Nix SBOM),
    govulncheck `-mode binary` (every shipped Go binary; symbol-level, so it says whether vulnerable code is
-   linked), and `vulnxscan` (sbomnix's Nix-aware scanner: vulnix + grype + OSV) on the NixOS closure.
+   linked), and `vulnxscan` (sbomnix's Nix-aware scanner: vulnix + grype + OSV) on the NixOS closure (a rescan: grype).
 4. **Summary** (`release/lib/summarize.ts`, no dependencies): `licenses.{json,md}` classified by
    `release/policy/licenses.json`, `vulnerabilities.{json,md}` annotated by `release/policy/triage.json`,
    `provenance.json`, and `SHA256SUMS` over the output.
@@ -163,8 +207,11 @@ The relay, the hosted web UI and the contracts packages have **no findings**.
 ## What is not covered
 
 - **iOS app** — not built (N-01).
-- **Runtime Nix closure and its Node.js** — not built (pins placeholder); Node 24 and the runtime's native modules
-  as the appliance will run them are therefore not in any SBOM. The runtime's npm dependencies are.
+- **A runtime-only release's own Node.js and libraries** — the closure's SBOM is the host release's, with the runtime it
+  was made with. A newer runtime's npm packages are inventoried; its Node.js is the host release's in the SBOM.
+- **Packages NVD has no name for, or another one than we know** — they have no findings, whatever is wrong with them
+  (`release/policy/package-names.json` has the ones we found). The voice and presence models are files, not packages.
+- **Findings without a rating** — a new CVE has no severity until NVD gives it one; the scan lists it as `Unknown`.
 - **Control's OCI image** (built by its infra) and the relay image — only their Go/npm dependencies are covered,
   not base-image OS packages.
 - **Provider CLI internals** — the Codex and Claude binaries are opaque vendor artifacts; their SBOM rows are the

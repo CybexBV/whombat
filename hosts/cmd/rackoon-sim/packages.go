@@ -99,6 +99,24 @@ func simWaiting(ps fakefleet.PackageState) []proto.PackageUpdate {
 	return out
 }
 
+// simInstalled is what is installed on the host (inspect packages): the
+// pool's packages, the waiting ones still at their old version.
+func simInstalled(ps fakefleet.PackageState) []proto.InstalledPackage {
+	waiting := map[string]bool{}
+	for _, u := range simWaiting(ps) {
+		waiting[u.Name] = true
+	}
+	out := make([]proto.InstalledPackage, 0, len(simPackagePool))
+	for _, u := range simPackagePool {
+		p := proto.InstalledPackage{Name: u.Name, Version: u.New, Vendor: "lists.debian.org"}
+		if waiting[u.Name] {
+			p.Version = u.Current
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
 // managePackages answers the package operations and their tasks; ok is
 // false for every other request.
 func (a *simAgent) managePackages(req proto.ManageRequest) (proto.ManageResponse, bool) {

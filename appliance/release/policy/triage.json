@@ -1,11 +1,203 @@
 {
-  "$comment": "Vulnerability triage decisions for release/sbom (the maintainers' vulnerability-response runbook §3). First matching rule wins. Statuses: affected (fix under the SLA), fix-planned, not-affected (VEX-style justification), false-positive (the scanner matched the wrong software or version), not-shipped (build/test-only dependency), under-investigation (a decision is still owed; owner named), accepted-risk (named owner and expiry). Evidence for 2026-09-25 decisions: govulncheck symbol-level traces, `gradle dependencyInsight`, `pnpm why`, `nix why-depends` on the pinned closure — see docs/release/sbom.md “Triage notes”. No code was changed by this triage.",
+  "$comment": "Vulnerability triage decisions for release/sbom (the maintainers' vulnerability-response runbook §3). First matching rule wins. Statuses: affected (fix under the SLA), fix-planned, not-affected (VEX-style justification), false-positive (the scanner matched the wrong software or version), not-shipped (build/test-only dependency), under-investigation (a decision is still owed; owner named: it settles nothing), accepted-risk (named owner, and `expires`: YYYY-MM-DD). A rule for a package that isn't used names the versions it was checked for. Evidence for 2026-09-25 decisions: govulncheck symbol-level traces, `gradle dependencyInsight`, `pnpm why`, `nix why-depends` on the pinned closure — see docs/release/sbom.md “Triage notes”. No code was changed by this triage.",
   "rules": [
+    {
+      "match": { "scope": "workspace" },
+      "status": "not-shipped",
+      "justification": "installed in the workspace to build and test, but in no bundle: the runtime's own notices, which its bundler writes from the files it took, don't list this package and version, and the web app, the phone app and the widget have SBOMs of their own. Bump with the next routine dependency update.",
+      "owner": "release (2026-12-23)"
+    },
     {
       "match": { "scope": "dev" },
       "status": "not-shipped",
       "justification": "build/test-only dependency (pnpm scope excluded); in no shipped artifact. Bump with the next routine dependency update.",
       "owner": "release (2026-09-25)"
+    },
+    {
+      "match": { "sbom": "whombat-app-mobile-js", "package": ["cross-spawn", "shell-quote", "node-forge", "plist", "source-map-js", "domutils", "uuid"], "version": ["7.0.6", "1.9.0", "1.4.0", "3.1.1", "1.2.1", "3.2.2", "7.0.3"] },
+      "status": "not-shipped",
+      "justification": "build tooling under expo and react-native-svg, not in the app: the source maps of the published phone bundles (Whombat 3.414.0, Whombat Home 1.42.0) name every module Metro took, and none is of these packages. A new version of one is looked at again.",
+      "owner": "release (2026-12-23)"
+    },
+    {
+      "match": { "sbom": "whombat-app-mobile-js", "package": ["ws", "zod"], "version": ["7.5.13", "3.25.76"] },
+      "status": "not-shipped",
+      "justification": "the copies the Expo and React Native command-line tools bring; the published bundles' source maps name no module of ws, and only zod 4.",
+      "owner": "release (2026-12-23)"
+    },
+    {
+      "match": { "id": "CVE-2026-16633", "package": "pdfjs-dist" },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: the script of a PDF runs only through pdf.js's viewer with enableScripting. The web app calls getDocument and page.render on a canvas (apps/web/src/features/messaging/pdf.ts) and the server getTextContent (apps/server/src/connectors/pdf-worker.ts); neither has the viewer, an annotation layer or the scripting sandbox, and the built web app holds no pdf.sandbox file. Bump to >= 6.2.108 with the next pdf.js update.",
+      "owner": "release (2026-12-23)"
+    },
+    {
+      "match": { "id": "CVE-2026-144292", "package": "dompurify" },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: the flaw is in the SAFE_FOR_TEMPLATES option. dompurify comes only with mermaid 11.17.2, whose own modules never set it, and neither do the apps.",
+      "owner": "release (2026-12-23)"
+    },
+    {
+      "match": { "id": "CVE-2026-144776", "package": "es-toolkit" },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: the flaw is in compat's template(). es-toolkit comes only with mermaid 11.17.2, which imports clone, isEmpty, memoize and merge from it.",
+      "owner": "release (2026-12-23)"
+    },
+    {
+      "match": { "id": ["CVE-2026-116580", "CVE-2026-116581", "CVE-2026-116584"], "package": "seroval", "sbom": "whombat-app-web-hosted" },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_present: only the server-side rendering of @tanstack/router-core imports seroval; the web app is rendered in the browser, and no file of the built app (3.414.0, searched decompressed) holds it.",
+      "owner": "release (2026-12-23)"
+    },
+    {
+      "match": { "id": ["CVE-2026-145164", "CVE-2026-145165"], "package": "domutils", "sbom": ["whombat-contracts", "whombat-runtime", "whombat-app"] },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: the flaws are in getFeed() and removeSubsets(). The server reads feeds with its own parser (apps/server/src/news/feeds.ts) and uses textContent and getElementsByTagName; html-to-text and mailparser use neither.",
+      "owner": "release (2026-12-23)"
+    },
+    {
+      "match": { "id": "CVE-2026-140009", "package": "ws" },
+      "status": "affected",
+      "justification": "in the runtime bundle; fixed by ws >= 8.23.0. Bump it with the next release.",
+      "owner": "runtime"
+    },
+    {
+      "match": { "id": ["CVE-2026-104850"], "package": "@modelcontextprotocol/sdk" },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: it needs the SDK's OAuth client (authProvider, withOAuth or auth()), which none of our MCP clients uses (apps/server/src/mcp, packages/agent-runtime/src/mcp-client.ts, packages/digger/src/tools/mcp.ts). Bump with the next rule's.",
+      "owner": "release (2026-12-23)"
+    },
+    {
+      "match": { "id": ["CVE-2026-111767"], "package": "@modelcontextprotocol/sdk" },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: it needs a taskStore, which the box's MCP server doesn't have. Bump with the next rule's.",
+      "owner": "release (2026-12-23)"
+    },
+    {
+      "match": { "id": ["CVE-2026-111768", "GHSA-f897-62hf-6gxq"], "package": "@modelcontextprotocol/sdk" },
+      "status": "affected",
+      "justification": "in the runtime bundle; fixed by @modelcontextprotocol/sdk >= 1.32.0 with its request limits set. Bump it with the next release.",
+      "owner": "runtime"
+    },
+    {
+      "match": { "id": "CVE-2023-54404", "package": "zod", "version": "4.6.5" },
+      "status": "affected",
+      "justification": "in the runtime, control and the apps, behind their request size limits; fixed by zod >= 4.6.6. Bump it with the next release.",
+      "owner": "runtime, control, app"
+    },
+    {
+      "match": { "package": "stdlib", "id": ["CVE-2026-97048", "CVE-2026-97050", "CVE-2026-97044", "CVE-2026-97047"] },
+      "status": "affected",
+      "justification": "in Go's own library; fixed by building with Go >= 1.27.5.",
+      "owner": "relay, appliance"
+    },
+    {
+      "match": { "package": "golang.org/x/net", "sbom": ["whombat-hosts-whombat-agent", "whombat-hosts-whombat-hosts"], "id": ["CVE-2026-78661", "CVE-2026-97044", "CVE-2026-97047"] },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_present: the hub and the agent link x/net's bpf, icmp, ipv4 and ipv6 only (go list -deps), not html, idna or http2; Go's own copies are the stdlib rows.",
+      "owner": "release (2026-12-23)"
+    },
+    {
+      "match": { "package": "golang.org/x/text", "id": "CVE-2026-56851", "sbom": ["whombat-relay-relay", "whombat-relay-relay-loadgen", "whombat-relay-dev-ticket"] },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_present: the flaw is in secure/precis, which the relay doesn't link (go list -deps; govulncheck can't tell in a binary without its symbol table).",
+      "owner": "release (2026-12-23)"
+    },
+    {
+      "match": { "package": "golang.org/x/text", "sbom": "whombat-contracts-go" },
+      "status": "not-affected",
+      "justification": "a library's module graph (go.mod asks for x/text v0.14.0); each program that uses it selects its own version, and has a row of its own.",
+      "owner": "contracts"
+    },
+    {
+      "match": { "package": "github.com/lxc/incus/v6", "sbom": "whombat-hosts-whombat-agent", "id": ["CVE-2026-48749", "CVE-2026-48750", "CVE-2026-48751", "CVE-2026-48752", "CVE-2026-48753", "CVE-2026-48755", "CVE-2026-48769", "CVE-2025-64507", "CVE-2026-23953", "CVE-2026-23954", "CVE-2026-55621", "CVE-2026-55622"] },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_present: these are flaws of the Incus daemon (images, storage, projects, backups, S3). The agent links the client and shared packages only (go list -deps: no cmd/incusd, no internal/server, no shared/archive). A person's own Incus server needs its own update.",
+      "owner": "release (2026-12-23)"
+    },
+    {
+      "match": { "sbom": "whombat-hosts-whombat-agent", "package": ["github.com/klauspost/compress", "github.com/go-jose/go-jose/v4"] },
+      "status": "under-investigation",
+      "justification": "linked through the Incus client (umoci for images, zitadel/oidc for its OIDC sign-in). The agent signs in to Incus with a certificate; whether it can be made to unpack an image or read a key set from a server it doesn't trust needs a code read. Fix: klauspost/compress >= 1.20.2 and go-jose >= 4.1.6 with the agent's next release.",
+      "owner": "hosts"
+    },
+    {
+      "match": { "package": "guava", "id": "CVE-2026-102554", "sbom": "whombat-app-android" },
+      "status": "under-investigation",
+      "justification": "the flaw needs Java deserialization of a crafted Guava collection. expo-notifications reads serialized objects the app stored itself; confirm nothing from outside reaches it, or constrain guava to >= 33.7.2-android.",
+      "owner": "app"
+    },
+    {
+      "match": { "package": "chromium-unwrapped", "version": "158.0.8127.107" },
+      "status": "affected",
+      "justification": "the browser of the box's screen and of its agents is one major version behind: its known problems are fixed by 159.0.8154.112 at the latest. Fix: move the nixos-26.11 pin, which has that version since 2026-12-20, and make a host release. Counts for this version only.",
+      "owner": "appliance"
+    },
+    {
+      "match": { "package": "nodejs-slim", "id": ["CVE-2026-143941", "CVE-2026-143942", "CVE-2026-143943", "CVE-2026-143948"] },
+      "status": "under-investigation",
+      "justification": "Node.js 24.22.3 runs Whombat; fixed in 24.24.0 and 22.24.0 (nixos-26.11 has 22.24.0, and 24.22.3 with one more patch, on 2026-12-20). Each needs one feature (HTTP/2 file responses, client certificates on TLS 1.2, an IPv6 address checked against a DNS name, public keys as PEM); which the server uses for what comes from outside needs a code read.",
+      "owner": "runtime"
+    },
+    {
+      "match": { "package": "gnutls", "version": "3.8.13", "id": ["CVE-2026-33845", "CVE-2026-3833"] },
+      "status": "false-positive",
+      "justification": "fixed in GnuTLS 3.8.13, the version in the closure (GNUTLS-SA-2026-04-29-3 and -5); NVD names no version, so every one matches.",
+      "owner": "release (2026-12-23)"
+    },
+    {
+      "match": { "package": "unbound", "id": "CVE-2026-131913" },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: it needs unbound's DNS-over-QUIC listener (NVD); no unbound daemon runs (no unit).",
+      "owner": "release (2026-12-23)"
+    },
+    {
+      "match": { "id": "CVE-2026-116591", "package": "github.com/klauspost/compress", "sbomPrefix": "appliance-manager-" },
+      "status": "not-affected",
+      "justification": "inline_mitigations_already_exist: the update helper unpacks a blob only after CopyVerified checked it against the sha256 of the signed index (appliance/helper/internal/ops/ops.go, importBlob), so a crafted frame never reaches the decoder. Bump to >= 1.20.2 anyway.",
+      "owner": "appliance"
+    },
+    {
+      "match": { "id": "CVE-2026-63209", "package": "github.com/klauspost/compress" },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: the flaw is in s2.NewDict; the programs use the zstd package only, and govulncheck finds no s2 symbol in them. Bump to >= 1.20.2 anyway.",
+      "owner": "appliance"
+    },
+    {
+      "match": { "package": "cups", "id": "CVE-2018-6553" },
+      "status": "false-positive",
+      "justification": "the flaw is in the AppArmor profile Ubuntu 14.04 to 18.04 shipped with CUPS (NVD); NixOS has no such profile, and the image runs no CUPS service: only its client library is in the closure.",
+      "owner": "release (2026-12-23)"
+    },
+    {
+      "match": { "package": "lapack", "version": "3", "id": "CVE-2021-4048" },
+      "status": "false-positive",
+      "justification": "`lapack-3` is nixpkgs' wrapper, not LAPACK 3.0: the closure's implementation is OpenBLAS 0.3.33, and the flaw ends at OpenBLAS 0.3.18 (NVD).",
+      "owner": "release (2026-12-23)"
+    },
+    {
+      "match": { "package": "glibc", "id": "CVE-2019-1010022" },
+      "status": "not-affected",
+      "justification": "upstream treats it as a non-security bug and no real threat (the note in NVD's own entry): it needs a stack overflow that is already being exploited.",
+      "owner": "release (2026-12-23)"
+    },
+    {
+      "match": { "package": "cjson", "id": "CVE-2026-16554" },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: the overflow needs a 32-bit size_t (NVD); the image is x86_64.",
+      "owner": "release (2026-12-23)"
+    },
+    {
+      "match": { "package": "cjson", "id": "CVE-2026-67215" },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: the flaw is in cJSON_Utils' JSON Patch. The closure's only user of cJSON is librist, which links libcjson and not libcjson_utils.",
+      "owner": "release (2026-12-23)"
+    },
+    {
+      "match": { "package": "unbound", "id": ["CVE-2026-133557", "CVE-2026-133569"] },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: both are in the daemon's DNS-over-QUIC server (NVD). No unbound daemon runs (no unit); gnutls links the library alone.",
+      "owner": "release (2026-12-23)"
     },
     {
       "match": { "id": "GO-2026-5970", "reachable": true },
@@ -76,7 +268,7 @@
     {
       "match": { "package": "openssh" },
       "status": "under-investigation",
-      "justification": "no sshd unit exists in the closure (NX-10: no remote login); OpenSSH is present as the ssh client (git over SSH). Server-side advisories are not reachable; client-side ones need a per-CVE check. Resolve by the nixpkgs 26.05 bump + rescan.",
+      "justification": "no sshd unit exists in the closure (NX-10: no remote login); OpenSSH is present as the ssh client (git over SSH). Server-side advisories are not reachable; client-side ones need a per-CVE check. Resolve by moving the nixpkgs pin and rescanning.",
       "owner": "appliance (W2-NX)"
     },
     {
@@ -88,14 +280,14 @@
     {
       "match": { "package": "unbound" },
       "status": "under-investigation",
-      "justification": "no unbound daemon runs (no unit); libunbound is linked by gnutls for DANE. Most advisories are resolver-side. Resolve by the nixpkgs 26.05 bump + rescan; vulnix ignores nixpkgs patches.",
+      "justification": "no unbound daemon runs (no unit); libunbound is linked by gnutls for DANE. Most advisories are resolver-side. Resolve by moving the nixpkgs pin and rescanning; vulnix ignores nixpkgs patches.",
       "owner": "appliance (W2-NX)"
     },
     {
       "match": { "sbomPrefix": "nix-appliance-toplevel" },
       "status": "under-investigation",
-      "justification": "upstream package in the pinned nixpkgs nixos-26.05 (c508844, 2026-09-24). vulnix/grype match versions and ignore patches nixpkgs applies. Action: bump the nixos-26.05 pin (a class 2 update), rescan, and check the remaining CVE against the package's patches and whether a Whombat service exposes the code (appliance has no inbound listeners, T9).",
-      "owner": "appliance (W2-NX)"
+      "justification": "upstream package in the pinned nixpkgs (nixos-26.11, dd3cfca of 2026-12-03). Scanners match versions; a patch nixpkgs names for a CVE is recognised by itself, one that is not still has to be looked for. Action: move the nixos-26.11 pin (a host release), rescan, and decide what remains per CVE by whether a Whombat service exposes the code.",
+      "owner": "appliance"
     }
   ]
 }

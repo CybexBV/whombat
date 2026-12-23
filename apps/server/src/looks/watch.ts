@@ -15,7 +15,7 @@
  * What it saw on the pass before is kept in memory: after a restart a look waits one more pass.
  */
 
-import { careThingKey, parseThingId } from '@whombat/core';
+import { careThingKey, isSecurityKey, parseThingId } from '@whombat/core';
 import { and, eq, inArray, or } from 'drizzle-orm';
 import { careOfferFor } from '../care/facts';
 import { burrowColumns, burrows, dispatches, type LookResearchRow } from '../db/schema/index';
@@ -88,7 +88,7 @@ export interface WatchedRow {
   turnEnded: boolean;
   /** How many turns looked into it so far. */
   tries: number;
-  /** A new server's care plan (care-plan.md): not a look, so no look's going ends it. */
+  /** A new server's care plan or a plan of security updates: not a look, so no look's going ends it. */
   care?: boolean;
 }
 
@@ -375,7 +375,7 @@ export async function watchBurrow(
     stateAt: r.stateAt,
     turnEnded: !!r.dispatchId && turnsEnded.has(r.dispatchId),
     tries: triesOf(r),
-    ...(r.care?.new ? { care: true } : {}),
+    ...(r.care?.new || isSecurityKey(r.lookKey) ? { care: true } : {}),
   });
   const plan = planPass({
     looks,

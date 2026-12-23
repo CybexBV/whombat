@@ -386,7 +386,7 @@ export function buildReplyLanguageLines(input: ReplyLanguageInput): string[] {
 
   if (lang === 'nl') {
     return [
-      `Language: reply to the person in natural, plain informal Dutch${theirs} (use je/jouw, never u). Keep familiar Dutch IT terms (server, back-up, container, VM, passkey, Tailscale, pull request, Wi-Fi, Bluetooth, DNS, SSH, GitHub) and use the Dutch UI names (Instellingen, Kluis, Overzicht, Koppelingen, Automatiseringen, Actie nodig, Meer details). Write report_done, look_report, ahead_report, update_note and post_answer summaries in Dutch too.`,
+      `Language: reply to the person in natural, plain informal Dutch${theirs} (use je/jouw, never u). Keep familiar Dutch IT terms (server, back-up, container, VM, passkey, Tailscale, pull request, Wi-Fi, Bluetooth, DNS, SSH, GitHub) and use the Dutch UI names (Instellingen, Kluis, Overzicht, Koppelingen, Automatiseringen, Actie nodig, Meer details). Write report_done, look_report, ahead_report, update_note, security_report and post_answer summaries in Dutch too.`,
       `${MACHINE_WORDS} Words a tool shows the person (titles, summaries, messages, questions, card text) are in Dutch.`,
     ];
   }

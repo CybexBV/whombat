@@ -12,7 +12,9 @@ import (
 )
 
 func TestDiskUsageHeadlessAndPersistence(t *testing.T) {
-	now := time.Date(2026, 11, 21, 18, 0, 0, 0, time.UTC)
+	// Today, not a fixed day: the agent's certificate lasts 30 days from here,
+	// and TLS checks it against the real clock.
+	now := time.Now().UTC().Truncate(time.Second)
 	var clock atomic.Pointer[time.Time]
 	clock.Store(&now)
 	e := newEnv(t, func(c *Config) {

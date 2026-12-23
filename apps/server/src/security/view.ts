@@ -1,0 +1,180 @@
+/**
+ * The Security page (`things.security`, docs/decisions/security-watch.md): the findings of the last pass in the
+ * person's language, what the assistant said about each, and the places Whombat compared or can't, so the page never
+ * looks complete when it isn't. Nothing is read live.
+ */
+import {
+  compareSeverity,
+  type SecurityFinding,
+  type SecurityGroup,
+  type SecurityPlace,
+  type SecurityView,
+} from '@whombat/core';
+import type { SecurityFindingRow, SecurityPlaceRow } from '../db/schema/index';
+import { type ServerMessageKey, tpServer, tServer } from '../i18n/catalog';
+import { burrowLocale } from '../i18n/locale';
+import type { Services } from '../services';
+import { liveFindings } from './commands';
+import { hrefOf } from './inventory';
+import { isSerious } from './match';
+import { lastPass } from './watch';
+
+/** A list that fails this long is said on the page. */
+const PROBLEM_AFTER_MS = 6 * 60 * 60_000;
+const GROUPS: readonly SecurityGroup[] = ['now', 'later', 'fine', 'ignored'];
+
+/** Where a finding is on the page. */
+export function groupOf(
+  f: Pick<SecurityFindingRow, 'state' | 'verdict' | 'urgent' | 'ignoredAt' | 'severity' | 'exploited'>,
+): SecurityGroup {
+  if (f.ignoredAt) return 'ignored';
+  if (f.state === 'judged') return f.urgent ? 'now' : f.verdict === 'not_affected' ? 'fine' : 'later';
+  // Not judged yet: the worst first, rather than quietly among what can wait.
+  return f.exploited || f.severity === 'critical' ? 'now' : 'later';
+}
+
+const isUpdates = (f: Pick<SecurityFindingRow, 'key'>) => f.key.startsWith('updates:');
+
+/** Everything a finding's advisories come to, without the stand-in for “waiting updates”. */
+const real = (f: Pick<SecurityFindingRow, 'advisories'>) => f.advisories.filter((a) => a.id !== 'updates');
+
+/** An advisory's public page. */
+export function advisoryUrl(id: string): string {
+  return id.startsWith('CVE-')
+    ? `https://www.cve.org/CVERecord?id=${id}`
+    : `https://security-tracker.debian.org/tracker/${encodeURIComponent(id)}`;
+}
+
+export function findingTitle(f: Pick<SecurityFindingRow, 'key' | 'name'>, locale: string): string {
+  return (isUpdates(f) ? tServer(locale, 'security.title.updates', { server: f.name }) : f.name).slice(
+    0,
+    120,
+  );
+}
+
+/** What a finding means, in the assistant's words or Whombat's own. */
+export function findingWords(f: SecurityFindingRow, locale: string): string {
+  if (f.why) return f.why.slice(0, 400);
+  if (isUpdates(f)) {
+    const count = f.targets[0]?.packages?.length ?? 1;
+    return tpServer(locale, 'security.words.updates', count, { count });
+  }
+  const count = Math.max(1, real(f).length);
+  const match = tpServer(locale, 'security.words.match', count, { count, name: f.name });
+  const more =
+    f.state === 'judged' && f.verdict === 'unsure'
+      ? tServer(locale, 'security.words.unsure')
+      : isSerious(f)
+        ? ''
+        : tServer(locale, 'security.words.later');
+  return `${match} ${more}`.trim().slice(0, 400);
+}
+
+export function toFinding(f: SecurityFindingRow, locale: string): SecurityFinding {
+  const ids = real(f).map((a) => a.id);
+  return {
+    id: f.id,
+    title: findingTitle(f, locale),
+    words: findingWords(f, locale),
+    ...(f.fixed ? { fix: tServer(locale, 'security.fix', { version: f.fixed }).slice(0, 160) } : {}),
+    severity: f.severity,
+    severityWords: tServer(locale, `security.severity.${f.severity}` as ServerMessageKey),
+    exploited: f.exploited,
+    group: groupOf(f),
+    checking: f.state === 'checking',
+    targets: f.targets.slice(0, 40).map((t) => {
+      const href = hrefOf(t.thing);
+      return {
+        thing: t.thing,
+        name: t.name.slice(0, 160),
+        ...(href ? { href } : {}),
+        ...(t.installed ? { installed: t.installed.slice(0, 120) } : {}),
+      };
+    }),
+    advisories: ids.slice(0, 12).map((id) => ({ id, url: advisoryUrl(id) })),
+    more: Math.max(0, ids.length - 12),
+    foundAt: f.foundAt.toISOString(),
+    ask: (isUpdates(f)
+      ? tServer(locale, 'security.ask.updates', { server: f.name })
+      : tServer(locale, 'security.ask', { name: f.name, ids: ids.slice(0, 3).join(', ') })
+    ).slice(0, 300),
+    ...(f.conversationId && f.threadRootId
+      ? { thread: { conversationId: f.conversationId, threadRootId: f.threadRootId } }
+      : {}),
+  };
+}
+
+const PLACE_WORDS: Readonly<Record<string, ServerMessageKey>> = {
+  updates: 'security.place.updates',
+  containers: 'security.place.containers',
+  helper: 'security.place.helper',
+  off: 'security.place.off',
+  mac: 'security.place.mac',
+  windows: 'security.place.windows',
+  offline: 'security.place.offline',
+};
+
+export function toPlace(p: SecurityPlaceRow, locale: string): SecurityPlace {
+  const count = p.count ?? 0;
+  if (p.why === 'services')
+    return {
+      name: tServer(locale, 'security.place.servicesName'),
+      state: p.state,
+      words: tpServer(locale, 'security.place.services', count, { count }),
+      href: '/connected',
+    };
+  const href = hrefOf(p.thing);
+  return {
+    thing: p.thing,
+    name: p.name.slice(0, 120),
+    state: p.state,
+    words:
+      p.why === 'packages'
+        ? tpServer(locale, 'security.place.packages', count, { count })
+        : tServer(locale, PLACE_WORDS[p.why] ?? 'security.place.offline'),
+    ...(href ? { href } : {}),
+  };
+}
+
+/** The findings in the page's order: its groups, each worst first. */
+export function inOrder(rows: readonly SecurityFindingRow[]): SecurityFindingRow[] {
+  return [...rows].sort(
+    (a, b) =>
+      GROUPS.indexOf(groupOf(a)) - GROUPS.indexOf(groupOf(b)) ||
+      Number(b.exploited) - Number(a.exploited) ||
+      compareSeverity(a.severity, b.severity) ||
+      a.name.localeCompare(b.name),
+  );
+}
+
+/** `things.security`: the page for a burrow. */
+export async function securityView(services: Services, burrowId: string): Promise<SecurityView> {
+  const [locale, rows, pass] = await Promise.all([
+    burrowLocale(services, burrowId),
+    liveFindings(services.db, burrowId),
+    lastPass(services, burrowId),
+  ]);
+  const findings = inOrder(rows)
+    .slice(0, 300)
+    .map((f) => toFinding(f, locale));
+  const count = (group: SecurityGroup) => findings.filter((f) => f.group === group).length;
+  const now = count('now');
+  const later = count('later');
+  const places = pass?.places ?? [];
+  const parts = [
+    ...(now ? [tpServer(locale, 'security.summary.now', now, { count: now })] : []),
+    ...(later ? [tpServer(locale, 'security.summary.later', later, { count: later })] : []),
+  ];
+  const failing =
+    !!pass?.failedSince && services.clock().getTime() - pass.failedSince.getTime() >= PROBLEM_AFTER_MS;
+  return {
+    findings,
+    places: places.slice(0, 200).map((p) => toPlace(p, locale)),
+    summary: parts.length
+      ? parts.join(' · ').slice(0, 200)
+      : tServer(locale, places.length ? 'security.summary.fine' : 'security.summary.empty'),
+    note: tServer(locale, 'security.note'),
+    readAt: pass?.readAt?.toISOString() ?? null,
+    ...(failing ? { problem: tServer(locale, 'security.problem') } : {}),
+  };
+}

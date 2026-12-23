@@ -69,6 +69,7 @@ import { startGuide } from '../guides/commands';
 import { doneInputFor, reportDoneCommand } from '../home/done';
 import { reportChange } from '../home/reports';
 import { pinWidget } from '../home/widgets';
+import { burrowLocale } from '../i18n/locale';
 import { thingWatchTool, watchHistoryTool, watchStatusTool } from '../incidents/agent';
 import { ApiError, badRequest, conflict, forbidden, notFound } from '../lib/errors';
 import { looksInTurn, NOT_A_LOOK, reportLook } from '../looks/research';
@@ -105,6 +106,8 @@ import { financeTurnNow, postedWithFinance } from '../runtime/finance-view';
 import { financeAnswersAsLines, forOutsiders, forPersonTurn } from '../runtime/outsiders-view';
 import { dispatchPerson, outsidersTurn } from '../runtime/person';
 import { scheduleTool } from '../schedules/tool';
+import { securityCheckTool } from '../security/agent';
+import { reportSecurity } from '../security/commands';
 import type { Services } from '../services';
 import { SETTINGS_TOOL_HANDLERS } from '../settings/tools';
 import { shareLinkTool } from '../shares/tool';
@@ -909,6 +912,8 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
   watch_history: (ctx, input) => watchHistoryTool(ctx, input),
   service_test: (ctx, input) => serviceTestTool(ctx, input),
   internet_exposure: (ctx) => internetExposureTool(ctx),
+  // Known security problems in what the person runs (security-watch.md).
+  security_check: (ctx, input) => securityCheckTool(ctx, input),
   what_changed: (ctx, input) => whatChangedTool(ctx, input),
   // Keep a thing quiet for a while, only on the person's word.
   quiet_until: (ctx, input) => quietUntilTool(ctx, input),
@@ -938,6 +943,18 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
   // An update note's one tool: the note, kept for the Inbox (update-notes.md).
   update_note: (ctx, input) =>
     run(ctx, writeUpdateNote, { dispatchId: ctx.dispatch.id, note: input.note }, (r) => ({ kept: r.kept })),
+  // A security check's one tool: its verdicts, and the message for the person when one can't wait (security-watch.md).
+  security_report: async (ctx, input) =>
+    run(
+      ctx,
+      reportSecurity,
+      {
+        dispatchId: ctx.dispatch.id,
+        report: input,
+        locale: await burrowLocale(ctx.services, ctx.burrowId),
+      },
+      (r) => ({ told: r.told }),
+    ),
   thread_title: (ctx, input) =>
     run(
       ctx,

@@ -88,6 +88,7 @@ import {
 import { searchResults } from '../read/search';
 import { loadPlan, loadRun, toApproval } from '../read/work';
 import { scheduleContextOf } from '../schedules/ticker';
+import { securityContextOf } from '../security/turn';
 import type { Services } from '../services';
 import { personWordsFor, t3ThreadsOf } from '../t3code/follow';
 import { t3HandoffsOf } from '../t3code/handoffs';
@@ -582,6 +583,7 @@ export async function buildDispatchContext(
     look,
     ahead,
     updateNote,
+    security,
     threadTitle,
     facts,
     topic,
@@ -636,6 +638,9 @@ export async function buildDispatchContext(
       : side(() => aheadContextOf(services, db, row)),
     // What an update brought, for the note the assistant writes about it (update-notes.md).
     outside || row.trigger !== 'update_note' ? null : side(() => updateNoteContextOf(db, row)),
+    outside || row.trigger !== 'security'
+      ? null
+      : side(() => securityContextOf(services, row, burrowRow.timeZone)),
     // The thread a title turn names, as data (thread-titles.md).
     outside || row.trigger !== 'thread_title' ? null : side(() => threadTitleContextOf(db, row)),
     // The member who asked comes first, so a long list of repositories never cuts it.
@@ -825,6 +830,7 @@ export async function buildDispatchContext(
     ...(look ? { look } : {}),
     ...(ahead ? { ahead } : {}),
     ...(updateNote ? { updateNote } : {}),
+    ...(security ? { security } : {}),
     ...(threadTitle ? { threadTitle } : {}),
     // The quiet hours for changes (care-plan.md): when the person's changes that can wait happen. Not in outsiders' turns.
     ...(person ? { changeWindow: changeWindowOf(burrowRow) } : {}),

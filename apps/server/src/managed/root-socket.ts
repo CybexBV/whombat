@@ -78,6 +78,12 @@
  *   GET  /sessions/routes                       sessions opened per way in (local network, Tailscale, own address,
  *                                               open route, relay) and per app build: the day so far and the last
  *                                               whole day; counts only, never an address, a PeerId or an account
+ *   GET  /security                              the Security page as the owner sees it, and how far each finding is:
+ *                                               judged or not, told, ignored, where it runs
+ *   POST /security                              `{compare: true}`: read the public lists and compare now, instead of
+ *                                               at the hour
+ *   GET  /security/cve/<CVE-…>                  one CVE as the assistant looks it up: the public record, and where an
+ *                                               affected version runs
  *   GET  /own-address                           the box's own address as Network and access shows it: host, state,
  *                                               Open from anywhere, whether the old address is closed, how many
  *                                               people can sign in only there, the app origin used for links and
@@ -129,6 +135,7 @@ import { todoRootAnswer } from '../finance/todo-root';
 import { ApiError, conflict } from '../lib/errors';
 import { enableGatewayRecovery, gatewayRootAnswer } from '../link-gateway/root';
 import { loadConversationRow } from '../read/conversations';
+import { securityRootAnswer } from '../security/root';
 import type { Services } from '../services';
 import { trackerFindingsForRoot } from '../trackers/root-reads';
 import { approvalRootAnswer } from './approval-root';
@@ -242,6 +249,7 @@ export async function rootAnswer(
     return ok({ today: counts.today(), lastDay: counts.lastDay() });
   }
   if (parts[0] === 'own-address' && parts.length === 1) return ownAddressAnswer(services, method, body);
+  if (parts[0] === 'security') return securityRootAnswer(services, method, parts.slice(1), body);
   if (parts[0] === 'finance' && parts[1] === 'businesses')
     return businessAnswer(services, method, parts, body);
   if (parts[0] === 'finance' && parts[1] === 'mail-sources')

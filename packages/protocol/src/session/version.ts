@@ -345,8 +345,11 @@ export const HOME_CONNECTOR_HELP_MINOR = 145;
 // and `passkey.confirm` (`PASSKEY_CONFIRM_MINOR`), and `addFrom` on `passkeys.list` and `passkey.remove`. An older box answers
 // `unknown_op` and adds without asking; an older app's new passkey is refused (`passkey_required`, `passkey_wait`).
 export const PASSKEY_CONFIRM_MINOR = 146;
+// Minor 147 adds the Security page (Whombat security-watch.md): `things.security` and `things.ignoreSecurity`
+// (`SECURITY_MINOR`). An app shows its row and page only for a box at this minor or later.
+export const SECURITY_MINOR = 147;
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 146 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 147 };
 
 /**
  * Session protocol minor (major 5) for the unified `app.whombat.com` single-passkey login and migration:

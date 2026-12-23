@@ -340,7 +340,11 @@ a root login shell (host shell permission).
 → `InspectResponse` with `processes` (top by CPU, with the guest a process
 belongs to), `ports` (listening sockets with their process), `services`
 (systemd units or OpenRC services), `updates` (pending packages, security
-flagged) or, for a guest, `snapshots`. Nothing of it is stored by the hub.
+flagged), `packages` (what is installed: name, version, the source package
+and who makes it, read from the package manager's own database; a Mac, a
+Windows PC, Unraid and NixOS answer `unsupported`) or, for a guest,
+`snapshots`. Nothing of it is stored by the hub. `updates` and `packages`
+need the diagnose permission or the console one.
 
 **Self-update** (`update` stream, hub → agent): `UpdateRequest` (version,
 arch, size, SHA-256, Ed25519 signature of the digest) followed by

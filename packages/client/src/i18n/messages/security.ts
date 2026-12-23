@@ -1,0 +1,67 @@
+import { treeCatalogs } from '../tree';
+
+/**
+ * The Security page (`home/security.ts`, Whombat security-watch.md): the page's own words. What each problem means, what
+ * fixes it, how bad it is and what Whombat could compare come from the box in the person's language.
+ */
+export const SECURITY_PAGE_WORDS = treeCatalogs(
+  'security',
+  {
+    title: 'Security',
+    row: 'Known security problems in what you run',
+    loading: 'Looking for known security problems…',
+    failed: 'Couldn’t read the known security problems.',
+    retry: 'Try again',
+    older: 'Update this Whombat to see known security problems in what you run.',
+    checked: 'Checked {when}',
+    first: 'Whombat is making its first comparison. This can take a few minutes.',
+    groups: {
+      now: 'Update now',
+      later: 'For later',
+      fine: 'Doesn’t affect you',
+      ignored: 'Ignored',
+    },
+    places: 'Where Whombat looked',
+    exploited: 'Used in attacks',
+    checking: '{name} is looking at this',
+    where: 'Where',
+    about: 'More about it',
+    more: 'and {n} more',
+    openThread: 'Open the conversation',
+    ignore: 'Ignore',
+    bringBack: 'Bring it back',
+    ignoredDone: '{title} is ignored.',
+    backDone: '{title} is back on the page.',
+    failedPress: 'That didn’t work. Try again.',
+    askFailed: 'Couldn’t start that chat. Try again.',
+  },
+  {
+    title: 'Beveiliging',
+    row: 'Bekende beveiligingsproblemen in wat je draait',
+    loading: 'Zoeken naar bekende beveiligingsproblemen…',
+    failed: 'Kon de bekende beveiligingsproblemen niet lezen.',
+    retry: 'Opnieuw proberen',
+    older: 'Werk deze Whombat bij om bekende beveiligingsproblemen te zien in wat je draait.',
+    checked: 'Gecontroleerd {when}',
+    first: 'Whombat maakt de eerste vergelijking. Dit kan een paar minuten duren.',
+    groups: {
+      now: 'Nu bijwerken',
+      later: 'Voor later',
+      fine: 'Geldt niet voor jou',
+      ignored: 'Genegeerd',
+    },
+    places: 'Waar Whombat keek',
+    exploited: 'Gebruikt bij aanvallen',
+    checking: '{name} kijkt hiernaar',
+    where: 'Waar',
+    about: 'Meer hierover',
+    more: 'en nog {n}',
+    openThread: 'Open het gesprek',
+    ignore: 'Negeren',
+    bringBack: 'Terugzetten',
+    ignoredDone: '{title} wordt genegeerd.',
+    backDone: '{title} staat weer op de pagina.',
+    failedPress: 'Dat lukte niet. Probeer het opnieuw.',
+    askFailed: 'Kon dat gesprek niet starten. Probeer het opnieuw.',
+  },
+);

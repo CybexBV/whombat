@@ -917,6 +917,12 @@
       "readers": "0141_retire_projects",
       "writers": "0141_retire_projects",
       "note": "Passkeys (docs/decisions/passkeys.md PK-15): nullable passkey_wait_until timestamptz on accounts, until when an account whose last passkey for the hosted app was removed without a touch adds none. Older releases read and write past it and add passkeys without asking, as they did; floors stay those of 0149."
+    },
+    "0151_security_findings": {
+      "class": "expand",
+      "readers": "0141_retire_projects",
+      "writers": "0141_retire_projects",
+      "note": "Known security problems (docs/decisions/security-watch.md): new tables security_findings and security_passes, what matches the public lists and the last pass. Older releases never read or write them; floors stay those of 0150."
     }
   }
 }

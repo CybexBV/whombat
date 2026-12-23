@@ -31,6 +31,7 @@ import { MANAGED } from './messages/managed';
 import { PHRASES } from './messages/phrases';
 import { RETIRED } from './messages/retired';
 import { SEARCH } from './messages/search';
+import { SECURITY } from './messages/security';
 import { SETTINGS } from './messages/settings';
 import { THINGS } from './messages/things';
 import { WORKS } from './messages/works';
@@ -50,6 +51,7 @@ export const EN = {
   ...SETTINGS.en,
   ...CHAT.en,
   ...EXPOSURE.en,
+  ...SECURITY.en,
   ...CHANGES.en,
   ...APPS.en,
   ...AUTOMATIONS.en,
@@ -74,6 +76,7 @@ export const NL: { [K in ServerMessageKey]: MessageValue } = {
   ...SETTINGS.nl,
   ...CHAT.nl,
   ...EXPOSURE.nl,
+  ...SECURITY.nl,
   ...CHANGES.nl,
   ...APPS.nl,
   ...AUTOMATIONS.nl,

@@ -1,6 +1,7 @@
 /**
  * release/lib/summarize.ts — merges the SBOMs and scan results of one `release/sbom` run into
  * licenses.{json,md}, vulnerabilities.{json,md} and provenance.json (docs/release/sbom.md).
+ * With --rescan DIR (an earlier output whose SBOMs were scanned again) it writes only vulnerabilities.{json,md}.
  * Node 24 (type stripping), no dependencies: it must run from a clean checkout without an install.
  */
 import { createHash } from 'node:crypto';
@@ -18,6 +19,7 @@ const { values: args } = parseArgs({
     policy: { type: 'string' },
     triage: { type: 'string' },
     'run-id': { type: 'string' },
+    rescan: { type: 'string' },
   },
 });
 const need = (k: keyof typeof args): string => {
@@ -28,11 +30,25 @@ const need = (k: keyof typeof args): string => {
 const pinsFile = need('pins');
 const work = need('work');
 const out = need('out');
-const scratch = need('scratch');
+/** Where the SBOMs are: this run's output, or the earlier one that was scanned again. */
+const kept = args.rescan ?? out;
 const readJson = <T = any>(f: string): T => JSON.parse(readFileSync(f, 'utf8')) as T;
 const sha256 = (f: string) => createHash('sha256').update(readFileSync(f)).digest('hex');
 const pins = readJson(pinsFile);
 const policy = readJson(need('policy'));
+interface Step {
+  step: string;
+  component: string;
+  status: 'ok' | 'failed' | 'skipped' | 'none';
+  detail: string;
+}
+const steps: Step[] = existsSync(join(work, 'steps.jsonl'))
+  ? readFileSync(join(work, 'steps.jsonl'), 'utf8')
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => JSON.parse(l))
+  : [];
 const triage = existsSync(need('triage')) ? readJson(need('triage')) : { rules: [] };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -114,6 +130,12 @@ function classifyExpr(expr: string): Category {
   return or();
 }
 
+/**
+ * `shipped` reaches someone; `dev` is a package manager's development dependency; `workspace` is installed to build
+ * from, but is in no bundle (`bundled`).
+ */
+type Scope = 'shipped' | 'dev' | 'workspace';
+
 interface Comp {
   sbom: string;
   name: string;
@@ -122,8 +144,20 @@ interface Comp {
   purl?: string;
   licenses: string[];
   category: Category;
-  scope: 'shipped' | 'dev';
+  scope: Scope;
   note?: string;
+  /** The advisories whose fix is a patch this very build applies (id → patch file), from the SBOM's pedigree. */
+  patched: Map<string, string>;
+}
+
+/** sbomnix reads the patches of a Nix package and which CVE each one is named for. */
+function patchesOf(c: any): Map<string, string> {
+  const found = new Map<string, string>();
+  for (const patch of c.pedigree?.patches ?? [])
+    for (const x of patch.resolves ?? [])
+      if (x.type === 'security' && x.id)
+        found.set(x.id, String(x.references?.[0] ?? '').replace(/^.*\/[a-z0-9]{32}-/, ''));
+  return found;
 }
 
 function licenseStrings(c: any): string[] {
@@ -154,8 +188,22 @@ function annotate(c: any, sbom: string): { category?: Category; license?: string
   return undefined;
 }
 
-const sbomDir = join(out, 'sbom');
+const sbomDir = join(kept, 'sbom');
 const sbomFiles = existsSync(sbomDir) ? readdirSync(sbomDir).filter((f) => f.endsWith('.cdx.json')).sort() : [];
+/**
+ * The packages inside the runtime bundle, as its own notices list them. The SBOMs of the whole workspace name every
+ * package installed in it; what the web app, the phone app and the widget ship of those has SBOMs of its own. Without
+ * the list everything in the workspace counts as shipped.
+ */
+const WORKSPACE_SBOMS = ['whombat-contracts', 'whombat-runtime', 'whombat-app'];
+const bundledFile = join(kept, 'bundled-packages.txt');
+const bundled = existsSync(bundledFile) ? new Set(readFileSync(bundledFile, 'utf8').split('\n').filter(Boolean)) : null;
+const scopeIn = (sbom: string, c: any): Scope => {
+  if (c.scope === 'excluded') return 'dev';
+  if (!bundled || !WORKSPACE_SBOMS.includes(sbom)) return 'shipped';
+  const name = c.group ? `${c.group}/${c.name}` : c.name;
+  return name.startsWith('@whombat/') || bundled.has(`${name}@${c.version}`) ? 'shipped' : 'workspace';
+};
 const comps: Comp[] = [];
 const sbomMeta: any[] = [];
 for (const f of sbomFiles) {
@@ -194,8 +242,9 @@ for (const f of sbomFiles) {
       purl: c.purl,
       licenses: lic,
       category,
-      scope: c.scope === 'excluded' ? 'dev' : 'shipped',
+      scope: scopeIn(sbom, c),
       note: ann?.note,
+      patched: patchesOf(c),
     });
   }
 }
@@ -220,7 +269,10 @@ const perSbom = sbomMeta.map((m) => {
   const sb = basename(m.file, '.cdx.json');
   const mine = comps.filter((c) => c.sbom === sb);
   const counts: Record<string, number> = {};
-  for (const c of mine) counts[`${c.category}${c.scope === 'dev' ? ' (dev)' : ''}`] = (counts[`${c.category}${c.scope === 'dev' ? ' (dev)' : ''}`] ?? 0) + 1;
+  for (const c of mine) {
+    const key = `${c.category}${c.scope === 'shipped' ? '' : ' (dev)'}`;
+    counts[key] = (counts[key] ?? 0) + 1;
+  }
   return { sbom: sb, total: mine.length, shipped: mine.filter((c) => c.scope === 'shipped').length, counts };
 });
 const flagged = comps.filter((c) => FLAGGED.includes(c.category) && c.scope === 'shipped');
@@ -236,7 +288,7 @@ for (const c of flagged) {
 const flaggedRows = [...flaggedMap.values()].sort(
   (a, b) => catOrder.indexOf(a.category) - catOrder.indexOf(b.category) || a.name.localeCompare(b.name),
 );
-writeFileSync(
+if (!args.rescan) writeFileSync(
   join(out, 'licenses.json'),
   `${JSON.stringify(
     {
@@ -253,7 +305,7 @@ writeFileSync(
         note,
         sboms,
       })),
-      components: comps,
+      components: comps.map(({ patched: _, ...c }) => c),
     },
     null,
     1,
@@ -264,7 +316,7 @@ const esc = (s: string) => s.replace(/\|/g, '\\|');
 let md = `# License inventory — ${pins.productVersion}\n\n`;
 md += `Generated by \`release/sbom\` (run ${args['run-id']}) from the SBOMs in \`sbom/\`; classification policy \`release/policy/licenses.json\`.\n`;
 md += `**Engineering inventory, not legal advice. Every flagged row requires qualified review before commercial distribution.**\n\n`;
-md += `“shipped” = runtime/production scope (pnpm non-dev, Go linked modules, Android releaseRuntimeClasspath, Nix runtime closure); “dev” = build/test only (pnpm scope \`excluded\`).\n\n`;
+md += `“shipped” = runtime/production scope (pnpm non-dev, Go linked modules, Android releaseRuntimeClasspath, Nix runtime closure); “dev” = build/test only (pnpm scope \`excluded\`, and workspace packages in no bundle).\n\n`;
 md += `## Per SBOM\n\n| SBOM | components | shipped | ${catOrder.join(' | ')} |\n|---|---|---|${catOrder.map(() => '---').join('|')}|\n`;
 for (const p of perSbom)
   md += `| ${p.sbom} | ${p.total} | ${p.shipped} | ${catOrder
@@ -283,7 +335,7 @@ for (const cat of catOrder.filter((c) => FLAGGED.includes(c))) {
     md += `| ${esc(r.group ? `${r.group}/${r.name}` : r.name)} | ${esc(r.version)} | ${esc(r.licenses.join('; ') || '—')} | ${r.sboms.join(', ')} | ${esc(r.note ?? '')} |\n`;
   md += '\n';
 }
-writeFileSync(join(out, 'licenses.md'), md);
+if (!args.rescan) writeFileSync(join(out, 'licenses.md'), md);
 
 // ---------------------------------------------------------------------------------------------------------------
 // Vulnerabilities
@@ -297,18 +349,22 @@ interface Finding {
   severity: string;
   cvss?: number | null;
   fixedIn: string[];
-  scope: 'shipped' | 'dev';
+  scope: Scope;
   scanners: string[];
   reachable?: boolean | null;
-  triage?: { status: string; justification: string; owner?: string };
+  /** In CISA's list of vulnerabilities attackers use now (grype's database carries it). */
+  exploited?: boolean;
+  triage?: { status: string; justification: string; owner?: string; expires?: string };
+  /** A decision was made (`isSettled`): nobody has to look at it again. */
+  settled?: boolean;
 }
 const findings: Finding[] = [];
 const scanDir = join(work, 'scan');
-const scopeOf = (sbom: string, name: string, version: string): 'shipped' | 'dev' => {
+const scopeOf = (sbom: string, name: string, version: string): Scope => {
   const hits = comps.filter(
     (c) => c.sbom === sbom && (c.name === name || `${c.group}/${c.name}` === name) && c.version === version,
   );
-  return hits.length && hits.every((c) => c.scope === 'dev') ? 'dev' : 'shipped';
+  return hits.length && hits.every((c) => c.scope !== 'shipped') ? (hits[0]?.scope ?? 'shipped') : 'shipped';
 };
 /** Package identity across scanners: grype says `gson`, OSV `com.google.code.gson:gson`. */
 const pkgKey = (p: string) => p.toLowerCase().split(/[:/]/).at(-1) ?? p;
@@ -336,6 +392,7 @@ function add(f: Omit<Finding, 'scanners' | 'aliases'> & { scanner: string; alias
     if (!cur.cvss && f.cvss) cur.cvss = f.cvss;
     if (!cur.fixedIn.length && f.fixedIn.length) cur.fixedIn = f.fixedIn;
     if (f.reachable !== undefined && cur.reachable === undefined) cur.reachable = f.reachable;
+    if (f.exploited) cur.exploited = true;
     return;
   }
   const { scanner, aliases, ...rest } = f;
@@ -357,6 +414,7 @@ for (const f of scanFiles) {
         severity: v.severity ?? 'Unknown',
         cvss: v.cvss?.[0]?.metrics?.baseScore ?? null,
         fixedIn: v.fix?.versions ?? [],
+        ...(v.knownExploited?.length ? { exploited: true } : {}),
         scope: scopeOf(sbom, m.artifact.name, m.artifact.version),
         scanner: 'grype',
       });
@@ -471,6 +529,25 @@ for (const f of scanFiles) {
   }
 }
 
+/** What grype's database says of the CVEs no scanner rated (Go's own library's): NVD's score, else the highest. */
+const ratings = new Map<string, { cvss: number; nvd: boolean }>();
+const exploited = new Set<string>();
+if (existsSync(join(scanDir, 'ratings.json')))
+  for (const r of readJson<any[]>(join(scanDir, 'ratings.json'))) {
+    const id = String(r.id).toUpperCase();
+    if (r.known_exploited?.length) exploited.add(id);
+    const nvd = r.provider === 'nvd';
+    const cur = ratings.get(id);
+    const scores = (r.severities ?? []).map((s: any) => s.value?.metrics?.baseScore).filter(Number.isFinite);
+    if (!scores.length || (cur?.nvd && !nvd)) continue;
+    ratings.set(id, { cvss: Math.max(...scores, cur && cur.nvd === nvd ? cur.cvss : 0), nvd });
+  }
+for (const x of findings) {
+  if ([x.id, ...x.aliases].some((i) => exploited.has(i))) x.exploited = true;
+  const cvss = x.severity === 'Unknown' ? [x.id, ...x.aliases].map((i) => ratings.get(i)?.cvss).find((n) => n) : undefined;
+  if (cvss) Object.assign(x, severityOf('', cvss));
+}
+
 function matchRule(rule: any, x: Finding): boolean {
   const m = rule.match ?? {};
   const ids = [x.id, ...x.aliases];
@@ -485,11 +562,39 @@ function matchRule(rule: any, x: Finding): boolean {
   if (m.onlyScanner && !(x.scanners.length === 1 && x.scanners[0] === m.onlyScanner)) return false;
   return true;
 }
+/**
+ * Whether a triage decision ends the matter: not ours, not affected, or known and to be fixed, unless attackers use
+ * it by now. `under-investigation` owes a decision, `untriaged` never had one, and a risk is accepted only until the
+ * day its rule names (`expires`).
+ */
+const DECIDED = ['not-affected', 'false-positive', 'not-shipped'];
+const TO_FIX = ['affected', 'fix-planned'];
+const today = new Date().toISOString().slice(0, 10);
+const isSettled = (t: NonNullable<Finding['triage']>, exploited: boolean) =>
+  DECIDED.includes(t.status) ||
+  (TO_FIX.includes(t.status) && !exploited) ||
+  (t.status === 'accepted-risk' && t.expires !== undefined && t.expires >= today);
+/** The patch that fixes a finding, when every build of that package and version in the SBOM applies it. */
+function patchFor(x: Finding): string | undefined {
+  const builds = comps.filter((c) => c.sbom === x.sbom && c.name === x.package && c.version === x.version);
+  const id = [x.id, ...x.aliases].find((i) => builds.length > 0 && builds.every((c) => c.patched.has(i)));
+  return id && `${id}: ${builds[0]?.patched.get(id)}`;
+}
 for (const x of findings) {
+  const patch = patchFor(x);
+  if (patch) {
+    x.triage = {
+      status: 'not-affected',
+      justification: `vulnerable_code_not_present: this build applies nixpkgs' patch for it (${patch}); the scanners compare versions only.`,
+    };
+    x.settled = true;
+    continue;
+  }
   const rule = (triage.rules ?? []).find((r: any) => matchRule(r, x));
   x.triage = rule
-    ? { status: rule.status, justification: rule.justification, owner: rule.owner }
+    ? { status: rule.status, justification: rule.justification, owner: rule.owner, expires: rule.expires }
     : { status: 'untriaged', justification: '' };
+  x.settled = isSettled(x.triage, x.exploited === true);
 }
 const sevRank = ['Critical', 'High', 'Medium', 'Low', 'Negligible', 'Unknown'];
 findings.sort(
@@ -508,6 +613,21 @@ for (const f of scanFiles.filter((x) => x.endsWith('.govulncheck.json')).slice(0
 }
 databases.osvScanner = 'osv.dev API at scan time (see generatedAt)';
 databases.vulnix = 'NVD feeds fetched by vulnix at scan time (see generatedAt)';
+/**
+ * What this scan can't speak for: a step that failed, a part left out, and an SBOM no scanner answered for. Empty is
+ * the only way the scan is complete; no findings without it means nothing.
+ */
+const failed = steps
+  .filter((x) => x.status === 'failed' || x.status === 'skipped')
+  .map((x) => `${x.step} ${x.component} ${x.status}: ${x.detail}`);
+const scanned = new Set(steps.filter((x) => x.step === 'scan' && x.status === 'ok').map((x) => x.component));
+for (const f of sbomFiles) {
+  const sbom = basename(f, '.cdx.json');
+  if (!scanned.has(sbom) && !steps.some((x) => x.step === 'scan' && x.component === sbom))
+    failed.push(`scan ${sbom} missing: no scanner looked at it`);
+}
+if (!sbomFiles.length) failed.push('no SBOM to scan');
+const complete = failed.length === 0;
 writeFileSync(
   join(out, 'vulnerabilities.json'),
   `${JSON.stringify(
@@ -517,6 +637,8 @@ writeFileSync(
       generatedAt: new Date().toISOString(),
       databases,
       triagePolicy: 'release/policy/triage.json',
+      complete,
+      failed,
       findings,
     },
     null,
@@ -526,12 +648,14 @@ writeFileSync(
 const count = (pred: (x: Finding) => boolean) => findings.filter(pred).length;
 let vm = `# Vulnerability scan — ${pins.productVersion}\n\n`;
 vm += `Generated by \`release/sbom\` (run ${args['run-id']}, ${new Date().toISOString()}). Scanners: grype + osv-scanner on every non-Nix SBOM, govulncheck (symbol level) on every Go binary, vulnxscan (vulnix + grype + OSV) on the NixOS closure. Databases: grype ${databases.grype?.built ?? '?'} (schema ${databases.grype?.schemaVersion ?? '?'}), vuln.go.dev ${databases.govulncheck?.lastModified ?? '?'}, osv.dev and NVD live at scan time.\n\n`;
+if (!complete)
+  vm += `**This scan is not complete: no finding below or missing from it says a part is clean.**\n\n${failed.map((x) => `- ${esc(x)}`).join('\n')}\n\n`;
 vm += `Triage decisions live in \`release/policy/triage.json\` (first matching rule wins); \`untriaged\` rows need a decision. Nothing here was fixed: this is a report.\n\n`;
-vm += `| | findings | shipped | dev only | untriaged |\n|---|---|---|---|---|\n`;
+vm += `| | findings | shipped | not shipped | untriaged |\n|---|---|---|---|---|\n`;
 for (const s of sevRank) {
   const n = count((x) => x.severity === s);
   if (!n) continue;
-  vm += `| ${s} | ${n} | ${count((x) => x.severity === s && x.scope === 'shipped')} | ${count((x) => x.severity === s && x.scope === 'dev')} | ${count((x) => x.severity === s && x.triage?.status === 'untriaged')} |\n`;
+  vm += `| ${s} | ${n} | ${count((x) => x.severity === s && x.scope === 'shipped')} | ${count((x) => x.severity === s && x.scope !== 'shipped')} | ${count((x) => x.severity === s && x.triage?.status === 'untriaged')} |\n`;
 }
 vm += `\nBy triage status: ${Object.entries(
   findings.reduce<Record<string, number>>((a, x) => {
@@ -559,16 +683,15 @@ vm += `## No findings\n\nSBOMs: ${clean.join(', ') || '—'}.\n\nGo binaries (go
 writeFileSync(join(out, 'vulnerabilities.md'), vm);
 
 // ---------------------------------------------------------------------------------------------------------------
-// Provenance
+// Provenance: of the build, so not of a rescan.
 
+if (args.rescan) {
+  process.stderr.write(
+    `summarize: ${sbomMeta.length} SBOMs scanned again, ${findings.length} findings (${count((x) => !x.settled)} without a decision)${complete ? '' : `, NOT complete: ${failed.length} parts`}\n`,
+  );
+  process.exit(0);
+}
 const report = existsSync(join(work, 'build-report.json')) ? readJson(join(work, 'build-report.json')) : null;
-const steps = existsSync(join(work, 'steps.jsonl'))
-  ? readFileSync(join(work, 'steps.jsonl'), 'utf8')
-      .trim()
-      .split('\n')
-      .filter(Boolean)
-      .map((l) => JSON.parse(l))
-  : [];
 const tools = existsSync(join(work, 'tools.json')) ? readJson(join(work, 'tools.json')).tools : {};
 const nix: any = {};
 // The system closure, and the provider CLIs of a commit that still packaged them: what was built, nothing else.
@@ -599,7 +722,7 @@ writeFileSync(
         command: 'manifest/build --keep --no-manifest (clean git clone --no-local at each pinned commit)',
         buildRunId: report?.runId,
         host: report?.host,
-        scratch,
+        scratch: need('scratch'),
         startedAt: report?.startedAt,
         finishedAt: report?.finishedAt,
       },

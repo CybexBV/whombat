@@ -62,6 +62,8 @@ function initial(server: string): FakeUpdate[] {
 export class FakePackages {
   /** What waits per server (`inspect/updates` and the counts). */
   readonly waiting = new Map<string, FakeUpdate[]>();
+  /** What is installed per server (`inspect/packages`); a server without a list has an older helper. */
+  readonly installed = new Map<string, Json[]>();
   /** What the next Check of a server finds besides. */
   readonly found = new Map<string, FakeUpdate[]>();
   /** Servers whose agent refuses both ops: the problem it answers (an old agent: `unsupported` “unknown operation”). */
@@ -100,6 +102,7 @@ export class FakePackages {
     const s = (p: string[]) => p[0] as string;
     return [
       { method: 'GET', path: `${S}/inspect/updates`, handler: (r, p) => this.#list(r, s(p)) },
+      { method: 'GET', path: `${S}/inspect/packages`, handler: (_r, p) => this.#installed(s(p)) },
       { method: 'POST', path: `${S}/packages/check`, handler: (r, p) => this.#start(r, s(p), 'check') },
       { method: 'POST', path: `${S}/packages/install`, handler: (r, p) => this.#start(r, s(p), 'install') },
     ];
@@ -116,6 +119,13 @@ export class FakePackages {
     if (!system || !list) return;
     system.updates = list.length;
     system.security_updates = list.filter((u) => u.security).length;
+  }
+
+  #installed(server: string): FakeAnswer {
+    if (!this.host.serverExists(server)) return problem(404, 'server_not_found', 'No such server.');
+    const items = this.installed.get(server);
+    if (!items) return problem(501, 'unsupported', 'unknown inspect kind');
+    return ok({ kind: 'packages', as_of: new Date().toISOString(), truncated: false, items });
   }
 
   #list(_r: FakeRequest, server: string): FakeAnswer {

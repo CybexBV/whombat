@@ -19,6 +19,8 @@
  * - **What changed on the servers**, every 10 minutes: restarts, kernels, updates installed and containers' images
  *   (`changes/servers.ts`; the connections' changes come with their health). **Settings copies**, every 15 minutes:
  *   a nightly copy of a few services' settings (`changes/copies/run.ts`).
+ * - **Known security problems**, looked at every five minutes: the public lists once an hour, compared with what runs
+ *   here (`security/watch.ts`).
  *
  * Kept out of the `Services` interface (`homeJobsFor`), like the connection pool.
  */
@@ -32,6 +34,7 @@ import { INCIDENTS_WATCH_MS, IncidentWatcher } from '../incidents/watch';
 import { LookWatcher, WATCH_MS } from '../looks/watch';
 import { AHEAD_WATCH_MS, AheadWatcher } from '../looks-ahead/watch';
 import { WAY_OUT_CHECK_MS, WayOutWatch } from '../managed/way-out';
+import { SECURITY_WATCH_MS, securityFor } from '../security/watch';
 import type { Services } from '../services';
 import { CAUSES_MS, passCauses } from '../things/causes';
 import { HEALTH_POINT_MS, rollUpPoints } from '../things/points';
@@ -118,6 +121,8 @@ class HomeJobs {
       job('home.causes', CAUSES_MS, () => passCauses(this.services)),
       job('home.changes-servers', CHANGES_SERVERS_MS, () => changesServerPass(this.services)),
       job('home.settings-copies', SETTINGS_COPIES_MS, () => settingsCopyPass(this.services)),
+      // Known security problems in what runs here (security-watch.md).
+      job('home.security', SECURITY_WATCH_MS, () => securityFor(this.services).pass()),
     );
   }
 

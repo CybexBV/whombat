@@ -48,6 +48,7 @@ import {
   ThingWatch,
   WatchLimitValue,
 } from '../domain/quiet.js';
+import { SecurityView } from '../domain/security.js';
 import {
   ThingButtonValue,
   ThingImageRef,
@@ -594,6 +595,25 @@ export const thingEndpoints = {
       'Open to the internet (session minor 22): every opening Whombat finds in the settings of what it is connected to (proxy hosts, Cloudflare tunnels, port forwards, Tailscale Funnel), what each leads to, what guards it, what is new and what is worth a look, and which places Whombat read or can’t see. Read from those settings only; nothing is checked from outside the house.',
     params: B,
     response: ExposureView,
+  }),
+  security: endpoint({
+    id: 'things.security',
+    method: 'GET',
+    path: '/burrows/:burrow/security',
+    summary:
+      'Known security problems in what the person runs (Whombat security-watch.md; session minor 147): each finding with where it runs, what the assistant said about it, what fixes it and its public advisories, and which places Whombat compared. From the last hourly pass; nothing is read live. Only the person.',
+    params: B,
+    response: SecurityView,
+  }),
+  ignoreSecurity: endpoint({
+    id: 'things.ignoreSecurity',
+    method: 'POST',
+    path: '/burrows/:burrow/security/:finding/ignore',
+    summary:
+      'Ignore a finding on the Security page, or bring it back (`ignored: false`; session minor 147). A new and worse problem in the same software brings it back by itself. Answers with the page as it is now.',
+    params: B.extend({ finding: z.string().min(1).max(64) }),
+    body: z.object({ ignored: z.boolean() }),
+    response: SecurityView,
   }),
   settingsCopy: endpoint({
     id: 'things.settingsCopy',

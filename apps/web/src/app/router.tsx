@@ -118,6 +118,7 @@ import {
   validateTeamReportFormSearch,
   validateTeamReportSearch,
 } from '../features/teamReports/search';
+import { internetPage, securityPage } from '../features/things/placeRoutes';
 import { chooseBurrow } from './routing/currentBurrow';
 import { ErrorPage, NotFoundPage } from './routing/fallbacks';
 import { lastPlace } from './routing/lastPlace';
@@ -136,7 +137,6 @@ import {
   ConnectionsPages,
   DeploysScreen,
   DoneScreen,
-  ExposureScreen,
   FeedbackIntegrationPage,
   FeedbackNewIntegrationPage,
   FilesScreen,
@@ -529,15 +529,9 @@ const serversRoute = createRoute({
   }),
 });
 
-/** Open to the internet (Whombat internet-exposure.md), in the Servers place: the list beside it on a wide window. */
-const internetRoute = createRoute({
-  getParentRoute: () => burrowRoute,
-  path: 'internet',
-  component: withScreens([ExposureScreen], function InternetRoute() {
-    const burrow = useOpenBurrow();
-    return <ExposureScreen burrow={burrow} />;
-  }),
-});
+/** Open to the internet and Security, pages of the Servers place. */
+const internetRoute = createRoute({ getParentRoute: () => burrowRoute, ...internetPage });
+const securityRoute = createRoute({ getParentRoute: () => burrowRoute, ...securityPage });
 
 const connectedRoute = createRoute({
   getParentRoute: () => burrowRoute,
@@ -1414,6 +1408,7 @@ export const routeTree = rootRoute.addChildren([
     connectionsRoute,
     serversRoute,
     internetRoute,
+    securityRoute,
     connectedRoute,
     dashboardRoute,
     chatRoomRoute,
