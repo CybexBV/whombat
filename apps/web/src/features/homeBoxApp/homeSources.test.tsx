@@ -292,6 +292,9 @@ describe('a certificate that changed', () => {
     if (!test) {
       await waitFor(() => expect(document.querySelectorAll('[data-home-identity]')).toHaveLength(2));
       expect(await button(w.identity.yes)).toBeTruthy();
+      // It isn't theirs: nothing changes, and the connection still says so.
+      await press(w.identity.no);
+      expect(await at('[data-household-notice="connection-changed"]')).toBeTruthy();
     }
   });
 });

@@ -80,6 +80,9 @@ export function ByAddress(props: Props) {
     return () => clearTimeout(timer);
   }, [where, ready, guide, here.app]);
 
+  // The look the person already asked for starts in a moment. A form in between would only flash.
+  const starting = !!where && !moved.current && !g.busy && !!here.app;
+  const looking = starting || g.busy === 'look';
   const view = g.found ? addressFoundView(g.found, target, o) : null;
   const problem = addressProblemText(g.problem, target, here.role, o.locale);
   const named = target.device ? w.change : w.add;
@@ -102,10 +105,10 @@ export function ByAddress(props: Props) {
       data={data}
     >
       {problem ? <Problem {...all} text={problem} /> : null}
-      {g.busy ? (
-        <div data-home-address-busy={g.busy}>
+      {g.busy || starting ? (
+        <div data-home-address-busy={g.busy ?? 'look'}>
           <Busy>
-            {g.busy === 'look'
+            {looking
               ? `${fillWords(w.busy.look, { address: g.where.address.trim() })} ${w.busy.patience}`
               : target.device
                 ? w.busy.move
@@ -113,7 +116,7 @@ export function ByAddress(props: Props) {
           </Busy>
         </div>
       ) : null}
-      {step === 'where' && g.busy !== 'look' ? <Where {...all} /> : null}
+      {step === 'where' && !looking ? <Where {...all} /> : null}
       {step === 'confirm' && view ? <Confirm {...all} view={view} /> : null}
       {step === 'stopped' ? <Stopped {...all} /> : null}
     </StepCard>

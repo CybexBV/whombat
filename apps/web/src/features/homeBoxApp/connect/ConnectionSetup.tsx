@@ -137,6 +137,9 @@ export function ConnectionSetup(props: ConnectionSetupProps) {
     return () => clearTimeout(timer);
   }, [address, ready, guide, g.access]);
 
+  // The look the person already asked for starts in a moment. A form in between would only flash.
+  const starting = !!address && !moved.current && !g.busy && g.access === 'ready';
+
   const all: ConnectionStep = {
     ...props,
     g,
@@ -181,21 +184,23 @@ export function ConnectionSetup(props: ConnectionSetupProps) {
           {problem}
         </Note>
       ) : null}
-      {g.busy ? (
+      {g.busy || starting ? (
         <Busy>
-          {g.busy === 'begin' && g.where.address
-            ? fillWords(w.busy.begin, { address: g.where.address })
+          {starting || (g.busy === 'begin' && g.where.address)
+            ? fillWords(w.busy.begin, { address: g.where.address || (address ?? '') })
             : g.busy === 'signIn' || g.busy === 'items'
               ? w.login.busy
               : w.access.loading}
         </Busy>
       ) : null}
-      {step === 'where' && g.busy !== 'load' && g.busy !== 'begin' && !passing ? <Where {...all} /> : null}
+      {step === 'where' && g.busy !== 'load' && g.busy !== 'begin' && !passing && !starting ? (
+        <Where {...all} />
+      ) : null}
       {step === 'identity' ? <Identity {...all} /> : null}
       {step === 'signIn' ? <SignIn {...all} /> : null}
       {step === 'choose' && g.settings ? <ConnectionChoose {...all} settings={g.settings} /> : null}
       {step === 'check' ? <Check {...all} /> : null}
-      {step === 'where' && !g.busy ? null : g.busy === 'begin' ? (
+      {g.busy === 'begin' ? (
         <div className={s.actions}>
           <Button onClick={close}>{w.cancel}</Button>
         </div>
@@ -296,7 +301,7 @@ function Where({ family, choices, g, w, busy }: ConnectionStep) {
   );
 }
 
-function Identity({ g, w, o, busy }: ConnectionStep) {
+function Identity({ start, place, g, w, o, busy }: ConnectionStep) {
   const { draft, saved } = g;
   if (!draft) return null;
   const { identity } = draft;
@@ -316,7 +321,8 @@ function Identity({ g, w, o, busy }: ConnectionStep) {
         <Button primary disabled={busy} onClick={() => void g.guide.accept()}>
           {w.identity.yes}
         </Button>
-        <Button disabled={busy} onClick={g.guide.reject}>
+        {/* A new one gets another address. A saved one stays as it is, on its own page. */}
+        <Button disabled={busy} onClick={() => (start.kind === 'add' ? g.guide.reject() : place.up())}>
           {w.identity.no}
         </Button>
       </div>

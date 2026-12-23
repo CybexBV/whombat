@@ -278,7 +278,11 @@ function Way(props: SetupProps & { action: Action }) {
   const retry = useRef(false);
   const cw = connectionsWords(o.locale);
   const w = connectorDirectoryWords(o.locale);
-  if (manager?.panel)
+  // A key or a button press that belongs to this setup has the card until it is done or the person leaves it. What was
+  // under it is behind them then, and must not start again.
+  const taken = useRef(false);
+  if (manager?.panel) taken.current = true;
+  if (taken.current)
     return (
       <Managed
         {...props}
@@ -317,6 +321,7 @@ function Way(props: SetupProps & { action: Action }) {
             setup: (setup, name, where) =>
               manager?.resume(setup, name, () => {
                 retry.current = true;
+                taken.current = false;
                 place.go(place.at, { ...ref, address: where.address }, { replace: true, keep: true });
               }),
           }}

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import {
   connectionsWords,
   connectorAddressWords,
+  connectorManageWords,
   connectorPageWords,
   connectorStory,
   homeDeviceSetupWords,
@@ -231,13 +232,22 @@ describe('the bar of steps', () => {
     expect(lit()).toBe(String(then));
   });
 
-  it('goes on with the key of one that needs it', async () => {
-    openHome(page('c-motion-blinds'), { connectors: 'address' });
+  it('goes on with the key of one that needs it, and is done after that', async () => {
+    const home = openHome(page('c-motion-blinds'), { connectors: 'address' });
     await address('192.168.4.50');
     await press(connectorAddressWords('en').found.yesAdd);
     const key = await get('[data-home-connector-manage="step"] input');
     expect(key.getAttribute('type')).toBe('password');
     expect(lit()).toBe('1');
+    fireEvent.change(key, { target: { value: '12ab-34cd-56ef78' } });
+    await press(connectorManageWords('en').add);
+    await get('[data-home-connector-manage="added"]');
+    const looked = home.asked('connectors.address').length;
+    await press(w.done.button);
+    // Not back at the address, which would look there again.
+    expect(await next()).toBe('connected');
+    expect(home.at()).toBe('/connectors?connector=c-motion-blinds');
+    expect(home.asked('connectors.address')).toHaveLength(looked);
   });
 
   it('goes with a bridge, a stick and a code', async () => {
