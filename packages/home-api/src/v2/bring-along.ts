@@ -10,9 +10,11 @@
  * | `bring.handOver` | `{ticket, touch, items}` | each login, sealed to the lock its draft has on the Home box |
  *
  * - **The order.** The app shows the candidates and the person says yes. `bring.begin` binds that yes to the box and the
- *   connections: one passkey touch, or a dialog when the person has no passkey on the Whombat (`passkey: null`). For each
- *   the app begins a draft on the Home box, checks that the certificate there is the one the Whombat trusts, takes the
+ *   connections with one passkey touch. For each the app begins a draft on the Home box, checks that the certificate there is the one the Whombat trusts, takes the
  *   draft's lock (`connections.setup` `lock`) and passes it on. The Home box takes the sealed login with `signIn`.
+ * - **Never without a passkey.** A Whombat can't tell a real Home box from one somebody made up, so a stolen session could
+ *   hand a login to a box of its own. A person without a passkey that works where they are hears `passkey_required` from
+ *   `bring.begin`, on a page without `https` too, and no login leaves. What takes no login still comes along.
  * - **What the Whombat checks.** The lock's signature is that box's, it hasn't ended, and its family, address and
  *   certificate are the connection's own. A login never goes to an address the Whombat doesn't use it at.
  * - **Whose login.** `none`: it takes none. `shared`: the Whombat's own key, which works for both from then on; UniFi makes
@@ -137,13 +139,12 @@ export const BringBeginInput = z.strictObject({
 export type BringBeginInput = z.infer<typeof BringBeginInput>;
 /**
  * `passkey`: the options for the touch. Its challenge is `whombat-home-bring/1` over the ticket, the caller's endpoint, the
- * box and the connections in order (`passkeyBringChallenge`): the app computes it again and signs nothing else. Null: the
- * person has no passkey on this Whombat under that RP, and the app asks in a dialog.
+ * box and the connections in order (`passkeyBringChallenge`): the app computes it again and signs nothing else.
  */
 export const BringBegun = z.strictObject({
   ticket: BringTicket,
   until: Timestamp,
-  passkey: HomeRemoteHelpRequestOptions.nullable(),
+  passkey: HomeRemoteHelpRequestOptions,
 });
 export type BringBegun = z.infer<typeof BringBegun>;
 
@@ -156,7 +157,7 @@ export const BringItem = z.strictObject({
 export type BringItem = z.infer<typeof BringItem>;
 export const BringHandOverInput = z.strictObject({
   ticket: BringTicket,
-  /** The touch, on the first call with a ticket whose `passkey` wasn't null. */
+  /** The touch, on the first call with a ticket. */
   touch: PasskeyAssertion.optional(),
   items: z.array(BringItem).min(1).max(BRING_ITEMS_MAX),
 });

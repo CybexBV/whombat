@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ASSISTANT_CHOICE_EXAMPLES } from '../src/v2/assistant-choice-examples.js';
-import { BRING_VECTOR, CONNECTION_LOCK_EXAMPLES } from '../src/v2/bring-along-examples.js';
+import { BRING_EXAMPLES, BRING_VECTOR, CONNECTION_LOCK_EXAMPLES } from '../src/v2/bring-along-examples.js';
 import {
   type AssistantChoiceSet,
   answerForMinor,
@@ -52,6 +52,14 @@ describe('a login sealed to a draft', () => {
   it('is the Whombat’s own to hand over, for its owner', () => {
     for (const call of ['bring.candidates', 'bring.begin', 'bring.handOver'] as const)
       expect(HOME_CALLS[call]).toMatchObject({ answeredBy: 'whombat', whombatOwner: true, since: 62 });
+  });
+});
+
+describe('the yes to it', () => {
+  it('always asks for a touch', () => {
+    const begun = BRING_EXAMPLES.begin.output;
+    expect(HOME_CALLS['bring.begin'].output.safeParse(begun).success).toBe(true);
+    expect(HOME_CALLS['bring.begin'].output.safeParse({ ...begun, passkey: null }).success).toBe(false);
   });
 });
 
