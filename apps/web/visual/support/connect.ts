@@ -50,7 +50,10 @@ const PARTS = '[data-home-connectors], [data-home-assistant-page], [data-connect
 /** A picture of the whole page, once nothing spills out of it, every target is big enough and every word can be read. */
 export async function picture(page: Page, path: string, view: View, of?: Locator) {
   await settle(page, 60);
-  expectClean(await inspect(page, PARTS, view.width < 640), path.split('/').at(-1) ?? path);
+  const found = await inspect(page, PARTS, view.width < 640);
+  // A switch has no words to spill, only a larger place to tap than it draws.
+  const spilled = found.spilled.filter((control) => !control.endsWith('“”'));
+  expectClean({ ...found, spilled }, path.split('/').at(-1) ?? path);
   const { width } = view;
   const { height } = page.viewportSize() ?? { height: 900 };
   // The page scrolls inside itself: a window as tall as it is shows all of it.

@@ -175,6 +175,7 @@
     color-mix(in srgb, var(--maker, var(--brand)) var(--tint), var(--sf)),
     var(--sf) 78%
   );
+  background-origin: border-box;
 }
 
 :global([data-theme="dark"]) .hero {
@@ -657,7 +658,7 @@
   /* Three names side by side would break inside a word: a bar for each step, and the words of the one you are at. */
   .steps {
     display: grid;
-    grid-auto-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(var(--steps), minmax(0, 1fr));
     row-gap: 8px;
   }
 

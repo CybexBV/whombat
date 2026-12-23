@@ -151,7 +151,11 @@ function Steps({
 }) {
   const at = storyStepAt(story, step, lit);
   return (
-    <ol className={s.steps} data-connect-steps={at}>
+    <ol
+      className={s.steps}
+      style={{ '--steps': story.steps.length } as CSSProperties}
+      data-connect-steps={at}
+    >
       {story.steps.map(({ label }, i) => (
         <li
           key={label}
