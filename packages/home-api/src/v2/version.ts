@@ -329,5 +329,11 @@ export {
  * who answers there, shows it, and adds it on a yes. It also moves a saved one to another address, port or unit id. The
  * directory says which families can be added this way (`byAddress`), before they are on the box. Older apps don't see
  * those until one is added.
+ *
+ * 2.62 brings along what a person's own Whombat is already connected to (`bring-along.ts`): the Whombat names those
+ * connections for its owner and seals each login to a lock the Home box made for one draft (`connections.setup` `lock`), so
+ * the app that carries it can't read it. `assistant.choice` remembers the yes and what was handled (`bring`). A found device
+ * says which connector reads it and how sure Home is (`family`, `fit`), a scan can look for one family, the list says which
+ * networks Home hears, and the directory says whether a family was ever tried on the real thing (`tried`).
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 61 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 62 };

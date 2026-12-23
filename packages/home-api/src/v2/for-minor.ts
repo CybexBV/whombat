@@ -66,13 +66,14 @@ import { withoutAccess } from './access-for-minor.js';
 import { runBefore259, withoutAlarmParts } from './alarm-for-minor.js';
 import { HOME_ALARM_LIVE_MINOR } from './alarm-model.js';
 import { HOME_ASSISTANT_CHOICE_MINOR } from './assistant-choice.js';
+import { answerBeforeBring } from './bring-for-minor.js';
 import { HOME_BUILD_CANCEL_MINOR, HOME_CLIENT_CHECK_MINOR } from './builder.js';
 import { HOME_BUTTONS_MINOR } from './button-steps.js';
 import { liveWithoutButtonParts, withoutButtonParts } from './buttons-for-minor.js';
 import type { HomeCallName, HomeCallOutput } from './calls.js';
 import { HOME_CAMERA_LIVE_MINOR, withoutCameraLive } from './camera-live.js';
 import { HOME_CAMERAS_MINOR } from './cameras.js';
-import { HOME_SOURCES_SETUP_MINOR } from './connections-setup.js';
+import { HOME_BRING_MINOR, HOME_SOURCES_SETUP_MINOR } from './connections-setup.js';
 import { HOME_CONNECTOR_ADDRESS_MINOR } from './connector-address.js';
 import { connectorsBeforeAddress, directoryBeforeAddress } from './connector-address-for-minor.js';
 import { HOME_CONNECTOR_REPAIR_MINOR } from './connector-repair.js';
@@ -1111,6 +1112,7 @@ export function answerForMinor<N extends HomeCallName>(
   minor: number,
 ): HomeCallOutput<N> {
   if (minor < HOME_BUTTONS_MINOR) given = withoutButtonParts(call, given);
+  if (minor < HOME_BRING_MINOR) given = answerBeforeBring(call, given);
   if (minor < HOME_CONNECTOR_ADDRESS_MINOR) {
     if (call === 'connectors.directory')
       given = directoryBeforeAddress(given as HomeCallOutput<'connectors.directory'>) as HomeCallOutput<N>;

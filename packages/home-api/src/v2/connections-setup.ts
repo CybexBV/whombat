@@ -15,6 +15,10 @@
  * - **What it doesn't do.** It gives nobody pictures (`cameras.access.set`), adds no MQTT or ESPHome device
  *   (`push.setup`, through `via`), allows no action beyond Ask me and starts no routine.
  *
+ * - **A login that comes along (2.62).** `lock` makes a key for one draft, signed by the box. The person's own Whombat
+ *   seals a login into it (`bring.handOver`), and `signIn` takes that sealed login where a typed one goes. Only this box
+ *   opens it, once, for that draft: the app that carries it can't read it, and it fits no other address or family.
+ *
  * Changes reach the owner as `changed` with `connectors` and `devices`. Refusals are answers of the call. Below 2.60 the
  * call is `unknown_call`, and `connectors.directory` leaves these families and connections out.
  */
@@ -22,6 +26,7 @@ import { z } from 'zod';
 import { Cursor } from '../calls.js';
 import { ActionPermission, Count, DeviceId, Label, Name, RoomId, Timestamp, ValueId } from '../common.js';
 import { RequestId } from '../control.js';
+import { PeerIdString } from '../pairing.js';
 import { HomeNetworkAddress } from '../setup.js';
 import { type HomeCallSpec, read } from './call-spec.js';
 import {
@@ -42,6 +47,11 @@ import { fitsHomePage } from './targets.js';
 
 /** The minor that brings `connections.setup`, `weather.setup` and `events.setup`. */
 export const HOME_SOURCES_SETUP_MINOR = 60;
+/**
+ * The minor that lets what a person's own Whombat is connected to come along to Home (`bring-along.ts`), says which
+ * connector a found device belongs to (`discovery.ts`) and whether a family was ever tried on real equipment.
+ */
+export const HOME_BRING_MINOR = 62;
 
 /* Limits and references ------------------------------------------------------------------------------------------- */
 
@@ -49,6 +59,8 @@ export const HOME_SOURCES_SETUP_MINOR = 60;
 export const CONNECTION_DRAFT_SECONDS = 15 * 60;
 /** How long a saved change can be undone by the owner. A removed or replaced secret is erased when it ends. */
 export const CONNECTION_UNDO_MINUTES = 30;
+/** How long a draft's lock takes a sealed login. A new one replaces it, and one sealed login uses it up. */
+export const CONNECTION_LOCK_SECONDS = 5 * 60;
 /** The most connections a Home box keeps, all families together; each family has its own limit (`limits`). */
 export const CONNECTIONS_MAX = 64;
 /** The most cameras, players or screens one connection holds, and the most rows of one page of them. */
@@ -136,6 +148,52 @@ export const CONNECTION_LOGINS = {
   esphome: { kind: 'noise_key', optional: false },
 } as const satisfies Record<ConnectionFamily, { kind: string; optional: boolean }>;
 
+const Base64url = (length: number) => z.string().regex(new RegExp(`^[A-Za-z0-9_-]{${length}}$`));
+
+export const CertificateFingerprint = z.string().regex(/^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}$/);
+
+/** A lock this box made for one draft. */
+export const ConnectionLockRef = ref('lk');
+export type ConnectionLockRef = z.infer<typeof ConnectionLockRef>;
+
+/**
+ * What a login for one draft is sealed to (2.62). `key` is an X25519 public key made for this lock alone; its private half
+ * never leaves the box's memory. `signature` is the box's identity key (the Ed25519 key of its PeerId, `box`) over
+ * `connectionLockText`, so whoever seals knows which box opens it, whatever app carried the lock.
+ */
+export const ConnectionLock = z.strictObject({
+  lock: ConnectionLockRef,
+  box: PeerIdString,
+  family: ConnectionFamily,
+  address: HomeNetworkAddress,
+  /** The certificate that answered there, or null for a device without one. */
+  certificate: CertificateFingerprint.nullable(),
+  key: Base64url(43),
+  until: Timestamp,
+  signature: Base64url(86),
+});
+export type ConnectionLock = z.infer<typeof ConnectionLock>;
+
+/** What the box signs, and the additional data a login is sealed with: every field but the signature, one a line. */
+export function connectionLockText(lock: Omit<ConnectionLock, 'signature'>): string {
+  const { box, family, address, certificate, key, until } = lock;
+  return ['whombat-home-lock/1', lock.lock, box, family, address, certificate ?? '-', key, until].join('\n');
+}
+/** HPKE `info` of a sealed login (RFC 9180 base mode: X25519 with HKDF-SHA256, HKDF-SHA256, AES-128-GCM). */
+export const SEALED_LOGIN_INFO = 'whombat-home-login/1';
+
+/**
+ * A login only this box can read (2.62): the JSON of one of the other `ConnectionLogin` kinds (`TypedLogin`), sealed to
+ * the lock's key with `SEALED_LOGIN_INFO` and `connectionLockText` as additional data.
+ */
+export const SealedLogin = z.strictObject({
+  kind: z.literal('sealed'),
+  lock: ConnectionLockRef,
+  enc: Base64url(43),
+  sealed: z.string().regex(/^[A-Za-z0-9_-]{24,2400}$/),
+});
+export type SealedLogin = z.infer<typeof SealedLogin>;
+
 /** A TCP port on the home network, never DNS's. */
 export const ConnectionPort = z
   .int()
@@ -150,22 +208,29 @@ const Typed = (max: number) =>
     .min(1)
     .max(max)
     .regex(/^[^\p{Cc}\p{Zl}\p{Zp}]*$/u, 'one line');
-/** Write-only. Nothing the Home box answers has a field of this type. */
-export const ConnectionLogin = z.discriminatedUnion('kind', [
+
+const logins = [
   z.strictObject({ kind: z.literal('none') }),
   z.strictObject({ kind: z.literal('api_key'), key: Typed(256) }),
   z.strictObject({ kind: z.literal('account'), username: Typed(64), password: Typed(256) }),
   z.strictObject({ kind: z.literal('password'), password: Typed(128) }),
   /** ESPHome's `api: encryption: key:`, 32 bytes in base64. */
   z.strictObject({ kind: z.literal('noise_key'), key: z.string().regex(/^[A-Za-z0-9+/]{43}=$/) }),
+] as const;
+/** What a sealed login holds: a login as it goes to the device, never `keep` or another seal. */
+export const TypedLogin = z.discriminatedUnion('kind', [...logins]);
+export type TypedLogin = z.infer<typeof TypedLogin>;
+/** Write-only. Nothing the Home box answers has a field of this type. */
+export const ConnectionLogin = z.discriminatedUnion('kind', [
+  ...logins,
+  /** From 2.62: a login the person's Whombat sealed to this draft's lock. */
+  SealedLogin,
   /** Only when `signIn` changes a saved connection whose identity is the same: use the login the box has. */
   z.strictObject({ kind: z.literal('keep') }),
 ]);
 export type ConnectionLogin = z.infer<typeof ConnectionLogin>;
 
 /* Identity: who answers, before any login is sent ------------------------------------------------------------------ */
-
-export const CertificateFingerprint = z.string().regex(/^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}$/);
 
 /**
  * Who answered at the address, for the owner to check before the login goes there. `certificate`: a TLS certificate,
@@ -460,6 +525,8 @@ export const ConnectionsSetupInput = z.discriminatedUnion('action', [
     target: ConnectionTarget,
     connection: ConnectionRef.optional(),
   }),
+  /** From 2.62: a lock for this draft's login, for the person's Whombat to seal one to (`bring.handOver`). */
+  z.strictObject({ action: z.literal('lock'), draft: ConnectionDraftRef }),
   /** The owner checked the identity shown: sign in to exactly it and list what is there. */
   z.strictObject({
     action: z.literal('signIn'),
@@ -519,6 +586,8 @@ export const CONNECTION_REFUSALS = [
   'not_offered',
   /** A choice the item doesn't have, or two items with one name. */
   'invalid_choice',
+  /** From 2.62: a sealed login that isn't for this draft's lock, or whose lock has ended or was used. Ask for a new one. */
+  'lock',
   'needs_understood',
   /** Something still uses it: see the preview's `uses`. A broker can't go while a Frigate needs it. */
   'in_use',
@@ -585,6 +654,7 @@ export const ConnectionsSetupOutput = z.discriminatedUnion('status', [
       .max(32),
   }),
   z.strictObject({ status: z.literal('draft'), draft: ConnectionDraft }).refine(fitsHomePage),
+  z.strictObject({ status: z.literal('lock'), lock: ConnectionLock }),
   /** `begin`, `signIn` or `test` didn't work. `draft` stays when the owner can try the login again. */
   z.strictObject({
     status: z.literal('failed'),

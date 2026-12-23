@@ -338,8 +338,11 @@ export const OPEN_RELAY_MINOR = 143;
 // Minor 144 adds the Old address switch (Whombat own-address.md): `ownAddress.closed.set` and `OwnAddressSummary`'s
 // `closed` and `onlyHere` (`OLD_ADDRESS_SWITCH_MINOR`). An older box answers `unknown_op` and leaves both out.
 export const OLD_ADDRESS_SWITCH_MINOR = 144;
+// Minor 145 adds help on a connector's own page in Whombat Home: a device question whose connector asks `help`, answered in
+// words in its thread (`HOME_CONNECTOR_HELP_MINOR`). An older box refuses the question, so the app keeps to Home's own answers.
+export const HOME_CONNECTOR_HELP_MINOR = 145;
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 144 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 145 };
 
 /**
  * Session protocol minor (major 5) for the unified `app.whombat.com` single-passkey login and migration:

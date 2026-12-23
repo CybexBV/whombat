@@ -33,6 +33,7 @@ import { z } from 'zod';
 import { Timestamp } from '../common.js';
 import { PeerIdString } from '../pairing.js';
 import type { HomeCallSpec } from './call-spec.js';
+import { WhombatConnectionId } from './migration.js';
 import type { HomeRole } from './people.js';
 
 /** The minor of major 2 that brings the assistant choice the Home box keeps. */
@@ -93,6 +94,22 @@ export const AssistantRights = z
   .refine((r) => (!r.suggest || r.read) && (!r.control || r.suggest), 'each right needs the one before it');
 export type AssistantRights = z.infer<typeof AssistantRights>;
 
+/** The most of a Whombat's connections one choice remembers. */
+export const ASSISTANT_BRING_MAX = 64;
+/**
+ * From 2.62: whether what this Whombat is connected to comes along to Home (`bring-along.ts`), as well as later. `handled` are
+ * the connections that came, that the person left behind or that they removed here: none of them comes again by itself.
+ * Ids only. Left out by an app: the Home box keeps what it had for the same Whombat, and none for another.
+ */
+export const AssistantBring = z.strictObject({
+  on: z.boolean(),
+  handled: z
+    .array(WhombatConnectionId)
+    .max(ASSISTANT_BRING_MAX)
+    .refine((all) => new Set(all).size === all.length, 'each once'),
+});
+export type AssistantBring = z.infer<typeof AssistantBring>;
+
 /** A choice as an app sends it. */
 export const AssistantChoiceSet = z.discriminatedUnion('kind', [
   /** Nothing chosen: Ask lets the person pick a Whombat for every question, as it always did. */
@@ -102,7 +119,12 @@ export const AssistantChoiceSet = z.discriminatedUnion('kind', [
   /** No assistant for this home: no Ask until the person chooses again. */
   z.strictObject({ kind: z.literal('off') }),
   /** This Whombat, with these rights. */
-  z.strictObject({ kind: z.literal('chosen'), pin: AssistantPin, rights: AssistantRights }),
+  z.strictObject({
+    kind: z.literal('chosen'),
+    pin: AssistantPin,
+    rights: AssistantRights,
+    bring: AssistantBring.optional(),
+  }),
 ]);
 export type AssistantChoiceSet = z.infer<typeof AssistantChoiceSet>;
 
@@ -111,7 +133,13 @@ export const AssistantChoice = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('unset') }),
   z.strictObject({ kind: z.literal('skipped'), at: Timestamp }),
   z.strictObject({ kind: z.literal('off'), at: Timestamp.nullable() }),
-  z.strictObject({ kind: z.literal('chosen'), pin: AssistantPin, rights: AssistantRights, at: Timestamp }),
+  z.strictObject({
+    kind: z.literal('chosen'),
+    pin: AssistantPin,
+    rights: AssistantRights,
+    bring: AssistantBring.optional(),
+    at: Timestamp,
+  }),
 ]);
 export type AssistantChoice = z.infer<typeof AssistantChoice>;
 
@@ -186,12 +214,26 @@ export function assistantChoiceKept(choice: AssistantChoiceSet, at: Timestamp): 
         kind: 'chosen',
         pin: { ...choice.pin },
         rights: { ...choice.rights },
+        ...(choice.bring && { bring: { on: choice.bring.on, handled: [...choice.bring.handled] } }),
         at,
       };
   }
 }
 
-/** The same choice, whenever it was made. */
+/**
+ * `sent` as the Home box writes it over `held` (2.62): an app that leaves `bring` out, an older one among them, doesn't lose
+ * what the box holds for the same Whombat and account.
+ */
+export function assistantChoiceWithBring(
+  sent: AssistantChoiceSet,
+  held: AssistantChoice,
+): AssistantChoiceSet {
+  if (sent.kind !== 'chosen' || sent.bring || held.kind !== 'chosen' || !held.bring) return sent;
+  const same = sent.pin.appliance === held.pin.appliance && sent.pin.account === held.pin.account;
+  return same ? { ...sent, bring: held.bring } : sent;
+}
+
+/** The same choice, whenever it was made. A `bring` that only one side names is no difference: the box fills it in. */
 export function sameAssistantChoice(
   a: AssistantChoice | AssistantChoiceSet,
   b: AssistantChoice | AssistantChoiceSet,
@@ -209,7 +251,8 @@ export function sameAssistantChoice(
     p.assistantName === q.assistantName &&
     a.rights.read === b.rights.read &&
     a.rights.suggest === b.rights.suggest &&
-    a.rights.control === b.rights.control
+    a.rights.control === b.rights.control &&
+    sameBring(a.bring, b.bring)
   );
 }
 
@@ -222,6 +265,13 @@ export function assistantChoiceSettled(
   output: AssistantChoiceOutput,
 ): boolean {
   return sameAssistantChoice(sent.choice, output.choice);
+}
+
+function sameBring(a: AssistantBring | undefined, b: AssistantBring | undefined): boolean {
+  if (!a || !b) return true;
+  return (
+    a.on === b.on && a.handled.length === b.handled.length && a.handled.every((c) => b.handled.includes(c))
+  );
 }
 
 /* The call -------------------------------------------------------------------------------------------------------- */

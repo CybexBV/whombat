@@ -30,7 +30,9 @@ export interface HomeCallSpec {
     | 'links'
     | 'tunnel'
     /* From 2.4: a Whombat's own call that adds something in Home Assistant (a token, `ha.handOver`). */
-    | 'home_assistant';
+    | 'home_assistant'
+    /* From 2.62: a Whombat's own call that may add a login at a service it is connected to (`bring.handOver`). */
+    | 'connections';
   /** The minor of major 2 that brought it. */
   readonly since: number;
 }

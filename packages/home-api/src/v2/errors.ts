@@ -43,6 +43,14 @@ export const HOME_REMOTE_HELP_PROBLEMS = [
 export const HomeRemoteHelpProblem = z.enum(HOME_REMOTE_HELP_PROBLEMS);
 export type HomeRemoteHelpProblem = z.infer<typeof HomeRemoteHelpProblem>;
 
+/**
+ * Why nothing came along from a Whombat (2.62, `bring-along.ts`): the person has a passkey there and sent no touch, the touch
+ * didn't check, or the yes ended (`expired`: ask again).
+ */
+export const BRING_REFUSALS = ['passkey_required', 'passkey_failed', 'expired'] as const;
+export const BringRefusal = z.enum(BRING_REFUSALS);
+export type BringRefusal = z.infer<typeof BringRefusal>;
+
 export const HOME_ERROR_CODES = [
   'not_linked',
   'unreachable',
@@ -77,6 +85,7 @@ export const HOME_ERROR_CODES = [
   'migration',
   /* From 2.7. */
   'remote_help',
+  'bring',
   /* From 2.8. */
   'matter',
   /* From 2.9. */
@@ -257,6 +266,7 @@ export const HomeError = z.discriminatedUnion('code', [
   z.object({ code: z.literal('migration'), problem: MigrationProblem }),
   /** From 2.7, remote help couldn't be turned on (`HOME_REMOTE_HELP_PROBLEMS`); nothing changed. */
   z.object({ code: z.literal('remote_help'), problem: HomeRemoteHelpProblem }),
+  z.object({ code: z.literal('bring'), problem: BringRefusal }),
   /** From 2.8, Matter commissioning failed (`MATTER_COMMISSION_PROBLEMS`). */
   z.object({ code: z.literal('matter'), problem: MatterCommissionProblem }),
   /** From 2.9, a connectors or builder call changed nothing (`CONNECTOR_CALL_PROBLEMS`). */
