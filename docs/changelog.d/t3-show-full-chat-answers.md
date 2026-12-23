@@ -1,1 +1,0 @@
-- When you ask your assistant something, you see the whole answer right away, without pressing Show more.
