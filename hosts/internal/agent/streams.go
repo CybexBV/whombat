@@ -127,6 +127,12 @@ func consoleAllowed(pol proto.Policy, req proto.ConsoleRequest) (bool, string) {
 	return pol.Console, "console"
 }
 
+// readOnlyView: a host view that shows only package names and versions, so
+// diagnose is enough; the others show the host's internals.
+func readOnlyView(kind string) bool {
+	return kind == proto.InspectUpdates || kind == proto.InspectPackages
+}
+
 func (rt *Runtime) serveInspect(ctx context.Context, st streamConn) {
 	var req proto.InspectRequest
 	if err := wire.ReadMsg(st, &req); err != nil {
@@ -140,10 +146,10 @@ func (rt *Runtime) serveInspect(ctx context.Context, st streamConn) {
 		// Snapshots are taken and restored under power; managing guests
 		// lists them too.
 		resp = proto.InspectResponse{Code: CodeRemoteControlDisabled, Message: "Remote control (power or manage) is turned off in this host's agent.toml"}
-	case req.Kind == proto.InspectUpdates && !pol.Console && !pol.Diagnose:
-		// The waiting updates are a read-only check's answer too (SWU-11).
+	case readOnlyView(req.Kind) && !pol.Console && !pol.Diagnose:
+		// The waiting updates and what is installed are a read-only check's answer too.
 		resp = proto.InspectResponse{Code: CodeRemoteControlDisabled, Message: "Remote control (diagnose or console) is turned off in this host's agent.toml"}
-	case req.Kind != proto.InspectSnapshots && req.Kind != proto.InspectUpdates && !pol.Console:
+	case req.Kind != proto.InspectSnapshots && !readOnlyView(req.Kind) && !pol.Console:
 		resp = proto.InspectResponse{Code: CodeRemoteControlDisabled, Message: "Remote control (console) is turned off in this host's agent.toml"}
 	case rt.Broker == nil:
 		resp = proto.InspectResponse{Code: CodeUnsupported, Message: "this agent has no broker"}

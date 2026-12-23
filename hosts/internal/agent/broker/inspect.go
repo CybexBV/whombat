@@ -19,12 +19,14 @@ const (
 	maxServices     = 5000
 	defaultUpdates  = 2000
 	maxUpdates      = 10000
+	maxPackages     = 10000
 )
 
 // Inspect implements agent.Broker.
 func (b *Broker) Inspect(ctx context.Context, req proto.InspectRequest) proto.InspectResponse {
 	switch req.Kind {
-	case proto.InspectProcesses, proto.InspectPorts, proto.InspectServices, proto.InspectUpdates:
+	case proto.InspectProcesses, proto.InspectPorts, proto.InspectServices, proto.InspectUpdates,
+		proto.InspectPackages:
 		if req.Platform != proto.PlatformHost || req.GuestID != HostID {
 			return proto.InspectResponse{Code: CodeInvalid, Message: `host views need platform "host" and guest "host"`}
 		}
@@ -49,6 +51,9 @@ func (b *Broker) Inspect(ctx context.Context, req proto.InspectRequest) proto.In
 	case proto.InspectUpdates:
 		_, resp.Updates, err = pkgs.List(ctx)
 		resp.Updates, resp.Truncated = capRows(resp.Updates, req.Limit, defaultUpdates, maxUpdates)
+	case proto.InspectPackages:
+		resp.Packages, err = pkgs.Installed(ctx)
+		resp.Packages, resp.Truncated = capRows(resp.Packages, req.Limit, maxPackages, maxPackages)
 	}
 	if err != nil {
 		switch {

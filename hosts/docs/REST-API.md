@@ -965,14 +965,15 @@ audited as `console.screenshot`. Errors: as for thumbnails (without
 
 | Route | Role | Success |
 |---|---|---|
-| `GET /servers/{id}/inspect/{kind}` | viewer, operator and console permission inside (`updates`: diagnose or console) | 200 |
+| `GET /servers/{id}/inspect/{kind}` | viewer, operator and console permission inside (`updates`, `packages`: diagnose or console) | 200 |
 | `GET /servers/{id}/guests/{guestId}/snapshots` | viewer, operator and power or manage permission inside | 200 |
 | `POST /servers/{id}/actions` | viewer, admin and host power inside | 202 |
 
 **`GET /servers/{id}/inspect/{kind}`**: a view of the host asked from the
-agent now (not stored). `kind` is `processes`, `ports`, `services` or
-`updates`. The view is audited as `inspect.viewed` once per user, server
-and view every 10 minutes.
+agent now (not stored). `kind` is `processes`, `ports`, `services`,
+`updates` or `packages`. The view is audited as `inspect.viewed` once per
+user, server and view every 10 minutes, but `packages` isn't: Whombat reads
+it every hour to compare it with security advisories.
 
 ```json
 {"kind": "processes", "as_of": "…", "truncated": false,
@@ -988,6 +989,7 @@ The item keys are the Go field names of the agent protocol types:
 | `ports` | `Proto`, `Address`, `Port`, `PID`, `Process` |
 | `services` | `Name`, `Description`, `Load`, `Active`, `Sub`, `Enabled`, `Since` |
 | `updates` | `Name`, `Current`, `New`, `Security`, `Source` |
+| `packages` | `name`, `version`, `source`, `source_version`, `vendor` |
 | `snapshots` | `Name`, `Created`, `Description`, `Parent`, `WithMemory`, `Current`, `SizeBytes` |
 
 On a Mac the views come from `ps`, `lsof` (listening TCP, bound UDP),

@@ -56,6 +56,7 @@ const (
 	InspectPorts     = "ports"     // host: listening sockets
 	InspectServices  = "services"  // host: systemd units (or OpenRC services)
 	InspectUpdates   = "updates"   // host: pending package updates
+	InspectPackages  = "packages"  // host: installed packages and their versions
 	InspectSnapshots = "snapshots" // guest: snapshots
 )
 
@@ -66,7 +67,7 @@ type InspectRequest struct {
 	Platform string `cbor:"platform"`
 	GuestID  string `cbor:"guest"`
 	// Limit bounds the rows (0 = the agent's default: 100 processes, 500
-	// sockets, 1000 units, 2000 packages).
+	// sockets, 1000 units, 2000 updates, 10000 packages).
 	Limit int `cbor:"limit,omitempty"`
 }
 
@@ -81,6 +82,8 @@ type InspectResponse struct {
 	Services  []Service       `cbor:"services,omitempty"`
 	Updates   []PackageUpdate `cbor:"updates,omitempty"`
 	Snapshots []Snapshot      `cbor:"snapshots,omitempty"`
+
+	Packages []InstalledPackage `cbor:"packages,omitempty"`
 }
 
 // Process is one row of the process list, sorted by CPU.
@@ -127,6 +130,20 @@ type PackageUpdate struct {
 	New      string `cbor:"new" json:"new"`
 	Security bool   `cbor:"sec,omitempty" json:"security,omitempty"`
 	Source   string `cbor:"src,omitempty" json:"source,omitempty"` // repository / origin
+}
+
+// InstalledPackage is one package installed on the host. Whombat compares
+// it with published security advisories, which name source packages.
+type InstalledPackage struct {
+	Name    string `cbor:"name" json:"name"`
+	Version string `cbor:"ver" json:"version"`
+	// Source and SourceVersion are the source package's when they differ
+	// from the package's own.
+	Source        string `cbor:"src,omitempty" json:"source,omitempty"`
+	SourceVersion string `cbor:"srcver,omitempty" json:"source_version,omitempty"`
+	// Vendor says who makes it: the maintainer's mail domain
+	// ("proxmox.com") or an RPM's vendor.
+	Vendor string `cbor:"vendor,omitempty" json:"vendor,omitempty"`
 }
 
 // Snapshot is a guest snapshot.

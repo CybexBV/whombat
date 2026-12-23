@@ -450,6 +450,9 @@ func TestUpdatesNeedDiagnoseOrConsole(t *testing.T) {
 	if r := inspect(proto.InspectUpdates); r.Code != "" {
 		t.Fatalf("updates with diagnose: %+v", r)
 	}
+	if r := inspect(proto.InspectPackages); r.Code != "" {
+		t.Fatalf("packages with diagnose: %+v", r)
+	}
 	if r := inspect(proto.InspectProcesses); r.Code != CodeRemoteControlDisabled {
 		t.Fatalf("processes with diagnose: %+v", r)
 	}
@@ -460,6 +463,9 @@ func TestUpdatesNeedDiagnoseOrConsole(t *testing.T) {
 	setTOML(t, tr.rt, map[string]string{"console": "false"})
 	if r := inspect(proto.InspectUpdates); r.Code != CodeRemoteControlDisabled || !strings.Contains(r.Message, "diagnose or console") {
 		t.Fatalf("updates with neither: %+v", r)
+	}
+	if r := inspect(proto.InspectPackages); r.Code != CodeRemoteControlDisabled {
+		t.Fatalf("packages with neither: %+v", r)
 	}
 }
 

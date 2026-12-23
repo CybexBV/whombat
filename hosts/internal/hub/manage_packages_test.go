@@ -250,12 +250,26 @@ func TestInspectUpdatesGate(t *testing.T) {
 	if items, _ := out["items"].([]any); len(items) != 1 {
 		t.Fatalf("updates: %v", out)
 	}
+	// What is installed needs the same switch, and is no line in the audit:
+	// Whombat reads it every hour by itself.
+	viewed := len(e.audit("inspect.viewed"))
+	const installed = "/api/v1/servers/basalt/inspect/packages"
+	admin.json(http.MethodGet, installed, nil, 200, &out)
+	if items, _ := out["items"].([]any); len(items) != 1 || items[0].(map[string]any)["source"] != "openssl" {
+		t.Fatalf("packages: %v", out)
+	}
+	if n := len(e.audit("inspect.viewed")); n != viewed {
+		t.Errorf("reading the packages wrote %d audit lines", n-viewed)
+	}
 	if p := admin.problem(http.MethodGet, "/api/v1/servers/basalt/inspect/processes", nil, 403); p.Code != "console_disabled" {
 		t.Errorf("processes still need the console: %+v", p)
 	}
 	admin.json(http.MethodPatch, "/api/v1/servers/basalt", map[string]any{"remote_control": map[string]bool{"diagnose": false}}, 200, nil)
 	if p := admin.problem(http.MethodGet, path, nil, 403); p.Code != "diagnose_disabled" {
 		t.Errorf("neither switch: %+v", p)
+	}
+	if p := admin.problem(http.MethodGet, installed, nil, 403); p.Code != "diagnose_disabled" {
+		t.Errorf("packages with neither switch: %+v", p)
 	}
 	admin.json(http.MethodPatch, "/api/v1/servers/basalt", map[string]any{"remote_control": map[string]bool{"console": true}}, 200, nil)
 	if p := admin.problem(http.MethodGet, path, nil, 403); p.Code != "diagnose_disabled" || !strings.Contains(p.Detail, "agent") {

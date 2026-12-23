@@ -414,6 +414,8 @@ func (a *fakeAgent) handle(st *yamux.Stream) {
 			wire.WriteMsg(st, proto.InspectResponse{Snapshots: []proto.Snapshot{{Name: "before-upgrade"}}})
 		case proto.InspectUpdates:
 			wire.WriteMsg(st, proto.InspectResponse{Updates: []proto.PackageUpdate{{Name: "openssl", Current: "3.0.20-1~deb12u2", New: "3.0.22-1~deb12u1", Security: true}}})
+		case proto.InspectPackages:
+			wire.WriteMsg(st, proto.InspectResponse{Packages: []proto.InstalledPackage{{Name: "libssl3", Version: "3.0.20-1~deb12u2", Source: "openssl"}}})
 		default:
 			wire.WriteMsg(st, proto.InspectResponse{Code: "unsupported", Message: "not here"})
 		}

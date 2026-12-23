@@ -59,7 +59,7 @@ func (a *simAgent) inspect(req proto.InspectRequest) proto.InspectResponse {
 	case req.Kind == proto.InspectSnapshots && !a.host.Policy.Power && !a.o.manage:
 		// Like the agent: snapshots are taken under power.
 		return proto.InspectResponse{Code: "remote_control_disabled", Message: "Power and manage are disabled in agent.toml."}
-	case req.Kind == proto.InspectUpdates:
+	case req.Kind == proto.InspectUpdates, req.Kind == proto.InspectPackages:
 		// Diagnose (always on here) or console, like the agent (SWU-11).
 	case req.Kind != proto.InspectSnapshots && !a.host.Policy.Console:
 		return proto.InspectResponse{Code: "remote_control_disabled", Message: "Console is disabled in agent.toml."}
@@ -124,6 +124,8 @@ func (a *simAgent) inspect(req proto.InspectRequest) proto.InspectResponse {
 			{Proto: "udp", Address: "0.0.0.0", Port: 123, PID: 701, Process: "chronyd"},
 			{Proto: "tcp", Address: "10.100.0.7", Port: 9100, PID: 1499, Process: "node_exporter"},
 		}}
+	case proto.InspectPackages:
+		return proto.InspectResponse{Packages: simInstalled(a.host.Packages())}
 	case proto.InspectUpdates:
 		// The report's counts (packages.go).
 		return proto.InspectResponse{Updates: simWaiting(a.host.Packages())}
