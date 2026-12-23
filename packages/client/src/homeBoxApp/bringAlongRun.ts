@@ -219,14 +219,76 @@ interface Brought {
 const STILL_GOING: ReadonlySet<BringRowIs> = new Set(['waiting', 'working', 'undoing']);
 const TURNED: ReadonlySet<BringRowIs> = new Set(['came', 'here', 'undone']);
 
+const QUIET: BringRunState = { phase: 'idle', prompt: false, problem: null, rows: [], offer: null };
+
+/**
+ * The run of whoever's session it is. When somebody else signs in on the same connection it starts anew: nothing of the one
+ * before is shown, taken back or gone on with, also not once they are back.
+ */
 export function createBringRun(options: BringRunOptions) {
-  const now = options.now ?? Date.now;
-  const wait = options.wait ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
   const listeners = new Set<() => void>();
   const savedListeners = new Set<() => void>();
-  let state: BringRunState = { phase: 'idle', prompt: false, problem: null, rows: [], offer: null };
-  /** Whose run this is; another person's session doesn't go on with it. */
-  let owner: string | null = null;
+  let mine: { owner: string | null; run: PersonRun } | null = null;
+  function at(): PersonRun {
+    const person = options.person();
+    // Without a session it is still the one it was.
+    if (mine && (!person || person === mine.owner)) return mine.run;
+    mine?.run.end();
+    const tell = (all: ReadonlySet<() => void>) => () => {
+      if (mine?.run === run) for (const l of [...all]) l();
+    };
+    const run = createPersonRun(options, person, tell(listeners), tell(savedListeners));
+    mine = { owner: person, run };
+    return run;
+  }
+  const on = (all: Set<() => void>) => (listener: () => void) => {
+    all.add(listener);
+    return () => {
+      all.delete(listener);
+    };
+  };
+  return {
+    state: () => at().state(),
+    subscribe: on(listeners),
+    /** Something of the home or of what it remembers changed. */
+    onSaved: on(savedListeners),
+    /** The home's name, for the login a Whombat makes, and this device's passkeys. Set before `start`. */
+    use: (next: { homeName: string; passkeys: BringPasskeys }) => at().use(next),
+    /** The person's yes. Call it in their tap: the passkey's prompt opens from here. */
+    start: (input: BringStart) => at().start(input),
+    /** Once a visit: what is new comes by itself or is offered. */
+    later: (whombat: BringWhombat) => at().later(whombat),
+    /** “Not now”: what was offered was left behind, so it isn't offered again. Its connector's page still has it. */
+    putOffersAway: (whombat: BringKept) => at().putOffersAway(whombat),
+    /** The prompt again, in a new tap. The yes that was begun is used while it lasts, so it opens at once. */
+    touch: () => at().touch(),
+    /** Before anything was handed over: nothing comes, and the yes is forgotten. */
+    cancel: () => at().cancel(),
+    undo: (key: string) => at().undo(key),
+    /** Everything that came, the last one first. */
+    undoAll: (keys?: readonly string[]) => at().undoAll(keys),
+    /** What the person saw and put away. What came can't be undone from here any more. */
+    clear: (keys?: readonly string[]) => at().clear(keys),
+    /** Adds to what never comes or is offered by itself, or switches coming along on and off. */
+    remember: (whombat: BringKept, change: { handled?: readonly string[]; on?: boolean }) =>
+      at().remember(whombat, change),
+  };
+}
+export type BringRun = ReturnType<typeof createBringRun>;
+type PersonRun = ReturnType<typeof createPersonRun>;
+
+function createPersonRun(
+  options: BringRunOptions,
+  /** Whose run this is. Null: nobody was signed in yet. */
+  owner: string | null,
+  changed: () => void,
+  saved: () => void,
+) {
+  const now = options.now ?? Date.now;
+  const wait = options.wait ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
+  let state = QUIET;
+  /** Somebody else signed in: whatever still goes on here asks nobody anything any more. */
+  let ended = false;
   let pending: { start: BringStart; by: BringRow['by']; yes: Yes | null } | null = null;
   const undoing = new Map<string, Undoing>();
   const pins = new Map<string, BringKept>();
@@ -234,21 +296,18 @@ export function createBringRun(options: BringRunOptions) {
 
   function put(patch: Partial<BringRunState>) {
     state = { ...state, ...patch };
-    for (const l of [...listeners]) l();
+    changed();
   }
   function edit(key: string, patch: Partial<BringRow>) {
     put({ rows: state.rows.map((r) => (r.item.key === key ? { ...r, ...patch } : r)) });
   }
   const rowOf = (key: string) => state.rows.find((r) => r.item.key === key);
-  const saved = () => {
-    for (const l of [...savedListeners]) l();
-  };
 
   /* Asking either side */
 
   async function home<N extends HomeCallName>(call: N, input: HomeCallInput<N>): Promise<HomeCallOutput<N>> {
     const app = options.app();
-    if (!app || options.person() !== owner) throw new BringLost('home');
+    if (!app || ended || options.person() !== owner) throw new BringLost('home');
     try {
       return await app.call(call, input);
     } catch (error) {
@@ -387,8 +446,7 @@ export function createBringRun(options: BringRunOptions) {
   async function start(input: BringStart, by: BringRow['by'] = 'person'): Promise<boolean> {
     if (state.phase !== 'idle' && state.phase !== 'done') return false;
     if (state.rows.some((r) => STILL_GOING.has(r.is)) || !input.items.length) return false;
-    owner = options.person();
-    if (!owner) {
+    if (!owner || options.person() !== owner) {
       put({ problem: 'home_away' });
       return false;
     }
@@ -509,7 +567,7 @@ export function createBringRun(options: BringRunOptions) {
   }
   async function keep(whombat: BringKept, more: readonly string[], on?: boolean) {
     const app = options.app();
-    if (!app || options.person() !== owner) return;
+    if (!app || ended || options.person() !== owner) return;
     await keepBring(app, whombat, async (was) => {
       // Only a Whombat that says what it has now may tell which are no longer needed. It is asked when it matters.
       const there = bringHandledFit(was.handled, more) ? null : await everything(whombat);
@@ -1156,13 +1214,10 @@ export function createBringRun(options: BringRunOptions) {
    * what does is offered. Quiet about everything else, a box that didn't answer included.
    */
   async function later(whombat: BringWhombat): Promise<void> {
-    const person = options.person();
-    const app = options.app();
-    const visit = `${person}|${whombat.appliance}|${whombat.account}`;
+    const visit = `${whombat.appliance}|${whombat.account}`;
     const busy = state.phase !== 'idle' && state.phase !== 'done';
-    if (!person || !app || busy || visited.has(visit)) return;
+    if (!owner || !options.app() || busy || visited.has(visit)) return;
     visited.add(visit);
-    owner = person;
     try {
       const memory = bringMemoryOf(await home('assistant.choice', { action: 'read' }));
       if (!memory.bring?.on || !isBringChosen(memory, whombat)) return;
@@ -1190,35 +1245,20 @@ export function createBringRun(options: BringRunOptions) {
 
   return {
     state: () => state,
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
+    end() {
+      ended = true;
     },
-    /** Something of the home or of what it remembers changed. */
-    onSaved(listener: () => void) {
-      savedListeners.add(listener);
-      return () => {
-        savedListeners.delete(listener);
-      };
-    },
-    /** The home's name, for the login a Whombat makes, and this device's passkeys. Set before `start`. */
     use(next: { homeName: string; passkeys: BringPasskeys }) {
       ({ homeName, passkeys } = next);
     },
-    /** The person's yes. Call it in their tap: the passkey's prompt opens from here. */
     start: (input: BringStart) => start(input),
     later,
-    /** “Not now”: what was offered was left behind, so it isn't offered again. Its connector's page still has it. */
     async putOffersAway(whombat: BringKept): Promise<void> {
       const { offer } = state;
       if (!offer) return;
       put({ offer: null });
-      owner ??= options.person();
       await keep(whombat, [...new Set(offer.items.map((i) => i.connection))]).catch(() => {});
     },
-    /** The prompt again, in a new tap. The yes that was begun is used while it lasts, so it opens at once. */
     async touch(): Promise<boolean> {
       if (state.phase !== 'touch' || state.prompt || !pending) return false;
       if (pending.yes && now() < pending.yes.ends) return (await prompt()) && go();
@@ -1226,21 +1266,17 @@ export function createBringRun(options: BringRunOptions) {
     },
     cancel,
     undo: takeBack,
-    /** Everything that came, the last one first. */
     async undoAll(keys?: readonly string[]): Promise<void> {
       const rows = state.rows.filter((r) => r.undo && (!keys || keys.includes(r.item.key)));
       for (const r of rows.reverse()) await takeBack(r.item.key);
     },
-    /** What the person saw and put away. What came can't be undone from here any more. */
     clear(keys?: readonly string[]) {
       const goes = (r: BringRow) => !STILL_GOING.has(r.is) && (!keys || keys.includes(r.item.key));
       for (const r of state.rows) if (goes(r)) undoing.delete(r.item.key);
       const rows = state.rows.filter((r) => !goes(r));
       put({ rows, problem: null, ...(state.phase === 'done' && !rows.length && { phase: 'idle' }) });
     },
-    /** Adds to what never comes or is offered by itself, or switches coming along on and off. */
     async remember(whombat: BringKept, change: { handled?: readonly string[]; on?: boolean }) {
-      owner ??= options.person();
       await keep(whombat, change.handled ?? [], change.on);
     },
   };
@@ -1254,7 +1290,6 @@ export function createBringRun(options: BringRunOptions) {
     return false;
   }
 }
-export type BringRun = ReturnType<typeof createBringRun>;
 
 const runs = new WeakMap<HomeConnection, BringRun>();
 /** The one run of a Home box in this app, whichever page looks at it. */
