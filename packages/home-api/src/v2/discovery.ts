@@ -314,6 +314,8 @@ export const ManualProbeProblem = z.enum([
   'wrong_device',
   /* From 2.8: HomeWizard device reached, but its local API is turned off in the HomeWizard app. */
   'local_api_disabled',
+  /* From 2.62, only with `onlyNew`: Home has one of these already, which is `device`, and left it as it is. */
+  'already_added',
 ]);
 export type ManualProbeProblem = z.infer<typeof ManualProbeProblem>;
 
@@ -330,6 +332,11 @@ export const DiscoveryAddManualInput = z.strictObject({
   password: LocalDevicePassword.optional(),
   /** When true, only run a gentle read-only check on this single IP without saving the device yet. */
   testOnly: z.boolean().default(false),
+  /**
+   * From 2.62: never replace. Home keeps one Victron GX, one charger, one heat recovery unit; adding another takes the place of
+   * the first. With this it doesn't, however many ask at once.
+   */
+  onlyNew: z.literal(true).optional(),
 });
 export type DiscoveryAddManualInput = z.infer<typeof DiscoveryAddManualInput>;
 

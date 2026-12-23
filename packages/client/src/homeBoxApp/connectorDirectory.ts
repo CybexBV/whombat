@@ -74,8 +74,14 @@ export function connectorPublicName(
 ): string {
   const general = connectorDirectoryWords(locale).origin[family.origin];
   if (family.origin === 'this_home') return general;
-  const name = connectorStory(family.id)?.name ?? family.family?.title;
-  return name && HomeConnectorLabel.safeParse(name).success && safeConnectorQuestion(name) ? name : general;
+  const title = connectorStory(family.id)?.name ?? family.family?.title ?? '';
+  // A label takes no “/” and no four digits, which could be a code. A title may have both: “KNX / IP”, “Altherma 2026”.
+  const plain = title
+    .replace(/[^\p{L}\p{M}\p{N} ’'(),–-]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const names = [plain, plain.replace(/\s*\S*\d{4}\S*/g, '').trim()];
+  return names.find((n) => HomeConnectorLabel.safeParse(n).success && safeConnectorQuestion(n)) ?? general;
 }
 
 /** These are entry points for the assistant consent form. The assistant choice can narrow them further. */

@@ -142,7 +142,7 @@ export function connectorAdd({ view, locale }: ConnectorAddInput): ConnectorAdd 
       key: f.item.id,
       family: null,
       name: f.item.name,
-      text: f.item.model ?? homeBrandLabel(f.item.brand),
+      text: f.item.model ?? homeBrandLabel(f.item.brand, null, locale),
       note: f.note,
       count: 1,
       logo: connectorLogo({ id: '', brand: f.item.brand }),
@@ -170,7 +170,7 @@ export function connectorAdd({ view, locale }: ConnectorAddInput): ConnectorAdd 
     title: (n: number) => string,
     text: string,
   ): AddFold | null => {
-    const brands = [...new Set(items.map((f) => homeBrandLabel(f.item.brand)))];
+    const brands = [...new Set(items.map((f) => homeBrandLabel(f.item.brand, null, locale)))];
     if (!brands.length) return null;
     const list = homeList(brands, locale);
     return {

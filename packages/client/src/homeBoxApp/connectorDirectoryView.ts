@@ -94,7 +94,6 @@ function discoveries(
 ): ConnectorDirectoryFound[] {
   const raw = data.discovery?.items ?? [];
   const connections = data.directory?.connections ?? [];
-  const seen = new Set<string>();
   const byId = new Map(entries.map((e) => [e.id, e]));
   const fits = new Map(raw.map((item) => [item, connectorFit(item, data.api)]));
   const all = raw.filter((item) => {
@@ -130,6 +129,7 @@ function discoveries(
     if (!full.has(key)) full.set(key, item);
   }
   const result: ConnectorDirectoryFound[] = [];
+  const places = new Map<string, number>();
   for (let item of all) {
     if (item.maker === 'hue') {
       const id = bridgeId(item.hardwareId);
@@ -145,15 +145,18 @@ function discoveries(
       item.hardwareId && item.via !== 'usb'
         ? [fit ? fit.family : `${item.maker}:${item.brand}`, item.hardwareId.toLowerCase()].join(':')
         : item.id;
-    if (seen.has(identity)) continue;
-    seen.add(identity);
+    // Heard twice: what it said itself counts over what its network card says, whichever came last.
+    const place = places.get(identity);
+    if (place !== undefined && !(fit?.fit === 'is' && result[place]?.fit === 'maybe')) continue;
     const entry = fit ? byId.get(fit.family) : undefined;
-    result.push({
+    const one: ConnectorDirectoryFound = {
       item,
       family: entry?.id ?? null,
       fit: fit?.fit ?? null,
       ...routes.found(item, entry, fit, teach.has(item)),
-    });
+    };
+    if (place === undefined) places.set(identity, result.push(one) - 1);
+    else result[place] = one;
   }
   return result;
 }

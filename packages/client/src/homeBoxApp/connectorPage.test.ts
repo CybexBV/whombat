@@ -16,6 +16,7 @@ import {
 } from './connectorDirectory';
 import { connectorFromWhombat, connectorPage, connectorQuestions } from './connectorPage';
 import { connectorStartAt } from './connectorStart';
+import { homeBrandLabel } from './discovery';
 import { BOX_FAMILIES as SAID } from './fakeConnectorFamilies';
 import older from './fixtures/homeApi261.json';
 
@@ -365,4 +366,77 @@ it('says which connectors a person’s Whombat could bring along, and only on a 
   ).toEqual(['c-frigate', 'c-unifi-protect', 'c-victron', 'c-victron-charger', 'esphome'].sort());
   expect(connectorFromWhombat('c-unifi-protect', { major: 2, minor: 61 })).toBe(false);
   expect(connectorFromWhombat('c-unifi-protect', null)).toBe(false);
+});
+
+describe('what a real box and a newer one can send', () => {
+  const heard = (more: Partial<DiscoveredDevice>): DiscoveredDevice => ({
+    ...(items[0] as DiscoveredDevice),
+    category: 'unsupported',
+    maker: null,
+    brand: 'solaredge',
+    model: 'SolarEdge Technologies',
+    address: '10.100.20.65',
+    port: null,
+    hardwareId: '002702aabbcc',
+    state: 'new',
+    needs: null,
+    existingDevice: null,
+    support: 'ready',
+    family: 'c-solaredge',
+    ...more,
+  });
+
+  it('believes what a device said itself over what its network card says, whichever was heard last', () => {
+    const card = heard({ id: 'dhcp:002702aabbcc', name: 'Inverter', via: 'dhcp', fit: 'maybe' });
+    const said = heard({ id: 'mdns:002702aabbcc', name: 'SolarEdge SE10K', via: 'mdns', fit: 'is' });
+    for (const both of [
+      [card, said],
+      [said, card],
+    ]) {
+      const view = connectorDirectoryView(home({ minor: 62, families: BOX_FAMILIES, items: both }));
+      expect(connectorPage({ view, family: 'c-solaredge' })).toMatchObject({
+        next: 'found',
+        found: [{ name: 'SolarEdge SE10K' }],
+        maybe: [],
+      });
+      expect(connectorAdd({ view }).found).toMatchObject([{ family: 'c-solaredge', fit: 'is', count: 1 }]);
+    }
+  });
+
+  it('leaves out what this app has no words for yet', () => {
+    const later: ConnectorFamily = {
+      ...(BOX_FAMILIES[0] as ConnectorFamily),
+      id: 'c-later',
+      maker: 'connector',
+      title: 'Zehnder / Q450 2027',
+      brand: 'zehnder',
+      origin: 'catalog',
+      installed: false,
+      setup: ['connectors.install'],
+      requires: ['something_new' as never, 'matching_device'],
+      limits: ['another_new' as never, 'action_permissions'],
+    };
+    const view = connectorDirectoryView(home({ minor: 62, families: [...BOX_FAMILIES, later] }));
+    const family = view.families.find((f) => f.id === 'c-later');
+    if (!family) throw new Error('not there');
+    expect(family.requires).toHaveLength(1);
+    expect(connectorPage({ view, family: 'c-later' })?.know).toHaveLength(1);
+    expect([...family.requires, ...family.limits].every((line) => typeof line === 'string')).toBe(true);
+    // The assistant hears its public name, without what a label can’t have: a year could be a code.
+    expect(connectorPublicName(family)).toBe('Zehnder Q450');
+  });
+
+  it('says in the person’s language what is no maker’s name', () => {
+    const odd = heard({
+      id: 'x:1',
+      brand: 'foo_bar',
+      hardwareId: null,
+      family: undefined,
+      support: 'not_yet',
+    });
+    const view = connectorDirectoryView(home({ minor: 62, families: BOX_FAMILIES, items: [odd] }));
+    expect(connectorAdd({ view, locale: 'nl' }).notYet?.text).toContain('Foo Bar');
+    expect(homeBrandLabel('denonavr', null, 'nl')).toBe('Denon en Marantz');
+    expect(homeBrandLabel('network', null, 'nl')).toBe('Netwerkapparaat');
+  });
 });

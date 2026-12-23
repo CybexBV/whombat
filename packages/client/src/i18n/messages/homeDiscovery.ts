@@ -7,6 +7,13 @@ import { treeCatalogs } from '../tree';
 export const HOME_DISCOVERY_WORDS = treeCatalogs(
   'homeDiscovery',
   {
+    /** What Home calls things that have no maker's name of their own. */
+    brand: {
+      denonavr: 'Denon and Marantz',
+      'av-receiver': 'AV receiver',
+      network: 'Network device',
+      usb: 'USB device',
+    },
     title: 'Find devices',
     foundTitle: 'Found on your network',
     subtitle: 'Home listens for devices on your network. It only adds a device when you confirm.',
@@ -65,6 +72,7 @@ export const HOME_DISCOVERY_WORDS = treeCatalogs(
       modbus_disabled: 'Device answered, but Modbus TCP is turned off.',
       auth_required: 'This device requires its local password.',
       wrong_device: 'Something answered there, but it did not match that device type.',
+      already_added: 'Home has one of these already. Remove that one first if this should take its place.',
       local_api_disabled: 'Device answered, but its local API is turned off in the HomeWizard app.',
     },
     emptyHome: {
@@ -116,6 +124,12 @@ export const HOME_DISCOVERY_WORDS = treeCatalogs(
     },
   },
   {
+    brand: {
+      denonavr: 'Denon en Marantz',
+      'av-receiver': 'AV-receiver',
+      network: 'Netwerkapparaat',
+      usb: 'USB-apparaat',
+    },
     title: 'Apparaten zoeken',
     foundTitle: 'Gevonden op je netwerk',
     subtitle:
@@ -176,6 +190,8 @@ export const HOME_DISCOVERY_WORDS = treeCatalogs(
       modbus_disabled: 'Apparaat reageerde, maar Modbus TCP staat uit.',
       auth_required: 'Dit apparaat vraagt om het lokale wachtwoord.',
       wrong_device: 'Er reageerde iets op dit adres, maar niet van dat soort.',
+      already_added:
+        'Home heeft er hier al een van. Haal die eerst weg als deze ervoor in de plaats moet komen.',
       local_api_disabled: 'Apparaat reageerde, maar de lokale API staat uit in de HomeWizard-app.',
     },
     emptyHome: {

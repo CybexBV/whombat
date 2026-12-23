@@ -295,7 +295,11 @@ export function connectorPage({
     start: start.why ?? (start.how === 'address' ? w.silent : (family.note ?? null)),
     blocked: start.why ?? family.note,
   }[next];
-  const brands = [...new Set(heard.filter((i) => i.brand !== 'network').map((i) => homeBrandLabel(i.brand)))];
+  const brands = [
+    ...new Set(
+      heard.filter((i) => i.brand !== 'network').map((i) => homeBrandLabel(i.brand, null, o.locale)),
+    ),
+  ];
   const helpFound: Record<ConnectorPageNext, ConnectorPage['helpFound']> = {
     half: 'some',
     connected: 'some',

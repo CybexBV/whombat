@@ -66,6 +66,9 @@ function capability(key: string, w: ConnectorDirectoryWords): string | null {
   return phase ? `${label} ${phase.toUpperCase()}` : label;
 }
 const known = (label: string | null | undefined): label is string => !!label;
+/** A newer box may name what this app has no words for. */
+const own = <K extends string>(words: Readonly<Record<K, string>>, key: K) =>
+  Object.hasOwn(words, key) ? words[key] : null;
 
 /** What it is called. Only a connector built for this home keeps the name it was given there. */
 export function directoryTitle(entry: DirectoryEntry, locale?: string | null): string {
@@ -89,12 +92,14 @@ export function directoryDetails(entry: DirectoryEntry, w: ConnectorDirectoryWor
         .filter(known) ?? (row?.actions.length ? row.actions.map((a) => a.label) : null),
     // From 2.60 the owner connects these in the app. On an older box they must be there already.
     requires:
-      family?.requires.map((key) => {
-        const here = family.setup.includes('connections.setup');
-        if (here && key === 'mqtt_broker') return w.requirement.mqtt_broker_here;
-        return here && key === 'esphome_key' ? w.requirement.esphome_key_here : w.requirement[key];
-      }) ?? [],
-    limits: family?.limits.map((key) => w.limit[key]) ?? [],
+      family?.requires
+        .map((key) => {
+          const here = family.setup.includes('connections.setup');
+          if (here && key === 'mqtt_broker') return w.requirement.mqtt_broker_here;
+          return here && key === 'esphome_key' ? w.requirement.esphome_key_here : own(w.requirement, key);
+        })
+        .filter(known) ?? [],
+    limits: family?.limits.map((key) => own(w.limit, key)).filter(known) ?? [],
   };
 }
 
