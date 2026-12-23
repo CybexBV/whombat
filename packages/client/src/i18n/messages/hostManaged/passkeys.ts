@@ -49,7 +49,7 @@ export const PASSKEY_WORDS = treeCatalogs(
     seen: 'OK',
     touchFirst: 'First confirm with the passkey you already have.',
     removeWithout:
-      'Remove it without using it? Do this if you lost it. You can then add a new passkey a day from now, not sooner.',
+      'Remove it without using it? Do this if you lost it. You can add a new passkey a day later.',
     waitUntil: 'Your last passkey was removed without using it. You can add a new one from {when}.',
     nudge: 'One passkey to sign in, open all your Whombats and unlock your backups.',
     nudgeAdd: 'Set up my passkey',
@@ -128,7 +128,7 @@ export const PASSKEY_WORDS = treeCatalogs(
     seen: 'OK',
     touchFirst: 'Bevestig eerst met de passkey die je al hebt.',
     removeWithout:
-      'Verwijderen zonder hem te gebruiken? Doe dit als je hem kwijt bent. Een nieuwe passkey toevoegen kan dan pas over een dag.',
+      'Verwijderen zonder hem te gebruiken? Doe dit als je hem kwijt bent. Een nieuwe passkey toevoegen kan een dag later.',
     waitUntil:
       'Je laatste passkey is verwijderd zonder hem te gebruiken. Een nieuwe toevoegen kan vanaf {when}.',
     nudge: 'Eén passkey om in te loggen, al je Whombats te openen en je back-ups te ontgrendelen.',
