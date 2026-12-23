@@ -293,6 +293,8 @@ export interface HomeSnapshot {
   /** The targets are a routine's list, `c1` first: the question may name none of them in particular. */
   routine?: boolean;
   connector?: ConnectorSnapshot;
+  /** Reads it once more right before it goes, where that isn't the connector question's own read (help on a page). */
+  again?: (session: HomeAppSession) => Promise<HomeSnapshot>;
 }
 export async function homeSnapshot(
   session: HomeAppSession,

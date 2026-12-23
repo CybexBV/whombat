@@ -1,0 +1,599 @@
+/**
+ * Help that stays on a connector's page: one conversation for as long as the person is there. Home's own answers come from
+ * the page itself, at once and without a network. A question of the person's own goes to the private Chat of their
+ * Whombat, and its answer is read back here. A plain state machine; `connectorHelpReact.ts` draws from it.
+ *
+ * - **What goes along.** The person's words, the connector's public name, the step, what Home found and why the last try
+ *   failed in fixed words, and the lines the page shows everyone. Never an address, a key, a name of something in the home
+ *   or a picture: a line of the page that carries an address loses it here (`helpRequest`).
+ * - **How it goes.** Through the same checks as every other question from Home (`askFromHome`): the choice of assistant is
+ *   read again right before, and nothing is sent when it changed. A question that looks like it holds a key, a code or an
+ *   address isn't sent, and the person keeps their text.
+ * - **One thread a step.** The next question at the same step is a reply in it. Another step starts another thread, as the
+ *   assistant gets that step's facts with its first message; the panel keeps showing the whole visit.
+ * - **It never leads away.** It opens nothing and returns no screen to go to, only the address of the thread for who wants it.
+ */
+import {
+  chatThreadHref,
+  type DispatchState,
+  HOME_CONNECTOR_GUIDE_MAX,
+  type HomeConnectorHelp,
+  HomeConnectorLabel,
+  HomeConnectorRequest,
+  type HomeConnectorStep,
+  isTurnLive,
+  type Message,
+  type ThreadView,
+  type TurnFailureCode,
+  topics,
+} from '@whombat/core';
+import type { HomeAppSession } from '../homeBox/v2/session';
+import { whombatSpeaksBring } from '../homeBox/v2/whombat';
+import { createClient } from '../http/client';
+import { clientTree } from '../i18n/catalog';
+import { HOME_CONNECTOR_HELP_WORDS } from '../i18n/messages/homeConnectorHelp';
+import { createSessionRealtime } from '../session/realtime';
+import type { HomeAgentRefusal } from './agentChoice';
+import type { HomeConnection } from './connection';
+import { connectionsWords } from './connectionsSetup';
+import {
+  askFromHome,
+  type HomeAskConsent,
+  HomeConsentRefused,
+  HomeDeliveryUnknown,
+  type HomeDestination,
+  replyFromHome,
+} from './homeQuestion';
+import { type HomeSnapshot, homeIdentity, homeQuestionText, safeConnectorQuestion } from './homeSnapshot';
+import { fillWords } from './words';
+
+export const connectorHelpWords = (locale?: string | null) => clientTree(locale, HOME_CONNECTOR_HELP_WORDS);
+export type ConnectorHelpWords = ReturnType<typeof connectorHelpWords>;
+
+/* What the page brings ---------------------------------------------------------------------------------------------- */
+
+/** One of Home's own questions with its answer. `action` is the page's own, handed back as it came. */
+export interface HomeHelpAnswer<A = unknown> {
+  q: string;
+  a: string;
+  action?: A | undefined;
+}
+/** Where the person is, in the page's own words. */
+export interface ConnectorHelpPage<A = unknown> {
+  /** Its id in the directory. */
+  familyId: string;
+  /** Its public title. One made for this home alone is only called that. */
+  title: string;
+  builtForHome?: boolean;
+  step: HomeConnectorStep;
+  /** The lines the page shows at this step, the same in every home. */
+  guide: readonly string[];
+  found: HomeConnectorHelp['found'];
+  /** Home's fixed word for why the last try failed (`ConnectionProblem`), or null. */
+  problem: string | null;
+  evidence?: HomeConnectorRequest['evidence'];
+  requires?: HomeConnectorRequest['requires'];
+  answers: readonly HomeHelpAnswer<A>[];
+}
+
+const ADDRESS = /(?:https?:\/\/)?\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?/g;
+/** A name the assistant may hear: the connector's public one, without what a name can't have. */
+export function helpFamilyName(
+  page: Pick<ConnectorHelpPage, 'title' | 'builtForHome'>,
+  w: ConnectorHelpWords,
+) {
+  const name = page.title
+    .replace(/[^\p{L}\p{M}\p{N} ’'(),–-]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 60)
+    .trim();
+  return !page.builtForHome && HomeConnectorLabel.safeParse(name).success ? name : w.family;
+}
+
+/** The facts that go along with a question, all of them in Home's own words. */
+export function helpRequest(page: ConnectorHelpPage, w: ConnectorHelpWords): HomeConnectorRequest {
+  const guide = page.guide
+    .map((line) => line.replace(ADDRESS, '…').replace(/\s+/g, ' ').trim().slice(0, 300).trim())
+    .filter((line) => line.length > 0)
+    .slice(0, HOME_CONNECTOR_GUIDE_MAX);
+  const problem = page.problem && /^[a-z][a-z_]{1,39}$/.test(page.problem) ? page.problem : null;
+  return HomeConnectorRequest.parse({
+    intent: 'help',
+    family: helpFamilyName(page, w),
+    evidence: page.evidence ?? 'family',
+    requires: (page.requires ?? []).slice(0, 6),
+    // Words only: this question never lets anything be set up.
+    allowed: false,
+    help: { step: page.step, guide, found: page.found, problem },
+  } satisfies HomeConnectorRequest);
+}
+
+function problemLine(problem: string | null, family: string, w: ConnectorHelpWords, locale?: string | null) {
+  if (!problem) return null;
+  const known = connectionsWords(locale).problem as Readonly<Record<string, string>>;
+  const words = known[problem];
+  return words ? fillWords(w.problem, { problem: fillWords(words, { family }) }) : null;
+}
+
+/** The lines below the person's words in the message, as they read them in Chat too. */
+function factLines(request: HomeConnectorRequest, w: ConnectorHelpWords, locale?: string | null): string[] {
+  const { help, family } = request;
+  if (!help) return [];
+  return [
+    fillWords(w.text.where, { family, step: w.step[help.step] }),
+    help.found && w.found[help.found],
+    problemLine(help.problem, family, w, locale),
+  ].filter((line) => !!line) as string[];
+}
+
+/** Everything that goes along, for the person who opens it before they ask: the message, then the page's lines. */
+export function helpGoesAlong(
+  page: ConnectorHelpPage,
+  question: string,
+  w: ConnectorHelpWords,
+  locale?: string | null,
+): string {
+  const request = helpRequest(page, w);
+  const guide = request.help?.guide ?? [];
+  return [
+    helpWords(question),
+    factLines(request, w, locale).join('\n'),
+    guide.length ? [w.text.page, ...guide.map((g) => `· ${g}`)].join('\n') : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+/** As `connectorQuestionSnapshot` makes one for the other questions: who asks, and the facts, read once more when it goes. */
+export async function connectorHelpSnapshot(
+  session: HomeAppSession,
+  page: ConnectorHelpPage,
+  locale?: string | null,
+): Promise<HomeSnapshot> {
+  const w = connectorHelpWords(locale);
+  const request = helpRequest(page, w);
+  const info = factLines(request, w, locale).join('\n');
+  return {
+    title: request.family,
+    info,
+    extra: info,
+    targets: [],
+    connector: {
+      who: homeIdentity(session),
+      request,
+      familyId: page.familyId,
+      equipment: [],
+      devices: [],
+      rooms: [],
+      revision: null,
+      read: async () => ({
+        familyId: page.familyId,
+        family: request.family,
+        evidence: request.evidence,
+        allowed: false,
+      }),
+    },
+    again: (now) => connectorHelpSnapshot(now, page, locale),
+  };
+}
+
+export const HELP_QUESTION_MAX = 400;
+/** The words as they go: one line, as every question from Home. */
+export const helpWords = (question: string) => question.replace(/\s+/g, ' ').trim();
+/** Whether these words may go: `long`, or `safe` where they look like they hold a key, a code or an address. */
+export function helpQuestionProblem(question: string): 'long' | 'safe' | null {
+  const text = helpWords(question);
+  if (text.length > HELP_QUESTION_MAX) return 'long';
+  return text && !safeConnectorQuestion(text) ? 'safe' : null;
+}
+
+/** Whether this Whombat answers help on a page: new enough, with an assistant that may hear about connectors. */
+export const helpsOnPage = (d: Pick<HomeDestination, 'session' | 'chat'>) => {
+  const state = d.session.state();
+  return state.status === 'open' && whombatSpeaksBring(state.info.protocol) && !!d.chat.homeConnectors;
+};
+
+/* The thread, read back --------------------------------------------------------------------------------------------- */
+
+/** One thread as this page needs it. */
+export interface HelpThread {
+  replies: readonly Message[];
+  /** A turn of the assistant is under way. */
+  live: boolean;
+  /** Why the last turn ended without an answer. */
+  failure: { code: TurnFailureCode; reason: string } | null;
+}
+export interface HelpWatch {
+  close(): void;
+}
+/** Read again while an answer is awaited, in case an event never came. */
+const READ_AGAIN_MS = 25_000;
+
+/**
+ * Follows one thread over the session the page already holds: one read when the subscription stands, then its live events.
+ * It is read again when the connection came back, and now and then while an answer is awaited.
+ */
+export function watchHelpThread(
+  destination: Pick<HomeDestination, 'session' | 'chat'>,
+  root: string,
+  listener: (seen: { thread?: HelpThread; open: boolean }) => void,
+): HelpWatch {
+  const { session, chat } = destination;
+  const client = createClient({ session, validateResponses: false });
+  const realtime = createSessionRealtime(session);
+  let thread: HelpThread = { replies: [], live: true, failure: null };
+  let closed = false;
+  let reading = false;
+  const tell = () => {
+    if (!closed) listener({ thread, open: session.state().status === 'open' });
+  };
+  const put = (message: Message) => {
+    const at = thread.replies.findIndex((r) => r.id === message.id);
+    const replies = at < 0 ? [...thread.replies, message] : thread.replies.with(at, message);
+    thread = { ...thread, replies };
+    tell();
+  };
+  async function read() {
+    if (reading || closed) return;
+    reading = true;
+    try {
+      const view: ThreadView = await client.messages.thread({
+        params: { burrow: chat.burrow, messageId: root },
+        query: { limit: 50 },
+      });
+      if (view.root.id === root) {
+        thread = { ...thread, replies: view.replies };
+        tell();
+      }
+    } catch {
+      // The next event, the connection's return or the slow read below tries again.
+    } finally {
+      reading = false;
+    }
+  }
+  const offs = [
+    realtime.onEvent((event) => {
+      switch (event.type) {
+        case 'message.created':
+        case 'message.updated':
+          if (event.message.threadRootId === root) put(event.message);
+          return;
+        case 'dispatch.updated': {
+          const { dispatch } = event;
+          if (dispatch.threadRootId !== root) return;
+          thread = turnSeen(thread, dispatch.state, dispatch.failure ?? null);
+          tell();
+          return;
+        }
+        case 'typing':
+          if (event.threadRootId === root && event.active) {
+            thread = { ...thread, live: true };
+            tell();
+          }
+      }
+    }),
+    realtime.onResync(() => void read()),
+    realtime.onStatus(tell),
+    realtime.subscribe(topics.conversation(chat.chat)),
+  ];
+  realtime.connect();
+  const timer = setInterval(() => {
+    if (thread.live) void read();
+  }, READ_AGAIN_MS);
+  return {
+    close() {
+      closed = true;
+      clearInterval(timer);
+      for (const off of offs) off();
+      realtime.disconnect();
+    },
+  };
+}
+export function turnSeen(
+  thread: HelpThread,
+  state: DispatchState,
+  failure: HelpThread['failure'],
+): HelpThread {
+  if (isTurnLive(state)) return { ...thread, live: true, failure: null };
+  return {
+    ...thread,
+    live: false,
+    failure: state === 'failed' ? (failure ?? { code: 'internal', reason: '' }) : null,
+  };
+}
+
+/** The assistant's words after one of the person's messages, up to their next. */
+export function helpAnswerTo(
+  thread: Pick<HelpThread, 'replies'>,
+  asked: { root: string; message: string },
+  assistant: string,
+): { text: string; failed: HelpThread['failure'] } {
+  const from = asked.message === asked.root ? 0 : thread.replies.findIndex((r) => r.id === asked.message) + 1;
+  // A reply that isn't in what was read yet has no answer yet either.
+  if (asked.message !== asked.root && from === 0) return { text: '', failed: null };
+  const words: string[] = [];
+  let failed: HelpThread['failure'] = null;
+  for (const reply of thread.replies.slice(from)) {
+    if (reply.authorId !== assistant) break;
+    if (reply.deletedAt) continue;
+    if (reply.card?.kind === 'turn_failed') {
+      failed = { code: reply.card.code, reason: reply.card.reason };
+      continue;
+    }
+    if (reply.text.trim()) {
+      words.push(reply.text.trim());
+      failed = null;
+    }
+  }
+  return { text: words.join('\n\n'), failed };
+}
+
+/* The conversation ------------------------------------------------------------------------------------------------- */
+
+export type HelpFailure = 'signin' | 'usage_limit' | 'refused' | 'silent' | 'other' | 'changed' | 'unknown';
+export type HelpSaid<A = unknown> =
+  | { id: string; by: 'person'; text: string }
+  | { id: string; by: 'home'; text: string; action?: A | undefined }
+  | {
+      id: string;
+      by: 'assistant';
+      /** The assistant's name. */
+      name: string;
+      /**
+       * `sending`: it is on its way. `writing`: it arrived, no words yet. `said`: there are words (`more`: and more may come).
+       * `failed`: nothing came, and `failed` or `refusal` says why.
+       */
+      is: 'sending' | 'writing' | 'said' | 'failed';
+      text: string;
+      more: boolean;
+      /** Waited for longer than usual (`slow`), or so long that the person had better go on (`late`). */
+      wait: 'slow' | 'late' | null;
+      /** The Whombat isn't connected: what comes, comes once it is back. */
+      away: boolean;
+      failed: HelpFailure | null;
+      refusal: HomeAgentRefusal | null;
+      /** The server's own safe sentence, such as when a limit ends. */
+      reason: string;
+      question: string;
+      chat: { device: string; href: string } | null;
+    };
+type Assisted = Extract<HelpSaid, { by: 'assistant' }>;
+
+export interface HelpAsk {
+  destination: HomeDestination;
+  /** The assistant's own name. */
+  name: string;
+  homeName: string;
+  consent: HomeAskConsent;
+}
+export interface ConnectorHelpOptions {
+  connection: HomeConnection;
+  locale?: () => string | null | undefined;
+  onState: () => void;
+  slowMs?: number;
+  lateMs?: number;
+}
+const failureOf = (code: TurnFailureCode): HelpFailure =>
+  code === 'signin' || code === 'usage_limit' || code === 'refused' ? code : 'other';
+const SLOW_MS = 20_000;
+const LATE_MS = 3 * 60_000;
+
+/** One visit to one connector's page. */
+export function createConnectorHelp<A = unknown>(options: ConnectorHelpOptions) {
+  interface Open {
+    step: HomeConnectorStep;
+    device: string;
+    key: string;
+    root: string;
+    assistant: string;
+    problem: string | null;
+    found: HomeConnectorHelp['found'];
+    watch: HelpWatch;
+    asked: { id: string; message: string }[];
+  }
+  let log: HelpSaid<A>[] = [];
+  let open: Open[] = [];
+  let closed = false;
+  let sending = false;
+  let n = 0;
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  const newId = () => `h${++n}`;
+  const put = (next: HelpSaid<A>[]) => {
+    log = next;
+    if (!closed) options.onState();
+  };
+  const edit = (id: string, patch: Partial<Assisted>) =>
+    put(log.map((s) => (s.id === id && s.by === 'assistant' ? { ...s, ...patch } : s)));
+  const said = (id: string) =>
+    log.find((s): s is Extract<HelpSaid<A>, { by: 'assistant' }> => s.id === id && s.by === 'assistant');
+  const later = (id: string, ms: number, wait: Assisted['wait']) => {
+    const timer = setTimeout(() => {
+      timers.delete(timer);
+      const s = said(id);
+      if (s && (s.is === 'sending' || s.is === 'writing')) edit(id, { wait });
+    }, ms);
+    timers.add(timer);
+  };
+
+  /** What the thread says now, for every question asked in it. */
+  function seen(t: Open, { thread, open: connected }: { thread?: HelpThread; open: boolean }) {
+    if (!thread) return;
+    for (const [i, { id, message }] of t.asked.entries()) {
+      const was = said(id);
+      if (!was) continue;
+      const last = i === t.asked.length - 1;
+      const { text, failed } = helpAnswerTo(thread, { root: t.root, message }, t.assistant);
+      const why = failed ?? (last && !thread.live ? thread.failure : null);
+      if (text)
+        edit(id, { is: 'said', text, more: last && thread.live, wait: null, away: false, failed: null });
+      else if (why)
+        edit(id, { is: 'failed', failed: failureOf(why.code), reason: why.reason, away: false, wait: null });
+      else {
+        edit(id, { away: !connected });
+        // The turn ended and its words may still be on their way: only a while later is it silence.
+        if (last && !thread.live && was.is === 'writing') hush(id);
+      }
+    }
+  }
+  const hushed = new Set<string>();
+  function hush(id: string) {
+    if (hushed.has(id)) return;
+    hushed.add(id);
+    const timer = setTimeout(() => {
+      timers.delete(timer);
+      if (said(id)?.is === 'writing') edit(id, { is: 'failed', failed: 'silent', wait: null });
+    }, 4_000);
+    timers.add(timer);
+  }
+
+  async function ask(page: ConnectorHelpPage, question: string, to: HelpAsk): Promise<boolean> {
+    const text = helpWords(question);
+    if (closed || sending || !text || helpQuestionProblem(text)) return false;
+    sending = true;
+    const locale = options.locale?.();
+    const w = connectorHelpWords(locale);
+    const id = newId();
+    const { destination, consent, homeName } = to;
+    put([
+      ...log,
+      { id: newId(), by: 'person', text },
+      {
+        id,
+        by: 'assistant',
+        name: to.name,
+        is: 'sending',
+        text: '',
+        more: false,
+        wait: null,
+        away: false,
+        failed: null,
+        refusal: null,
+        reason: '',
+        question: text,
+        chat: null,
+      },
+    ]);
+    later(id, options.slowMs ?? SLOW_MS, 'slow');
+    later(id, options.lateMs ?? LATE_MS, 'late');
+    const active = () => !closed;
+    try {
+      const session = options.connection.session();
+      if (!session) throw new Error('No Home session');
+      const who = homeIdentity(session);
+      let thread = open.find(
+        (t) => t.step === page.step && t.device === destination.id && t.key === destination.chat.key,
+      );
+      if (thread) {
+        const { help, family } = helpRequest(page, w);
+        // The thread has the facts of its first question. What became of the page since goes with this one.
+        const news =
+          help && (help.problem !== thread.problem || help.found !== thread.found)
+            ? [help.found && w.found[help.found], problemLine(help.problem, family, w, locale)].filter(
+                Boolean,
+              )
+            : [];
+        const message = await replyFromHome(
+          {
+            connection: options.connection,
+            who,
+            destination,
+            consent,
+            root: thread.root,
+            question: text,
+            facts: news.join('\n'),
+          },
+          active,
+        );
+        thread.problem = help?.problem ?? null;
+        thread.found = help?.found ?? null;
+        thread.asked.push({ id, message });
+      } else {
+        const snapshot = await connectorHelpSnapshot(session, page, locale);
+        const root = await askFromHome(
+          {
+            connection: options.connection,
+            who,
+            homeName,
+            destination,
+            topic: 'device',
+            snapshot,
+            question: text,
+            extra: false,
+            locale: locale ?? null,
+            made: Date.now(),
+            consent,
+          },
+          active,
+        );
+        const { help } = helpRequest(page, w);
+        const mine: Open = {
+          step: page.step,
+          device: destination.id,
+          key: destination.chat.key,
+          root,
+          assistant: destination.chat.assistant,
+          problem: help?.problem ?? null,
+          found: help?.found ?? null,
+          watch: { close() {} },
+          asked: [{ id, message: root }],
+        };
+        thread = mine;
+        open.push(mine);
+        if (!closed) mine.watch = watchHelpThread(destination, root, (now) => seen(mine, now));
+      }
+      edit(id, {
+        is: said(id)?.is === 'sending' ? 'writing' : said(id)?.is,
+        chat: { device: destination.id, href: chatThreadHref('chat', thread.root) },
+      });
+      return true;
+    } catch (error) {
+      edit(id, {
+        is: 'failed',
+        wait: null,
+        ...(error instanceof HomeConsentRefused
+          ? { refusal: error.why }
+          : { failed: error instanceof HomeDeliveryUnknown ? 'unknown' : 'changed' }),
+      });
+      return false;
+    } finally {
+      sending = false;
+      if (!closed) options.onState();
+    }
+  }
+
+  return {
+    log: (): readonly HelpSaid<A>[] => log,
+    sending: () => sending,
+    /** Whether something already went to an assistant in this visit, so the line about what goes along was read. */
+    asked: () => log.some((s) => s.by === 'assistant'),
+    /** One of Home's own questions: the answer is there at once. */
+    answer(one: HomeHelpAnswer<A>) {
+      put([
+        ...log,
+        { id: newId(), by: 'person', text: one.q },
+        { id: newId(), by: 'home', text: one.a, ...(one.action !== undefined && { action: one.action }) },
+      ]);
+    },
+    ask,
+    /** The person left the page. What was asked stays in their Chat; nothing is read or shown here any more. */
+    close() {
+      closed = true;
+      for (const t of open) t.watch.close();
+      open = [];
+      for (const timer of timers) clearTimeout(timer);
+      timers.clear();
+    },
+  };
+}
+export type ConnectorHelpTalk<A = unknown> = ReturnType<typeof createConnectorHelp<A>>;
+
+/** What the message will be, for a test and for the fold: the person's words and the facts, or null when it can't go. */
+export async function helpMessage(
+  session: HomeAppSession,
+  page: ConnectorHelpPage,
+  question: string,
+  locale?: string | null,
+): Promise<string | null> {
+  return homeQuestionText('device', question, await connectorHelpSnapshot(session, page, locale), false);
+}

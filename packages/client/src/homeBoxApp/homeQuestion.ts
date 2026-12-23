@@ -348,11 +348,9 @@ export async function askFromHome(share: HomeShare, active: () => boolean) {
   if (snapshot.connector) {
     check(chat.homeConnectors && topic === 'device' && !routine && !target);
     const { request, read } = snapshot.connector;
-    const now = await connectorQuestionSnapshot(
-      session,
-      { kind: 'connector', intent: request.intent, read },
-      locale,
-    );
+    const now = snapshot.again
+      ? await snapshot.again(session)
+      : await connectorQuestionSnapshot(session, { kind: 'connector', intent: request.intent, read }, locale);
     check(
       now.connector &&
         connectorBinding(now.connector) === connectorBinding(snapshot.connector) &&
@@ -368,7 +366,7 @@ export async function askFromHome(share: HomeShare, active: () => boolean) {
   let revision = await allowed(
     connection,
     { ...agent, revision: null },
-    { topic: connector ? connectorTopic(connector.request.intent) : topic },
+    { topic: connector ? connectorNeed(connector.request.intent) : topic },
   );
   if (extra) revision = await allowed(connection, { ...agent, revision }, { extra: true });
   check(
@@ -443,6 +441,61 @@ export async function askFromHome(share: HomeShare, active: () => boolean) {
       homeName: who.home ?? share.homeName,
     });
   }
+  return message.id;
+}
+
+/** Help is only words about the page the person is on: it shares what Home reads there and suggests no setup. */
+const connectorNeed = (intent: HomeConnectorIntent) =>
+  intent === 'help' ? ('connector' as const) : connectorTopic(intent);
+
+/**
+ * The next question in a thread that help on a connector's page began. The same checks as for the first one, right before
+ * it goes: the same private Chat, the same person in the same home, and a choice that still lets this assistant help.
+ */
+export async function replyFromHome(
+  share: Pick<HomeShare, 'connection' | 'who' | 'destination' | 'consent' | 'question'> & {
+    root: string;
+    /** What became of the page since the thread's first message, in Home's own words. Empty: nothing did. */
+    facts: string;
+  },
+  active: () => boolean,
+) {
+  const { connection, who, destination, root, question, facts } = share;
+  const text = [question.trim(), facts].filter(Boolean).join('\n\n');
+  check(safeConnectorQuestion(question) && share.consent?.local);
+  const [{ client, chat }, session] = await Promise.all([
+    homePrivateChat(destination.session),
+    currentHome(connection, who),
+  ]);
+  check(canonicalJson(chat) === canonicalJson(destination.chat) && chat.homeConnectors);
+  const ids = account(destination.session);
+  await allowed(
+    connection,
+    {
+      key: { home: who.box, person: who.person },
+      local: share.consent.local,
+      target: { device: destination.id, appliance: ids.box, account: ids.account, assistant: chat.assistant },
+      revision: null,
+    },
+    { topic: connectorNeed('help') },
+  );
+  check(active() && sameHome(connection, who) === session && sessionKey(destination.session) === chat.key);
+  const sent = await client.messages
+    .send({
+      params: { burrow: chat.burrow, conversationId: chat.chat },
+      body: { text, threadRootId: root },
+    })
+    .catch(() => {
+      throw new HomeDeliveryUnknown();
+    });
+  check(sent.status === 'ok');
+  const { message } = sent.data;
+  check(
+    message.threadRootId === root &&
+      message.conversationId === chat.chat &&
+      message.authorId === chat.owner &&
+      message.text === text,
+  );
   return message.id;
 }
 

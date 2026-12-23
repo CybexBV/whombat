@@ -47,12 +47,14 @@ import { HOME_BIG_HOME_WORDS } from './homeBigHome';
 import { HOME_BOX_WORDS } from './homeBox';
 import { HOME_BOX_APP_WORDS } from './homeBoxApp';
 import { HOME_RULES_WORDS } from './homeBoxRules';
+import { HOME_BRING_ALONG_WORDS } from './homeBringAlong';
 import { HOME_CAMERAS_WORDS } from './homeCameras';
 import { HOME_CHANNELS_WORDS } from './homeChannels';
 import { HOME_CHARGER_WORDS } from './homeCharger';
 import { HOME_CONNECTIONS_WORDS } from './homeConnections';
 import { HOME_CONNECTOR_ADDRESS_WORDS } from './homeConnectorAddress';
 import { HOME_CONNECTOR_DIRECTORY_WORDS } from './homeConnectorDirectory';
+import { HOME_CONNECTOR_HELP_WORDS } from './homeConnectorHelp';
 import { HOME_CONNECTOR_MANAGE_WORDS } from './homeConnectorManage';
 import { HOME_CONNECTOR_PAGE_WORDS } from './homeConnectorPage';
 import { HOME_CONNECTOR_STORIES_ENERGY } from './homeConnectorStoriesEnergy';
@@ -178,6 +180,8 @@ const AREAS = [
   HOME_MODES_WORDS,
   HOME_QUICK_WORDS,
   HOME_BIG_HOME_WORDS,
+  HOME_BRING_ALONG_WORDS,
+  HOME_CONNECTOR_HELP_WORDS,
   DASH_HOUSEHOLD_WORDS,
   DASH_CONTROLS_WORDS,
   DASH_INSIGHTS_WORDS,

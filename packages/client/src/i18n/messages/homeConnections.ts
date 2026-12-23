@@ -256,6 +256,7 @@ export const HOME_CONNECTIONS_WORDS = treeCatalogs(
       not_offered: 'This Home box can’t connect these yet. Update it first.',
       invalid_choice: 'One of these choices doesn’t fit. Check the names and options.',
       needs_understood: 'Tick the box to continue.',
+      lock: 'The login from your Whombat didn’t fit. Try again.',
       paused_restore: 'Home is restoring a backup. Try again when it’s done.',
     },
     held: {
@@ -537,6 +538,7 @@ export const HOME_CONNECTIONS_WORDS = treeCatalogs(
       not_offered: 'Deze Home-box kan dit nog niet verbinden. Werk hem eerst bij.',
       invalid_choice: 'Een van deze keuzes past niet. Controleer de namen en opties.',
       needs_understood: 'Vink het vakje aan om door te gaan.',
+      lock: 'De inlog van je Whombat paste niet. Probeer het opnieuw.',
       paused_restore: 'Home zet een back-up terug. Probeer het daarna opnieuw.',
     },
     held: {

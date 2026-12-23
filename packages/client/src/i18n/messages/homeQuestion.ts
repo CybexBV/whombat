@@ -39,6 +39,7 @@ export const HOME_QUESTION_WORDS = treeCatalogs(
         start: 'Help me connect this equipment.',
         resume: 'How do I continue setup?',
         place: 'Can you suggest names and rooms for these devices?',
+        help: 'Can you help me with this step?',
       },
       intent: {
         compatibility: 'Check compatibility',
@@ -46,6 +47,7 @@ export const HOME_QUESTION_WORDS = treeCatalogs(
         start: 'Start setup',
         resume: 'Resume setup',
         place: 'Suggest names and rooms',
+        help: 'Help with this step',
       },
       evidence: {
         verified: 'Home has verified this model.',
@@ -359,6 +361,7 @@ export const HOME_QUESTION_WORDS = treeCatalogs(
         start: 'Help me deze apparatuur te verbinden.',
         resume: 'Hoe ga ik verder met instellen?',
         place: 'Kun je namen en kamers voorstellen voor deze apparaten?',
+        help: 'Kun je me helpen met deze stap?',
       },
       intent: {
         compatibility: 'Compatibiliteit controleren',
@@ -366,6 +369,7 @@ export const HOME_QUESTION_WORDS = treeCatalogs(
         start: 'Beginnen met instellen',
         resume: 'Verder met instellen',
         place: 'Namen en kamers voorstellen',
+        help: 'Hulp bij deze stap',
       },
       evidence: {
         verified: 'Home heeft dit model getest.',
