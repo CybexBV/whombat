@@ -48,6 +48,6 @@
     "@whombat/protocol": "workspace:*",
     "esbuild": "0.28.2",
     "playwright": "1.63.0",
-    "ws": "8.21.3"
+    "ws": "8.23.4"
   }
 }

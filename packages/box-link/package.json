@@ -27,7 +27,7 @@
     "@whombat/core": "workspace:*",
     "@whombat/protocol": "workspace:*",
     "@whombat/secure-channel": "workspace:*",
-    "ws": "^8.21.3"
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@types/node": "^26.6.2",

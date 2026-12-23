@@ -4,7 +4,7 @@
 # closure indexes: the bundles are in the VM's store; ./common/migration-runtimes.nix). S is the pinned Whombat's schema,
 # O the old runtime's.
 #
-#   rt-old       the baseline's Whombat (common/migration-baseline.json: whombat-20261212.4, schema O = 207); the pin's
+#   rt-old       the baseline's Whombat (common/migration-baseline.json: whombat-20261221.1, schema O = 224); the pin's
 #                migrations since are all expands whose floors it meets. The factory release.
 #   rt-new       the pin, schema S (expands since O, whose floors are at most O).
 #   rt-new-bad   a bundle under a tuple whose runtime version it doesn't report: migrates, activates, fails

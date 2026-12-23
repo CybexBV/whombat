@@ -632,7 +632,7 @@ Corrected from the package's own files:
 | @libp2p/peer-id | 6.0.15 | Apache-2.0 OR MIT | <https://github.com/libp2p/js-libp2p/tree/main/packages/peer-id#readme> |
 | @libp2p/utils | 7.4.1 | Apache-2.0 OR MIT | <https://github.com/libp2p/js-libp2p/tree/main/packages/utils#readme> |
 | @mermaid-js/parser | 1.2.1 | MIT | <https://github.com/mermaid-js/mermaid/tree/develop/packages/mermaid/parser/#readme> |
-| @modelcontextprotocol/sdk | 1.30.0 | MIT | <https://modelcontextprotocol.io> |
+| @modelcontextprotocol/sdk | 1.32.3 | MIT | <https://modelcontextprotocol.io> |
 | @multiformats/dns | 1.0.15 | Apache-2.0 OR MIT | <https://github.com/multiformats/js-dns#readme> |
 | @multiformats/multiaddr | 13.0.3 | Apache-2.0 OR MIT | <https://github.com/multiformats/js-multiaddr#readme> |
 | @multiformats/multiaddr-matcher | 3.0.2 | Apache-2.0 OR MIT | <https://github.com/multiformats/js-multiaddr-matcher#readme> |
@@ -1387,7 +1387,7 @@ Corrected from the package's own files:
 | which | 2.0.2 | ISC | <https://github.com/isaacs/node-which#readme> |
 | wrap-ansi | 7.0.0 | MIT | <https://github.com/chalk/wrap-ansi#readme> |
 | wrappy | 1.0.2 | ISC | <https://github.com/npm/wrappy> |
-| ws | 7.5.13, 8.21.3 | MIT | <https://github.com/websockets/ws> |
+| ws | 7.5.13, 8.23.4 | MIT | <https://github.com/websockets/ws> |
 | xcode | 3.0.1 | Apache-2.0 | <https://github.com/apache/cordova-node-xcode#readme> |
 | xml2js | 0.6.0 | MIT | <https://github.com/Leonidas-from-XIV/node-xml2js> |
 | xmlbuilder | 11.0.1, 15.1.1 | MIT | <http://github.com/oozcitak/xmlbuilder-js> |
@@ -1398,6 +1398,6 @@ Corrected from the package's own files:
 | yargs | 17.7.3 | MIT | <https://yargs.js.org/> |
 | yargs-parser | 21.1.1 | ISC | <https://github.com/yargs/yargs-parser#readme> |
 | yjs | 13.6.32 | MIT | <https://docs.yjs.dev> |
-| zod | 3.25.76, 4.6.5 | MIT | <https://zod.dev> |
+| zod | 3.25.76, 4.6.7 | MIT | <https://zod.dev> |
 | zod-to-json-schema | 3.25.2 | ISC | <https://github.com/StefanTerdell/zod-to-json-schema#readme> |
 | zxing-wasm | 3.1.3 | MIT | <https://github.com/Sec-ant/zxing-wasm> |

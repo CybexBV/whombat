@@ -92,6 +92,7 @@ import { NOT_A_TRACKER_TURN, trackerToolsInTurn } from '../trackers/access';
 import { unlandedFixOf } from '../trackers/unlanded';
 import { NOT_AN_UPDATE_NOTE, UPDATE_NOTE_TOOL_REFUSED } from '../update-notes/commands';
 import { vaultless } from '../vault/context';
+import { tooManyValues } from './argument-size';
 import { toolFailureLog } from './failure-log';
 import { financeTurnPostRefusal, financeTurnToolRefusal } from './finance-turn';
 import { imageOf } from './image';
@@ -819,6 +820,8 @@ async function runToolCall(
   if (!(await facts.serves(name)))
     return notServed(services, auth, name, await facts.dispatch(), await facts.turn());
   const def = MCP_TOOLS[name];
+  if (tooManyValues(args))
+    return errorResult('validation_failed', 'That is too much for one call: send it in smaller parts.');
   const parsed = def.input.safeParse(args ?? {});
   if (!parsed.success) {
     return errorResult('validation_failed', 'Some arguments are not valid.', {

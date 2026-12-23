@@ -58,7 +58,10 @@ let
       started=0 monitor=""
       cleanup() {
         rc=$?
-        if [ -n "$monitor" ]; then kill "$monitor" 2>/dev/null || true; fi
+        if [ -n "$monitor" ]; then
+          kill "$monitor" 2>/dev/null || true
+          wait "$monitor" 2>/dev/null || true
+        fi
         if [ "$rc" != 0 ] && [ "$started" = 1 ]; then
           umount -R /mnt/whombat-target 2>/dev/null || true
           cryptsetup close whombat-persist 2>/dev/null || true
@@ -202,6 +205,9 @@ let
       echo "== installing $system"
       total=$(cat ${closure}/total-nar-size)
       (
+        # A trap makes the shell finish its `du` before it stops. Without one the `du` outlives it, and a disk it is
+        # still reading can't be unmounted at the end ("target is busy").
+        trap 'exit 0' TERM
         while sleep 2; do
           used=$(du -s --apparent-size -B1 $mnt/nix/store 2>/dev/null | cut -f1) || used=0
           pct=$(( ''${used:-0} * 100 / (total > 0 ? total : 1) ))

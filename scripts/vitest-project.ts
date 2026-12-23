@@ -11,10 +11,12 @@
  * (`scripts/vitest-retried/retried.ts`, a warning on the run's page under GitHub Actions), so a flaky test doesn't hide
  * behind it.
  *
- * Vitest's own key is a module's path and content, `NODE_ENV`, the config files and the plugin names, and a change to
- * the installed lockfile clears the whole cache. It misses where an import resolves to (a workspace package's `exports`
- * naming another file: the importer's cached code keeps the old path) and files a config loads itself (the mobile
- * config's SVG helper), so the key below adds those, with the TypeScript settings the transform reads.
+ * Vitest's own key is a module's path and content, `NODE_ENV`, the config files and the plugin names. It misses where
+ * an import resolves to: a workspace package's `exports` naming another file, or a dependency at another version (its
+ * folder holds the version, and the importer's cached code keeps the old path). It also misses files a config loads
+ * itself (the mobile config's SVG helper). So the key below adds those, the installed lockfile, and the TypeScript
+ * settings the transform reads. Vitest does empty a cache when the lockfile changed, but it notes the lockfile in the
+ * checkout, which is new for every run on the build server, and there branches with other lockfiles share the folder.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, globSync, readdirSync, readFileSync } from 'node:fs';
@@ -40,30 +42,36 @@ const LOADED_BY_CONFIGS = ['apps/mobile/preview-runtime.cjs'];
 /** The package.json fields that decide which file an import of the package resolves to (not its version). */
 const RESOLVE_FIELDS = ['exports', 'imports', 'main', 'module', 'browser', 'type'] as const;
 
-const read = (file: string) => (existsSync(join(ROOT, file)) ? readFileSync(join(ROOT, file), 'utf8') : '');
+/** What is installed, as pnpm records it. */
+const INSTALLED = 'node_modules/.pnpm/lock.yaml';
+
+const read = (root: string, file: string) =>
+  existsSync(join(root, file)) ? readFileSync(join(root, file), 'utf8') : '';
 
 /** The root and the workspace's package directories, as `pnpm-workspace.yaml` lists them. */
-function workspaceDirs(): string[] {
-  const block = /^packages:\n((?:[ \t]+-.*\n)+)/m.exec(read('pnpm-workspace.yaml'))?.[1] ?? '';
+function workspaceDirs(root: string): string[] {
+  const block = /^packages:\n((?:[ \t]+-.*\n)+)/m.exec(read(root, 'pnpm-workspace.yaml'))?.[1] ?? '';
   const patterns = [...block.matchAll(/^[ \t]+-[ \t]*['"]?([^'"\s#]+)/gm)].map((m) => m[1] ?? '');
   const dirs = patterns.flatMap((pattern) => {
     if (!pattern.endsWith('/*')) return [pattern];
     const parent = pattern.slice(0, -2);
-    return readdirSync(join(ROOT, parent), { withFileTypes: true })
+    return readdirSync(join(root, parent), { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
       .map((entry) => `${parent}/${entry.name}`);
   });
-  return ['.', ...dirs.sort()].filter((dir) => existsSync(join(ROOT, dir, 'package.json')));
+  return ['.', ...dirs.sort()].filter((dir) => existsSync(join(root, dir, 'package.json')));
 }
 
-function resolveKey(): string {
+/** What decides where the imports of the checkout at `root` resolve to, for the module cache's key. */
+export function resolveKey(root = ROOT): string {
   const hash = createHash('sha1');
-  for (const dir of workspaceDirs()) {
-    const pkg = JSON.parse(read(`${dir}/package.json`)) as Record<string, unknown>;
+  for (const dir of workspaceDirs(root)) {
+    const pkg = JSON.parse(read(root, `${dir}/package.json`)) as Record<string, unknown>;
     hash.update(`${dir}\0${JSON.stringify(RESOLVE_FIELDS.map((field) => pkg[field] ?? null))}\0`);
-    hash.update(`${read(`${dir}/tsconfig.json`)}\0`);
+    hash.update(`${read(root, `${dir}/tsconfig.json`)}\0`);
   }
-  for (const file of ['tsconfig.base.json', ...LOADED_BY_CONFIGS]) hash.update(`${file}\0${read(file)}\0`);
+  for (const file of [INSTALLED, 'tsconfig.base.json', ...LOADED_BY_CONFIGS])
+    hash.update(`${file}\0${read(root, file)}\0`);
   return hash.digest('hex');
 }
 

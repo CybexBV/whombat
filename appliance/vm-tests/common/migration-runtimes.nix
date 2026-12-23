@@ -1,7 +1,7 @@
 # Real runtime bundles for the migration tests (update-migration, restore-drill; NX-103, NX-115, NX-116):
 #
 #   old              the baseline's Whombat (./migration-baseline.nix: a Git address, a commit and its pnpm store's
-#                    hash, or none): the tree's is whombat-20261212.4, schema 207.
+#                    hash, or none): the tree's is whombat-20261221.1, schema 224.
 #                    Pick a release that can still run after every migration to the pin, including column drops.
 #                    Its version is set to 0.0.1-<short commit> so the tests
 #                    don't depend on how commit hashes sort. Only update-migration builds it; with an empty baseline
