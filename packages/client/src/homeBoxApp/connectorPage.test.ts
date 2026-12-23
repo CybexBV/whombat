@@ -14,7 +14,7 @@ import {
   connectorDirectoryView,
   connectorPublicName,
 } from './connectorDirectory';
-import { connectorPage, connectorQuestions } from './connectorPage';
+import { connectorFromWhombat, connectorPage, connectorQuestions } from './connectorPage';
 import { connectorStartAt } from './connectorStart';
 import { BOX_FAMILIES as SAID } from './fakeConnectorFamilies';
 import older from './fixtures/homeApi261.json';
@@ -354,4 +354,15 @@ describe('Add a device', () => {
     const connections = [saved('c-unifi-protect', '10.100.20.250', 'co_aaaaaaaaaaaaaaaa')];
     expect(add({ connections }).found.map((c) => c.family)).not.toContain('c-unifi-protect');
   });
+});
+
+it('says which connectors a person’s Whombat could bring along, and only on a box that takes them', () => {
+  const now = { major: 2, minor: 62 };
+  expect(
+    SAID.filter((f) => connectorFromWhombat(f.id, now))
+      .map((f) => f.id)
+      .sort(),
+  ).toEqual(['c-frigate', 'c-unifi-protect', 'c-victron', 'c-victron-charger', 'esphome'].sort());
+  expect(connectorFromWhombat('c-unifi-protect', { major: 2, minor: 61 })).toBe(false);
+  expect(connectorFromWhombat('c-unifi-protect', null)).toBe(false);
 });

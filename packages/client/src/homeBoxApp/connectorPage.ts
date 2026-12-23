@@ -15,6 +15,7 @@
  * connector. An app shows the rows in the order above: what is connected or half set up comes first.
  */
 import type { HomeConnectorHelp, HomeConnectorStep } from '@whombat/core';
+import { BRING_DIRECTORY_IDS, HOME_BRING_MINOR, type HomeApiVersion } from '@whombat/home-api/v2';
 import { homeList } from '../homeBox/views';
 import { type HomeViewOptions, homeSince } from '../homeBox/when';
 import { clientTree } from '../i18n/catalog';
@@ -361,3 +362,15 @@ export function connectorQuestions(
 
 /** The words of a connector's status, for a screen that shows one beside its name. */
 export const connectorStatusWords = (locale?: string | null) => connectorDirectoryWords(locale).status;
+
+/** Whether this Home box can take connections that a person's own Whombat has already. */
+export const homeTakesFromWhombat = (api: HomeApiVersion | null | undefined): boolean =>
+  api?.major === 2 && api.minor >= HOME_BRING_MINOR;
+
+const FROM_WHOMBAT: ReadonlySet<string> = new Set(Object.values(BRING_DIRECTORY_IDS));
+/**
+ * Whether this connector is one of those, for an app that can't do it itself and only says where it is done (the phone's
+ * Home app holds no session with a Whombat). Whether the person's Whombat has it is not known there.
+ */
+export const connectorFromWhombat = (family: string, api: HomeApiVersion | null | undefined): boolean =>
+  homeTakesFromWhombat(api) && FROM_WHOMBAT.has(family);
