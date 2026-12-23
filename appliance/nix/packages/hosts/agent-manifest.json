@@ -1,46 +1,46 @@
 {
-  "version": "0.0.0-20261223144208.a873d78",
+  "version": "0.0.0-20261223202237.aca624a",
   "key": "40f47772ee26385e",
   "files": {
     "whombat-agent-darwin-amd64": {
       "os": "darwin",
       "arch": "amd64",
       "size": 15936512,
-      "sha256": "9dd4f0c07bebcbf73367038353ab9cde2168f07270396775c0f9603ef86814de",
-      "sig": "AngHmt1tI90yw7q1WRp5y2lyn9H8GkHu+m69hRA7ZT7WxhKA0hPNHd0WT8po4xVGSn7tjJdJe3uLvPXNr5SBAg=="
+      "sha256": "e0281ea0d2f0481d04b4db126fa0c457c57a52a9a70e589642a8e033e35f8721",
+      "sig": "wMtVwL5c3kmdJ7QFfFI6WT1u2U99g1Wix+eZf0rnm4ece8fbeKx+e3ArmqC+zQhA3wbpgYiQfhyM4TBdYNBHBg=="
     },
     "whombat-agent-darwin-arm64": {
       "os": "darwin",
       "arch": "arm64",
       "size": 14723810,
-      "sha256": "a4a0a63d805122a074a9410c483531caedbf81468cd5cea5e9fca0cd7eea47f7",
-      "sig": "Mp8b9ygVbOH3QskgqtxLr+gRffBZrzk4lGoelR7VH5CWDL64l8Kq+jtGLdQ7bwJfRKNBdBRTMrx6U36WrSTqDA=="
+      "sha256": "69cf99a2e167271e39b8034d7cfbfe4373305e97629a2394bcadb1f51c1d77bf",
+      "sig": "sli/DlJk0yNlHCduI0Av2EuVbSDNagAeM1rB4/ztuOMOoUcFpxydEeWmT7VrHt7dXj/b0e8kZlg4/SIEGizKCw=="
     },
     "whombat-agent-linux-amd64": {
       "arch": "amd64",
       "size": 17731708,
-      "sha256": "d889ca457fe7868c9921d6bcc2d1d4478a4a1e7e73bf55cc3bdc87ccce7d219d",
-      "sig": "4X1kMSfa38XlNd1ZaE00P1wBtUxd+NNUMiHJAiV6jj+IDD6erUHhZbfy4Vot0WovYqYDhz8ndmJ109aD4pQbBw=="
+      "sha256": "be9b768c0a32f3847d45005403ce13df4a838ef7e3eee688ccd3e0132258a1ad",
+      "sig": "gXaIVcPPf6LQ499xtb/XuVeMfvGqOp+x9zGMzbvBBpBWzlEckYjklE0Z1+DZ/4gx8JSuq2RbSL61kBxfY7bbDw=="
     },
     "whombat-agent-linux-arm64": {
       "arch": "arm64",
       "size": 16253052,
-      "sha256": "ec332025e07de996513b73ae646b9f95e5c78a4d97b6ea78b66ea503fe44af8c",
-      "sig": "FfpRaTPVd6lqiZinlohLph7jubIZIxX33Fb2D/nNQpadTa4NWN213uXMFisTYwtIA0HVMH+iLGsXPXy61EijBg=="
+      "sha256": "48459d9e477651c6b617427599c63ea63eadc4a831ff68a512905d0631deb7ff",
+      "sig": "lq9u4PdIuouU+hAN2QChj5iVcV+tsBUBwIGG1LesyX148ezqV7sXeyenPontmRZ8t4hSTKlti4ItSQQN6s/qCg=="
     },
     "whombat-agent-windows-amd64.exe": {
       "os": "windows",
       "arch": "amd64",
       "size": 10279424,
-      "sha256": "991bcc6a66106e85153cfb1b016e93491313334393b204a4201b4708349c86d0",
-      "sig": "Oncw4OJMo8m1mtPqDwa2g2Wp+v8m4rH6HSUHFPcAE87qmpe73JqH6vlCLJPGGfbpfdanRsWU8vJ7F46pQI9qAw=="
+      "sha256": "b8cf717d7777c0c3223b2764b8e5f618655ef38716592e1effad9061a45c886a",
+      "sig": "9YGRa5V2ElLBuYKq9v4yjqwrMkzVEZwaynGK7YazLnQSjpEUWt2Go9Y+k/nSWFTTttSQlqhdvV+N785iiG/5DA=="
     },
     "whombat-agent-windows-arm64.exe": {
       "os": "windows",
       "arch": "arm64",
       "size": 9315328,
-      "sha256": "c558809a88da737698052cfbd560d7b58b86f96937f0439e1df2686f69a4fb22",
-      "sig": "5fHTMRZEecwtZIGcUsDce7nLUEa73Bj1WCLE8Vtw/jx072oypKXGZbfzw5ZDu3vcqZDM9GIs3x5TsZI4+dPoDw=="
+      "sha256": "045dd1f5857a497f2e4b8ba3b3eb7842ee86239d7b3a01316bab2e6f4f9d05a1",
+      "sig": "70Vwalk0c5Ks2KrMwAEUv1RSgZ+DG1/KCuZ8X1N1mFB5WgPqQcKb9VJOqlQsn2AxyKi3BO27fznMcZ1vD6zyDg=="
     },
     "whombat-helper-macos.zip": {
       "os": "darwin",
