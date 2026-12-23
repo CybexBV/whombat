@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 23 December 2026
 
+- The Software page on a screen keeps last night’s failed check quiet once it’s fixed, instead of calling for help again
+  a few hours later, and says so when the check failed on something new.
 - [Whombat and Home] When you ask your Whombat something from Home, its answer arrives again.
 - [Home] Switch on Area forecast in Settings → Weather and Home knows the weather for the next three days, hour by hour in
   the Netherlands, Germany and around. Your Home box needs its latest update for it.
