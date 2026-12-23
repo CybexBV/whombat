@@ -16,9 +16,13 @@ import {
 } from './connectorDirectory';
 import { connectorPage, connectorQuestions } from './connectorPage';
 import { connectorStartAt } from './connectorStart';
-import { BOX_FAMILIES } from './fakeConnectorFamilies';
+import { BOX_FAMILIES as SAID } from './fakeConnectorFamilies';
 import older from './fixtures/homeApi261.json';
 
+/** The list comes from a box whose own Link is off. Here it is on, unless a test is about that. */
+const BOX_FAMILIES = SAID.map(
+  (f): ConnectorFamily => (f.byAddress ? { ...f, byAddress: { ...f.byAddress, state: 'download' } } : f),
+);
 const items = older.discovery.items.map((item) => DiscoveredDevice.parse(item));
 const LIMITS = [
   'unifi_protect',
@@ -187,6 +191,14 @@ describe('a connector’s page', () => {
         if (next === 'blocked') expect(text, family.id).toBeTruthy();
       }
     expect(page('c-unifi-protect', { role: 'admin', items: [] })).toMatchObject({ next: 'blocked' });
+  });
+
+  it('sends the owner to Link first where a download needs it, and tells an admin whom to ask', () => {
+    const solar = (role: HomeRole) => page('c-solaredge', { minor: 62, families: SAID, items: [], role });
+    expect(solar('owner')).toMatchObject({ next: 'start', start: { how: 'link', action: { kind: 'link' } } });
+    expect(solar('owner').text).toBe(solar('owner').start.why);
+    expect(solar('admin')).toMatchObject({ next: 'blocked', start: { how: 'none', action: null } });
+    expect(solar('admin').text).toBeTruthy();
   });
 
   it('gives each kind of setup its own start', () => {

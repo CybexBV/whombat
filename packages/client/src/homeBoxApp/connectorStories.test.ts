@@ -17,7 +17,7 @@ import {
   storyLink,
   storyStepAt,
 } from './connectorStories';
-import { MADE_UP_FAMILIES } from './fakeConnectorFamilies';
+import { BOX_FAMILIES, MADE_UP_FAMILIES } from './fakeConnectorFamilies';
 import fixture from './fixtures/homeApi261.json';
 
 const LOCALES = ['en', 'nl'] as const;
@@ -33,17 +33,16 @@ describe('every connector a Home box ships', () => {
   it('has a story and a decision about its logo', () => {
     expect(box.length).toBeGreaterThan(20);
     // The demo also has an ONVIF camera, which no box offers: it shows the page of a connector without a story.
-    const families = [...box, ...MADE_UP_FAMILIES.filter((f) => f.id !== 'c-onvif')];
+    const families = [...box, ...BOX_FAMILIES, ...MADE_UP_FAMILIES.filter((f) => f.id !== 'c-onvif')];
     expect(families.map((f) => f.id).filter((id) => !hasStory(id))).toEqual([]);
-    const undecided = [...box, ...MADE_UP_FAMILIES].filter(
+    const undecided = [...box, ...BOX_FAMILIES, ...MADE_UP_FAMILIES].filter(
       (f) => !connectorLogo(f).mark && !Object.hasOwn(CONNECTOR_STAND_INS, f.id),
     );
     expect(undecided.map((f) => f.id)).toEqual([]);
   });
 
   it('is called what the box calls it', () => {
-    const named = box.map((f) => [f.id, connectorStory(f.id, 'en')?.name]);
-    expect(named).toEqual(box.map((f) => [f.id, f.title]));
+    for (const f of [...box, ...BOX_FAMILIES]) expect(connectorStory(f.id, 'en')?.name, f.id).toBe(f.title);
   });
 
   it('gives UniFi Protect its logo by the name an older box uses, with its maker’s colour', () => {
@@ -181,7 +180,8 @@ describe('a connector without a story', () => {
   const words = HOME_CONNECTOR_DIRECTORY_WORDS.tree.capability;
 
   it('has words and one plain group for every key a box can send', () => {
-    const keys = new Set(box.flatMap((f) => [...f.reads, ...f.controls]).map(capabilityKey));
+    const sent = [...box, ...BOX_FAMILIES].flatMap((f) => [...(f.reads ?? []), ...(f.controls ?? [])]);
+    const keys = new Set(sent.map(capabilityKey));
     expect([...keys].filter((key) => !Object.hasOwn(words, key))).toEqual([]);
     const grouped = Object.values(CAPABILITY_GROUPS).flat();
     expect(new Set(grouped).size).toBe(grouped.length);

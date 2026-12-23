@@ -2,26 +2,13 @@
  * The connectors of the made-up home: exactly what a real Home box says of them, so nothing here is named the way an app
  * would like it. The demo once called things as the app expected, and every test passed while real pages had no logo.
  *
- * This is the one file that says where those facts come from. They are the 2.61 answer in `fixtures/homeApi261.json`,
- * with what 2.62 adds. Once whombat-home writes `connector-families.json` from its own handler, copy it to `fixtures/`
- * and make `BOX_FAMILIES` that list: nothing else changes.
+ * `fixtures/connector-families.json` is whombat-home's `packages/made-up-home/fixtures/connector-families.json`, which its
+ * own handler writes and a test there keeps right. Copy it over when it changes; never edit it here.
  */
 import type { ConnectorFamily } from '@whombat/home-api/v2';
-import answers from './fixtures/homeApi261.json';
+import families from './fixtures/connector-families.json';
 
-/** Runs in a real home today. Of the others nobody has tried one yet. */
-const TRIED_FOR_REAL: ReadonlySet<string> = new Set(['c-knx', 'c-shelly', 'c-menerga', 'c-victron-charger']);
-
-export const BOX_FAMILIES: readonly ConnectorFamily[] = (
-  answers.families as unknown as ConnectorFamily[]
-).map((family) => ({
-  ...family,
-  ...(family.id === 'c-unifi-protect' && {
-    brand: 'unifi-protect',
-    limits: [...family.limits, 'no_live_video' as const],
-  }),
-  tried: TRIED_FOR_REAL.has(family.id) ? 'real' : 'simulated',
-}));
+export const BOX_FAMILIES = families as unknown as readonly ConnectorFamily[];
 
 export function boxFamily(id: string): ConnectorFamily {
   const family = BOX_FAMILIES.find((f) => f.id === id);
