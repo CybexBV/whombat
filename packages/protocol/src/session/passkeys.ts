@@ -375,13 +375,22 @@ export type PasskeysPolicy = z.infer<typeof PasskeysPolicy>;
 export const PasskeysListOutput = z.object({
   passkeys: z.array(PasskeySummary).max(1_000),
   policy: PasskeysPolicy,
+  /** When a passkey can be added again (minor 146): the last one was removed without a touch. Absent: now. */
+  addFrom: Timestamp.optional(),
 });
 
 /**
  * Remove a passkey (its person, or an owner): it enrolls no device any more. Devices it enrolled stay (revoke them in
- * `endpoints.revoke`). The client also deletes the caller's own from control (`auth.deletePasskey`).
+ * `endpoints.revoke`). The client also deletes the caller's own from control (`auth.deletePasskey`). It never waits for a
+ * touch; one given first (`passkey.confirm` with `{do: 'remove', id}`) spares the wait below.
  */
 export const PasskeyRemoveInput = z.strictObject({ id: PasskeyCredentialId });
+/**
+ * `addFrom` (minor 146): it was the account's last passkey for app.whombat.com and went without a touch, so a new one can
+ * be added from then.
+ */
+export const PasskeyRemoveOutput = z.object({ ok: z.literal(true), addFrom: Timestamp.optional() });
+export type PasskeyRemoveOutput = z.infer<typeof PasskeyRemoveOutput>;
 
 /** Owners (`not_owner` otherwise): the PK-07 setting. Passkeys already registered keep working only if they comply. */
 export const PasskeysPolicyInput = z.strictObject({ deviceBoundOnly: z.boolean() });
