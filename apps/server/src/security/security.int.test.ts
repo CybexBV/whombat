@@ -370,7 +370,9 @@ describe('a known security problem', () => {
   it('has an Unraid server look for newer images once a day while a fix waits for one', async () => {
     const guest = fake.guest('blackbox', 'docker:sonarr') as Record<string, unknown>;
     const image = guest.image;
-    guest.image = 'grafana/grafana:12.4.1';
+    // Its app says the version; the tag follows the newest.
+    guest.image = 'grafana/grafana:latest';
+    guest.app = { service: 'grafana', version: '12.4.1', blocked: null };
     publish({
       cveMetadata: {
         cveId: 'CVE-2026-157399',
@@ -405,6 +407,7 @@ describe('a known security problem', () => {
       expect(looks()).toBe(before + 2);
     } finally {
       guest.image = image;
+      delete guest.app;
     }
   });
 
