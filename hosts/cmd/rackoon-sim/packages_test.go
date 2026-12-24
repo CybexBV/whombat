@@ -94,3 +94,27 @@ func TestSimPackages(t *testing.T) {
 		t.Errorf("blackbox: %+v", r)
 	}
 }
+
+func TestSimContainerPackages(t *testing.T) {
+	var a *simAgent
+	var name string
+	for _, h := range fakefleet.Fleet() {
+		for _, g := range h.Guests {
+			if g.Platform == proto.PlatformDocker && g.State == proto.StateRunning && a == nil {
+				a, name = simHost(t, h.ID, false), g.ID
+			}
+		}
+	}
+	if a == nil {
+		t.Fatal("no running container in the fleet")
+	}
+	ask := func(guest string) proto.InspectResponse {
+		return a.inspect(proto.InspectRequest{Kind: proto.InspectContainerPackages, Platform: proto.PlatformDocker, GuestID: guest})
+	}
+	if r := ask(name); r.Code != "" || len(r.Packages) == 0 || r.Container == nil || r.Container.GuestID != name || len(r.Container.ContainerID) != 64 {
+		t.Errorf("%s: %+v", name, r)
+	}
+	if r := ask("gone"); r.Code != "unknown_guest" {
+		t.Errorf("unknown: %+v", r)
+	}
+}

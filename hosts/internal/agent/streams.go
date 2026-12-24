@@ -127,10 +127,10 @@ func consoleAllowed(pol proto.Policy, req proto.ConsoleRequest) (bool, string) {
 	return pol.Console, "console"
 }
 
-// readOnlyView: a host view that shows only package names and versions, so
+// readOnlyView: a view that shows only package names and versions, so
 // diagnose is enough; the others show the host's internals.
 func readOnlyView(kind string) bool {
-	return kind == proto.InspectUpdates || kind == proto.InspectPackages
+	return kind == proto.InspectUpdates || kind == proto.InspectPackages || kind == proto.InspectContainerPackages
 }
 
 func (rt *Runtime) serveInspect(ctx context.Context, st streamConn) {

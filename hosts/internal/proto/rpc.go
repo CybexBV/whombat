@@ -58,10 +58,13 @@ const (
 	InspectUpdates   = "updates"   // host: pending package updates
 	InspectPackages  = "packages"  // host: installed packages and their versions
 	InspectSnapshots = "snapshots" // guest: snapshots
+	// Docker guest: the packages installed in one running container, with
+	// the container and image they were read from (InspectResponse.Container).
+	InspectContainerPackages = "container-packages"
 )
 
 // InspectRequest asks for one view. Platform/GuestID name a guest for
-// guest views (snapshots) and are PlatformHost/"host" for host views.
+// guest views (snapshots, container-packages) and are PlatformHost/"host" for host views.
 type InspectRequest struct {
 	Kind     string `cbor:"kind"`
 	Platform string `cbor:"platform"`
@@ -83,7 +86,21 @@ type InspectResponse struct {
 	Updates   []PackageUpdate `cbor:"updates,omitempty"`
 	Snapshots []Snapshot      `cbor:"snapshots,omitempty"`
 
-	Packages []InstalledPackage `cbor:"packages,omitempty"`
+	// Packages are the host's, or the container's named by Container.
+	Packages  []InstalledPackage  `cbor:"packages,omitempty"`
+	Container *InspectedContainer `cbor:"container,omitempty"`
+}
+
+// InspectedContainer says which container InspectContainerPackages read, as
+// Docker named it before and after, and the system its os-release names (""
+// where it doesn't say).
+type InspectedContainer struct {
+	GuestID     string `cbor:"guest"`                // InspectRequest.GuestID: the name
+	ContainerID string `cbor:"id"`                   // 64 hex digits
+	ImageID     string `cbor:"image"`                // "sha256:..."
+	OSID        string `cbor:"os_id,omitempty"`      // ID: "debian"
+	OSName      string `cbor:"os_name,omitempty"`    // NAME: "Debian GNU/Linux"
+	OSVersion   string `cbor:"os_version,omitempty"` // VERSION_ID: "12"
 }
 
 // Process is one row of the process list, sorted by CPU.
@@ -132,7 +149,7 @@ type PackageUpdate struct {
 	Source   string `cbor:"src,omitempty" json:"source,omitempty"` // repository / origin
 }
 
-// InstalledPackage is one package installed on the host. Whombat compares
+// InstalledPackage is one package installed on the host or in a container. Whombat compares
 // it with published security advisories, which name source packages.
 type InstalledPackage struct {
 	Name    string `cbor:"name" json:"name"`

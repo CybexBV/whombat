@@ -21,6 +21,45 @@ import {
 import { Id, N, OptN, OptS } from './hosts-fields.js';
 import { RestoreTestResult } from './protected.js';
 
+/** A read-only inventory from the hosts service. Even the package database can be controlled by the image. */
+const PackageName = z
+  .string()
+  .max(200)
+  .regex(/^[A-Za-z0-9][A-Za-z0-9+_.:-]*$/);
+const PackageVersion = z
+  .string()
+  .max(200)
+  .regex(/^[A-Za-z0-9][A-Za-z0-9+_.:~-]*$/);
+export const HostContainerPackages = z.object({
+  kind: z.literal('container-packages'),
+  as_of: Timestamp,
+  guest: z
+    .string()
+    .max(160)
+    .regex(/^docker:[A-Za-z0-9][A-Za-z0-9_.-]*$/),
+  container_id: z.string().regex(/^[a-f0-9]{64}$/),
+  image_id: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+  os_id: z.enum(['debian', 'ubuntu', 'alpine']),
+  os_name: z.string().max(128),
+  os_version: z
+    .string()
+    .max(24)
+    .regex(/^\d+(?:\.\d+){0,2}$/),
+  truncated: z.boolean(),
+  items: z
+    .array(
+      z.object({
+        name: PackageName,
+        version: PackageVersion,
+        source: PackageName.optional(),
+        source_version: PackageVersion.optional(),
+        vendor: z.string().max(256).optional(),
+      }),
+    )
+    .min(1)
+    .max(10_000),
+});
+
 /* Server detail ----------------------------------------------------------------------------------- */
 
 export const HostCollector = z.object({ name: z.string(), ok: z.boolean(), error: OptS });

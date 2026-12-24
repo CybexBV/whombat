@@ -32,6 +32,8 @@ func (b *Broker) Inspect(ctx context.Context, req proto.InspectRequest) proto.In
 		}
 	case proto.InspectSnapshots:
 		return b.inspectSnapshots(ctx, req)
+	case proto.InspectContainerPackages:
+		return b.inspectContainerPackages(ctx, req, inspect.ReadContainerPackages)
 	default:
 		return proto.InspectResponse{Code: CodeUnsupported, Message: "unknown inspect kind"}
 	}

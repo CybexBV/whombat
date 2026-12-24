@@ -103,6 +103,7 @@ func (h *Hub) dataRoutes(handle func(pattern, role string, f handlerFunc)) {
 	handle("POST /api/v1/servers/{id}/console-sessions", viewer, h.apiCreateConsole)
 	handle("POST /api/v1/servers/{id}/actions", viewer, h.apiAction)
 	handle("GET /api/v1/servers/{id}/inspect/{kind}", viewer, h.apiInspect)
+	handle("GET /api/v1/servers/{id}/inspect/container-packages", viewer, h.apiContainerPackages)
 	handle("POST /api/v1/agents/update", admin, h.apiUpdateAgents)
 	handle("GET /api/v1/agents/settings", admin, h.apiAgentSettings)
 	handle("PATCH /api/v1/agents/settings", admin, h.apiPatchAgentSettings)
