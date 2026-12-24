@@ -253,6 +253,22 @@ in
       '') cfg.lanInterfaces;
       interfaces = lib.optionalAttrs ts.enable { ${ts.interface}.allowedTCPPorts = [ cfg.directPort ]; };
     };
+    # The box's Tailscale address belongs to tailscale0 (NX-548). Linux takes a packet for any of its addresses on any
+    # link, so a device on the local network could send to that address too and find out about, or disturb, what runs
+    # inside the VPN. What arrives for it on the local network's links goes before anything looks at it. A network that
+    # gives the box an address of the same range on its own link keeps it: only an address of another link is refused.
+    # (A strict reverse-path filter would do more than this, and break a box with a cable and Wi-Fi: see above.)
+    networking.nftables.tables.whombat-vpn-address = lib.mkIf ts.enable {
+      family = "inet";
+      content = ''
+        chain prerouting {
+          type filter hook prerouting priority raw; policy accept;
+          ${lib.concatMapStringsSep "\n          " (i: ''
+            iifname "${i}" ip daddr 100.64.0.0/10 fib daddr type local fib daddr . iif type != local counter drop comment "the Tailscale address, on another link"
+            iifname "${i}" ip6 daddr fd7a:115c:a1e0::/48 fib daddr type local fib daddr . iif type != local counter drop comment "the Tailscale address, on another link"'') cfg.lanInterfaces}
+        }
+      '';
+    };
     networking.nftables.tables.whombat-egress = {
       family = "inet";
       content = ''

@@ -212,6 +212,8 @@ module.exports = {
     './plugins/with-english-resources.cjs',
     // Plain WebSockets to the box's direct routes on its local network and Tailscale name (AP-5377).
     './plugins/with-direct-cleartext.cjs',
+    // Libraries that come with others, at least at the version with their security fix.
+    './plugins/with-secure-libraries.cjs',
     // Push notifications' status-bar icon: the small symbol, white on transparent.
     [
       'expo-notifications',
