@@ -214,10 +214,17 @@ export default defineConfig({
     ...(wants('box')
       ? [
           {
-            command: `pnpm exec vite --port ${boxPort} --strictPort`,
+            // A build, for the same reason as the managed journeys'.
+            command: `pnpm exec vite build --mode e2e --outDir dist-box-e2e && pnpm exec vite preview --outDir dist-box-e2e --port ${boxPort} --strictPort`,
             url: boxURL,
             reuseExistingServer: reuse,
-            env: { WEB_PORT: String(boxPort), VITE_WHOMBAT_TARGET: 'box', VITE_WHOMBAT_FAKE: '1' },
+            timeout: 180_000,
+            env: {
+              NODE_ENV: 'development',
+              WEB_PORT: String(boxPort),
+              VITE_WHOMBAT_TARGET: 'box',
+              VITE_WHOMBAT_FAKE: '1',
+            },
           },
         ]
       : []),
