@@ -151,7 +151,7 @@ them. How the split was made: `docs.md`.
 - `notifications.md` — push through control, the box's own transports, live activities (*in part*).
 - `push-words.md` — what a security push says and opens.
 - `rich-messages.md` — light Markdown, quick replies, the digest card.
-- `reply-fold.md` — a long reply the agent posts by itself folds to its lead with “Show more”; an answer to a person is marked and shows whole.
+- `reply-fold.md` — every message and card shows whole, never behind “Show more”; a list that ends a page loads on as you scroll.
 - `visual-replies.md` — pages, charts and diagrams in a message: the app's theme, fit to height, `page_preview`, Mermaid on the phone.
 - `schedule-checks.md` — a repeating schedule Whombat looks at by itself first: one read of a connection, when it wakes the assistant.
 - `report-threads.md` — a recurring report the agent schedules: its own thread in Chat, a chart every run, no 90 days, Chat's rows without chart code.
@@ -175,7 +175,7 @@ them. How the split was made: `docs.md`.
   Watch it, a refused sign-in told apart from a broken service.
 - `internet-exposure.md` — Open to the internet: what the proxies, tunnels and routers let in, what is new, and This is meant.
 - `security-watch.md` — known security problems in what the person runs: the public lists, the matching, the assistant's
-  verdict, one message with the updates, and the Security page.
+  verdict, the live card in Chat with Update at one press, and the Security page.
 - `../app/decisions/monitoring-web.md` — monitoring on the web: Keep quiet… and End now, the hold under a page's head,
   What happened, Change the limit, catalog fields that follow another.
 - `on-purpose.md` — stop watching what is set up so on purpose (the assistant asks and switches it on your word, the

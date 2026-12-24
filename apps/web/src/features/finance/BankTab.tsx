@@ -51,6 +51,7 @@ import { useState } from 'react';
 import type { z } from 'zod';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { pressWhenSeen } from '../../lib/pressWhenSeen';
 import { useAccountLabel } from './accountNames';
 import { BankAnswerModal } from './BankAnswerModal';
 import { BankLinkLine, useBankLinks } from './BankLink';
@@ -216,6 +217,7 @@ export function BankTab({
           {lines.hasMore ? (
             <div className={cx(fin.row, fin.center)}>
               <button
+                ref={pressWhenSeen}
                 type="button"
                 className={fin.linkish}
                 data-bank-more=""

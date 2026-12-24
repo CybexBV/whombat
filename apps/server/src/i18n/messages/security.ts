@@ -75,10 +75,22 @@ export const SECURITY = splitPairs({
     'Check Ubuntu Pro for version {version}',
     'Controleer of versie {version} beschikbaar is via Ubuntu Pro',
   ],
+  'security.fix.waits': [
+    'Its maker has no version with the fix yet',
+    'De maker heeft nog geen versie met de oplossing',
+  ],
+  'security.ready': [
+    'There’s a new version of {name} now. Press Update now on the card and I’ll install it.',
+    'Er is nu een nieuwe versie van {name}. Druk op Nu bijwerken op de kaart, dan installeer ik die.',
+  ],
   'security.fix': ['Update to {version}', 'Werk bij naar {version}'],
   'security.ask': [
     'Does the security problem in {name} affect me, and what should I do? ({ids})',
     'Heb ik last van het beveiligingsprobleem in {name}, en wat moet ik doen? ({ids})',
+  ],
+  'security.update.none': [
+    'There’s nothing here I can update for you.',
+    'Hier kan ik niets voor je bijwerken.',
   ],
   'security.ask.updates': [
     'Which security updates are waiting on {server}, and do any of them matter now?',

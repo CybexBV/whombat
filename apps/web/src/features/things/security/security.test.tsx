@@ -99,6 +99,17 @@ describe('Security', () => {
     expect(within(await region('Update now')).getByText('spiceterm')).toBeTruthy();
   });
 
+  it('Update starts it, and the finding says so', async () => {
+    const user = userEvent.setup();
+    renderApp('/security', world());
+    // Only what Whombat can update itself has the button.
+    expect(within(await region('For later')).queryByRole('button', { name: 'Update now' })).toBeNull();
+    const now = await region('Update now');
+    await user.click(within(now).getByRole('button', { name: 'Update now' }));
+    expect(await within(now).findByText(/is updating this$/)).toBeTruthy();
+    expect(within(now).queryByRole('button', { name: 'Update now' })).toBeNull();
+  });
+
   it('Bring it back puts an ignored one where it belongs', async () => {
     const user = userEvent.setup();
     renderApp('/security', world());

@@ -1,10 +1,8 @@
 /**
- * Folding a long reply in chat (Whombat reply-fold.md): the apps show its lead and “Show more” under it, and open the
- * whole text in place. Nothing is cut from the message; this only says how much of it shows first. The lead is always
- * the text's own beginning, cut at a block's edge or a sentence's end, never inside code, a link or a bold run, so the
- * renderer draws it exactly as it draws that part of the whole. Pure; web and phone share it.
+ * A long message's lead, as the apps showed it when they folded one under “Show more” (they show every message whole now,
+ * docs/decisions/reply-fold.md). Kept here for the recorded benchmark of the chat's text pipeline, which measured it.
  */
-import { type BlockSpan, isFenceLine, listItemIndent, messageBlockSpans } from './markdown.js';
+import { type BlockSpan, isFenceLine, listItemIndent, messageBlockSpans } from '@whombat/core/text/markdown';
 
 /** A reply longer than this folds, in characters. */
 export const FOLD_TEXT_MIN = 600;

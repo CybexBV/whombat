@@ -34,6 +34,7 @@ import { LookPlanCard, StoredLookPlanCard } from './look-research.js';
 import { Plan } from './plan.js';
 import { Run } from './run.js';
 import { ScheduleCard, StoredScheduleCard } from './schedules.js';
+import { SecurityCard, StoredSecurityCard } from './security-card.js';
 import { TaskCard } from './task-card.js';
 import { StoredThingWatchCard, ThingWatchCard } from './thing-watch.js';
 
@@ -290,6 +291,11 @@ export const MessageCard = z.discriminatedUnion('kind', [
    * (`homebox_draft_rule` / `homebox_draft_scene`), saved only by the person in their own sealed Home box session.
    */
   HomeBoxDraftCard,
+  /**
+   * Known security problems with what to press (Whombat security-watch.md SEC-25; session minor 148); server-made only,
+   * resolved on read from its findings and its plan.
+   */
+  SecurityCard,
 ]);
 export type MessageCard = z.infer<typeof MessageCard>;
 export const CARD_KINDS = [
@@ -319,6 +325,7 @@ export const CARD_KINDS = [
   'thing_watch',
   'finance_question',
   'homebox_draft',
+  'security',
 ] as const;
 
 export type PlanCard = z.infer<typeof PlanCard>;
@@ -359,13 +366,14 @@ export const StoredCard = z.discriminatedUnion('kind', [
   StoredThingWatchCard,
   FinanceQuestionCard,
   HomeBoxDraftCard,
+  StoredSecurityCard,
 ]);
 export type StoredCard = z.infer<typeof StoredCard>;
 
 /**
  * Cards an agent may post directly with `post_card` (run and approval cards come from their tools). Never `report`,
  * `guide`, `turn_failed`, `assessment`, `schedule`, `deploy`, `device_skill`, `task`, `automation_plan`, `look_plan`,
- * `feature_request`, `council`, `delegation`, `findmy_watch` or `finance_question`: those only the server makes, so an agent can't forge one (AG-02; a schedule card from `schedule`,
+ * `feature_request`, `council`, `delegation`, `findmy_watch`, `finance_question` or `security`: those only the server makes, so an agent can't forge one (AG-02; a schedule card from `schedule`,
  * RA-30; a deploy card from `record_deploy`, CT-297; a task card from a followed server task, CT-880; a plan from
  * `draft_automation`; a feature request from its step).
  */
@@ -420,6 +428,7 @@ const CARD_KIND_NAMES: Readonly<Record<(typeof CARD_KINDS)[number], string>> = {
   thing_watch: 'A watch',
   finance_question: 'A question about your books',
   homebox_draft: 'A home routine',
+  security: 'A security update',
 };
 
 /** The first non-empty line of a string field, or null. */

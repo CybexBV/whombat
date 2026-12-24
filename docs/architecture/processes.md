@@ -119,12 +119,9 @@ uses readable ids (`prn_dusty`, `prn_mara`, `cnv_pr482`). URLs use handles and s
   conversation is the person's with the agent; nobody is a member of one. The person's notification level for a room
   is `conversations.notify` ([membership.md](../decisions/membership.md)).
 - **Message** — light Markdown parsed by core's `parseMessage()`, with mentions, an optional card (`plan`, `run`,
-  `approval`, `answer`, `digest`…), quick replies, “More detail”, `detail` when it answers a person, `asks` when it waits for an
-  answer, attachments, reactions, threads
-  (`threadRootId`), edits, deletes and pins. In chat a long message the agent posts by itself shows its lead and “Show more”, which
-  opens it in place; an answer to a person, a reply that asks or offers quick replies, and a chart or mockup it came with, always show (core
-  `mayFoldMessage`, `foldLead`, client `replyFoldLead`;
-  [reply-fold.md](../decisions/reply-fold.md)). An HTML page (a fenced block, a raw page, an `.html` attachment) or a
+  `approval`, `answer`, `digest`…), quick replies, “More detail”, `asks` when it waits for an answer, attachments, reactions, threads
+  (`threadRootId`), edits, deletes and pins. Every message shows whole; `detail` on a longer one tells an app that
+  still folds not to ([reply-fold.md](../decisions/reply-fold.md)). An HTML page (a fenced block, a raw page, an `.html` attachment) or a
   Mermaid diagram shows live in a sandboxed frame: an opaque origin under `PAGE_POLICY` (inline scripts and styles, bundled scripts and embedded assets;
   remote resource requests blocked), the app's theme as the page's first style (`withPageStyle`, `pageThemeCss`),
   as tall as the page up to 2000 px. The web writes it into `/sandbox/html-frame.html`, which the box's own page frames

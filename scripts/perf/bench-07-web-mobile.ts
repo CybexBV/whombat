@@ -7,9 +7,9 @@
  * palindromic ABBA/BAAB rounds (10 fresh Node 24 processes per variant, `NODE_ENV=production --expose-gc`).
  *
  * Measures ordinary (100 messages), large (40.7 KB), and 25-chunk streaming chat on BOTH:
- * - Web: real React 19 `react-dom/client` (`createRoot` + `flushSync`) into a `jsdom` DOM + `replyFoldLead`.
+ * - Web: real React 19 `react-dom/client` (`createRoot` + `flushSync`) into a `jsdom` DOM.
  * - Mobile: real React 19 `react-test-renderer` + mobile native stand-ins + `ThemeProvider` + `I18nProvider`
- *   + `largeEmojiSize` + `replyFoldLead`.
+ *   + `largeEmojiSize`.
  *
  * Asserts identical SHA-256 digests of the rendered Web DOM (`innerHTML`) and Mobile element tree (`toJSON`)
  * between baseline and integrated builds on every workload.
@@ -34,7 +34,6 @@ const BASELINE_OVERRIDE_FILES = new Set([
   'packages/core/src/text/images.ts',
   'packages/core/src/text/html.ts',
   'packages/core/src/text/markdown.ts',
-  'packages/core/src/text/fold.ts',
   'packages/core/src/text/emoji.ts',
   'packages/client/src/react/index.ts',
   'apps/web/src/features/messaging/RichText.tsx',
@@ -294,7 +293,6 @@ const { JSDOM } = createRequire(${JSON.stringify(join(REPO_ROOT, 'apps/web/packa
 import { createElement } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { foldLead } from '@whombat/core/text';
 import { RichText } from './apps/web/src/features/messaging/RichText.tsx';
 import { measureSyncWorkload } from './scripts/perf/lib/harness.ts';
 import { SeededRng } from './scripts/perf/lib/prng.ts';
@@ -342,23 +340,20 @@ async function main() {
   const container = document.getElementById('root');
   const payloads = [];
 
-  // 1. Ordinary 100 chat messages on Web (fold + RichText mount in DOM)
+  // 1. Ordinary 100 chat messages on Web (RichText mount in DOM)
   let ordinaryHtml = '';
   const ordStats = await measureSyncWorkload(() => {
     const root = createRoot(container);
-    let foldSum = 0;
     const children = [];
     for (let i = 0; i < msgs.length; i++) {
       const m = msgs[i];
-      const lead = foldLead(m);
-      if (lead) foldSum += lead.length;
-      children.push(createElement(RichText, { key: i, text: lead ?? m }));
+      children.push(createElement(RichText, { key: i, text: m }));
     }
     flushSync(() => { root.render(createElement('div', null, children)); });
     const len = container.innerHTML.length;
     if (!ordinaryHtml) ordinaryHtml = container.innerHTML;
     flushSync(() => { root.unmount(); });
-    return len + foldSum;
+    return len;
   }, { ...opts, targetSampleMs: 10, unitsPerCall: msgs.length, unitName: 'messages' });
   payloads.push({
     variant,
@@ -371,12 +366,11 @@ async function main() {
   let largeHtml = '';
   const largeStats = await measureSyncWorkload(() => {
     const root = createRoot(container);
-    const lead = foldLead(largeReply);
     flushSync(() => { root.render(createElement(RichText, { text: largeReply })); });
     const len = container.innerHTML.length;
     if (!largeHtml) largeHtml = container.innerHTML;
     flushSync(() => { root.unmount(); });
-    return len + (lead ? lead.length : 0);
+    return len;
   }, { ...opts, targetSampleMs: 10, unitsPerCall: 1, unitName: 'replies' });
   payloads.push({
     variant,
@@ -419,7 +413,6 @@ import { createElement, useState } from 'react';
 import { create } from 'react-test-renderer';
 Object.assign(globalThis, { IS_REACT_NATIVE_TEST_ENVIRONMENT: true });
 import { I18nProvider } from '@whombat/client/i18n/react';
-import { foldLead } from '@whombat/core/text';
 import { largeEmojiSize } from './apps/mobile/src/data/emojiText.ts';
 import { memoryStore } from './apps/mobile/src/lib/kv.ts';
 import { ThemeProvider } from './apps/mobile/src/theme/theme.tsx';
@@ -464,20 +457,16 @@ async function main() {
 
   const payloads = [];
 
-  // 1. Ordinary 100 chat messages on Mobile (fold + largeEmojiSize + RichText)
+  // 1. Ordinary 100 chat messages on Mobile (largeEmojiSize + RichText)
   let ordJson = '';
   const ordStats = await measureSyncWorkload(() => {
-    let foldSum = 0;
     const children = [];
     for (let i = 0; i < msgs.length; i++) {
       const m = msgs[i];
-      const lead = foldLead(m);
-      if (lead) foldSum += lead.length;
-      const shown = lead ?? m;
-      const emoji = largeEmojiSize(shown);
+      const emoji = largeEmojiSize(m);
       children.push(createElement(RichText, {
         key: i,
-        text: shown,
+        text: m,
         color: '#111',
         accentColor: '#2563eb',
         codeBackground: '#eee',
@@ -494,7 +483,7 @@ async function main() {
       if (ordJson.length < 10_000) throw new Error('mobile_ordinary_100_msgs rendered too small: ' + ordJson.length);
     }
     r.unstable_flushSync(() => { r.unmount(); });
-    return (tree ? 1 : 0) + foldSum + ordJson.length;
+    return (tree ? 1 : 0) + ordJson.length;
   }, { ...opts, targetSampleMs: 10, unitsPerCall: msgs.length, unitName: 'messages' });
   payloads.push({
     variant,
@@ -506,7 +495,6 @@ async function main() {
   // 2. Large contract-valid reply (40.7 KB) on Mobile
   let largeJson = '';
   const largeStats = await measureSyncWorkload(() => {
-    const lead = foldLead(largeReply);
     const emoji = largeEmojiSize(largeReply);
     const r = create(null);
     r.unstable_flushSync(() => {
@@ -524,7 +512,7 @@ async function main() {
       if (largeJson.length < 10_000) throw new Error('mobile_large_reply rendered too small: ' + largeJson.length);
     }
     r.unstable_flushSync(() => { r.unmount(); });
-    return (lead ? lead.length : 0) + largeJson.length;
+    return largeJson.length;
   }, { ...opts, targetSampleMs: 10, unitsPerCall: 1, unitName: 'replies' });
   payloads.push({
     variant,

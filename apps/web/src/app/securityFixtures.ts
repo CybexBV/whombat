@@ -1,7 +1,8 @@
 /**
  * The Security page in fixture mode (Whombat security-watch.md): `things.security` as the runtime answers it for Mara's
  * house (a serious problem on two servers, an update that can wait, one that doesn't affect them and one they ignored),
- * and Ignore with Bring it back, which answers with the page as it is then. Made-up problems, names and ids only.
+ * Ignore with Bring it back, which answers with the page as it is then, and Update, which stays under way. Made-up
+ * problems, names and ids only.
  *
  * i18n-ignore-file: the fixture world's own made-up answers, as the box would say them.
  */
@@ -41,6 +42,7 @@ const SEEDS: readonly SecurityFinding[] = [
     more: 2,
     foundAt: '2026-12-23T07:12:00.000Z',
     ask: 'What does the security problem in spiceterm mean for pve-01 and pve-02?',
+    update: 'ready',
     thread: {
       conversationId: DEFAULT_CHAT_ID as Thread['conversationId'],
       threadRootId: PVE_THREAD as Thread['threadRootId'],
@@ -131,10 +133,16 @@ function json(body: unknown, status = 200): Response {
 export function createSecurityFixtures() {
   /** The findings the person ignores. */
   const ignored = new Set<string>(['sec_libxml2']);
+  /** The ones the assistant is updating since Update was pressed. */
+  const updating = new Set<string>();
 
   function view(now: number): SecurityView {
     const groupOf = (f: SecurityFinding): SecurityGroup => (ignored.has(f.id) ? 'ignored' : f.group);
-    const findings = SEEDS.map((f) => ({ ...f, group: groupOf(f) })).sort(
+    const findings = SEEDS.map((f) => ({
+      ...f,
+      group: groupOf(f),
+      ...(updating.has(f.id) ? { update: 'doing' as const } : {}),
+    })).sort(
       (a, b) =>
         SECURITY_GROUPS.indexOf(a.group) - SECURITY_GROUPS.indexOf(b.group) ||
         compareSeverity(a.severity, b.severity),
@@ -182,11 +190,16 @@ export function createSecurityFixtures() {
     };
   }
 
-  /** The page, or Ignore and Bring it back on one finding; anything else goes on. */
+  /** The page, Update, or Ignore and Bring it back on one finding; anything else goes on. */
   async function fetch(req: Request, inner: (req: Request) => Promise<Response>): Promise<Response> {
     const path = new URL(req.url, 'http://fixtures.local').pathname;
     if (req.method === 'GET' && /^\/api\/v1\/burrows\/[^/]+\/security$/.test(path))
       return json(view(Date.now()));
+    if (req.method === 'POST' && /^\/api\/v1\/burrows\/[^/]+\/security\/update$/.test(path)) {
+      const body = (await req.clone().json()) as { findingIds: string[] };
+      for (const id of body.findingIds) updating.add(id);
+      return json({ conversationId: DEFAULT_CHAT_ID, threadRootId: PVE_THREAD });
+    }
     const press = /^\/api\/v1\/burrows\/[^/]+\/security\/([^/]+)\/ignore$/.exec(path);
     if (req.method === 'POST' && press?.[1]) {
       const id = decodeURIComponent(press[1]);

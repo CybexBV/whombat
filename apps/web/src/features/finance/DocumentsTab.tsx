@@ -18,6 +18,7 @@ import { Plus, Search, Upload } from 'lucide-react';
 import { type DragEvent, useId, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { pressWhenSeen } from '../../lib/pressWhenSeen';
 import { useFinanceFormat } from './format';
 import { documentQuery, dossierChip } from './model';
 import { DossierLink, EmptyCard, fin, StatusChip, useRefusalWords } from './parts';
@@ -164,6 +165,7 @@ export function DocumentsTab({
           {list.hasMore ? (
             <div className={cx(fin.row, fin.center)}>
               <button
+                ref={pressWhenSeen}
                 type="button"
                 className={fin.linkish}
                 data-documents-more=""

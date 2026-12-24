@@ -301,9 +301,8 @@ export const Message = z.object({
    */
   jobResult: JobResult.nullable().optional(),
   /**
-   * The agent's answer to a person: to what they wrote, to “More detail” on its short reply, or after their yes or no
-   * to an ask. Clients show it whole, never folded under “Show more” (Whombat reply-fold.md). Absent on every other
-   * message.
+   * Show it whole. Every app does by now (Whombat reply-fold.md); the server sets it on a longer message for an app
+   * from before that, which folded one under “Show more” without it.
    */
   detail: z.boolean().optional(),
   /**
@@ -410,23 +409,6 @@ export function canAskForMore(
 ): boolean {
   if (!message.more || message.more.requestedAt || author?.kind !== 'agent') return false;
   return viewer?.kind === 'person' && viewer.id !== message.authorId;
-}
-
-/**
- * Whether a message's text may fold under “Show more” for this viewer (Whombat reply-fold.md): an agent's message, not
- * the viewer's own, not a deleted one, a job's result (laid out as its report), an answer to something a
- * person asked (`detail`), one with quick replies (its question, usually last, would fold away from its
- * buttons) or one that asks the person something (`asks`), wherever its question stands. Whether it is long enough is the text's to say (`foldLead`); words that end with a question never fold
- * either (`replyFoldLead`).
- */
-export function mayFoldMessage(
-  message: Pick<Message, 'authorId' | 'detail' | 'deletedAt' | 'jobResult' | 'suggestions' | 'asks'>,
-  author: { kind: 'person' | 'agent' | 'system' } | undefined,
-  viewerId: string | null | undefined,
-): boolean {
-  if (author?.kind !== 'agent' || message.authorId === viewerId) return false;
-  if (message.suggestions.length || message.asks) return false;
-  return !message.detail && !message.deletedAt && !message.jobResult;
 }
 
 /**

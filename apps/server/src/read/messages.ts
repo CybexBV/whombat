@@ -5,15 +5,13 @@ import {
   type Attachment,
   CARD_KINDS,
   type ChatSubject,
-  type DispatchTrigger,
   type Message,
   type MessageCard,
   type Reaction,
   type StoredCard,
   type ThreadSettle,
 } from '@whombat/core';
-import { and, asc, eq, gt, inArray, or, type SQL, type SQLWrapper, sql } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/pg-core';
+import { asc, eq, gt, inArray, type SQL, type SQLWrapper, sql } from 'drizzle-orm';
 import { automationPlanCards } from '../automations/plan-store';
 import { threadSettleOf } from '../chats/settle-rules';
 import { messageSubjectOf } from '../chats/view';
@@ -22,7 +20,6 @@ import type { Db } from '../db/client';
 import {
   approvals as approvalsTable,
   attachments,
-  dispatches,
   feedbackIntegrations,
   feedbackReports,
   messageColumns,
@@ -41,15 +38,13 @@ import { iso, isoOrNull } from '../lib/time';
 import { lookPlanCards } from '../looks/research';
 import { differsForMember, memberReader, messageForMember } from '../members/approval-view';
 import { scheduleCardsFor } from '../schedules/store';
+import { securityCards } from '../security/card';
 import { featureRequestCards } from '../trackers/feature-views';
 import { groupRows } from './group';
 import { loadApprovals, loadPlans, loadRunsByIds } from './work';
 
-/** The message that started a turn, beside the messages being read. */
-const triggerMessages = alias(messages, 'trigger_messages');
-
-/** Turns a person started with a button instead of a message. */
-const PRESSED_TRIGGERS: DispatchTrigger[] = ['expand', 'approval_granted', 'approval_declined'];
+/** Shorter than this, no app ever folded a message. */
+const OLDER_APPS_FOLD_FROM = 150;
 
 /** A message's row as the runtime reads it. */
 export type MessageRow = typeof messages.$inferSelect;
@@ -215,7 +210,6 @@ export async function loadMessages(
   const watchIds = cards.flatMap((c) => (c.kind === 'findmy_watch' ? [c.watchId] : []));
   const thingWatchIds = cards.flatMap((c) => (c.kind === 'thing_watch' ? [c.watchId] : []));
   const attachmentIds = rows.flatMap((r) => r.attachmentIds);
-  const dispatchIds = [...new Set(rows.flatMap((r) => (r.dispatchId ? [r.dispatchId] : [])))];
   const [
     plans,
     runs,
@@ -228,9 +222,9 @@ export async function loadMessages(
     featureRequestViews,
     watchViews,
     thingWatchViews,
+    securityViews,
     reactionRows,
     attachmentRows,
-    answerRows,
   ] = await Promise.all([
     loadPlans(db, planIds),
     loadRunsByIds(db, runIds),
@@ -248,6 +242,8 @@ export async function loadMessages(
     // A Find My watch reads the same for everyone too (findmy-watch.md).
     findMyWatchCards(db, watchIds),
     thingWatchCards(db, thingWatchIds),
+    // What a security message is about, as it is now (security-watch.md SEC-25).
+    securityCards(db, rows),
     db
       .select({
         messageId: reactions.messageId,
@@ -265,25 +261,9 @@ export async function loadMessages(
           .leftJoin(principals, eq(principals.id, attachments.uploadedById))
           .where(inArray(attachments.id, attachmentIds))
       : Promise.resolve([] as { attachment: typeof attachments.$inferSelect; uploaderKind: string | null }[]),
-    // The turns a person waited for: their message started it, or they pressed “More detail” or decided an ask. What
-    // these posted shows whole in the apps, never folded (reply-fold.md).
-    dispatchIds.length
-      ? db
-          .select({ id: dispatches.id })
-          .from(dispatches)
-          .leftJoin(triggerMessages, eq(triggerMessages.id, dispatches.messageId))
-          .leftJoin(principals, eq(principals.id, triggerMessages.authorId))
-          .where(
-            and(
-              inArray(dispatches.id, dispatchIds),
-              or(inArray(dispatches.trigger, PRESSED_TRIGGERS), eq(principals.kind, 'person')),
-            ),
-          )
-      : Promise.resolve([] as { id: string }[]),
   ]);
-  const answerTurns = new Set(answerRows.map((r) => r.id));
 
-  const resolveCard = (card: StoredCard | null): MessageCard | null => {
+  const resolveCard = (card: StoredCard | null, messageId: string): MessageCard | null => {
     // A kind this release doesn't make any more (the morning and evening brief's) leaves the message's own text.
     if (!card || !(CARD_KINDS as readonly string[]).includes(card.kind)) return null;
     switch (card.kind) {
@@ -328,6 +308,8 @@ export async function loadMessages(
           researchId: card.researchId,
           plan: lookPlanViews.get(card.researchId) ?? null,
         };
+      case 'security':
+        return securityViews.get(messageId) ?? null;
       case 'feature_request':
         return {
           kind: 'feature_request',
@@ -373,7 +355,7 @@ export async function loadMessages(
     editedAt: isoOrNull(row.editedAt),
     text: row.text,
     mentions: row.mentions,
-    card: resolveCard(row.card),
+    card: resolveCard(row.card, row.id),
     suggestions: row.outsidersRun || row.provenance ? [] : row.suggestions,
     more: row.outsidersRun || row.provenance ? null : (row.more ?? null),
     attachments: attachmentsOf(row),
@@ -397,8 +379,8 @@ export async function loadMessages(
     ...settledField(row),
     // The result of a job handed to T3 Code: the apps lay its text out as T3 Code's report; absent otherwise.
     ...(row.jobResult && !row.deletedAt ? { jobResult: row.jobResult } : {}),
-    // An answer to the person (what they asked, or “More detail”); absent otherwise.
-    ...(row.dispatchId && answerTurns.has(row.dispatchId) ? { detail: true } : {}),
+    // Every message shows whole (reply-fold.md RPF-14). An app from before that folds a long one unless this says not to.
+    ...(row.text.length > OLDER_APPS_FOLD_FROM && !row.deletedAt ? { detail: true } : {}),
     // It asks the person something: the apps never fold it, so the question shows. Absent otherwise.
     ...(row.asks && !row.outsidersRun && !row.provenance && !row.deletedAt ? { asks: true } : {}),
   }));

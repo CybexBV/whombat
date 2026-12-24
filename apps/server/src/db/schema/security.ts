@@ -26,7 +26,12 @@ export interface SecurityTargetRow {
   device?: string;
   kernel?: 'running' | 'restart' | 'unknown';
   pro?: boolean;
+  /** Whombat can update it there now. */
   canUpdate?: boolean;
+  /** A container Unraid updates from its template, not one Docker Compose started. */
+  via?: 'unraid';
+  /** Its maker has no newer image yet: there is nothing to update to. */
+  waits?: boolean;
 }
 
 /** What a verdict or an Ignore was about: anything more is new. */

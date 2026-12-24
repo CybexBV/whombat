@@ -1,7 +1,8 @@
 /**
  * Security on the phone (Whombat security-watch.md; the web's `/security`): the known security problems in what the
  * person runs, in the box's own words and grouped by what they ask (Update now, For later, and folded closed what
- * doesn't affect them and what they ignored), each with Ask the assistant, Ignore or Bring it back (Undo in the toast)
+ * doesn't affect them and what they ignored), each with Update where Whombat can, Ask the assistant, Ignore or Bring it
+ * back (Undo in the toast)
  * and the conversation it was told in; then where Whombat looked and what it can't compare. The same reads and words as
  * the web (`useSecurityProblems`, `securityText`).
  */
@@ -14,7 +15,12 @@ import {
   securityText,
   severityTone,
 } from '@whombat/client';
-import { useSecurityIgnore, useSecurityProblems, useStartChat } from '@whombat/client/react';
+import {
+  useSecurityIgnore,
+  useSecurityProblems,
+  useSecurityUpdate,
+  useStartChat,
+} from '@whombat/client/react';
 import { chatThreadHref, type SecurityFinding, type SecurityPlace } from '@whombat/core';
 import { type ReactNode, useMemo, useState } from 'react';
 import { Linking, ScrollView, View } from 'react-native';
@@ -58,6 +64,9 @@ export function SecurityScreen({ navigation, route }: Props) {
       (text) => showFailure(text, rawLocale),
     )(message, o);
   });
+  const update = useSecurityUpdate(slug, T, (text, o) =>
+    o.failed ? showFailure(text, rawLocale) : showToast(text, { locale: rawLocale }),
+  );
   const start = useStartChat(slug);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -169,6 +178,8 @@ export function SecurityScreen({ navigation, route }: Props) {
                     agentName={agent.Name}
                     askLabel={agent.ask}
                     busy={ignore.busy(f.id)}
+                    updating={update.busy}
+                    onUpdate={() => update.update([f.id])}
                     onIgnore={(value) => ignore.set(f, value)}
                     onAsk={() => ask(f)}
                     onThread={openThread}
@@ -243,6 +254,8 @@ function Finding({
   agentName,
   askLabel,
   busy,
+  updating,
+  onUpdate,
   onIgnore,
   onAsk,
   onThread,
@@ -253,6 +266,8 @@ function Finding({
   agentName: string;
   askLabel: string;
   busy: boolean;
+  updating: boolean;
+  onUpdate: () => void;
   onIgnore: (ignored: boolean) => void;
   onAsk: () => void;
   onThread: (rootId: string) => void;
@@ -288,6 +303,14 @@ function Finding({
           <StatusMark level="learning" />
           <Text size={13.5} lh={1.4} color={theme.colors.mut} style={{ flexShrink: 1 }}>
             {T.checking(agentName)}
+          </Text>
+        </View>
+      ) : null}
+      {f.update === 'doing' ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 2 }}>
+          <StatusMark level="learning" />
+          <Text size={13.5} lh={1.4} color={theme.colors.mut} style={{ flexShrink: 1 }}>
+            {T.updating(agentName)}
           </Text>
         </View>
       ) : null}
@@ -328,6 +351,9 @@ function Finding({
         </Facts>
       ) : null}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 }}>
+        {f.update === 'ready' && f.group !== 'ignored' ? (
+          <Button label={T.update} variant="primary" busy={updating} onPress={onUpdate} />
+        ) : null}
         <Button label={askLabel} variant="secondary" onPress={onAsk} />
         {f.group === 'ignored' ? (
           <Button label={T.bringBack} variant="quiet" busy={busy} onPress={() => onIgnore(false)} />

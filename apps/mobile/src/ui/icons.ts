@@ -204,6 +204,7 @@ export { default as Shield } from 'lucide-react-native/icons/shield';
 export { default as ShieldAlert } from 'lucide-react-native/icons/shield-alert';
 export { default as ShieldCheck } from 'lucide-react-native/icons/shield-check';
 export { default as ShieldEllipsis } from 'lucide-react-native/icons/shield-ellipsis';
+export { default as ShieldOff } from 'lucide-react-native/icons/shield-off';
 export { default as ShieldQuestionMark } from 'lucide-react-native/icons/shield-question-mark';
 export { default as ShieldX } from 'lucide-react-native/icons/shield-x';
 export { default as Siren } from 'lucide-react-native/icons/siren';

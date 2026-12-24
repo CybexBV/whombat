@@ -335,6 +335,8 @@ export const WORK_SETTINGS = {
   // The assistant reads findings with security_check; ignoring one is the person's word, on the page.
   'things.security': NONE,
   'things.ignoreSecurity': NONE,
+  // The press is the person's yes to an update; the assistant asks with its own update tools.
+  'things.updateSecurity': NONE,
   // A settings copy is the person's own file to download; the assistant reads what changed with what_changed.
   'things.settingsCopy': NONE,
 

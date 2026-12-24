@@ -13,6 +13,7 @@ import { ApprovalYes } from './approval.js';
 import { AutomationId } from './automation.js';
 import { Count, JsonObject, Timestamp } from './common.js';
 import { CHAT_ROOMS, type ChatRoom } from './conversation.js';
+import { HomeHref } from './home-href.js';
 import { LookResearch } from './look-research.js';
 import { AheadInboxMeta } from './looks-ahead.js';
 import { SUGGESTIONS_MAX, Suggestion } from './message.js';
@@ -22,9 +23,7 @@ import { ThingLogo } from './thing-logo.js';
 
 /* References and links ---------------------------------------------------------------------------- */
 
-/** An app path relative to the burrow: `/things/server:pve-02`, `/chat?thread=msg_x`, `/watch`, `/automations/aut_x`. */
-export const HomeHref = z.string().regex(/^\/[^\s]{0,500}$/);
-export type HomeHref = z.infer<typeof HomeHref>;
+export { HomeHref } from './home-href.js';
 
 /**
  * What a Needs you or Watch item is about (CT-336): `approval` (an approval's number as text), `question` (a message

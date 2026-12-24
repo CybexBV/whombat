@@ -42,6 +42,7 @@ import { Icon } from '../../components/Icon';
 import { ErrorNote, SkeletonRows } from '../../components/ListState';
 import { useWebI18n } from '../../i18n/provider';
 import { CHAT_WORDS, INBOX_WORDS } from '../../i18n/shared';
+import { pressWhenSeen } from '../../lib/pressWhenSeen';
 import styles from '../chats/ChatRoomScreen.module.css';
 import { InboxRow } from '../chats/InboxRow';
 import { useInboxSplit } from '../chats/inboxNav';
@@ -457,6 +458,7 @@ export function AllChatScreen() {
           )}
           {more.length > 0 && (
             <button
+              ref={pressWhenSeen}
               type="button"
               className={settledStyles.showMore}
               disabled={loadingMore}

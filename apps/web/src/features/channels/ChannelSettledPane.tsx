@@ -12,6 +12,7 @@ import { ErrorNote, SkeletonRows } from '../../components/ListState';
 import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import { SETTLE_WORDS } from '../../i18n/shared';
+import { pressWhenSeen } from '../../lib/pressWhenSeen';
 import styles from '../chats/SettledPane.module.css';
 import { SettledRow } from '../chats/SettledRow';
 import { useThreadMenu } from '../chats/useThreadMenu';
@@ -95,6 +96,7 @@ export function ChannelSettledPane({
             </ul>
             {shelf.hasMore && (
               <button
+                ref={pressWhenSeen}
                 type="button"
                 className={styles.showMore}
                 disabled={shelf.loadingMore}

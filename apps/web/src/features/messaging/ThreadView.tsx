@@ -58,7 +58,7 @@ import { MoreDetail } from './MoreDetail';
 import type { SkillCommand } from './model';
 import { foldMessages, groupByDay } from './model';
 import { PrincipalAvatar } from './PrincipalAvatar';
-import { ReplyText } from './ReplyFold';
+import { RichText } from './RichText';
 import { CARD_BUTTON } from './replyFocus';
 import styles from './ThreadView.module.css';
 import { useFileDrop } from './useFileDrop';
@@ -334,14 +334,7 @@ const ThreadMessageRow = memo(
                   ) : (
                     m.text &&
                     !(cardShown && textFoldsIntoCard(m.text, m.card)) && (
-                      // A long reply shows its lead and “Show more”.
-                      <ReplyText
-                        message={m}
-                        text={m.text}
-                        author={author}
-                        self={!!viewerId && m.authorId === viewerId}
-                        className={styles.body}
-                      />
+                      <RichText text={m.text} className={styles.body} />
                     )
                   ))}
                 {!editor && <VaultSavedLines message={m} />}

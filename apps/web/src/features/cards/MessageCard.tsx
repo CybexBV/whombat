@@ -113,6 +113,7 @@ import { RunCard } from './RunCard';
 import { RunLine } from './RunLine';
 import lineStyles from './RunLine.module.css';
 import { RunLiveCard } from './RunLiveCard';
+import { SecurityCardContainer } from './SecurityCard';
 import { SettledLine } from './SettledLine';
 import { TaskCard } from './TaskCard';
 import { TurnFailedCard } from './TurnFailedCard';
@@ -289,6 +290,19 @@ function MessageCardBody({
   if (card.kind === 'look_plan')
     return (
       <LookPlanCardContainer burrow={burrow} card={card} size={size} anchorId={anchorId} member={member} />
+    );
+  // A known security problem (security-watch.md): the card in every state, green once fixed.
+  if (card.kind === 'security')
+    return (
+      <SecurityCardContainer
+        burrow={burrow}
+        card={card}
+        messageId={messageId}
+        conversationId={conversationId}
+        inThread={variant === 'thread'}
+        anchorId={anchorId}
+        member={member}
+      />
     );
   const full = fullCard(card);
   if (cardDisplay(card) !== 'line') return full;

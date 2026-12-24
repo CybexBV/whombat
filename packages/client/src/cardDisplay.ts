@@ -452,9 +452,10 @@ export function taskTextOnly(text: string, card: Pick<TaskCard, 'title' | 'resul
 /**
  * Whether a message's text folds into its card (RR-04): a report's standard header, a task card's own words, a
  * resolved feature request's (its text is only for an app that doesn't know the card, Whombat report-trackers.md
- * TA-44).
+ * TA-44), a security problem's (its words are for a notification and such an app, security-watch.md).
  */
 export function textFoldsIntoCard(text: string, card: MessageCard | null | undefined): boolean {
+  if (card?.kind === 'security') return true;
   if (card?.kind === 'task') return taskTextOnly(text, card);
   if (card?.kind === 'feature_request') return card.request !== null;
   return card?.kind === 'report' && reportHeaderOnly(text, card);

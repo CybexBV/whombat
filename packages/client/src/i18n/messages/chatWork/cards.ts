@@ -35,8 +35,6 @@ export const CARDS_AREA_WORDS = treeCatalogs(
     },
     frame: {
       details: 'Details',
-      showMore: 'Show more',
-      showLess: 'Show less',
       currentStep: 'Current step',
       blockedStep: 'Blocked step',
       kinds: { plan: 'Plan', run: 'Run' },
@@ -105,8 +103,6 @@ export const CARDS_AREA_WORDS = treeCatalogs(
     },
     frame: {
       details: 'Details',
-      showMore: 'Meer tonen',
-      showLess: 'Minder tonen',
       currentStep: 'Huidige stap',
       blockedStep: 'Geblokkeerde stap',
       kinds: { plan: 'Plan', run: 'Uitvoering' },

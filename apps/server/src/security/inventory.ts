@@ -97,6 +97,36 @@ export function containerContents(c: InstalledContainer, raw: unknown): Installe
   if (release) return { release, packages: packagesOf(data) };
 }
 
+/**
+ * Asks an Unraid server to look for newer container images, as its Docker page's own button does. Unraid only knows of
+ * one after someone asked it to look.
+ */
+export async function lookForNewImages(services: Services, serverId: string): Promise<void> {
+  await hostsFor(services).call<unknown>({
+    method: 'POST',
+    path: `${HOSTS_API}/servers/${seg(serverId)}/unraid/containers/check`,
+    body: {},
+    actor: { ...WHOMBAT_ACTOR, role: 'operator' },
+  });
+}
+
+/**
+ * How a container is updated: as Docker Compose's app, else from its Unraid template, and only while the registry has a
+ * newer image than the one it runs (not known counts as maybe).
+ */
+export function containerUpdate(
+  g: {
+    app?: { blocked: string | null } | null | undefined;
+    template?: boolean | undefined;
+    updateAvailable?: boolean | undefined;
+  },
+  unraid: boolean,
+): Pick<InstalledContainer, 'canUpdate' | 'via' | 'waits'> {
+  if (g.updateAvailable === false) return { waits: true };
+  if (g.app && g.app.blocked === null) return { canUpdate: true };
+  return unraid && g.template === true ? { canUpdate: true, via: 'unraid' } : { canUpdate: false };
+}
+
 async function readServer(services: Services, id: string, now: Date, budget: Budget): Promise<ServerRead> {
   const hosts = hostsFor(services);
   const thing = thingId('server', id);
@@ -140,7 +170,7 @@ async function readServer(services: Services, id: string, now: Date, budget: Bud
         imageId: g.imageId ?? '',
         running: g.state === 'running' || g.state === 'unhealthy',
         version: g.app?.version ?? null,
-        canUpdate: !!g.app && g.app.blocked === null,
+        ...containerUpdate(g, detail.server.platform === 'unraid'),
       })),
     packages: null,
     waiting: null,

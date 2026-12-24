@@ -2,8 +2,8 @@
  * The one layout of a card in a thread on the phone (docs/decisions/chat-threads-cards.md), drawn from the shared head
  * (`cardFrame.ts` in `@whombat/client`) so the web says the same: a status line (a mark, the status word, what kind of
  * card, its time), a plain title, a result in words, one sentence, what always shows (a run's bar), the main
- * button and at most two others in a fixed place, then the long part folded under “Show more” (it opens the same card in
- * place) and every technical word under one Details.
+ * button and at most two others in a fixed place, then the long part (always open) and every technical word under one
+ * Details.
  */
 import { type CardFrame, type CardMark, cardFrameWords } from '@whombat/client';
 import { type ReactNode, useState } from 'react';
@@ -171,7 +171,7 @@ export function CardButtons({
   );
 }
 
-/** A row that opens what is under it in place: “› Show more”, “› Details”. */
+/** A row that opens what is under it in place: “› Details”. */
 export function CardDisclosure({
   label,
   open,
@@ -245,7 +245,7 @@ function CardFrameView({
   callout = null,
   children,
   buttons,
-  fold,
+  body,
   details,
   corner = null,
   loud = false,
@@ -259,8 +259,8 @@ function CardFrameView({
   children?: ReactNode;
   /** The buttons in their fixed place (`CardButtons`). */
   buttons?: ReactNode;
-  /** The long part: folded under “Show more” (Details folds with it). */
-  fold?: ReactNode;
+  /** The long part, always open: a plan's steps. */
+  body?: ReactNode;
   /** Every technical word, under one Details. */
   details?: ReactNode;
   /** It waits for the person: a stronger frame. */
@@ -269,7 +269,6 @@ function CardFrameView({
   const { rawLocale } = useI18n();
   const cardFrameWordsHere = cardFrameWords(rawLocale);
   const theme = useTheme();
-  const [unfolded, setUnfolded] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
   const detailsPart = details ? (
     <View style={{ gap: 8 }}>
@@ -281,7 +280,6 @@ function CardFrameView({
       {showDetails ? <View style={{ gap: 12 }}>{details}</View> : null}
     </View>
   ) : null;
-  const foldable = fold !== undefined && fold !== null && fold !== false;
   return (
     <View
       style={{
@@ -318,28 +316,11 @@ function CardFrameView({
       </View>
       {children}
       {buttons}
-      {foldable ? (
-        <View style={{ gap: 10 }}>
-          <CardDisclosure
-            label={unfolded ? cardFrameWordsHere.showLess : cardFrameWordsHere.showMore}
-            open={unfolded}
-            onPress={() => setUnfolded((o) => !o)}
-            spoken={`${unfolded ? cardFrameWordsHere.showLess : cardFrameWordsHere.showMore}: ${head.title}`}
-          />
-          {unfolded ? (
-            <View style={{ gap: 12, borderTopWidth: 1, borderTopColor: theme.colors.line, paddingTop: 12 }}>
-              {callout ? <CardCallout {...callout} /> : null}
-              {fold}
-              {detailsPart}
-            </View>
-          ) : null}
-        </View>
-      ) : (
-        <>
-          {callout ? <CardCallout {...callout} /> : null}
-          {detailsPart}
-        </>
-      )}
+      {callout ? <CardCallout {...callout} /> : null}
+      {body ? (
+        <View style={{ borderTopWidth: 1, borderTopColor: theme.colors.line, paddingTop: 12 }}>{body}</View>
+      ) : null}
+      {detailsPart}
     </View>
   );
 }
@@ -371,7 +352,7 @@ export interface SummaryAction {
 
 /**
  * A plan or a run card (`CardSummary.head`): its first link is the main button, Try again and the next links beside it
- * (two at most), the rest under Details with the facts; a plan's steps fold under Show more with its step called out.
+ * (two at most), the rest under Details with the facts; a plan's steps stand under them with its step called out.
  */
 export function SummaryFrame({
   head,
@@ -469,7 +450,7 @@ export function SummaryFrame({
       corner={corner}
       loud={head.mark === 'waiting'}
       buttons={<CardButtons main={main} others={others.slice(0, 2)} />}
-      fold={steps}
+      body={steps}
       details={details}
     >
       {bar}

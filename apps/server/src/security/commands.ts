@@ -11,6 +11,8 @@
  * - **`security.tidy`** (the watcher): checks that ended without a verdict are tried once more; then, or when no AI has
  *   been there for a day, Whombat tells what is critical or used in attacks in its own words.
  * - **`security.ignore`** (the person): Ignore on the page, and Bring it back.
+ * - **`security.offer`** (Whombat, for the person's press on Update): the plan of exactly these findings, when none waits
+ *   for them yet. The press is then the look's own Go ahead (`look.fix`).
  *
  * Events carry ids and counts, never what runs where.
  */
@@ -18,9 +20,11 @@ import {
   LOOK_SUMMARY_MAX,
   LOOK_TITLE_MAX,
   newId,
+  SECURITY_CARD_ITEMS_MAX,
   SECURITY_ITEMS_MAX,
   SECURITY_WHY_MAX,
   SecurityReportInput,
+  type SecurityUpdateResult,
   type SecurityVerdict,
   securityKey,
 } from '@whombat/core';
@@ -46,11 +50,18 @@ import { wakeQuietly } from '../domain/wake';
 import { homeAudience, publishHomeChanged } from '../home/notify';
 import { tServer } from '../i18n/catalog';
 import { badRequest, forbidden, notFound } from '../lib/errors';
-import { insertLookResearch } from '../looks/reads';
+import {
+  endPlanOnMessage,
+  insertLookResearch,
+  runningSecurityPlans,
+  waitingSecurityPlans,
+} from '../looks/reads';
 import { findingPushText, planMessageText } from '../looks/research';
 import { loadConversationRow } from '../read/conversations';
+import { loadMessageRow } from '../read/messages';
 import { loadPrincipalRow, type PrincipalRow } from '../read/principals';
 import { plainSentence, securityMessage } from './advice';
+import { dressToldMessages, republishSecurityCards, securityCardOf } from './card';
 import { coverOf, goesAlong, passChange, planPlace, planSteps } from './findings';
 import type { Match } from './match';
 
@@ -105,6 +116,7 @@ export const recordSecurity = defineCommand({
     readAt: z.date().nullable(),
     /** One of the lists couldn't be read this time. */
     failed: z.boolean(),
+    locale: z.string().max(35).default('en'),
   }),
   async apply(tx, ctx, input): Promise<{ added: number; updated: number; gone: number }> {
     if (ctx.actor.kind !== 'agent') throw forbidden('Only Whombat compares what you run.');
@@ -114,6 +126,7 @@ export const recordSecurity = defineCommand({
       .where(and(eq(securityFindings.burrowId, ctx.burrow.id), isNull(securityFindings.goneAt)))
       .for('update');
     const change = passChange(live, input.matches, new Set(input.unread));
+    await dressToldMessages(ctx, live, input.locale);
     for (const facts of change.add)
       await tx.insert(securityFindings).values({
         ...facts,
@@ -182,6 +195,14 @@ export const recordSecurity = defineCommand({
       updated: change.update.length,
       gone: change.gone.length,
     };
+    await sayReady(ctx, live, change.update, input.locale);
+    if (counts.updated || counts.gone) {
+      const moved = new Set([...change.gone, ...change.update.map((u) => u.id)]);
+      await republishSecurityCards(
+        ctx,
+        live.filter((f) => moved.has(f.id)),
+      );
+    }
     if (counts.added || counts.updated || counts.gone) {
       await ctx.emit({
         type: 'security.compared',
@@ -255,6 +276,61 @@ export const startSecurityCheck = defineCommand({
   },
 });
 
+/**
+ * What the person was told can't be updated yet, because its maker had nothing newer, and now can: one line in its
+ * thread and one push. The card there has its Update button by then.
+ */
+async function sayReady(
+  ctx: ApplyContext,
+  live: readonly SecurityFindingRow[],
+  updates: ReturnType<typeof passChange>['update'],
+  locale: string,
+): Promise<void> {
+  const ready = updates.flatMap((u) => {
+    const was = live.find((f) => f.id === u.id);
+    return was?.threadRootId &&
+      was.conversationId &&
+      !u.reopen &&
+      !was.ignoredAt &&
+      was.targets.some((t) => t.waits) &&
+      !was.targets.some((t) => t.canUpdate) &&
+      u.facts.targets.some((t) => t.canUpdate)
+      ? [{ id: u.id, name: u.facts.name, conversationId: was.conversationId, root: was.threadRootId }]
+      : [];
+  });
+  const person = ready.length ? await thePerson(ctx.tx, ctx.burrow.id) : null;
+  if (!person) return;
+  for (const r of ready) {
+    const conversation = await loadConversationRow(ctx.tx, r.conversationId);
+    if (!conversation) continue;
+    const text = tServer(locale, 'security.ready', { name: plainSentence(r.name, 120) });
+    const posted = await postMessage(ctx, {
+      conversation,
+      text,
+      threadRootId: r.root,
+      clientId: `security-ready:${r.id}:${ctx.now.getTime().toString(36)}`.slice(0, 120),
+      mentions: [],
+      dispatch: false,
+      notifyMentions: false,
+      notifyDmPerson: false,
+    });
+    await notifyInCommit(ctx, {
+      burrowId: ctx.burrow.id,
+      burrowSlug: ctx.burrow.slug,
+      principalId: person.id,
+      kind: 'needs_you' as const,
+      actorId: ctx.actor.id,
+      where: 'Chat',
+      text,
+      link: await linkOfMessage(ctx.tx, conversation, posted.id, r.root),
+      createdAt: ctx.now,
+      dedupKey: `security:${posted.id}`,
+      messageId: posted.id,
+      group: threadPushGroup(r.conversationId, r.root),
+    });
+  }
+}
+
 /** Posts the message about these findings with its plan, pushes it once, and notes where it was told. */
 async function tell(
   ctx: ApplyContext,
@@ -264,7 +340,9 @@ async function tell(
   locale: string,
   /** Findings that affect the same servers and wait for nothing: their updates join the plan. */
   along: readonly SecurityFindingRow[] = [],
-): Promise<void> {
+  /** The person asked for it just now, so nothing is pushed to their phone. */
+  asked = false,
+): Promise<{ lookKey: string | null; messageId: string }> {
   const conversationId = await ensurePersonalDm(ctx, who.agent, who.person);
   const conversation = await loadConversationRow(ctx.tx, conversationId);
   if (!conversation) throw notFound('Chat');
@@ -281,7 +359,7 @@ async function tell(
         0,
         120,
       ),
-    ...(researchId ? { card: { kind: 'look_plan' as const, researchId } } : {}),
+    card: securityCardOf([...rows, ...along], words, locale),
     subject: only
       ? { kind: 'server', id: only.thing.slice('server:'.length, 200), name: only.name.slice(0, 120) }
       : null,
@@ -325,6 +403,8 @@ async function tell(
         [...rows, ...(steps.length ? along : [])].map((r) => r.id),
       ),
     );
+  const told = { lookKey: researchId ? securityKey(researchId) : null, messageId: posted.id };
+  if (asked) return told;
   const text =
     (researchId ? findingPushText({ title: words.title, fixLabel: null, plan: steps, name }) : null) ??
     `${planMessageText(words.title)} ${words.summary}`;
@@ -342,6 +422,7 @@ async function tell(
     messageId: posted.id,
     group: threadPushGroup(conversationId, posted.id),
   });
+  return told;
 }
 
 async function judge(
@@ -558,8 +639,115 @@ export const ignoreSecurity = defineCommand({
       where: null,
       payload: { findingId: row.id },
     });
+    await republishSecurityCards(ctx, [row]);
     await changed(ctx);
     return { ignored: input.ignored };
+  },
+});
+
+/**
+ * What the person's press on Update takes: the plan that already waits for these findings, else one made of exactly
+ * them, in their thread when they were told, or a new one. Nothing starts here: the press itself is `look.fix`.
+ */
+export const offerSecurityUpdate = defineCommand({
+  name: 'security.offer',
+  schema: z.object({
+    findingIds: z.array(Id).min(1).max(SECURITY_CARD_ITEMS_MAX),
+    personId: Id,
+    locale: z.string().max(35),
+  }),
+  async apply(tx, ctx, input): Promise<{ lookKey: string | null; doing: SecurityUpdateResult | null }> {
+    if (ctx.actor.kind !== 'agent') throw forbidden('Only Whombat makes the plan.');
+    const live = await tx
+      .select()
+      .from(securityFindings)
+      .where(and(eq(securityFindings.burrowId, ctx.burrow.id), isNull(securityFindings.goneAt)))
+      .for('update');
+    const asked = live.filter((f) => input.findingIds.includes(f.id) && f.targets.some((t) => t.canUpdate));
+    // A second press, or one on another screen, must not run the same update twice.
+    const running = await runningSecurityPlans(tx, ctx.burrow.id);
+    const rows = asked.filter((f) => !f.researchId || !running.has(f.researchId));
+    const doing = asked.find((f) => f.researchId && running.has(f.researchId));
+    if (!rows.length)
+      return {
+        lookKey: null,
+        doing:
+          doing?.conversationId && doing.threadRootId
+            ? { conversationId: doing.conversationId, threadRootId: doing.threadRootId }
+            : null,
+      };
+    const waiting = await waitingSecurityPlans(tx, ctx.burrow.id);
+    const [planned] = new Set(rows.map((r) => r.researchId));
+    // The waiting plan is this press's only when it does nothing else.
+    const inPlan = live.filter((f) => f.researchId === planned && f.targets.some((t) => t.canUpdate));
+    if (
+      planned &&
+      waiting.includes(planned) &&
+      inPlan.length === rows.length &&
+      rows.every((r) => r.researchId === planned)
+    )
+      return { lookKey: securityKey(planned), doing: null };
+    const steps = planSteps(rows, input.locale);
+    if (!steps.length) return { lookKey: null, doing: null };
+    const agent = await loadPrincipalRow(tx, ctx.actor.id);
+    const person = await loadPrincipalRow(tx, input.personId);
+    if (!agent || person?.kind !== 'person' || person.burrowId !== ctx.burrow.id) throw notFound('Chat');
+    const [first] = rows;
+    const title = plainSentence(
+      rows.length === 1
+        ? tServer(input.locale, 'security.step.container', { what: first?.name ?? '' })
+        : tServer(input.locale, 'security.plain.titleMany', { count: rows.length }),
+      LOOK_TITLE_MAX,
+    );
+    const summary = plainSentence(
+      (rows.length === 1 ? first?.why : null) || tServer(input.locale, 'security.plain.summary'),
+      LOOK_SUMMARY_MAX,
+    );
+    // Told before, but without anything Whombat could do then: the plan joins that message's card.
+    const root = first?.threadRootId;
+    const message =
+      root && rows.every((r) => r.threadRootId === root) ? await loadMessageRow(tx, root) : null;
+    if (first?.conversationId && message?.card?.kind === 'security') {
+      const researchId = newId('lookResearch');
+      // The plan it had is replaced: one that failed, or one that also did more than this press asks.
+      await endPlanOnMessage(tx, message.id, ctx.now);
+      await insertLookResearch(tx, {
+        id: researchId,
+        burrowId: ctx.burrow.id,
+        agentId: agent.id,
+        personId: person.id,
+        lookKey: securityKey(researchId),
+        kind: 'server',
+        name: planPlace(rows, input.locale),
+        checkId: null,
+        subject: '',
+        rank: 1,
+        state: 'found',
+        title: message.card.title,
+        summary: message.card.summary ?? summary,
+        plan: steps,
+        planMessageId: message.id,
+        conversationId: first.conversationId,
+        threadRootId: message.id,
+        startedAt: ctx.now,
+        stateAt: ctx.now,
+        reportedAt: ctx.now,
+        pushedAt: ctx.now,
+      });
+      await tx
+        .update(securityFindings)
+        .set({ researchId })
+        .where(
+          inArray(
+            securityFindings.id,
+            rows.map((r) => r.id),
+          ),
+        );
+      await republishSecurityCards(ctx, rows);
+      return { lookKey: securityKey(researchId), doing: null };
+    }
+    const told = await tell(ctx, rows, { agent, person }, { title, summary }, input.locale, [], true);
+    return { lookKey: told.lookKey, doing: null };
   },
 });
 
@@ -569,4 +757,5 @@ export const SECURITY_COMMANDS = [
   reportSecurity,
   tidySecurity,
   ignoreSecurity,
+  offerSecurityUpdate,
 ];

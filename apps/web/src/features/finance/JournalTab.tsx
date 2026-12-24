@@ -34,6 +34,7 @@ import { Plus, Undo2, X } from 'lucide-react';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { pressWhenSeen } from '../../lib/pressWhenSeen';
 import { saveBlob } from '../../lib/saveBlob';
 import { EditDraft } from './EditDraft';
 import pg from './FinancePages.module.css';
@@ -231,6 +232,8 @@ function ShowMore({
   return (
     <div className={cx(fin.row, fin.center)}>
       <button
+        // The entries end the page; the drafts have the entries under them.
+        ref={name === 'entries' ? pressWhenSeen : undefined}
         type="button"
         className={fin.linkish}
         data-journal-more={name}

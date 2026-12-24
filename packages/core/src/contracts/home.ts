@@ -48,7 +48,7 @@ import {
   ThingWatch,
   WatchLimitValue,
 } from '../domain/quiet.js';
-import { SecurityView } from '../domain/security.js';
+import { SecurityUpdateInput, SecurityUpdateResult, SecurityView } from '../domain/security.js';
 import {
   ThingButtonValue,
   ThingImageRef,
@@ -614,6 +614,16 @@ export const thingEndpoints = {
     params: B.extend({ finding: z.string().min(1).max(64) }),
     body: z.object({ ignored: z.boolean() }),
     response: SecurityView,
+  }),
+  updateSecurity: endpoint({
+    id: 'things.updateSecurity',
+    method: 'POST',
+    path: '/burrows/:burrow/security/update',
+    summary:
+      'Update what these findings name, everywhere Whombat can (session minor 148): the person’s yes for exactly those updates. A plan that waits for them is taken as it is, else one is made. Answers with the thread that says how it goes. Only the person; `conflict` when there is nothing Whombat can update.',
+    params: B,
+    body: SecurityUpdateInput,
+    response: SecurityUpdateResult,
   }),
   settingsCopy: endpoint({
     id: 'things.settingsCopy',

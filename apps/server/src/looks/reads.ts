@@ -2,7 +2,7 @@
  * Published `look_researches` reads and transactional writes owned by `looks` for other server domains
  * (care, chats, home done-today, incidents and thing pages).
  */
-import { and, desc, eq, gte, inArray, isNotNull, isNull, like } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, isNull, like, ne } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { type LookResearchRow, lookResearches } from '../db/schema/index';
 
@@ -116,6 +116,63 @@ export async function waitingSecurityPlans(db: Db | Tx, burrowId: string): Promi
       ),
     );
   return rows.map((r) => r.id);
+}
+
+/** The security plans that are being carried out now, by research id. */
+export async function runningSecurityPlans(db: Db | Tx, burrowId: string): Promise<Set<string>> {
+  const rows = await db
+    .select({ id: lookResearches.id })
+    .from(lookResearches)
+    .where(
+      and(
+        eq(lookResearches.burrowId, burrowId),
+        like(lookResearches.lookKey, 'security:%'),
+        eq(lookResearches.state, 'fixing'),
+        isNull(lookResearches.goneAt),
+      ),
+    );
+  return new Set(rows.map((r) => r.id));
+}
+
+/** The plans posted with these messages: the one still in force first, else the latest there was. */
+export async function plansOnMessages(db: Db | Tx, messageIds: readonly string[]) {
+  if (!messageIds.length) return [];
+  const rows = await db
+    .select()
+    .from(lookResearches)
+    .where(inArray(lookResearches.planMessageId, [...messageIds]))
+    .orderBy(desc(lookResearches.startedAt));
+  return rows.sort((a, b) => Number(a.goneAt !== null) - Number(b.goneAt !== null));
+}
+
+/** The security plan this turn carries out, by the person's Go ahead; null for any other turn. */
+export async function securityPlanOfTurn(db: Db | Tx, dispatchId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ id: lookResearches.id })
+    .from(lookResearches)
+    .where(
+      and(
+        eq(lookResearches.dispatchId, dispatchId),
+        like(lookResearches.lookKey, 'security:%'),
+        eq(lookResearches.state, 'fixing'),
+        isNull(lookResearches.goneAt),
+      ),
+    );
+  return row?.id ?? null;
+}
+
+/** Ends the plan a message had, for the one that takes its place there; one being carried out goes on. */
+export async function endPlanOnMessage(tx: Tx, messageId: string, now: Date): Promise<void> {
+  await tx
+    .update(lookResearches)
+    .set({ goneAt: now })
+    .where(
+      and(
+        eq(lookResearches.planMessageId, messageId),
+        ne(lookResearches.state, 'fixing'),
+        isNull(lookResearches.goneAt),
+      ),
+    );
 }
 
 /** Latest live (`goneAt is null`) look research row for `thingId`, or null. */

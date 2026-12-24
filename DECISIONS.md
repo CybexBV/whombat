@@ -553,7 +553,7 @@ decision gets a row in the section it belongs to.
 | MON-01…MON-16 | Monitoring is calm and complete: own checks, keeping quiet, one push per outage, one cause. (`monitoring.md`) |
 | WRK-01…WRK-13 | Does it really work: six services get one read-only test that does what a person would. (`service-works.md`) |
 | EXP-01…EXP-14 | Open to the internet lists what the internet can reach through the person's proxies, tunnels and routers. (`internet-exposure.md`) |
-| SEC-01…SEC-24 | The box checks public advisories hourly and explains the risk, importance and sources in Chat before asking to update. (`security-watch.md`) |
+| SEC-01…SEC-31 | The box checks public advisories hourly and tells what matters in Chat as a live card, with Update at one press. (`security-watch.md`) |
 | CHG-01…CHG-37 | Whombat keeps what changed on a thing for 90 days, so a look can say what changed before it broke. (`outside-changes.md`) |
 | OPS-01…OPS-07 | Things set up so on purpose aren't fixed; an Ignore outlasts a blip. (`on-purpose.md`) |
 | QN-27, QN-28 | Worth a look opens on what needs the person; heads-ups and ignored lines fold away. (`quiet-notices.md`) |
@@ -611,7 +611,7 @@ decision gets a row in the section it belongs to.
 | CA-04…CA-06 | **A command that needs a person’s yes says why**: the agent starts it with `# why: …`, no card is posted without one, and the card shows it under its title. (`chat-asks.md`) |
 | EC-32 | No link cards under messages, and the server fetches no pages for previews. (`essentials-conversations.md`) |
 | RM-01…RM-09 | **Message text is light Markdown**, parsed once in core and rendered alike on web and mobile; quick replies; the digest card. (`rich-messages.md`) |
-| RPF-01…RPF-13 | A long reply the agent posts by itself folds to its lead with “Show more”; an answer to a person shows whole. (`reply-fold.md`) |
+| RPF-14…RPF-15 | Every message and card in a conversation shows whole, never behind “Show more”; a long list loads on as you scroll. (`reply-fold.md`) |
 | PRS-01…PRS-03 | Preview pages use only embedded assets; signing out of the box's page removes its key. (`preview-security.md`) |
 | VR-01…VR-12 | The agent shows what is easier seen than read as a page or a diagram in a message. (`visual-replies.md`) |
 | SCK-01…SCK-07 | A repeating schedule can carry a check Whombat reads without the AI; a turn starts only when it changed or its condition came true. (`schedule-checks.md`) |

@@ -21,8 +21,6 @@ export function cardFrameWords(locale?: string | null) {
   const w = clientTree(locale, CARDS_AREA_WORDS).frame;
   return {
     details: w.details,
-    showMore: w.showMore,
-    showLess: w.showLess,
     /** A plan's step the card names (the plan's own words for the step under it). */
     currentStep: w.currentStep,
     blockedStep: w.blockedStep,

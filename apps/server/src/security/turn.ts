@@ -100,9 +100,11 @@ export function placeFacts(t: SecurityTargetRow, inventory: InventoryRead, openi
         ),
       );
   facts.push(
-    t.canUpdate
-      ? 'Whombat can install the update there'
-      : 'Whombat can’t update it: the person does that there',
+    t.waits
+      ? 'Its maker has no newer image yet: there is nothing to update to, for Whombat or the person'
+      : t.canUpdate
+        ? 'Whombat can install the update there'
+        : 'Whombat can’t update it: the person does that there',
   );
   if (t.fixed) facts.push(line(`Fixed there in ${t.fixed}`, 200));
   return facts.slice(0, 8);

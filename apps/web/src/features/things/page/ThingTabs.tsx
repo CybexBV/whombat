@@ -14,6 +14,7 @@ import { LoadErrorNote } from '../../../app/runtime';
 import { SkeletonRows } from '../../../components/ListState';
 import { liveT } from '../../../i18n/live';
 import { useWebI18n } from '../../../i18n/provider';
+import { pressWhenSeen } from '../../../lib/pressWhenSeen';
 import { ConnectionPage } from '../../connectors/ConnectionPage';
 import { connectableEntry } from '../../connectors/catalog';
 import { OnePasswordSection } from '../../connectors/OnePasswordParts';
@@ -68,6 +69,7 @@ export function ActivityTab({
       {data.before && limit < MOST ? (
         <div className={styles.more}>
           <button
+            ref={pressWhenSeen}
             type="button"
             className={home.btn}
             disabled={isFetching}

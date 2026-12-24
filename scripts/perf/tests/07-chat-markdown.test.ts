@@ -1,5 +1,4 @@
 import { emojiOnlyCount, hasEmoji, splitEmoji } from '@whombat/core/text/emoji';
-import { foldLead, leadOf } from '@whombat/core/text/fold';
 import { isHtmlDocument, isHtmlPreviewable } from '@whombat/core/text/html';
 import { isSvgDocument, svgImageDocument, svgImageSrc } from '@whombat/core/text/images';
 import {
@@ -29,6 +28,7 @@ import {
   svgImageDocumentBaseline,
   svgImageSrcBaseline,
 } from '../baselines/07-chat-markdown-baseline.ts';
+import { foldLead, leadOf } from '../lib/message-fold.ts';
 
 const RICH_FIXTURES: readonly string[] = [
   '',

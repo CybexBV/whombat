@@ -83,6 +83,7 @@ import { useToast } from '../../components/Toast';
 import { liveT, liveTranslator } from '../../i18n/live';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
+import { pressWhenSeen } from '../../lib/pressWhenSeen';
 import { saveBlob } from '../../lib/saveBlob';
 import { day as formatDay } from '../finance/format';
 import { useNow } from '../messaging/useRoom';
@@ -625,7 +626,13 @@ function Shelf({
           </ul>
           {place.folder && list.hasMore && (
             <div className={styles.showMore}>
-              <Button variant="secondary" size="sm" disabled={list.busy} onClick={list.more}>
+              <Button
+                ref={pressWhenSeen}
+                variant="secondary"
+                size="sm"
+                disabled={list.busy}
+                onClick={list.more}
+              >
                 {liveT('common.showMore')}
               </Button>
             </div>

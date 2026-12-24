@@ -16,6 +16,8 @@ import {
   type MessageCard,
   type Plan,
   type Run,
+  type SecurityCard,
+  type SecurityCardItem,
 } from '@whombat/core/domain';
 import {
   at,
@@ -695,6 +697,103 @@ export const featureRequestDecided: MessageCard = {
 /** The “October release notes” plan of the delegation fixture world (`createWorkFixtures({ handoffs: true })`). */
 
 /** Named card states for the gallery (stories, visual harness). */
+/* A known security problem (security-watch.md) ------------------------------------------------------ */
+
+const cve = (id: string) => ({ id, url: `https://www.cve.org/CVERecord?id=${id}` });
+
+const securityBrowser: SecurityCardItem = {
+  findingId: 'sec_chromium',
+  name: 'chromium',
+  state: 'open',
+  importance: 'extra high',
+  severity: 'critical',
+  why: 'FlareSolverr opens web pages for other apps in an old browser. A bad page could take over its container and read what passes through it.',
+  places: [
+    {
+      name: 'flaresolverr on nas-01',
+      href: '/things/server%3Anas-01',
+      installed: '152.0.7977.82-1~deb12u1',
+      canUpdate: true,
+    },
+  ],
+  fixed: '156.0.8078.159-1~deb12u1',
+  fix: 'Update the image and check for package version 156.0.8078.159-1~deb12u1 or newer',
+  counts: { critical: 31, high: 262, medium: 92, low: 15, unknown: 0, exploited: 2, more: true },
+  advisories: [cve('CVE-2026-1234'), cve('CVE-2026-1235')],
+};
+
+const securityConsole: SecurityCardItem = {
+  findingId: 'sec_spiceterm',
+  name: 'spiceterm',
+  state: 'open',
+  importance: 'high',
+  severity: 'critical',
+  why: 'Someone who may open a console could take over the whole server.',
+  places: [
+    { name: 'pve-01', href: '/things/server%3Apve-01', installed: '3.4.1', canUpdate: true },
+    { name: 'pve-02', href: '/things/server%3Apve-02', installed: '3.4.2', canUpdate: true },
+  ],
+  fixed: '3.4.3',
+  fix: 'Update to 3.4.3',
+  counts: { critical: 1, high: 0, medium: 0, low: 0, unknown: 0, exploited: 0, more: false },
+  advisories: [cve('CVE-2026-2345')],
+};
+
+const securityRestart: SecurityCardItem = {
+  findingId: 'sec_kernel',
+  name: 'Linux kernel',
+  state: 'open',
+  importance: 'medium',
+  severity: 'high',
+  why: 'Someone who already works on this server could get full control of it.',
+  places: [
+    { name: 'the-falcon', href: '/things/server%3Athe-falcon', installed: '6.12.95-1', canUpdate: false },
+  ],
+  fixed: null,
+  fix: 'Plan a restart into the fixed kernel',
+  counts: { critical: 0, high: 4, medium: 11, low: 2, unknown: 1, exploited: 0, more: false },
+  advisories: [cve('CVE-2026-3456')],
+};
+
+const securityPlan = (state: 'waiting' | 'doing' | 'done', steps: string[]): SecurityCard['plan'] => ({
+  name: 'nas-01',
+  state,
+  steps,
+  title: null,
+  summary: null,
+  research: null,
+  at: new Date(Date.now()).toISOString(),
+});
+
+const security = (over: Partial<SecurityCard> = {}): SecurityCard => ({
+  kind: 'security',
+  title: 'A bad web page could take over FlareSolverr',
+  summary: null,
+  items: [securityBrowser],
+  plan: null,
+  ...over,
+});
+
+const byHand = (item: SecurityCardItem): SecurityCardItem => ({
+  ...item,
+  places: item.places.map((p) => ({ ...p, canUpdate: false })),
+});
+
+const notYet = (item: SecurityCardItem): SecurityCardItem => ({
+  ...item,
+  places: item.places.map((p) => ({ ...p, canUpdate: false, waiting: true })),
+});
+
+const securitySeveral = security({
+  title: 'Three things on your servers need a security update',
+  summary: 'Attackers already use the first one. The other two can go along in the same go.',
+  items: [securityBrowser, securityConsole, securityRestart],
+  plan: securityPlan('waiting', [
+    'Update chromium (flaresolverr on nas-01)',
+    'Update spiceterm on pve-01 and pve-02',
+  ]),
+});
+
 export const CARD_STATES = {
   plan: { kind: 'plan', plan: planNow },
   'plan-all-markers': { kind: 'plan', plan: planAllMarkers },
@@ -750,6 +849,19 @@ export const CARD_STATES = {
   'guide-expired': guideExpired,
   'feature-request': featureRequestWaiting,
   'feature-request-decided': featureRequestDecided,
+  security: security(),
+  'security-by-hand': security({ items: [byHand(securityBrowser)] }),
+  'security-waiting': security({ items: [notYet(securityBrowser)] }),
+  'security-updating': security({
+    plan: securityPlan('doing', ['Update chromium (flaresolverr on nas-01)']),
+  }),
+  'security-checking': security({
+    plan: securityPlan('done', ['Update chromium (flaresolverr on nas-01)']),
+  }),
+  'security-fixed': security({ items: [{ ...securityBrowser, state: 'fixed' }] }),
+  'security-ignored': security({ items: [{ ...securityBrowser, state: 'ignored' }] }),
+  'security-restart': security({ title: 'the-falcon still runs an old kernel', items: [securityRestart] }),
+  'security-several': securitySeveral,
 } satisfies Record<string, MessageCard>;
 
 export type CardStateName = keyof typeof CARD_STATES;

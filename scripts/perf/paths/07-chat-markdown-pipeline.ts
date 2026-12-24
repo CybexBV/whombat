@@ -8,7 +8,6 @@
  */
 
 import { emojiOnlyCount, splitEmoji } from '@whombat/core/text/emoji';
-import { foldLead } from '@whombat/core/text/fold';
 import { IncrementalMarkdownParser, parseMessage } from '@whombat/core/text/markdown';
 import {
   emojiOnlyCountBaseline,
@@ -17,6 +16,7 @@ import {
   splitEmojiBaseline,
 } from '../baselines/07-chat-markdown-baseline.ts';
 import { measureSyncWorkload } from '../lib/harness.ts';
+import { foldLead } from '../lib/message-fold.ts';
 import { SeededRng } from '../lib/prng.ts';
 import type { WorkerPayload } from '../lib/runner-process.ts';
 

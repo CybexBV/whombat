@@ -348,8 +348,12 @@ export const PASSKEY_CONFIRM_MINOR = 146;
 // Minor 147 adds the Security page (Whombat security-watch.md): `things.security` and `things.ignoreSecurity`
 // (`SECURITY_MINOR`). An app shows its row and page only for a box at this minor or later.
 export const SECURITY_MINOR = 147;
+// Minor 148 makes a security message a card that stays true (Whombat security-watch.md): the message card kind `security`,
+// and `things.updateSecurity`, which updates what the findings name at one press (`SECURITY_CARD_MINOR`). An older app
+// shows the message's words.
+export const SECURITY_CARD_MINOR = 148;
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 147 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 148 };
 
 /**
  * Session protocol minor (major 5) for the unified `app.whombat.com` single-passkey login and migration:

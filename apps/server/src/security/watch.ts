@@ -35,7 +35,7 @@ import { CHECKING_MAX_MS, recordSecurity, startSecurityCheck, tidySecurity } fro
 import { debianFixes, exploitedIds, finishHistory, readFeeds } from './feeds';
 import { toJudge } from './findings';
 import { readHistory } from './history';
-import { coverage, type InventoryRead, readInventory } from './inventory';
+import { coverage, type InventoryRead, lookForNewImages, readInventory } from './inventory';
 import { type Lists, matchInventory, releasesOf } from './match';
 import { liveFindings } from './reads';
 import { releasesFor } from './releases';
@@ -45,6 +45,8 @@ import { FeedStore } from './store';
 export const SECURITY_WATCH_MS = 5 * 60_000;
 /** How often the lists are read, and what runs here is compared with them. */
 export const COMPARE_EVERY_MS = 60 * 60_000;
+/** How often an Unraid server where a fix waits for a newer image looks for one. */
+const LOOK_FOR_IMAGES_MS = 24 * 60 * 60_000;
 /** At most this many checks by the assistant a day. */
 export const CHECKS_PER_DAY = 6;
 /** Without an AI for this long, Whombat tells what is critical in its own words. */
@@ -71,6 +73,8 @@ export class SecurityWatcher {
   #failed = false;
   #more = false;
   readonly #comparedAt = new Map<string, number>();
+  /** When each Unraid server was last asked to look for newer images. */
+  readonly #lookedAt = new Map<string, number>();
 
   constructor(
     private readonly services: Services,
@@ -237,11 +241,13 @@ export class SecurityWatcher {
           places: inventory.places.slice(0, 200),
           readAt: this.store.state.readAt ? new Date(this.store.state.readAt) : null,
           failed: this.#failed || lists.stale.size > 0,
+          locale: await burrowLocale(services, burrowId),
         },
         as,
       );
       if (out.status === 'ok') this.#comparedAt.set(burrowId, now.getTime());
       live = await liveFindings(services.db, burrowId);
+      await this.#lookForImages(live, inventory, now);
     }
     await this.#endPlans(live, burrowId, as);
 
@@ -277,6 +283,25 @@ export class SecurityWatcher {
       { findingIds: next.map((f) => f.id), personId: person.id },
       as,
     );
+  }
+
+  /** Once a day, an Unraid server where a fix waits for a newer image looks whether there is one. */
+  async #lookForImages(live: readonly SecurityFindingRow[], inventory: InventoryRead, now: Date) {
+    const waiting = new Set(
+      live.flatMap((f) => (f.ignoredAt ? [] : f.targets.filter((t) => t.waits).map((t) => t.thing))),
+    );
+    for (const s of inventory.servers) {
+      const last = this.#lookedAt.get(s.id) ?? Number.NEGATIVE_INFINITY;
+      if (s.platform !== 'unraid' || !waiting.has(`server:${s.id}`)) continue;
+      if (now.getTime() - last < LOOK_FOR_IMAGES_MS) continue;
+      this.#lookedAt.set(s.id, now.getTime());
+      await lookForNewImages(this.services, s.id).catch((err) =>
+        this.services.log.debug(
+          { err: String(err).slice(0, 200), serverId: s.id },
+          'security: no image look',
+        ),
+      );
+    }
   }
 
   /** Whether an update plan of these findings was carried out since: what it fixed goes from the page at once. */

@@ -10,6 +10,7 @@ import type { HostBackupVolume } from '@whombat/core/domain';
 import { useEffect, useState } from 'react';
 import { liveT } from '../../../i18n/live';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
+import { pressWhenSeen } from '../../../lib/pressWhenSeen';
 import { BackupJobsCard } from '../manage/BackupJobs';
 import { BackupTable } from '../manage/BackupTable';
 import { Card, Empty, ErrorLine, StateCell } from '../parts';
@@ -121,6 +122,7 @@ export function BackupsTab({ burrow, serverId, detail, timeZone }: TabProps) {
             {items.length > visibleCount ? (
               <div className={styles.tempRow}>
                 <button
+                  ref={pressWhenSeen}
                   type="button"
                   className={styles.cardLink}
                   onClick={() => setVisibleCount((n) => n + BACKUPS_PAGE)}

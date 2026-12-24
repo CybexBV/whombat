@@ -1,9 +1,16 @@
-# Long replies fold in chat (RPF-01…RPF-13)
+# Messages and cards show whole (RPF-14, RPF-15)
 
-On Home a quarter of Dusty's Chat messages were over 500 characters; some were release reports with a Markdown table
-and “## What changed” with bullets. The prompts ask for short replies (`concise-replies.md`), but models drift past
-them, so the apps keep the chat easy to scan without losing anything: a long reply shows its lead and “Show more”. John
-asked for it to be built (2026-11-29). There is no mock; it follows the card's Show more (CTC-15) and the message styles.
+John, 2026-12-24, about a security message he had to open: “First thing that was annoying was that I had to click
+"Show more", this is a Whombat broader problem and it needs to be fixed. I hate it that we have to click "show more".”
+
+| ID | Decision | Why |
+|---|---|---|
+| RPF-14 | **Nothing in a conversation is folded.** Every message shows whole, however long and whoever it is from, and so does a card: a plan's steps stand under its buttons on a phone too. Short is the writer's job (`concise-replies.md`), not the app's. What stays closed until asked for: a card's Details (the technical words) and a T3 Code report's More detail. A message over 150 characters is still sent with `detail: true`, so an app from before this shows it whole too. | John's words above. The fold made him press before he could read what mattered, and what it hid was often the point. |
+| RPF-15 | **A list that ends the page loads its next part when the person scrolls to it** (`pressWhenSeen` on its “Show more”): settled threads, files, Finance's lists, Home's devices, backups, Done. The button stays for a keyboard. A list with something under it keeps the button alone, or what stands below could never be reached. A page that fails isn't asked again until the person scrolls back to it. | The same press, in lists. |
+
+## Before: long replies folded (RPF-01…RPF-13)
+
+**All superseded by RPF-14.** Built 2026-11-29: a long reply showed its lead and “Show more”.
 
 | ID | Decision | Why |
 |---|---|---|
@@ -23,13 +30,5 @@ asked for it to be built (2026-11-29). There is no mock; it follows the card's S
 
 ## Verification
 
-- Unit: core `fold.test.ts` (short text, one long paragraph, paragraphs, a table, headings, lists, a nested item, code
-  blocks never cut, code-only, Dutch with an abbreviation, links, bold and code spans, Windows line endings, a
-  diagram, page or drawing with its caption), `message.test.ts` (`mayFoldMessage`, a question), client
-  `chat/fold.test.ts`, web
-  `ReplyFold.test.tsx` (folded, opened in place with its link, a thread's first message with its subject chip, never
-  folded cases).
-- Server: `routes/more.int.test.ts` (what the More detail turn and an answer to a person's
-  message post is `detail`; the short reply and what the agent posts by itself aren't).
-- Visual: the disk thread of the web's fixture world (`chatChannelFixtures.ts`) shows its long answer whole, in light and
-  dark at 1440×900; so does the phone's demo login-redirect thread.
+- Server: `routes/more.int.test.ts` (a long message is sent with `detail`, a short one without).
+- Web: `lib/pressWhenSeen.test.ts` (goes on while the end stays in sight, never over and over for a page that fails).

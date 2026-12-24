@@ -100,14 +100,6 @@
   line-height: 1.5;
 }
 
-/* Folded on a phone: the sentence keeps to two lines, so the status, title, two lines and the main button show. */
-.clamp {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
 .actions {
   display: flex;
   flex-wrap: wrap;
@@ -163,7 +155,6 @@
 }
 
 .button:focus-visible,
-.fold:focus-visible,
 .summary:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
@@ -195,7 +186,6 @@
   }
 }
 
-.fold,
 .summary {
   display: inline-flex;
   align-items: center;
@@ -211,7 +201,6 @@
 }
 
 @media (max-width: 640px), (pointer: coarse) {
-  .fold,
   .summary {
     min-height: 44px;
   }

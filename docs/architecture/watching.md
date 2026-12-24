@@ -261,9 +261,16 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   its findings. Serious ones (high, critical, used in attacks) without a verdict that covers them go to one quiet turn
   (trigger `security`, `DispatchContext.security` made by `turn.ts`, up to 8 findings, 6 turns a day, 08:00–22:00 unless
   one is used in attacks) whose only tool is `security_report`. What it calls urgent is one message in the person's Chat
-  with one `look_plan` card (a `look_researches` row of its own, key `security:<id>`, which the look watcher leaves to
-  this job) and one push; Go ahead is the look's (`looks.fix`), and the next comparison follows a plan that was carried
-  out. A turn that ends without a verdict is tried once more; then, or after a day without an AI, Whombat tells what is
+  with one `security` card and one push. The card (`card.ts`) is stored with the findings' ids and the facts of that
+  moment, and resolved on every read from `security_findings` and the plan, so it follows an update and turns green once
+  a finding goes; `security.record`, `security.ignore` and the look's own commands send it again when something moved. The
+  updates are a plan: a `look_researches` row of its own, key `security:<id>`, which the look watcher leaves to this job.
+  Update on the card or the page is `things.updateSecurity` (`update.ts`): `security.offer` takes the plan that waits for
+  exactly those findings, or makes one, and `looks.fix` is then the person's yes. In the turn it wakes, `coveredByPress`
+  (`pressed.ts`) lets the updates the findings name run without a second approval. A container goes by `app_update`
+  (Compose) or `container_update` (an Unraid template); one that already runs its maker's newest image waits
+  (`waits`), an Unraid server then looks for newer images once a day, and `sayReady` tells it when there is one. The next comparison follows a plan that
+  was carried out. A turn that ends without a verdict is tried once more; then, or after a day without an AI, Whombat tells what is
   critical or used in attacks itself. `things.security` gives the Security page from the last pass and
   `things.ignoreSecurity` ignores a finding until a new serious problem in it; the assistant reads both that and one CVE by
   its id with `security_check` (`agent.ts`). A named check separates affected, unaffected and unverified versions.

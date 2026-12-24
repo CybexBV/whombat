@@ -34,6 +34,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useWebI18n } from '../../i18n/provider';
+import { pressWhenSeen } from '../../lib/pressWhenSeen';
 import { AccessDevice, AccessPartOf } from '../homeAccess/AccessDevice';
 import { useHomeApi, useHomeBase, useHomeBoxHere } from '../homeBoxApp/context';
 import { HomeAsk } from '../homeBoxApp/HomeQuestion';
@@ -305,6 +306,7 @@ export function DevicesTab({
           {more ? (
             <div className={styles.tfoot}>
               <button
+                ref={pressWhenSeen}
                 type="button"
                 className={cx(styles.btn, styles.small)}
                 disabled={loadingMore}

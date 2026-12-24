@@ -202,7 +202,7 @@ export interface BlockSpan {
 
 /**
  * The message's lines (line endings as `parseMessage` reads them) and where each top-level block sits in them, so a
- * client can show part of a message cut exactly at a block's edge (`foldLead`, fold.ts).
+ * message can be cut exactly at a block's edge.
  */
 export function messageBlockSpans(text: string): { lines: string[]; spans: BlockSpan[] } {
   const s = text.includes('\r') ? String(text).replace(/\r\n?/g, '\n') : String(text);
