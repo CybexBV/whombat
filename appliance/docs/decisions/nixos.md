@@ -7243,3 +7243,17 @@ Node.js, Go and pnpm keep their versions, so nothing else had to change.
 - **What it costs:** a host release (a reboot in the box's own hours), and the servers' agents signed again only when
   their bytes change.
 
+## NX-548 The Tailscale address is taken on tailscale0 alone (2026-12-24; John: yes to the two small fixes)
+
+Linux takes a packet for any of its addresses on any link. So a device on the box's own network could send to its
+Tailscale address straight over the LAN: the direct port answered there, and CVE-2019-14899 describes how such packets
+tell whether a connection runs inside a VPN, and then break it or add to it. No kernel fixes that; a firewall rule does.
+
+- **The rule** (`whombat-vpn-address` in `nix/modules/network.nix`): what arrives on the local network's links for an
+  address in Tailscale's ranges (100.64.0.0/10, fd7a:115c:a1e0::/48) that the box has on another link is dropped, before
+  connection tracking looks at it.
+- **Not a strict reverse-path filter.** That checks the sender's route, and broke a box with a cable and Wi-Fi on one
+  network (NX-493). This one checks only the address sent to, so such a box, and one whose own network uses 100.64.0.0/10,
+  keep working.
+- Checked: `tailscale-direct` puts Tailscale addresses on tailscale0 and sends to them from the LAN, IPv4 and IPv6: no
+  answer with the rule, an answer without it; the box's own addresses, one of them in the same range, are untouched.
