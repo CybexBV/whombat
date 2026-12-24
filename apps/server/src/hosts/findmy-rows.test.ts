@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  buttonsOf,
   findMyPersonId,
   findMyRows,
   geocodeQuery,
@@ -129,6 +130,23 @@ describe('a row in any language and any country', () => {
     });
   });
 
+  it('takes a street without its number for a street, also in the list', () => {
+    expect(row('2 km', 'Kerkpad, Wilgendam', 'Now')).toMatchObject({
+      place: null,
+      address: 'Kerkpad, Wilgendam',
+    });
+    expect(row('Nearby', 'Home', 'Kerkpad, Wilgendam', 'Now')).toMatchObject({
+      place: 'Home',
+      address: 'Kerkpad, Wilgendam',
+      nearby: true,
+    });
+    expect(chosen(null, '2 km', 'Kerkpad, Wilgendam', 'Now')).toMatchObject({
+      place: null,
+      address: 'Kerkpad, Wilgendam',
+    });
+    expect(row('5 mi', 'Main St, San Jose, CA', 'Now')?.address).toBe('Main St, San Jose, CA');
+  });
+
   it('takes a town with its state for a town, in the list and once chosen', () => {
     expect(row('5 mi', 'San Jose, CA', 'Now')).toMatchObject({ place: 'San Jose, CA', address: null });
     expect(chosen('San Jose, CA', '5 mi', '123 Main St, San Jose, CA', 'Now')).toMatchObject({
@@ -137,6 +155,11 @@ describe('a row in any language and any country', () => {
     });
     expect(chosen('San Jose, CA', '5 mi', 'San Jose, CA', 'Now')).toMatchObject({
       place: 'San Jose, CA',
+      address: null,
+    });
+    // Another town, not a street in the last one.
+    expect(chosen('San Jose, CA', '9 mi', 'Palo Alto, CA', 'Now')).toMatchObject({
+      place: 'Palo Alto, CA',
       address: null,
     });
   });
@@ -186,5 +209,7 @@ describe('a name that is there twice', () => {
     const elements = [el(['5 km', 'Lelystad', 'Now']), el(['Kade 9, Rietveen', 'Now'], { x: 900, w: 200 })];
     expect(findMyRows(elements)).toMatchObject([{ place: 'Lelystad', twin: 0 }]);
     expect(rowsByName(elements).get('Sam Visser')).toHaveLength(1);
+    // Once Sam is chosen the street may stand in either: the list comes first.
+    expect(buttonsOf([...elements].reverse(), 'Sam Visser').map((e) => e.x)).toEqual([0, 900]);
   });
 });

@@ -40,7 +40,7 @@ import {
   takeMap,
   usedSince,
 } from './findmy-mac';
-import { type FindMyRow, findMyRows, hasLocation, rowId, rowsByName } from './findmy-rows';
+import { type FindMyRow, findMyRows, hasLocation, rowId } from './findmy-rows';
 
 /** How long following waits (ms); tests inject the clock and the waits. */
 export const FIND_MY_FOLLOW_TIMING = {
@@ -324,7 +324,6 @@ export class FindMyFollow {
   async #follow(open: OpenFindMy, between: (open: OpenFindMy) => Promise<boolean>): Promise<Ended> {
     const { steps: s, follow: t } = this.deps;
     let chosen: Chosen | null = null;
-    let elements: readonly HostUiElement[] = [];
     let failed = 0;
     let lost = 0;
     let covered = 0;
@@ -343,11 +342,13 @@ export class FindMyFollow {
         if (usedSince(status, askedAt, open.handsOffAt)) return this.#end('in_use');
         const who = this.#person;
         if (chosen?.id !== who.id) chosen = await this.#choose(who);
-        else if (this.#offCentre(chosen)) await this.#centre(chosen, elements);
+        else if (this.#offCentre(chosen)) await this.#centre(chosen);
         const at = this.deps.now();
-        elements = chosen ? await s.list() : [];
+        const elements: readonly HostUiElement[] = chosen ? await s.list() : [];
         const row = chosen ? readChosen(elements, chosen.listed, true) : null;
-        const undone = chosen?.again === true && !row?.address && Boolean(this.#row?.row.address);
+        const asListed = !row?.address || row.address === chosen?.listed.address;
+        const undone =
+          chosen?.again === true && asListed && (this.#row?.row.address ?? null) !== (row?.address ?? null);
         if (chosen) chosen.again = false;
         if (undone) {
           // Pressing them again let go of them instead: choose them once more and leave it at that.
@@ -385,7 +386,7 @@ export class FindMyFollow {
     const s = this.deps.steps;
     const listed = findMyRows(await showPeople(s, this.deps)).find((r) => rowId(r) === who.id);
     if (!listed || listed.twin || !hasLocation(listed)) return null;
-    if (!(await choosePerson(s, listed.name, listed.description))) return null;
+    if (!(await choosePerson(s, listed.name))) return null;
     await this.deps.sleep(this.deps.timing.mapSettleMs);
     return { id: who.id, listed, centredAt: this.deps.now(), again: false };
   }
@@ -399,10 +400,9 @@ export class FindMyFollow {
     return since >= this.deps.follow.centreMs && (findMyAge(this.#row?.row.when)?.minS ?? 0) === 0;
   }
 
-  async #centre(chosen: Chosen, elements: readonly HostUiElement[]): Promise<void> {
-    const { name } = chosen.listed;
-    const now = rowsByName(elements).get(name)?.[0]?.description ?? chosen.listed.description;
-    if (!(await choosePerson(this.deps.steps, name, now))) throw new FindMyFailed({ code: 'not_found' });
+  async #centre(chosen: Chosen): Promise<void> {
+    if (!(await choosePerson(this.deps.steps, chosen.listed.name)))
+      throw new FindMyFailed({ code: 'not_found' });
     await this.deps.sleep(this.deps.timing.settleMs);
     chosen.centredAt = this.deps.now();
     chosen.again = true;
@@ -457,7 +457,7 @@ export class FindMyFollow {
 interface Chosen {
   id: string;
   /** Their row in the list, before they were chosen. */
-  listed: FindMyRow & { description: string };
+  listed: FindMyRow;
   /** When Find My's map last moved to them. */
   centredAt: number;
   /** They were pressed again just now. */
