@@ -18,6 +18,10 @@ export const SECURITY_CARD_WORDS = treeCatalogs(
     have: 'You have',
     had: 'You had',
     fixedIn: 'Fixed in',
+    inside: '{name} inside',
+    haveInside: '{name} inside it',
+    hadInside: '{name} was',
+    fixedInside: 'Fixed in {name}',
     behind: { one: '1 version behind', other: '{count} versions behind' },
     trackLabel: 'You have {from}. The fix is in {to}.',
     problems: { one: '1 known problem', other: '{count} known problems' },
@@ -36,6 +40,8 @@ export const SECURITY_CARD_WORDS = treeCatalogs(
     checking: 'Updated. I’m checking that the fix is in.',
     waiting:
       'There’s nothing to update to yet: its maker has no version with the fix. I’ll tell you when there is one.',
+    waitingInside:
+      'You already have the newest {app}. The {name} inside it is old, and only {app}’s maker can update that. I’ll tell you when there’s a new version.',
     noFixYet: 'No fix yet',
     failed: 'That didn’t work. You can read what happened in this conversation.',
     still: 'I updated it, but the version with the problem is still there.',
@@ -63,6 +69,10 @@ export const SECURITY_CARD_WORDS = treeCatalogs(
     have: 'Je hebt',
     had: 'Je had',
     fixedIn: 'Opgelost in',
+    inside: '{name} in',
+    haveInside: '{name} daarin',
+    hadInside: '{name} was',
+    fixedInside: 'Opgelost in {name}',
     behind: { one: '1 versie achter', other: '{count} versies achter' },
     trackLabel: 'Je hebt {from}. De oplossing zit in {to}.',
     problems: { one: '1 bekend probleem', other: '{count} bekende problemen' },
@@ -81,6 +91,8 @@ export const SECURITY_CARD_WORDS = treeCatalogs(
     checking: 'Bijgewerkt. Ik controleer of het probleem weg is.',
     waiting:
       'Er is nog geen update: de maker heeft nog geen versie met de oplossing. Ik laat het je weten zodra die er is.',
+    waitingInside:
+      'Je hebt al de nieuwste {app}. {name} daarin is verouderd, en alleen de maker van {app} kan dat bijwerken. Ik laat het je weten zodra er een nieuwe versie is.',
     noFixYet: 'Nog geen oplossing',
     failed: 'Dat lukte niet. In dit gesprek lees je wat er gebeurde.',
     still: 'Ik heb het bijgewerkt, maar de versie met het probleem staat er nog.',

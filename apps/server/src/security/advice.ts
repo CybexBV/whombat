@@ -80,10 +80,25 @@ function versionText(value: string | null | undefined): string {
   return plainSentence(value, 100) === value ? value : '';
 }
 
-export function fixWords(f: Pick<Advice, 'targets' | 'fixed'>, locale: string) {
+/** The app whose image has this software built in (“flaresolverr” for its Chromium), or undefined. */
+export function insideOf(t: SecurityFindingRow['targets'][number]): string | undefined {
+  return t.how === 'container' && t.packages?.length
+    ? t.container?.replace(/^docker:/, '').slice(0, 120) || undefined
+    : undefined;
+}
+
+export function fixWords(f: Pick<Advice, 'name' | 'targets' | 'fixed'>, locale: string) {
   if (f.targets.length && f.targets.every((t) => t.kernel === 'restart'))
     return tServer(locale, 'security.fix.restart');
-  if (f.targets.length && f.targets.every((t) => t.waits)) return tServer(locale, 'security.fix.waits');
+  if (f.targets.length && f.targets.every((t) => t.waits)) {
+    const apps = [...new Set(f.targets.map(insideOf))];
+    return apps.length === 1 && apps[0]
+      ? tServer(locale, 'security.fix.waitsInside', {
+          app: apps[0].slice(0, 40),
+          name: plainSentence(f.name, 40),
+        }).slice(0, 160)
+      : tServer(locale, 'security.fix.waits');
+  }
   const version = versionText(f.fixed);
   if (!version) return '';
   const key = f.targets.some((t) => t.how === 'container' && t.packages?.length)

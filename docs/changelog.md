@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 24 December 2026
 
+- A security card says when the old part is built into an app that is already up to date, so “4 versions behind” no longer
+  looks like an update you are missing.
 - A security problem in Chat is now a live card: how urgent it is, the version you have next to the one with the fix,
   and a coloured bar of the known problems. It follows the update and turns green once the fix is in.
 - Press Update now on that card, or on the Security page, and your assistant does the update without asking again.

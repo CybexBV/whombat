@@ -56,7 +56,7 @@ function Gauge({ row }: { row: Pick<SecurityCardRow, 'level' | 'grade' | 'tone'>
 }
 
 /** The version there and the one with the fix, as two ends of a line with a mark for each version between. */
-function Track({ track, W, updating }: { track: SecurityTrack; W: Words; updating: boolean }) {
+function Track({ track, updating }: { track: SecurityTrack; updating: boolean }) {
   return (
     <div
       className={s.track}
@@ -66,7 +66,7 @@ function Track({ track, W, updating }: { track: SecurityTrack; W: Words; updatin
       data-updating={updating || undefined}
     >
       <span className={s.end}>
-        <span className={s.endLabel}>{track.done ? W.had : W.have}</span>
+        <span className={s.endLabel}>{track.fromLabel}</span>
         <span className={s.version} title={track.fromExact}>
           {track.from}
         </span>
@@ -86,7 +86,7 @@ function Track({ track, W, updating }: { track: SecurityTrack; W: Words; updatin
         </span>
       </span>
       <span className={s.end} data-end="to">
-        <span className={s.endLabel}>{W.fixedIn}</span>
+        <span className={s.endLabel}>{track.toLabel}</span>
         <span className={s.version} title={track.toExact}>
           {track.to}
         </span>
@@ -276,8 +276,8 @@ export function SecurityCard({
       {view.text ? <p className={s.text}>{view.text}</p> : null}
       {one ? (
         <>
-          <Places name={one.name} places={one.places} />
-          {one.track ? <Track track={one.track} W={W} updating={view.phase === 'updating'} /> : null}
+          <Places name={one.nameLabel} places={one.places} />
+          {one.track ? <Track track={one.track} updating={view.phase === 'updating'} /> : null}
           {one.fix && view.phase !== 'fixed' ? <p className={s.fix}>{one.fix}</p> : null}
           {one.bar && view.phase !== 'ignored' ? <Problems bar={one.bar} /> : null}
         </>

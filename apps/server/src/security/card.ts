@@ -24,7 +24,7 @@ import { tServer } from '../i18n/catalog';
 import { plansOnMessages } from '../looks/reads';
 import { lookPlanViewOf } from '../looks/research';
 import { loadMessageRow, loadMessages, type MessageRow } from '../read/messages';
-import { advisoryLinks, fixWords, importanceOf, plainSentence } from './advice';
+import { advisoryLinks, fixWords, importanceOf, insideOf, plainSentence } from './advice';
 import { ADVISORIES_KEEP } from './findings';
 import { hrefOf } from './inventory';
 import { advisorySeverity } from './match';
@@ -50,6 +50,7 @@ const places = (f: Pick<SecurityFindingRow, 'targets'>): SecurityCardItem['place
       ...(t.installed ? { installed: t.installed.slice(0, 120) } : {}),
       canUpdate: t.canUpdate === true,
       ...(t.waits ? { waiting: true } : {}),
+      ...(insideOf(t) ? { inside: insideOf(t) } : {}),
     };
   });
 

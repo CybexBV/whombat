@@ -120,6 +120,24 @@ describe('securityCardView', () => {
     expect(both).toMatchObject({ phase: 'open', update: { findingIds: ['sfd_2'] }, how: null });
   });
 
+  it('says whose versions they are when the software is built into an app that is up to date', () => {
+    const places = item().places.map((p) => ({
+      ...p,
+      canUpdate: false,
+      waiting: true,
+      inside: 'flaresolverr',
+    }));
+    const view = securityCardView(card({ items: [item({ places })] }), NOW);
+    expect(view.status?.text).toContain('newest flaresolverr');
+    expect(view.rows[0]).toMatchObject({
+      inside: 'flaresolverr',
+      track: {
+        fromLabel: expect.stringContaining('chromium'),
+        toLabel: expect.stringContaining('chromium'),
+      },
+    });
+  });
+
   it('counts only what is still open when there are several', () => {
     const [place] = item().places;
     const view = securityCardView(
