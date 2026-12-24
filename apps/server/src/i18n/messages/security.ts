@@ -10,7 +10,28 @@ export const SECURITY = splitPairs({
   'security.severity.medium': ['Medium', 'Gemiddeld'],
   'security.severity.low': ['Low', 'Laag'],
   'security.severity.unknown': ['Not rated', 'Niet beoordeeld'],
+  'security.importance.extraHigh': ['Extra high', 'Extra hoog'],
+  'security.advice.version': [
+    'Version {version} has a security flaw.',
+    'Versie {version} heeft een beveiligingslek.',
+  ],
+  'security.advice.affected': [
+    'The installed versions have a security flaw.',
+    'De geïnstalleerde versies hebben een beveiligingslek.',
+  ],
+  'security.advice.used': ['Attackers are already using it.', 'Aanvallers maken er al misbruik van.'],
+  'security.advice.places': ['{count} places', '{count} plekken'],
+  'security.advice.more': ['and {count} more', 'en nog {count}'],
+  'security.advice.noCve': ['No confirmed CVE', 'Geen bevestigde CVE'],
 
+  'security.advice.routine': [
+    'This keeps the software up to date. I haven’t found a specific risk in waiting.',
+    'Zo houd je de software bij. Ik heb geen specifiek risico gevonden als je wacht.',
+  ],
+  'security.advice.pending': [
+    'Your server lists a security fix. Waiting leaves the problem open, but I can’t confirm the impact here.',
+    'Je server meldt een beveiligingsupdate. Als je wacht, blijft het probleem bestaan. Ik weet niet zeker wat de gevolgen hier zijn.',
+  ],
   // A finding.
   'security.title.updates': ['Security updates on {server}', 'Beveiligingsupdates op {server}'],
   'security.words.match': [
@@ -136,7 +157,7 @@ export const SECURITY = splitPairs({
     '{count} programma’s hebben een ernstig beveiligingsprobleem',
   ],
   'security.plain.summary': [
-    'The version you run is on the public list of security problems. Updating fixes it.',
-    'De versie die jij draait staat op de openbare lijst van beveiligingsproblemen. Bijwerken lost het op.',
+    'Waiting leaves the flaw open. I can’t confirm what an attacker could do here.',
+    'Als je wacht, blijft het lek open. Ik weet niet zeker wat een aanvaller hier kan doen.',
   ],
 });

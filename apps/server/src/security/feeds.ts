@@ -106,6 +106,24 @@ export function daysToRead(today: string, read: readonly string[], back = BACKFI
 
 async function readCves(services: Services, store: FeedStore, now: Date): Promise<{ more: boolean }> {
   const newest = await newestTag(services);
+  // The same id may be corrected or withdrawn several times. Replay finished days in order,
+  // then apply the newest snapshot even if we already read its tag before a missing day arrived.
+  const todo = daysToRead(newest.day, store.state.days).reverse();
+  for (const day of todo.slice(0, DAYS_PER_PASS)) {
+    const res = await getFile(
+      services,
+      `${CVE_LIST}/download/cve_${day}_at_end_of_day/${day}_delta_CVEs_at_end_of_day.zip`,
+    );
+    // Yesterday's comes a while after midnight; an older one that isn't there won't come.
+    if (res.status === 404 && day === dayBefore(newest.day, 1)) continue;
+    if (res.status !== 200 && res.status !== 404) throw new FeedError(`the CVE list answered ${res.status}`);
+    if (res.status === 200) {
+      delete store.state.tag;
+      await takeIn(store, res.body, now);
+    }
+    store.state.days = [...store.state.days, day].sort().slice(-(BACKFILL_DAYS + 5));
+  }
+  if (todo.length > DAYS_PER_PASS) return { more: true };
   if (store.state.tag !== newest.tag) {
     const res = await getFile(
       services,
@@ -115,19 +133,7 @@ async function readCves(services: Services, store: FeedStore, now: Date): Promis
     if ((await takeIn(store, res.body, now)) === 0) throw new FeedError('the CVE list had no records');
     store.state.tag = newest.tag;
   }
-  const todo = daysToRead(newest.day, store.state.days);
-  for (const day of todo.slice(0, DAYS_PER_PASS)) {
-    const res = await getFile(
-      services,
-      `${CVE_LIST}/download/cve_${day}_at_end_of_day/${day}_delta_CVEs_at_end_of_day.zip`,
-    );
-    // Yesterday's comes a while after midnight; an older one that isn't there won't come.
-    if (res.status === 404 && day === dayBefore(newest.day, 1)) continue;
-    if (res.status !== 200 && res.status !== 404) throw new FeedError(`the CVE list answered ${res.status}`);
-    if (res.status === 200) await takeIn(store, res.body, now);
-    store.state.days = [...store.state.days, day].sort().slice(-(BACKFILL_DAYS + 5));
-  }
-  return { more: todo.length > DAYS_PER_PASS };
+  return { more: false };
 }
 
 async function readList(
@@ -187,7 +193,9 @@ export async function readFeeds(services: Services, store: FeedStore, now: Date)
     await part(name, () =>
       readList(services, store, name, DEBIAN_URLS[name], (t) => /^\[\d{2} \w{3} \d{4}\] D[SL]A-/m.test(t)),
     );
-  if (!failed.length) store.state.readAt = now.toISOString();
+  // A failed backfill is incomplete too. Retain the last comparison until the current snapshot arrives.
+  if (failed.includes('cve') && !store.state.tag) more = true;
+  if (!failed.length && !more) store.state.readAt = now.toISOString();
   await store.save(now);
   return { failed, more };
 }

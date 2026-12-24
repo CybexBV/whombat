@@ -53,12 +53,16 @@ import { limitWordsFor } from '../devices/store';
 import { thePerson } from '../domain/the-person';
 import { type CallServer, callServerOf, SERVERS_CATALOG } from '../hosts/asks';
 import { approvalStartedTask } from '../hosts/followed';
+import { updateSelection } from '../hosts/updates';
+import { burrowLocale } from '../i18n/locale';
 import { type ApiError, conflict, forbidden, UnknownOutcomeError } from '../lib/errors';
 import { linkGatewayLink } from '../link-gateway/adapter';
 import { isLinkGatewayRow } from '../link-gateway/service';
 import { ScopeNeededError } from '../mcp/client-pool';
 import { loadConversationRow } from '../read/conversations';
 import { loadGrants, loadPrincipalRow } from '../read/principals';
+import { updateAdvice } from '../security/advice';
+import { liveFindings } from '../security/reads';
 import type { Services } from '../services';
 import { answerBody, recordLaunchOrigin, recordTaskOrigin } from '../t3code/origins';
 import { VaultCallError, VaultEchoError } from '../vault/net';
@@ -322,6 +326,35 @@ export const callConnectionTool = defineCommand({
     const what = words ?? `use ${input.tool} on ${plan.row.label}`;
     const note = callWords?.note?.(input.tool, plan.args);
     const after = note ? ` ${note}` : '';
+    let advice = '';
+    // A server's security findings belong only in the person's own chat.
+    if (
+      !approvalId &&
+      plan.tier === 'ask' &&
+      plan.server &&
+      (input.tool === 'app_update' || (input.tool === 'server_update' && plan.args.action === 'install')) &&
+      conversation?.kind === 'dm' &&
+      conversation.burrowId === plan.row.burrowId &&
+      conversation.dmPersonId === (await thePerson(db, conversation.burrowId))?.id
+    ) {
+      const apps = input.tool === 'app_update';
+      const raw = apps ? plan.args.apps : plan.args.packages;
+      const names = Array.isArray(raw)
+        ? raw.flatMap((v) => (typeof v === 'string' && v.trim() ? [v.trim()] : []))
+        : [];
+      const selected = apps ? { names, security: false } : updateSelection(plan.server.id, names);
+      const rows = await liveFindings(db, conversation.burrowId);
+      advice =
+        '\n\n' +
+        updateAdvice(
+          rows,
+          plan.server.id,
+          apps ? 'container' : 'package',
+          selected.names,
+          selected.security,
+          await burrowLocale(services, conversation.burrowId),
+        );
+    }
     return {
       keyId: plan.keyId,
       grants,
@@ -342,7 +375,7 @@ export const callConnectionTool = defineCommand({
       where: room,
       conversationId: conversation?.id ?? null,
       approval: {
-        cardText: `I need your yes before I ${what}.${after}`,
+        cardText: `I need your yes before I ${what}.${after}${advice}`,
         // Said where the person approves too (the approval's own page, a notification), not only in the chat.
         ...(note ? { whatHappens: [note] } : {}),
         explainer: plan.sensitive

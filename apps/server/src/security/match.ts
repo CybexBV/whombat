@@ -24,7 +24,7 @@ import {
   softwareOfPackage,
   softwareOfPlatform,
 } from './software';
-import { affectedIn, compareDeb, compareLoose, upstreamOfDeb } from './versions';
+import { affectedIn, compareDeb, compareLoose, looseVersion, upstreamOfDeb } from './versions';
 
 /** One package installed on a server, as its helper lists it. */
 export interface InstalledPackage {
@@ -205,8 +205,11 @@ function asRecorded(version: string): string {
   return version.trim().replace(/\s+update\s+(\d+)/i, '-$1');
 }
 
+/** A named CVE lookup also reports the known products it couldn't compare. */
+export type NonMatch = (description: string, unverified: boolean) => void;
+
 /** Everything that matches, in no particular order. */
-export function matchInventory(inventory: Inventory, lists: Lists): Match[] {
+export function matchInventory(inventory: Inventory, lists: Lists, onMiss?: NonMatch): Match[] {
   const out = new Building();
   const bySoftware = new Map<string, Advisory[]>();
   for (const a of lists.known)
@@ -224,14 +227,27 @@ export function matchInventory(inventory: Inventory, lists: Lists): Match[] {
     order: (a: string, b: string) => number | null,
     later: (a: string, b: string) => boolean,
   ) => {
-    for (const a of bySoftware.get(key) ?? []) {
+    const records = bySoftware.get(key);
+    if (!records) return;
+    const describe = () =>
+      `${target.name} (${softwareName(key)} ${target.installed || 'of an unknown version'})`;
+    if (!version || (order === compareLoose && !looseVersion(version))) {
+      onMiss?.(describe(), true);
+      return;
+    }
+    for (const a of records) {
       let hit: { fixed: string | null } | null = null;
+      let unread = false;
       for (const s of a.software) {
         if (s.key !== key) continue;
         const answer = affectedIn(s.versions, version, order, s.defaultStatus);
+        if (!answer) unread = true;
         if (answer?.affected && !hit?.fixed) hit = { fixed: answer.fixed };
       }
-      if (!hit) continue;
+      if (!hit) {
+        onMiss?.(describe(), unread);
+        continue;
+      }
       out.add(
         key,
         softwareName(key),
@@ -249,21 +265,21 @@ export function matchInventory(inventory: Inventory, lists: Lists): Match[] {
   for (const s of inventory.servers) {
     const thing = `server:${s.id}`;
     const system = softwareOfPlatform(s.platform);
-    if (system && s.osVersion) {
-      seen.add(`${s.id}|${system.key}`);
+    if (system) {
+      if (s.osVersion) seen.add(`${s.id}|${system.key}`);
       loose(system, s.osVersion, { thing, name: s.name, how: 'system', installed: s.osVersion });
     }
     for (const c of s.containers) {
       const sw = softwareOfImage(c.image);
       // “postgres:16” is a release line, not a version: only one with a dot can be compared.
       const version = [c.version, imageParts(c.image).tag].find((v) => v && /^v?\d+\.\d+/.test(v));
-      if (!sw || !version) continue;
-      seen.add(`${s.id}|${sw.key}`);
-      loose(sw, version, {
+      if (!sw) continue;
+      if (version) seen.add(`${s.id}|${sw.key}`);
+      loose(sw, version ?? '', {
         thing,
         name: `${c.name} on ${s.name}`.slice(0, 160),
         how: 'container',
-        installed: version.slice(0, 120),
+        ...(version ? { installed: version.slice(0, 120) } : {}),
         container: c.id,
         ...(c.canUpdate ? { canUpdate: true } : {}),
       });
@@ -318,25 +334,26 @@ export function matchInventory(inventory: Inventory, lists: Lists): Match[] {
 
 /** A server's packages against Debian's advisories for its release, by source package. */
 function debianMatches(s: ServerInventory, release: string, lists: Lists, out: Building): void {
-  const sources = new Map<string, { version: string; names: string[] }>();
+  const sources = new Map<string, { version: string; name: string }[]>();
   for (const p of s.packages ?? []) {
     if (p.vendor === 'proxmox.com') continue;
     const source = p.source ?? p.name;
     const version = p.sourceVersion || p.version;
-    const had = sources.get(source);
-    if (!had) sources.set(source, { version, names: [p.name] });
-    else {
-      had.names.push(p.name);
-      // Earlier kernels stay installed beside the new one: the newest is what counts.
-      if (laterDeb(version, had.version)) had.version = version;
+    const had = sources.get(source) ?? [];
+    if (source === 'linux') {
+      // Old kernels stay beside the new one. Headers and other libraries don't say which image is installed.
+      if (!p.name.startsWith('linux-image')) continue;
+      if (had[0] && laterDeb(had[0].version, version)) continue;
+      if (had[0] && laterDeb(version, had[0].version)) had.length = 0;
     }
+    had.push({ version, name: p.name });
+    sources.set(source, had);
   }
   for (const f of lists.debian) {
     if (f.release !== release) continue;
-    const have = sources.get(f.source);
-    if (!have || compareDeb(have.version, f.fixed) >= 0) continue;
-    // Its headers alone run nothing.
-    if (f.source === 'linux' && !have.names.some((n) => n.startsWith('linux-image'))) continue;
+    const affected = sources.get(f.source)?.filter((p) => compareDeb(p.version, f.fixed) < 0);
+    if (!affected?.length) continue;
+    const oldest = affected.reduce((a, b) => (laterDeb(a.version, b.version) ? b : a));
     const scored = f.cves.map((id) => ({ id, score: lists.scoreOf(id), exploited: lists.exploited.has(id) }));
     const ids = scored.length ? scored : [{ id: f.advisory, score: null, exploited: false }];
     for (const a of ids)
@@ -348,9 +365,9 @@ function debianMatches(s: ServerInventory, release: string, lists: Lists, out: B
           thing: `server:${s.id}`,
           name: s.name,
           how: 'package',
-          installed: have.version,
+          installed: oldest.version,
           fixed: f.fixed,
-          packages: have.names.slice(0, 20),
+          packages: affected.slice(0, 20).map((p) => p.name),
           canUpdate: true,
         },
         laterDeb,

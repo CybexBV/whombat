@@ -98,6 +98,38 @@ describe('the hourly read', () => {
     expect(store.state.readAt).toBe(NOW.toISOString());
   });
 
+  it('never lets an older day undo a correction from today or a later day', async () => {
+    const store = new FeedStore(null);
+    const same = 'CVE-2026-2000';
+    answers['_at_end_of_day.zip'] = () => ({
+      body: Buffer.from(zip(record(same, '10.0'), record('CVE-2026-1000', '10.0'))),
+    });
+    // Prefer the dated fixture over the general end-of-day one.
+    answers = {
+      '2026-12-22_delta': () => ({
+        body: Buffer.from(zip(record(same, '11.0'), record('CVE-2026-1000', '12.3'))),
+      }),
+      ...answers,
+    };
+    await readAll(store);
+    expect(store.known.get(same)?.software[0]?.versions[0]?.lessThan).toBe('12.0.2');
+    expect(store.known.get('CVE-2026-1000')?.software[0]?.versions[0]?.lessThan).toBe('12.3');
+  });
+
+  it('waits for the latest snapshot before comparing, even after a failed download', async () => {
+    const store = new FeedStore(null);
+    const hourly = answers['Z.zip'];
+    expect((await readFeeds(services, store, NOW)).more).toBe(true);
+    expect(store.state.readAt).toBeUndefined();
+    delete answers['Z.zip'];
+    for (let i = 0; i < 2; i++) await readFeeds(services, store, NOW);
+    expect(await readFeeds(services, store, NOW)).toEqual({ more: true, failed: ['cve'] });
+    expect(store.state.readAt).toBeUndefined();
+    if (hourly) answers['Z.zip'] = hourly;
+    expect(await readFeeds(services, store, NOW)).toEqual({ more: false, failed: [] });
+    expect(store.state.readAt).toBe(NOW.toISOString());
+  });
+
   it('keeps the last copy of a list that fails, says which, and goes on with the others', async () => {
     const store = new FeedStore(null);
     await readAll(store);
@@ -112,7 +144,7 @@ describe('the hourly read', () => {
   it('follows a file only to where GitHub keeps them', async () => {
     const store = new FeedStore(null);
     answers['Z.zip'] = () => ({ status: 302, headers: { location: 'https://files.example.com/list.zip' } });
-    expect((await readFeeds(services, store, NOW)).failed).toEqual(['cve']);
+    expect((await readAll(store)).failed).toEqual(['cve']);
     expect(asked.some((u) => u.includes('files.example.com'))).toBe(false);
   });
 

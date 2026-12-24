@@ -25,6 +25,7 @@ import {
   packagesArg,
   reportAfterTask,
   restartWords,
+  updateSelection,
   waitingUpdates,
 } from './updates';
 import {
@@ -173,6 +174,15 @@ describe('the packages an agent names', () => {
 });
 
 describe('the calls in words', () => {
+  it('uses the server’s security flag for only the relevant packages, within the hour', () => {
+    const at = NOW.getTime();
+    noteWaitingUpdates('web-02', 2, at, 1, [{ name: 'openssl', security: true }, { name: 'nginx' }]);
+    expect(updateSelection('web-02', [], at)).toEqual({ names: ['openssl', 'nginx'], security: true });
+    expect(updateSelection('web-02', ['openssl'], at).security).toBe(true);
+    expect(updateSelection('web-02', ['nginx'], at).security).toBe(false);
+    expect(updateSelection('web-02', [], at + 3_600_001)).toEqual({ names: [], security: false });
+  });
+
   it('asks with the count Whombat last read, or the packages named', () => {
     noteWaitingUpdates('PVE-02', 23, NOW.getTime());
     const ask = serversAskWords('server_update', { server: 'PVE-02', action: 'install' }, NOW);

@@ -19,6 +19,7 @@ import {
   LOOK_TITLE_MAX,
   newId,
   SECURITY_ITEMS_MAX,
+  SECURITY_WHY_MAX,
   SecurityReportInput,
   type SecurityVerdict,
   securityKey,
@@ -49,6 +50,7 @@ import { insertLookResearch } from '../looks/reads';
 import { findingPushText, planMessageText } from '../looks/research';
 import { loadConversationRow } from '../read/conversations';
 import { loadPrincipalRow, type PrincipalRow } from '../read/principals';
+import { plainSentence, securityMessage } from './advice';
 import { coverOf, goesAlong, passChange, planPlace, planSteps } from './findings';
 import type { Match } from './match';
 
@@ -67,14 +69,6 @@ export const SECURITY_TOOL_REFUSED =
   'While judging security problems you only judge what Whombat gave you: end with security_report.';
 
 const Id = z.string().min(1).max(64);
-
-/** The findings still there. */
-export function liveFindings(db: Db | Tx, burrowId: string): Promise<SecurityFindingRow[]> {
-  return db
-    .select()
-    .from(securityFindings)
-    .where(and(eq(securityFindings.burrowId, burrowId), isNull(securityFindings.goneAt)));
-}
 
 /** The findings a check's turn judges, by their ref. */
 export async function findingsOfTurn(
@@ -140,7 +134,22 @@ export const recordSecurity = defineCommand({
           advisories: u.facts.advisories,
           targets: u.facts.targets,
           changedAt: ctx.now,
-          ...(u.reopen ? { state: 'open' as const, tries: 0, dispatchId: null, ref: null } : {}),
+          ...(u.reopen
+            ? {
+                state: 'open' as const,
+                tries: 0,
+                dispatchId: null,
+                ref: null,
+                verdict: null,
+                urgent: false,
+                why: null,
+                judged: null,
+                toldAt: null,
+                researchId: null,
+                conversationId: null,
+                threadRootId: null,
+              }
+            : {}),
           ...(u.unignore ? { ignoredAt: null, ignored: null } : {}),
         })
         .where(eq(securityFindings.id, u.id));
@@ -246,18 +255,6 @@ export const startSecurityCheck = defineCommand({
   },
 });
 
-/** The assistant's words as plain text without a link or markup: it read what strangers wrote. */
-export function plainSentence(text: string, max: number): string {
-  const words = text
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/[`*_#|~[\]<>]/g, '')
-    .replace(/\S*(?:https?:|mailto:|data:|www\.)\S*/gi, ' ')
-    .replace(/\S+\.[a-z]{2,}\/\S*/gi, ' ')
-    .replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ')
-    .trim();
-  return words.length > max ? `${words.slice(0, max - 1).trimEnd()}…` : words;
-}
-
 /** Posts the message about these findings with its plan, pushes it once, and notes where it was told. */
 async function tell(
   ctx: ApplyContext,
@@ -278,7 +275,7 @@ async function tell(
   const only = things.length === 1 && first?.thing.startsWith('server:') ? first : null;
   const posted = await postMessage(ctx, {
     conversation,
-    text: `${planMessageText(words.title)} ${words.summary}`,
+    text: securityMessage(rows, along, words.summary, locale),
     clientId:
       `security:${researchId ?? rows.map((r) => r.id).join(',')}:${ctx.now.getTime().toString(36)}`.slice(
         0,
@@ -378,28 +375,28 @@ export const reportSecurity = defineCommand({
       );
     if (report.items.some((i) => i.urgent && i.verdict !== 'affects'))
       throw badRequest('Only something that affects them can be urgent. Call security_report again.');
-    const urgent = rows.filter((r) => given.get(r.ref ?? '')?.urgent);
+    const decisions = rows.map((row) => {
+      const item = given.get(row.ref ?? '');
+      if (!item) throw badRequest('Missing security verdict.');
+      return {
+        ...row,
+        verdict: item.verdict,
+        urgent: item.urgent,
+        why: plainSentence(item.why, SECURITY_WHY_MAX) || null,
+      };
+    });
+    const urgent = decisions.filter((r) => r.urgent && !r.ignoredAt);
     const title = plainSentence(report.title ?? '', LOOK_TITLE_MAX);
     const summary = plainSentence(report.summary ?? '', LOOK_SUMMARY_MAX);
     if (urgent.length && (!title || !summary))
       throw badRequest('With an urgent item, give title and summary too. Call security_report again.');
-    for (const row of rows) {
-      const i = given.get(row.ref ?? '');
-      if (!i) continue;
-      await judge(ctx, row, {
-        verdict: i.verdict,
-        urgent: i.urgent,
-        why: plainSentence(i.why, 240) || null,
-      });
-    }
+    for (const row of decisions)
+      await judge(ctx, row, { verdict: row.verdict, urgent: row.urgent, why: row.why });
     if (urgent.length) {
       const agent = await loadPrincipalRow(tx, ctx.actor.id);
       const person = await personOfTurn(tx, ctx.burrow.id, dispatch.onBehalfOfAccountId);
       if (!agent || !person) throw notFound('Chat');
-      const affects = rows.filter((r) => {
-        const i = given.get(r.ref ?? '');
-        return i?.verdict === 'affects' && !i.urgent;
-      });
+      const affects = decisions.filter((r) => r.verdict === 'affects' && !r.urgent && !r.ignoredAt);
       await tell(
         ctx,
         urgent,

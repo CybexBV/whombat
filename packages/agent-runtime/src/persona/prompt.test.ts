@@ -263,6 +263,8 @@ describe('the preface', () => {
 
   it('ends with how long the reply may be, except when it gives the detail (concise-replies.md CR-12)', () => {
     const lines = turnPrompt(personal).split('\n');
+    for (const fact of ['security_check', 'Extra high', 'if they wait', 'CVE', 'release notes'])
+      expect(lines.at(-2)).toContain(fact);
     expect(lines.at(-1)).toContain('under 60 words');
     expect(lines.at(-1)).toContain('Mara');
     // Internals stay out of the visible reply.

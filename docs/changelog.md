@@ -3,6 +3,11 @@
 New things and fixes you can notice, newest first. Every Whombat on Beta gets them within the hour; Production gets
 them once they have been tried on Beta.
 
+## 24 December 2026
+
+- Whombat checks again when attackers start using a known flaw and explains in Chat how urgent an update is,
+  what could happen if you wait and where to read the official advisory.
+
 ## 23 December 2026
 
 - Your Whombat’s own system is up to date again: the browser behind its screen and your assistant’s web pages, and the

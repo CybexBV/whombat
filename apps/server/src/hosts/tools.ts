@@ -283,7 +283,7 @@ const TOOLS: Adapter = {
       // What is quiet, as the page shows it (QN-24): marked, and hints nobody watches left out.
       const d = await s.hosts.quietDetail(toHostServerDetail(raw, alerts, agent, s.call.services.clock()));
       // The waiting updates name an Install's question (server-updates.md SWU-08).
-      noteWaitingUpdates(id, d.health?.system?.updates);
+      noteWaitingUpdates(id, d.health?.system?.updates, Date.now(), d.health?.system?.securityUpdates);
       // The guests are guests_list's; the detail keeps their count. Incus's and Unraid's own things in short
       // (incus_overview and unraid_overview have them whole).
       const { workloads, proxmox, incus, unraid, libvirt, alerts: open, hints, ...rest } = d;

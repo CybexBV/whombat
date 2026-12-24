@@ -250,7 +250,7 @@ export function affectedIn(
   order: Order = compareLoose,
   defaultStatus?: string,
 ): AffectedAnswer | null {
-  let unread = false;
+  let unread = defaultStatus === 'unknown' || versions.some((v) => v.status === 'unknown');
   let hit: { to: string | null; open: boolean } | null = null;
   const bad = versions.filter((e) => e.status === 'affected' || e.status === undefined);
   const good = versions.filter((e) => e.status === 'unaffected');

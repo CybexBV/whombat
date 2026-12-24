@@ -9,18 +9,12 @@ import { badRequest, forbidden } from '../lib/errors';
 import type { ToolContext } from '../mcp/tools';
 import { outsidersTurn } from '../runtime/person';
 import type { Services } from '../services';
-import { liveFindings } from './commands';
+import { advisoryUrl, importanceOf } from './advice';
 import { exploitedIds, fetchCve } from './feeds';
-import { type InstalledPackage, matchInventory } from './match';
+import { matchInventory } from './match';
+import { liveFindings } from './reads';
 import { type Advisory, readCveRecord } from './records';
-import {
-  packageKey,
-  softwareName,
-  softwareOfImage,
-  softwareOfKind,
-  softwareOfPackage,
-  softwareOfPlatform,
-} from './software';
+import { softwareName } from './software';
 import { groupOf, inOrder, securityView, toFinding } from './view';
 import { securityFor } from './watch';
 
@@ -64,29 +58,6 @@ function named(raw: unknown): string[] {
     });
 }
 
-/** Where software of these keys runs, whatever its version. */
-async function runsWhere(
-  services: Services,
-  burrowId: string,
-  keys: ReadonlySet<string>,
-): Promise<Map<string, string>> {
-  const inventory = await securityFor(services).inventory(burrowId);
-  const out = new Map<string, string>();
-  const add = (key: string | undefined, name: string, version: string | null | undefined) => {
-    if (key && keys.has(key))
-      out.set(name, `${name} (${softwareName(key)} ${version ?? 'of an unknown version'})`);
-  };
-  for (const s of inventory.servers) {
-    add(softwareOfPlatform(s.platform)?.key, s.name, s.osVersion);
-    for (const c of s.containers) add(softwareOfImage(c.image)?.key, `${c.name} on ${s.name}`, c.version);
-    const key = (p: InstalledPackage) =>
-      p.vendor === 'proxmox.com' ? packageKey(p.name) : softwareOfPackage(p.name, p.vendor)?.key;
-    for (const p of s.packages ?? []) add(key(p), s.name, p.version);
-  }
-  for (const c of inventory.services) add(softwareOfKind(c.catalogId, c.version)?.key, c.name, c.version);
-  return out;
-}
-
 /** One CVE by its id: the public record, and whether an affected version runs anywhere Whombat can see. */
 export async function lookUp(services: Services, burrowId: string, id: string): Promise<Lookup> {
   const watcher = securityFor(services);
@@ -94,7 +65,9 @@ export async function lookUp(services: Services, burrowId: string, id: string): 
   const raw = await fetchCve(services, id).catch(() => null);
   const kept = watcher.store.known.get(id);
   const read = raw ? readCveRecord(raw) : null;
-  const advisory: Advisory | null = read?.advisory ?? kept ?? null;
+  if (read && (read.id !== id || read.rejected))
+    throw badRequest(`The public list no longer has a published record for ${id}.`);
+  const advisory: Advisory | null = read ? read.advisory : (kept ?? null);
   if (!read && !kept)
     throw badRequest(
       `The public list has no ${id}, or couldn’t be read just now. Check the number; a new one can take a few hours to appear.`,
@@ -106,11 +79,17 @@ export async function lookUp(services: Services, burrowId: string, id: string): 
   // Records name upstream software; Debian's own advisories name the packages it ships.
   const releases = new Set(['trixie', 'bookworm', 'bullseye', 'forky']);
   const lists = await watcher.lists(releases);
-  const matches = matchInventory(inventory, {
-    ...lists,
-    known: advisory ? [advisory] : [],
-    debian: lists.debian.filter((f) => f.cves.includes(id)),
-  }).filter((m) => m.advisories.some((a) => a.id === id));
+  const safe = new Set<string>();
+  const unverified = new Set<string>();
+  const matches = matchInventory(
+    inventory,
+    {
+      ...lists,
+      known: advisory ? [advisory] : [],
+      debian: lists.debian.filter((f) => f.cves.includes(id)),
+    },
+    (description, unknown) => (unknown ? unverified : safe).add(description),
+  ).filter((m) => m.advisories.some((a) => a.id === id));
   const hits = matches.flatMap((m) =>
     m.targets.map((t) =>
       `${t.name}: ${m.name} ${t.installed ?? ''}${t.fixed ? `, fixed in ${t.fixed}` : ''}`.replace(
@@ -119,12 +98,11 @@ export async function lookUp(services: Services, burrowId: string, id: string): 
       ),
     ),
   );
-  const keys = new Set(advisory?.software.map((s) => s.key) ?? []);
-  const affected = new Set(matches.flatMap((m) => m.targets.map((t) => t.name)));
-  const runs = await runsWhere(services, burrowId, keys);
   const score = advisory?.score ?? read?.score?.score ?? null;
   return {
     id,
+    url: advisoryUrl(id),
+    ...(hits.length ? { importance: importanceOf({ severity: severityOfScore(score), exploited }) } : {}),
     title: String(cna?.title ?? advisory?.title ?? id).slice(0, 300),
     description,
     severity: severityOfScore(score),
@@ -133,10 +111,8 @@ export async function lookUp(services: Services, burrowId: string, id: string): 
     ...(advisory?.published ? { published: advisory.published } : {}),
     software: raw ? named(raw) : (advisory?.software.map((s) => softwareName(s.key)) ?? []),
     matches: hits.slice(0, 40),
-    safe: [...runs]
-      .filter(([name]) => !affected.has(name))
-      .map(([, words]) => words)
-      .slice(0, 40),
+    safe: [...safe].slice(0, 40),
+    unverified: [...unverified].slice(0, 40),
   };
 }
 
@@ -164,6 +140,7 @@ export async function securityCheckTool(
           software: f.title,
           state: f.checking ? 'being judged now' : STATES[groupOf(row)],
           severity: f.severity,
+          importance: importanceOf(row),
           exploited: f.exploited,
           words: f.words,
           ...(f.fix ? { fix: f.fix } : {}),
@@ -176,10 +153,11 @@ export async function securityCheckTool(
               ),
             ),
           advisories: f.advisories.map((a) => a.id),
+          advisoryLinks: f.advisories,
         };
       }),
     ...(cve ? { cve } : {}),
     places: view.places.map((p) => ({ name: p.name, state: p.state, words: p.words })),
-    note: view.note,
+    note: [view.problem, view.note].filter(Boolean).join(' '),
   };
 }

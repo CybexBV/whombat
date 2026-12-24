@@ -34,7 +34,7 @@ export interface Software {
  * Raised when an entry is added or changed, so a Whombat reads the last weeks' records again: what matched nothing
  * then wasn't kept.
  */
-export const SOFTWARE_REVISION = 1;
+export const SOFTWARE_REVISION = 2;
 
 export const SOFTWARE: readonly Software[] = [
   // What people connect.

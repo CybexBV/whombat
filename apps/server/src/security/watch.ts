@@ -31,11 +31,12 @@ import { agentRuntimeOf, loadAgentRow, type PrincipalRow } from '../read/princip
 import { providerReadiness } from '../runtime/readiness';
 import type { Services } from '../services';
 import { checkStartsOn, registerChecks } from '../things/quiet/defaults';
-import { CHECKING_MAX_MS, liveFindings, recordSecurity, startSecurityCheck, tidySecurity } from './commands';
+import { CHECKING_MAX_MS, recordSecurity, startSecurityCheck, tidySecurity } from './commands';
 import { debianFixes, exploitedIds, readFeeds } from './feeds';
 import { toJudge } from './findings';
 import { type InventoryRead, readInventory } from './inventory';
 import { debianRelease, type Lists, matchInventory } from './match';
+import { liveFindings } from './reads';
 import { FeedStore } from './store';
 
 /** How often the job looks whether something is due. */
@@ -106,7 +107,7 @@ export class SecurityWatcher {
     this.#listsAt = Number.NEGATIVE_INFINITY;
     this.#comparedAt.clear();
     await this.pass();
-    for (let i = 0; this.#more && i < 8; i++) await this.pass();
+    for (let i = 0; this.#more && !this.#failed && i < 8; i++) await this.pass();
   }
 
   /** What to compare with now. */
