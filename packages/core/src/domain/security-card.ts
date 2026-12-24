@@ -29,6 +29,8 @@ export const SecurityCardPlace = z.object({
   canUpdate: z.boolean(),
   /** Its maker has no newer version yet: there is nothing to update to, for Whombat or the person. */
   waiting: z.boolean().optional(),
+  /** The app whose image has the software built in (“flaresolverr” for its Chromium): only a new image of it has the fix. */
+  inside: z.string().min(1).max(120).optional(),
 });
 export type SecurityCardPlace = z.infer<typeof SecurityCardPlace>;
 

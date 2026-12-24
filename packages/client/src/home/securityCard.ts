@@ -44,6 +44,9 @@ export interface SecurityTrack {
   behind: string | null;
   /** How many marks stand between the two ends, at most `TRACK_MARKS_MAX`. */
   marks: number;
+  /** What the two versions are of: “You have” and “Fixed in”, or the software inside an app. */
+  fromLabel: string;
+  toLabel: string;
   /** The fix runs there. */
   done: boolean;
   /** The whole of it in words. */
@@ -53,6 +56,10 @@ export interface SecurityTrack {
 export interface SecurityCardRow {
   id: string;
   name: string;
+  /** The app that has it built in, when that is one everywhere: updating the app is what updates it. */
+  inside: string | null;
+  /** The name before its places: “chromium inside” for one that is built into the app named after it. */
+  nameLabel: string;
   state: SecurityCardItem['state'];
   tone: SecurityTone;
   /** 1 (low) to 4 (extra high), for the gauge. */
@@ -141,6 +148,12 @@ function barOf(c: SecurityCounts, W: Words, locale?: string | null): SecurityCar
   };
 }
 
+/** The one app that has the software built in, wherever it runs; null when it stands on its own or in several. */
+function insideOf(item: SecurityCardItem): string | null {
+  const apps = [...new Set(item.places.map((p) => p.inside))];
+  return apps.length === 1 ? (apps[0] ?? null) : null;
+}
+
 function trackOf(item: SecurityCardItem, W: Words): SecurityTrack | null {
   const to = item.fixed;
   if (!to) return null;
@@ -162,14 +175,20 @@ function trackOf(item: SecurityCardItem, W: Words): SecurityTrack | null {
   const behind = from.behind && from.behind.count <= BEHIND_MAX ? from.behind.count : null;
   const short = { from: shortVersion(from.version), to: shortVersion(to) };
   const done = item.state === 'fixed';
+  const inside = item.places.some((p) => p.inside);
+  const named = (text: string) => interpolate(text, { name: item.name });
   return {
     ...short,
     fromExact: from.version,
     toExact: to,
     behind: behind && !done ? W.behind(behind) : null,
     marks: behind ? Math.min(behind - 1, TRACK_MARKS_MAX) : 0,
+    fromLabel: inside ? named(done ? W.hadInside : W.haveInside) : done ? W.had : W.have,
+    toLabel: inside ? named(W.fixedInside) : W.fixedIn,
     done,
-    label: interpolate(W.trackLabel, short),
+    label: inside
+      ? `${named(W.haveInside)}: ${short.from}. ${named(W.fixedInside)}: ${short.to}.`
+      : interpolate(W.trackLabel, short),
   };
 }
 
@@ -184,6 +203,8 @@ function rowOf(item: SecurityCardItem, W: Words, locale?: string | null): Securi
   return {
     id: item.findingId,
     name: item.name,
+    inside: insideOf(item),
+    nameLabel: item.places.some((p) => p.inside) ? interpolate(W.inside, { name: item.name }) : item.name,
     state: item.state,
     tone: item.state === 'fixed' ? 'ok' : item.state === 'ignored' ? 'mut' : TONES[level],
     level,
@@ -203,6 +224,14 @@ function rowOf(item: SecurityCardItem, W: Words, locale?: string | null): Securi
     canUpdate: item.state === 'open' && item.places.some((p) => p.canUpdate),
     waiting,
   };
+}
+
+/** Why there is no update: the app is the newest there is, and what is old is built into it. */
+function waitingText(open: readonly SecurityCardRow[], W: Words): string {
+  const [first] = open;
+  return open.length === 1 && first?.inside
+    ? interpolate(W.waitingInside, { app: first.inside, name: first.name })
+    : W.waiting;
 }
 
 /** What the person asks the assistant about these findings, in a chat message of their own. */
@@ -269,7 +298,7 @@ export function securityCardView(card: SecurityCard, now: number, locale?: strin
       : phase === 'checking'
         ? { text: W.checking, busy: true, tone: 'ok' as const }
         : phase === 'waiting'
-          ? { text: W.waiting, busy: false, tone: 'warn' as const }
+          ? { text: waitingText(open, W), busy: false, tone: 'warn' as const }
           : phase === 'failed'
             ? { text: still ? W.still : W.failed, busy: false, tone: 'warn' as const }
             : null;

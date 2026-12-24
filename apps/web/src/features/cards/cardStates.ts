@@ -714,6 +714,7 @@ const securityBrowser: SecurityCardItem = {
       href: '/things/server%3Anas-01',
       installed: '152.0.7977.82-1~deb12u1',
       canUpdate: true,
+      inside: 'flaresolverr',
     },
   ],
   fixed: '156.0.8078.159-1~deb12u1',

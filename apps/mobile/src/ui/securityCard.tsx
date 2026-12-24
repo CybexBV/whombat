@@ -170,7 +170,7 @@ function Pill({ text, color, dot = false }: { text: string; color: string; dot?:
 }
 
 /** The version there and the one with the fix, as two ends of a line. */
-function Track({ track, color, W }: { track: SecurityTrack; color: string; W: Words }) {
+function Track({ track, color }: { track: SecurityTrack; color: string }) {
   const theme = useTheme();
   const ok = theme.colors.ok;
   return (
@@ -188,7 +188,7 @@ function Track({ track, color, W }: { track: SecurityTrack; color: string; W: Wo
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 10 }}>
         <View style={{ gap: 2 }}>
           <Text size={12} color={theme.colors.mut}>
-            {track.done ? W.had : W.have}
+            {track.fromLabel}
           </Text>
           <Text
             size={14.5}
@@ -202,7 +202,7 @@ function Track({ track, color, W }: { track: SecurityTrack; color: string; W: Wo
         </View>
         <View style={{ gap: 2, alignItems: 'flex-end', marginLeft: 'auto' }}>
           <Text size={12} color={theme.colors.mut}>
-            {W.fixedIn}
+            {track.toLabel}
           </Text>
           <Text size={14.5} weight={500} mono color={theme.colors.okText}>
             {track.to}
@@ -543,8 +543,8 @@ export function SecurityCard({
       ) : null}
       {one ? (
         <>
-          <Places name={one.name} places={one.places} />
-          {one.track ? <Track track={one.track} color={color} W={W} /> : null}
+          <Places name={one.nameLabel} places={one.places} />
+          {one.track ? <Track track={one.track} color={color} /> : null}
           {one.fix && view.phase !== 'fixed' ? (
             <Text size={14.5} weight={600} lh={1.45}>
               {one.fix}

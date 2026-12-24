@@ -79,6 +79,10 @@ export const SECURITY = splitPairs({
     'Its maker has no version with the fix yet',
     'De maker heeft nog geen versie met de oplossing',
   ],
+  'security.fix.waitsInside': [
+    'You have the newest {app}. Its maker still has to update the {name} inside it',
+    'Je hebt de nieuwste {app}. De maker moet {name} daarin nog bijwerken',
+  ],
   'security.ready': [
     'There’s a new version of {name} now. Press Update now on the card and I’ll install it.',
     'Er is nu een nieuwe versie van {name}. Druk op Nu bijwerken op de kaart, dan installeer ik die.',
