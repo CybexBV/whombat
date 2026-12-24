@@ -643,8 +643,7 @@ export function fieldsProblems(
 ): Record<string, string> {
   const tr = coreTranslator(locale);
   const out: Record<string, string> = {};
-  const later = entry.fields.flatMap((f) => (f.later ? [CatalogField.parse(f)] : []));
-  for (const f of [...fieldsFor(entry, kind), ...later]) {
+  for (const f of [...fieldsFor(entry, kind), ...entry.fields.filter((x) => x.later)]) {
     const problem = fieldProblem(f, fields[f.id], locale);
     if (problem) out[f.id] = problem;
   }
