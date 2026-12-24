@@ -263,7 +263,8 @@ export default defineConfig(({ mode, command }) => {
       versionFile({ version, build: build.id, buildNumber: build.number }),
       whatsNewFile(),
       // The box serves these (Whombat direct-connection.md DC-08); the hosted build's static host compresses itself.
-      ...(target === 'box' ? [precompress()] : []),
+      // The box's own server answers with the compressed copies; `vite preview` (the box journeys' build) can't.
+      ...(target === 'box' && mode !== 'e2e' ? [precompress()] : []),
       hostedHardening({
         controlUrl: env.VITE_WHOMBAT_CONTROL_URL || 'https://api.whombat.com',
         relayOrigins: (env.VITE_WHOMBAT_RELAY_ORIGINS || 'wss://relay.whombat.com wss://*.relay.whombat.com')

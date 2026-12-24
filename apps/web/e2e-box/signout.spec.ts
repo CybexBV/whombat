@@ -1,14 +1,8 @@
 import { expect, type Page, test } from '@playwright/test';
-import { inTheApp, setUp } from './support';
+import { fake, inTheApp, setUp } from './support';
 
 // Only public identifiers leave the page; the private key stays in IndexedDB.
-async function peer(page: Page, slot = 'default') {
-  return page.evaluate(async (slot) => {
-    const path = '/src/managed/keys.ts';
-    const keys = (await import(/* @vite-ignore */ path)) as typeof import('../src/managed/keys');
-    return (await keys.loadOrCreateEndpointKey({ slot })).peerId;
-  }, slot);
-}
+const peer = (page: Page, slot = 'default') => fake<string>(page, 'endpointPeer', slot);
 
 test('sign-out forgets the person’s key, closes other tabs, and preserves the screen key', async ({
   page,

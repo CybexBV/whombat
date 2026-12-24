@@ -24,6 +24,7 @@ dist-release/
 dist-hosted/
 dist-hosted-e2e/
 dist-managed-e2e/
+dist-box-e2e/
 
 # A local Go workspace, for trying one module against another: each module builds by itself and none is committed.
 go.work

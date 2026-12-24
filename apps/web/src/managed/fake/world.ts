@@ -929,6 +929,8 @@ const PHONE_HANDOFF_MS = 900_000;
 
 export interface FakeFaults {
   reset(): void;
+  /** The public id of this browser's key in `slot`, made when it has none. The private key stays in IndexedDB. */
+  endpointPeer(slot?: string): Promise<string>;
   /** Servers (the hosts fixtures) in this world from the next load on, as `VITE_FIXTURE_HOSTS=1` does. */
   servers(on: boolean): void;
   /** Consoles opened over the session's console stream since the page loaded (contracts 0.80.1). */
@@ -4930,6 +4932,10 @@ export async function createFakeWorld(): Promise<FakeWorld> {
         offline.clear();
         controlDown = false;
         relayDown = false;
+      },
+      async endpointPeer(slot = 'default') {
+        const { loadOrCreateEndpointKey } = await import('../keys');
+        return (await loadOrCreateEndpointKey({ slot })).peerId;
       },
       cards,
       consoles,
