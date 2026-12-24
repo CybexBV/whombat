@@ -1,6 +1,10 @@
 # Verifies reproducible before/after benchmarks and correctness equivalence checks across all 13 selected
 # critical paths (Node 24, Postgres 17 over Unix socket with fsync=on, and Go -race) and publishes the
 # measured coverage percentage as a GitHub Check Run.
+#
+# The parts run side by side, each on a machine of its own, so a benchmark never shares one with other work. The groups
+# take about as long as each other (path 08 alone is the longest). The last job merges their raw results; it fails when a
+# part is missing or a path was measured by no part or by two (scripts/perf/check-coverage.ts, `--merge`).
 name: critical-path-speedups
 on:
   pull_request:
@@ -8,15 +12,39 @@ on:
     branches: [main]
 permissions:
   contents: read
-  checks: write
 concurrency:
   group: critical-path-speedups-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name != 'push' }}
 jobs:
-  critical-path-speedups:
-    name: critical-path-speedups
+  part:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: correctness tests
+            file: tests
+            only: 'tests'
+            postgres: true
+            go: true
+          - name: benchmarks of search
+            file: bench-search
+            only: '08'
+            postgres: true
+          - name: benchmarks of Digger and the network
+            file: bench-digger
+            only: '04,07,09,10,11,12'
+          - name: benchmarks of commits and the hosts hub
+            file: bench-commits
+            only: '01,13'
+            postgres: true
+            go: true
+          - name: benchmarks of screens and events
+            file: bench-screens
+            only: '02,03,05,06'
+            postgres: true
     env:
       CI: 'true'
     steps:
@@ -24,6 +52,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        if: matrix.go
         with:
           go-version-file: hosts/go.mod
           cache-dependency-path: hosts/go.sum
@@ -32,12 +61,49 @@ jobs:
           node-version: 24
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
-      - name: Measure critical-path benchmark and correctness coverage
+      - name: Run this part
+        env:
+          ONLY: ${{ matrix.only }}
+          OUT: ${{ runner.temp }}/critical-paths/${{ matrix.file }}.json
+          POSTGRES: ${{ matrix.postgres }}
+        # A path that needs Postgres and has none is reported as not covered, so a wrong `postgres` here can't pass.
+        run: |
+          part=(pnpm exec tsx scripts/perf/check-coverage.ts --only "$ONLY" --part-out "$OUT" --rounds 1)
+          if [ "$POSTGRES" = true ]; then scripts/perf/with-isolated-pg.sh --local-docker "${part[@]}"; else "${part[@]}"; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: critical-paths-${{ matrix.file }}
+          path: ${{ runner.temp }}/critical-paths/${{ matrix.file }}.json
+          if-no-files-found: error
+          retention-days: 7
+  critical-path-speedups:
+    name: critical-path-speedups
+    needs: part
+    # Also after a part failed: the report says which paths are not covered.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/perf
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: critical-paths-*
+          path: ${{ runner.temp }}/critical-paths
+      # Plain Node runs both scripts: they need nothing installed.
+      - name: Merge the parts
         run: >-
-          scripts/perf/with-isolated-pg.sh --local-docker
-          pnpm exec tsx scripts/perf/check-coverage.ts
+          node scripts/perf/check-coverage.ts
+          --merge "$RUNNER_TEMP/critical-paths"
           --json "$RUNNER_TEMP/critical-path-coverage.json"
-          --rounds 1
           --allow-fail
       - name: Publish check run summary
         env:
