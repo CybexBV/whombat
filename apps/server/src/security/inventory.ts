@@ -304,6 +304,7 @@ export function coverage(
       count,
       total: s.containers.length,
       tags,
+      stopped: s.containers.filter((c) => !c.running).length,
     });
   }
 }

@@ -273,7 +273,7 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   8–10 (main streams). Ubuntu and RHEL 8–9 use OVAL, RHEL 10 uses the advisory list by date, and Alpine uses secdb.
   Ubuntu Pro fixes are marked separately. The box compares packages using dpkg, apk or RPM ordering. It identifies
   the running image by kernel release where possible, otherwise checks the newest installed image and reports uncertainty.
-  Docker packages use the container's release. A separate firmware comparison uses exact UniFi models and versions.
+  Docker packages use the container's release. Coverage separates stopped guests from running ones without a verified comparison. A separate firmware comparison uses exact UniFi models and versions.
   The reviewer sees up to eight advisories per finding, with active attacks first and network vectors first within
   a severity. Exposure settings apply to the specific service or machine they name. A CVE that becomes high or actively exploited
   triggers another review even when the same ID was judged or ignored. In Chat, `advice.ts` adds importance, affected

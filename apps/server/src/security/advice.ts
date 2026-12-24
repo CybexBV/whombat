@@ -69,10 +69,17 @@ function sources(f: Advice, locale: string): string {
   return shown.join(' · ') || tServer(locale, 'security.advice.noCve');
 }
 
+/** A tilde changes Debian's version order. Keep the vendor's exact version or leave it out. */
+function versionText(value: string | null | undefined): string {
+  if (!value || value.length > 100) return '';
+  if (/^(?:[0-9]+:)?v?\d[A-Za-z0-9.+_~:-]*$/.test(value) && !value.includes('~~')) return value;
+  return plainSentence(value, 100) === value ? value : '';
+}
+
 export function fixWords(f: Pick<Advice, 'targets' | 'fixed'>, locale: string) {
   if (f.targets.length && f.targets.every((t) => t.kernel === 'restart'))
     return tServer(locale, 'security.fix.restart');
-  const version = plainSentence(f.fixed ?? '', 100);
+  const version = versionText(f.fixed);
   if (!version) return '';
   const key = f.targets.some((t) => t.how === 'container' && t.packages?.length)
     ? 'security.fix.image'
@@ -96,7 +103,7 @@ function detail(f: Advice, urgent: boolean, explanation: string, locale: string)
       ? tServer(locale, 'security.advice.places', { count: names.length })
       : new Intl.ListFormat(locale).format(names);
   const versions = new Set(f.targets.map((t) => t.installed));
-  const version = versions.size === 1 ? plainSentence(f.targets[0]?.installed ?? '', 60) : '';
+  const version = versions.size === 1 ? versionText(f.targets[0]?.installed) : '';
   const reason = version
     ? tServer(locale, 'security.advice.version', { version })
     : tServer(locale, 'security.advice.affected');

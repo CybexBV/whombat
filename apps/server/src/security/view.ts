@@ -113,6 +113,22 @@ const PLACE_WORDS: Readonly<Record<string, ServerMessageKey>> = {
   failed: 'security.place.failed',
 };
 
+function imageCoverage(p: SecurityPlaceRow, locale: string) {
+  const count = p.count ?? 0;
+  const total = p.total ?? 0;
+  const stopped = p.stopped ?? 0;
+  const missing = total - count - stopped;
+  return [
+    tServer(locale, 'security.place.contents', { count, total }),
+    stopped ? tServer(locale, 'security.place.stopped', { count: stopped }) : '',
+    missing > 0 ? tServer(locale, 'security.place.missing', { count: missing }) : '',
+    p.tags ? tServer(locale, 'security.place.tags', { count: p.tags }) : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .slice(0, 300);
+}
+
 export function toPlace(p: SecurityPlaceRow, locale: string): SecurityPlace {
   const count = p.count ?? 0;
   if (p.why === 'history')
@@ -125,7 +141,7 @@ export function toPlace(p: SecurityPlaceRow, locale: string): SecurityPlace {
     const images = p.why === 'images';
     const href = hrefOf(p.thing.replace(/^docker:/, 'server:').replace(/^firmware:/, 'connection:'));
     const words = images
-      ? tServer(locale, 'security.place.contents', { count, total: p.total ?? 0, tags: p.tags ?? 0 })
+      ? imageCoverage(p, locale)
       : p.total
         ? tServer(locale, 'security.place.firmware', { count, total: p.total })
         : tServer(locale, 'security.place.noDevices');

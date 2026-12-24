@@ -1,7 +1,7 @@
 import { parseMessage } from '@whombat/core/text';
 import { expect, it } from 'vitest';
 import type { SecurityFindingRow } from '../db/schema/index';
-import { importanceOf, plainSentence, securityMessage, updateAdvice } from './advice';
+import { fixWords, importanceOf, plainSentence, securityMessage, updateAdvice } from './advice';
 
 const finding = {
   key: 'grafana',
@@ -99,4 +99,22 @@ it('ties an approval to the selected server and app or package, without inventin
   expect(
     updateAdvice([{ ...pkg, ignoredAt: new Date() }], 'one', 'package', ['grafana'], false, 'en'),
   ).not.toContain('Grafana');
+});
+
+it('keeps distribution revisions intact in a container update and the Security page', () => {
+  const installed = '152.0.7977.82-1~deb12u1';
+  const fixed = '156.0.8078.159-1~deb12u1';
+  const f = {
+    ...finding,
+    name: 'chromium',
+    fixed,
+    targets: finding.targets.map((t) => ({ ...t, installed, packages: ['chromium'] })),
+  };
+  const text = securityMessage([f], [], 'A page could run code in the browser.', 'en');
+  for (const version of [installed, fixed]) {
+    expect(text).toContain(version);
+    expect(JSON.stringify(parseMessage(text))).toContain(version);
+  }
+  expect(fixWords(f, 'nl')).toContain(fixed);
+  expect(fixWords({ ...f, fixed: '1.0 [here](https://example.com)' }, 'en')).not.toContain('example.com');
 });

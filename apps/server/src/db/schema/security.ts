@@ -45,6 +45,7 @@ export interface SecurityPlaceRow {
   count?: number;
   total?: number;
   tags?: number;
+  stopped?: number;
 }
 
 /**
