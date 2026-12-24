@@ -41,6 +41,12 @@ const OWN_PLACE_LABELS: ReadonlySet<string> = new Set(
  */
 const DISTANCE = /^[<~≈]?\s*\d+(?:[.,]\d+)?\s*(?:km|m|mi|ft|yd)$/i;
 
+/** A town with its state or province (“San Jose, CA”). */
+const TOWN_WITH_STATE = /^[^,]+,\s*\p{Lu}{2,3}$/u;
+
+/** Whether words are a street with its town: “Damrak 1, Amsterdam” or, as Find My mostly has it, “Damrak, Amsterdam”. */
+const isStreet = (words: string) => words.includes(',') && !TOWN_WITH_STATE.test(words);
+
 /** A row of Find My's sidebar, in Find My's own words. */
 export interface FindMyRow {
   name: string;
@@ -62,8 +68,9 @@ const isNearby = (part: string) => NEARBY.has(part.toLowerCase());
 
 /**
  * A row's description as name, place, street, when and nearby. As Find My lists people: “Mara Visser · Nearby · Home ·
- * Now”, someone further away “Ruben Visser · 5,5 km · Lelystad · Now”. The name is first and the when last, a distance
- * is left out, and a row of two parts (“Mara’s Keys · No location found”) has no place.
+ * Now”, someone further away “Ruben Visser · 5,5 km · Lelystad · Now”, and at times with the street instead of a place
+ * (“Noor Visser · Kerkpad, Wilgendam · Now”). The name is first and the when last, a distance is left out, and a row of
+ * two parts (“Mara’s Keys · No location found”) has no place.
  *
  * Once a person is chosen their row starts with the place and ends with the street: “Mara Visser · Home · Nearby ·
  * Damrak 1, Amsterdam · 5 minutes ago”, or has only the street when they have no card of their own. `listed` is their row
@@ -86,7 +93,7 @@ export function parseFindMyRow(
   let place: string | null = null;
   let address: string | null = null;
   if (first !== null && last !== null && words.length >= 2) {
-    const street = last.includes(',') || (listed !== null && (/\d/.test(last) || first === listed.place));
+    const street = isStreet(last) || (listed !== null && (/\d/.test(last) || first === listed.place));
     if (street) {
       place = first;
       address = last;
@@ -97,12 +104,7 @@ export function parseFindMyRow(
       nearby = true;
     }
   } else if (last !== null) {
-    // “Damrak 1, Amsterdam” is a street, “San Jose, CA” a town with its state: the list never shows a street, and a
-    // chosen row shows a town only when it is the one from the list.
-    const street = listed
-      ? last.includes(',') && last !== listed.place
-      : last.includes(',') && /\d/.test(last);
-    if (street) {
+    if (isStreet(last) && last !== listed?.place) {
       address = last;
       place = listed?.place ?? null;
     } else place = last;
@@ -125,16 +127,22 @@ export function findMyPersonId(name: string): string {
   return createHash('sha256').update(name, 'utf8').digest('hex').slice(0, 12);
 }
 
-/** Find My's rows by name: the buttons whose description has the middle dot, those of one name together. */
+/** The buttons that say something about a person: their description has the middle dot, and the name comes first. */
+function rowButtons(elements: readonly HostUiElement[]): { name: string; element: HostUiElement }[] {
+  return elements.flatMap((element) => {
+    if (element.role !== 'AXButton' || !element.description?.includes('·')) return [];
+    const name = rowParts(element.description)[0]?.slice(0, 200);
+    return name ? [{ name, element }] : [];
+  });
+}
+
+/** The rows of Find My's list by name, those of one name together. */
 export function rowsByName(elements: readonly HostUiElement[]): Map<string, HostUiElement[]> {
   const out = new Map<string, HostUiElement[]>();
-  for (const e of elements) {
-    if (e.role !== 'AXButton' || !e.description?.includes('·')) continue;
-    const name = rowParts(e.description)[0]?.slice(0, 200);
-    if (!name) continue;
+  for (const { name, element } of rowButtons(elements)) {
     const same = out.get(name);
-    if (same) same.push(e);
-    else if (out.size < HOST_FIND_MY_PEOPLE_MAX) out.set(name, [e]);
+    if (same) same.push(element);
+    else if (out.size < HOST_FIND_MY_PEOPLE_MAX) out.set(name, [element]);
   }
   // Rows of the list stand under each other. A button of that name anywhere else is something about the person.
   for (const [name, same] of out)
@@ -148,6 +156,14 @@ export function rowsByName(elements: readonly HostUiElement[]): Map<string, Host
   return out;
 }
 
+/** Everything Find My says of one name, the list first: a button elsewhere may have the street too. */
+export function buttonsOf(elements: readonly HostUiElement[], name: string): HostUiElement[] {
+  return rowButtons(elements)
+    .filter((b) => b.name === name)
+    .map((b) => b.element)
+    .sort((a, b) => a.x - b.x);
+}
+
 /** Whether two rows of one name can be one person listed twice: nothing about where they are differs. */
 function sameWhereabouts(a: FindMyRow, b: FindMyRow): boolean {
   const names = (address: string | null, place: string | null) =>
@@ -156,9 +172,8 @@ function sameWhereabouts(a: FindMyRow, b: FindMyRow): boolean {
   return names(a.address, b.place) || names(b.address, a.place);
 }
 
-/** A row in the list, with the element's whole description to find it by. */
+/** A row in the list. */
 export interface ListedRow extends FindMyRow {
-  description: string;
   /**
    * Which of several people with this same name it is, from 1; 0 for a name nobody shares. A shared name says nothing
    * about which person a row is, so nothing is ever kept or done by it.
@@ -173,8 +188,7 @@ export function findMyRows(elements: readonly HostUiElement[]): ListedRow[] {
     const people: ListedRow[] = [];
     for (const e of same) {
       const row = parseFindMyRow(e.description ?? '');
-      if (row && !people.some((p) => sameWhereabouts(p, row)))
-        people.push({ ...row, description: e.description ?? '', twin: 0 });
+      if (row && !people.some((p) => sameWhereabouts(p, row))) people.push({ ...row, twin: 0 });
     }
     rows.push(...(people.length > 1 ? people.map((p, i) => ({ ...p, twin: i + 1 })) : people));
   }

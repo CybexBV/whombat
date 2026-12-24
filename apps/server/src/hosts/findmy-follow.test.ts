@@ -207,6 +207,26 @@ describe('following someone', () => {
     expect(presses(lets)).toBe(3);
     expect(new Set(rows)).toEqual(new Set(['Damrak 1, Amsterdam']));
   });
+
+  it('reads someone whose street is in the list too, and calls its number no news', async () => {
+    const t = await setup();
+    const ruben = t.mac.people[1];
+    if (!ruben) throw new Error('no Ruben');
+    ruben.row = ['2 km', 'Kerkpad, Wilgendam', 'Now'];
+    ruben.chosen = ['2 km', 'Kerkpad, Wilgendam', 'Now'];
+    const shown: (string | null | undefined)[] = [];
+    t.each((second) => {
+      // Find My finds the number halfway, and leaves it out again later.
+      if (second === 60) ruben.chosen = ['2 km', 'Kerkpad 4, Wilgendam', 'Now'];
+      if (second === 120) ruben.chosen = ['2 km', 'Kerkpad, Wilgendam', 'Now'];
+      const { row } = t.look();
+      if (row) shown.push(row.address);
+    });
+    t.follow(RUBEN);
+    await t.done();
+    expect(new Set(shown)).toEqual(new Set(['Kerkpad, Wilgendam', 'Kerkpad 4, Wilgendam']));
+    expect(t.look()).toMatchObject({ end: { code: 'time' }, news: { count: 0 } });
+  });
 });
 
 describe('more than one view', () => {
