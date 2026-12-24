@@ -14,7 +14,7 @@ import type { SecurityFindingRow, SecurityPlaceRow } from '../db/schema/index';
 import { type ServerMessageKey, tpServer, tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
 import type { Services } from '../services';
-import { advisoryUrl } from './advice';
+import { advisoryUrl, fixWords } from './advice';
 import { hrefOf } from './inventory';
 import { isSerious } from './match';
 import { liveFindings } from './reads';
@@ -66,11 +66,12 @@ export function findingWords(f: SecurityFindingRow, locale: string): string {
 
 export function toFinding(f: SecurityFindingRow, locale: string): SecurityFinding {
   const ids = real(f).map((a) => a.id);
+  const fix = fixWords(f, locale);
   return {
     id: f.id,
     title: findingTitle(f, locale),
     words: findingWords(f, locale),
-    ...(f.fixed ? { fix: tServer(locale, 'security.fix', { version: f.fixed }).slice(0, 160) } : {}),
+    ...(fix ? { fix } : {}),
     severity: f.severity,
     severityWords: tServer(locale, `security.severity.${f.severity}` as ServerMessageKey),
     exploited: f.exploited,
@@ -99,6 +100,9 @@ export function toFinding(f: SecurityFindingRow, locale: string): SecurityFindin
 }
 
 const PLACE_WORDS: Readonly<Record<string, ServerMessageKey>> = {
+  version: 'security.place.version',
+  kernel: 'security.place.kernel',
+  lists: 'security.place.lists',
   updates: 'security.place.updates',
   containers: 'security.place.containers',
   helper: 'security.place.helper',
@@ -111,6 +115,28 @@ const PLACE_WORDS: Readonly<Record<string, ServerMessageKey>> = {
 
 export function toPlace(p: SecurityPlaceRow, locale: string): SecurityPlace {
   const count = p.count ?? 0;
+  if (p.why === 'history')
+    return {
+      name: tServer(locale, 'security.place.historyName'),
+      state: p.state,
+      words: tServer(locale, 'security.place.history'),
+    };
+  if (p.why === 'images' || p.why === 'firmware') {
+    const images = p.why === 'images';
+    const href = hrefOf(p.thing.replace(/^docker:/, 'server:').replace(/^firmware:/, 'connection:'));
+    const words = images
+      ? tServer(locale, 'security.place.contents', { count, total: p.total ?? 0, tags: p.tags ?? 0 })
+      : p.total
+        ? tServer(locale, 'security.place.firmware', { count, total: p.total })
+        : tServer(locale, 'security.place.noDevices');
+    return {
+      thing: p.thing,
+      name: (images ? tServer(locale, 'security.place.images', { server: p.name }) : p.name).slice(0, 120),
+      state: p.state,
+      words,
+      ...(href ? { href } : {}),
+    };
+  }
   if (p.why === 'services')
     return {
       name: tServer(locale, 'security.place.servicesName'),

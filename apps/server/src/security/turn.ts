@@ -5,21 +5,21 @@
  * `security_report`, so nothing an advisory says can make it do anything.
  */
 import {
-  compareSeverity,
   type ExposureOpening,
   SECURITY_ADVISORIES_MAX,
   type SecurityAdvisoryFacts,
   type SecurityCheckItem,
   type SecurityDispatchContext,
-  severityOfScore,
 } from '@whombat/core';
 import type { SecurityFindingRow, SecurityTargetRow } from '../db/schema/index';
 import { exposureView } from '../exposure/view';
 import type { DispatchRow } from '../runtime/context';
 import type { Services } from '../services';
 import { within } from '../things/part-of';
+import { machineHref } from '../things/runs-on';
 import { findingsOfTurn } from './commands';
 import type { InventoryRead } from './inventory';
+import { worstFirst } from './match';
 import { advisoryFacts, line } from './records';
 import type { FeedStore } from './store';
 import { securityFor } from './watch';
@@ -32,19 +32,17 @@ type Openings = readonly Pick<ExposureOpening, 'title' | 'leadsTo' | 'protection
 
 function advisoriesOf(row: SecurityFindingRow, store: FeedStore): SecurityAdvisoryFacts[] {
   return [...row.advisories]
-    .sort(
-      (a, b) =>
-        Number(b.exploited) - Number(a.exploited) ||
-        compareSeverity(severityOfScore(a.score), severityOfScore(b.score)),
-    )
+    .sort(worstFirst)
     .slice(0, SECURITY_ADVISORIES_MAX)
     .map((a) => {
       const known = store.known.get(a.id);
       if (known) return advisoryFacts(known, a.exploited);
+      const facts = store.scoreOf(a.id);
       return {
         id: a.id,
-        title: line(store.scoreOf(a.id)?.title ?? '', 200),
-        text: '',
+        title: line(facts?.title ?? '', 200),
+        text: line(facts?.text ?? '', 480),
+        ...(facts?.vector ? { vector: facts.vector } : {}),
         score: a.score,
         exploited: a.exploited,
       };
@@ -59,16 +57,48 @@ export function placeFacts(t: SecurityTargetRow, inventory: InventoryRead, openi
     facts.push(
       line(`Runs ${[server.osName, server.osVersion].filter(Boolean).join(' ') || server.platform}`, 200),
     );
-    if (server.containers.length) facts.push(`${server.containers.length} Docker containers run on it`);
+    if (t.kernel) {
+      if (server.kernel) facts.push(line('Running kernel ' + server.kernel, 200));
+      facts.push(
+        t.kernel === 'restart'
+          ? 'A fixed kernel is installed. Plan a restart into it with the owner.'
+          : t.kernel === 'running'
+            ? 'The affected kernel is running. Plan the update and restart with the owner.'
+            : 'The installed kernel may differ from the running one.',
+      );
+    }
+    if (t.container) {
+      const guest = server.containers.find((c) => c.id === t.container);
+      facts.push(guest?.running ? 'Container running' : 'Container not confirmed running');
+      if (t.packages?.length)
+        facts.push(
+          line(
+            `Package in ${guest?.contents?.release ?? 'the image'}: ${t.packages.join(', ')}. Update the image and recheck. The fix is a package version, never a tag.`,
+            200,
+          ),
+        );
+    }
   }
+  if (t.pro) facts.push('The vendor lists this fix under Ubuntu Pro. Check entitlement first.');
+  if (t.device) facts.push('Last firmware read for this exact device model. The controller is separate.');
   if (t.how === 'package' && t.packages?.length)
     facts.push(line(`Installed as ${t.packages.join(', ')}`, 200));
-  const open = openings?.filter((o) => o.leadsTo?.thing === t.thing) ?? [];
+  const open =
+    openings?.filter((o) => {
+      if (t.device || !o.leadsTo || o.leadsTo.thing !== t.thing) return false;
+      return !server || o.leadsTo.href === machineHref(server.id, t.container ?? null);
+    }) ?? [];
   if (openings === null) facts.push('Whombat couldn’t read what the internet reaches');
-  else if (!open.length) facts.push('Nothing Whombat can see opens it to the internet');
+  else if (!open.length)
+    facts.push('No direct internet route seen in known settings. Reachability is unconfirmed.');
   else
-    for (const o of open.slice(0, 3))
-      facts.push(line(`Open to the internet: ${o.title} (${o.protection.words})`, 200));
+    for (const o of open.slice(0, 2))
+      facts.push(
+        line(
+          `Internet route to this ${t.container ? 'container' : server ? 'server' : 'service'}: ${o.title} (${o.protection.words})`,
+          200,
+        ),
+      );
   facts.push(
     t.canUpdate
       ? 'Whombat can install the update there'

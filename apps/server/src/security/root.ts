@@ -50,6 +50,7 @@ export async function securityRootAnswer(
     status: 200,
     body: {
       view,
+      history: securityFor(services).store.state.history ?? null,
       findings: rows.map((f) => ({
         id: f.id,
         key: f.key,

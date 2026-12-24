@@ -38,12 +38,15 @@ export interface AdvisoryScore {
   id: string;
   score: number;
   title?: string;
+  text?: string;
+  vector?: string;
 }
 
 export interface ReadRecord {
   id: string;
   /** Withdrawn by its maker: whatever was kept of it goes. */
   rejected: boolean;
+  active?: boolean;
   score: AdvisoryScore | null;
   advisory: Advisory | null;
 }
@@ -81,16 +84,18 @@ function scoreOf(containers: readonly J[]): { score: number; vector?: string } |
 
 /** CISA's assessment of whether it is used: `poc`, `active`, or neither. */
 function exploitationOf(containers: readonly J[]): 'poc' | 'active' | null {
+  let poc = false;
   for (const c of containers)
     for (const m of arr(c.metrics)) {
       const other = obj(m.other);
       if (other.type !== 'ssvc') continue;
       for (const o of arr(obj(other.content).options)) {
         const v = str(o.Exploitation)?.toLowerCase();
-        if (v === 'poc' || v === 'active') return v;
+        if (v === 'active') return v;
+        if (v === 'poc') poc = true;
       }
     }
-  return null;
+  return poc ? 'poc' : null;
 }
 
 /** The versions of an `affected` entry, only the parts Whombat compares, at most 60. */
@@ -153,8 +158,19 @@ export function readCveRecord(raw: unknown): ReadRecord | null {
   return {
     id,
     rejected: false,
+    ...(used === 'active' ? { active: true } : {}),
     score: scored
-      ? { id, score: scored.score, ...(scored.score >= 7 && title ? { title: line(title, 160) } : {}) }
+      ? {
+          id,
+          score: scored.score,
+          ...(scored.score >= 7 || used === 'active'
+            ? {
+                title: line(title, 160),
+                text: line(text, 480),
+                ...(scored.vector ? { vector: scored.vector } : {}),
+              }
+            : {}),
+        }
       : null,
     advisory: software.length
       ? {

@@ -35,6 +35,11 @@ time, and asks you to look into problems before they have to.
   the public lists of security problems, on the box itself. You judge the serious ones in a quiet turn; what affects the
   person and can’t wait is one message with the updates and Go ahead. Nothing installs before their yes. The rest is on
   the Security page: Update now, For later, Doesn’t affect you, Ignored.
+  Recent reports are checked while older CVEs load. The page shows incomplete lists, missing service versions,
+  Docker coverage and UniFi firmware checks. Only exact models and versions count. A family name alone is inconclusive.
+  An installed package does not prove a feature is in use. Internet routes apply only to their destination.
+  The comparison uses the vendor’s fixed versions for Debian, Ubuntu, Alpine and Red Hat Enterprise Linux.
+  Other Linux systems can report security updates without a confirmed CVE.
 
 ## What you can do for the person
 

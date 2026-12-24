@@ -303,3 +303,84 @@ describe('reading a record', () => {
     expect(readCveRecord({ nonsense: true })).toBeNull();
   });
 });
+
+it('keeps the booted Debian image in view until the fixed one actually runs', () => {
+  const versions = ['6.12.57', '6.12.60'];
+  const packages = versions.map((v) => ({
+    name: `linux-image-${v}-amd64`,
+    source: 'linux-signed-amd64',
+    version: v + '-1',
+  }));
+  const debian = [
+    {
+      advisory: 'DSA-1234-1',
+      release: 'trixie',
+      source: 'linux',
+      fixed: '6.12.60-1',
+      date: '',
+      cves: ['CVE-2026-1111'],
+    },
+  ];
+  const check = (kernel: string) => matchInventory(only(server({ kernel, packages })), lists([], { debian }));
+  const [m] = check('6.12.57-amd64');
+  expect(m?.targets).toMatchObject([{ installed: '6.12.57-1', kernel: 'restart' }]);
+  expect(m?.targets[0]?.canUpdate).toBeFalsy();
+  expect(check('6.12.60-amd64')).toEqual([]);
+});
+
+it('prioritizes attacks and then network risks within a severity and preserves vendor-only severity', () => {
+  const cves = ['CVE-2026-1111', 'CVE-2026-2222', 'CVE-2026-3333'];
+  const distros = [
+    {
+      release: 'ubuntu:noble',
+      vendor: 'ubuntu.com',
+      source: 'curl',
+      fixed: '8.5.0-2ubuntu10.9',
+      pro: true,
+      severity: 'high' as const,
+      cves,
+    },
+  ];
+  const ubuntu = server({
+    platform: 'standard',
+    osName: 'Ubuntu',
+    osVersion: '24.04',
+    packages: [{ name: 'libcurl4', version: '8.5.0-2ubuntu10.8', vendor: 'ubuntu.com', source: 'curl' }],
+  });
+  const [m] = matchInventory(
+    only(ubuntu),
+    lists([], {
+      distros,
+      exploited: new Set(['CVE-2026-3333']),
+      scoreOf: (id) => (id.endsWith('2222') ? 8.9 : null),
+      detailOf: (id) => (id.endsWith('1111') ? { text: 'Public impact', vector: 'CVSS:3.1/AV:N' } : null),
+    }),
+  );
+  expect(m?.severity).toBe('high');
+  expect(m?.advisories.map((a) => a.id)).toEqual([cves[2], cves[0], cves[1]]);
+  expect(m?.targets[0]?.canUpdate).toBeFalsy();
+});
+
+it('keeps each UniFi device of one model distinct even without a controller version', () => {
+  const known = record('CVE-2024-1111', [
+    {
+      vendor: 'Ubiquiti',
+      product: 'UDM-Pro',
+      versions: [{ version: '0', status: 'affected', lessThan: '5.2.0' }],
+    },
+  ]);
+  const devices = ['5.1.1', '5.1.2', '5.2.0', ''].map((version, i) => ({
+    name: 'Gateway ' + i,
+    id: String(i),
+    model: 'UDM-Pro',
+    version,
+  }));
+  const [m] = matchInventory(
+    {
+      servers: [],
+      services: [{ id: 'one', name: 'Network', version: '', catalogId: 'unifi_network', devices }],
+    },
+    lists([known]),
+  );
+  expect(m?.targets.map((t) => t.device)).toEqual(['0', '1']);
+});

@@ -130,6 +130,7 @@ class HomeJobs {
     for (const stop of this.#stops) stop();
     this.#stops = [];
     await Promise.allSettled([...this.#running]);
+    securityFor(this.services).close();
   }
 }
 

@@ -2,6 +2,11 @@
 
 Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
 
+- **Container package inventory** (`inspect/container-packages`) reads a running Docker guest's OS and dpkg or
+  apk database with the same operator permissions as `inspect/packages`. The Linux helper checks the process,
+  namespace, cgroup and image identity. It reads only fixed paths through the process root, refusing links and
+  mount crossings. The hourly security check reads one guest at a time, up to 160 reads and 100,000 package
+  rows per pass. It stops starting reads after one minute. Missing or partial results keep the previous findings.
 - **Servers** (`apps/server/src/hosts/`): the hosts service (`hosts/`, the program `whombat-hosts`) owns the agents on monitored servers, their
   history, alerts and consoles; the server talks to it over its socket, signs every change the person makes, relays
   consoles through the session. The hub's SQLite database tracks additive migrations by id and keeps

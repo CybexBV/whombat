@@ -12,6 +12,7 @@
 import { unzipSync } from 'fflate';
 import { headerOf, type OpenDataAnswer, openDataGet } from '../lib/open-data';
 import type { Services } from '../services';
+import type { readHistory } from './history';
 import { type DebianFix, readCveRecord, readDebianList, readExploited } from './records';
 import { SOFTWARE_REVISION } from './software';
 import type { FeedStore } from './store';
@@ -106,6 +107,12 @@ export function daysToRead(today: string, read: readonly string[], back = BACKFI
 
 async function readCves(services: Services, store: FeedStore, now: Date): Promise<{ more: boolean }> {
   const newest = await newestTag(services);
+  if (
+    store.state.history &&
+    store.state.tag &&
+    store.state.tag.slice(4, 14) < dayBefore(newest.day, BACKFILL_DAYS)
+  )
+    delete store.state.history;
   // The same id may be corrected or withdrawn several times. Replay finished days in order,
   // then apply the newest snapshot even if we already read its tag before a missing day arrived.
   const todo = daysToRead(newest.day, store.state.days).reverse();
@@ -134,6 +141,29 @@ async function readCves(services: Services, store: FeedStore, now: Date): Promis
     store.state.tag = newest.tag;
   }
   return { more: false };
+}
+
+// A full midnight archive covers every day before it. Re-read the current delta, including
+// withdrawals, even if the live cache already read it while the download was in progress.
+export async function finishHistory(
+  services: Services,
+  store: FeedStore,
+  history: Awaited<ReturnType<typeof readHistory>>,
+  now: Date,
+) {
+  const { staged, day, count } = history;
+  staged.state.days = daysToRead(day, []);
+  const read = await readCves(services, staged, now);
+  if (
+    read.more ||
+    !staged.state.tag ||
+    staged.state.tag.slice(4, 14) < day ||
+    daysToRead(staged.state.tag.slice(4, 14), staged.state.days).length ||
+    (store.state.tag && staged.state.tag < store.state.tag)
+  )
+    throw new FeedError('CVE history could not catch up');
+  store.installHistory(staged, day, count);
+  await store.save(now);
 }
 
 async function readList(
@@ -203,7 +233,9 @@ export async function readFeeds(services: Services, store: FeedStore, now: Date)
 /** The problems attackers already use, by id. */
 export async function exploitedIds(store: FeedStore): Promise<ReadonlySet<string>> {
   const text = await store.text('exploited');
-  return (text && readExploited(json(text))) || new Set();
+  const ids = (text && readExploited(json(text))) || new Set<string>();
+  for (const id of store.active) ids.add(id);
+  return ids;
 }
 
 /** Debian's fixes for these releases. */

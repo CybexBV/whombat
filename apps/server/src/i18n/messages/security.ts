@@ -36,12 +36,12 @@ export const SECURITY = splitPairs({
   'security.title.updates': ['Security updates on {server}', 'Beveiligingsupdates op {server}'],
   'security.words.match': [
     {
-      one: 'A known security problem in {name} is in the version you run.',
-      other: '{count} known security problems in {name} are in the version you run.',
+      one: 'A known security problem in {name} matches the version found here.',
+      other: '{count} known security problems in {name} match the versions found here.',
     },
     {
-      one: 'Een bekend beveiligingsprobleem in {name} zit in de versie die jij draait.',
-      other: '{count} bekende beveiligingsproblemen in {name} zitten in de versie die jij draait.',
+      one: 'Een bekend beveiligingsprobleem in {name} past bij de gevonden versie.',
+      other: '{count} bekende beveiligingsproblemen in {name} passen bij de gevonden versies.',
     },
   ],
   'security.words.later': [
@@ -62,6 +62,18 @@ export const SECURITY = splitPairs({
   'security.words.unsure': [
     'Whombat couldn’t work out how much this matters for you.',
     'Whombat kon niet bepalen hoe belangrijk dit voor je is.',
+  ],
+  'security.fix.restart': [
+    'Plan a restart into the fixed kernel',
+    'Plan een herstart met de bijgewerkte kernel',
+  ],
+  'security.fix.image': [
+    'Update the image and check for package version {version} or newer',
+    'Werk de image bij en controleer of het pakket versie {version} of hoger heeft',
+  ],
+  'security.fix.pro': [
+    'Check Ubuntu Pro for version {version}',
+    'Controleer of versie {version} beschikbaar is via Ubuntu Pro',
   ],
   'security.fix': ['Update to {version}', 'Werk bij naar {version}'],
   'security.ask': [
@@ -100,6 +112,36 @@ export const SECURITY = splitPairs({
   ],
 
   // The places.
+  'security.place.version': [
+    'Whombat can’t compare this service without a clear version number.',
+    'Whombat kan deze dienst niet vergelijken zonder een duidelijk versienummer.',
+  ],
+  'security.place.kernel': [
+    'Whombat checked the packages but couldn’t identify the running kernel among them.',
+    'Whombat heeft de pakketten gecontroleerd, maar kon de actieve kernel daarin niet vinden.',
+  ],
+  'security.place.lists': [
+    'Whombat couldn’t refresh the security notices for this system. Some fixes may be missing.',
+    'Whombat kon de beveiligingsmeldingen voor dit systeem niet bijwerken. Er kunnen updates ontbreken.',
+  ],
+  'security.place.images': ['Docker on {server}', 'Docker op {server}'],
+  'security.place.contents': [
+    'Packages checked in {count} of {total} containers. Whombat couldn’t identify the app or its version in {tags}. A tag such as “latest” doesn’t tell you the version.',
+    'Pakketten gecontroleerd in {count} van de {total} containers. In {tags} kon Whombat de app of versie niet bepalen. Een tag zoals “latest” zegt niets over de versie.',
+  ],
+  'security.place.firmware': [
+    'Firmware checked on {count} of {total} devices. Whombat needs an exact model and version. Notices that name only a product family are left out.',
+    'Firmware gecontroleerd op {count} van de {total} apparaten. Whombat heeft het precieze model en de versie nodig. Meldingen over een hele productfamilie tellen niet mee.',
+  ],
+  'security.place.noDevices': [
+    'Whombat hasn’t read any device models and firmware versions here yet.',
+    'Whombat heeft hier nog geen modellen en firmwareversies van apparaten gelezen.',
+  ],
+  'security.place.historyName': ['Older security problems', 'Oudere beveiligingsproblemen'],
+  'security.place.history': [
+    'Older records are still incomplete. Whombat checks recent reports while it fills the gaps.',
+    'Oudere meldingen zijn nog niet compleet. Whombat controleert recente meldingen terwijl het de rest ophaalt.',
+  ],
   'security.place.packages': [
     { one: '1 package compared', other: '{count} packages compared' },
     { one: '1 pakket vergeleken', other: '{count} pakketten vergeleken' },

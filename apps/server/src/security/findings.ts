@@ -3,7 +3,13 @@
  * which went, what a verdict or an Ignore still covers, what the assistant should judge next, and the update plan
  * Whombat writes for the ones that can't wait.
  */
-import { compareSeverity, LOOK_FIX_STEP_MAX, LOOK_PLAN_STEP_MAX, LOOK_PLAN_STEPS_MAX } from '@whombat/core';
+import {
+  compareSeverity,
+  LOOK_FIX_STEP_MAX,
+  LOOK_PLAN_STEP_MAX,
+  LOOK_PLAN_STEPS_MAX,
+  SECURITY_ADVISORIES_MAX,
+} from '@whombat/core';
 import type {
   LookPlanStepRow,
   SecurityAdvisoryRow,
@@ -12,7 +18,7 @@ import type {
   SecurityTargetRow,
 } from '../db/schema/index';
 import { tpServer, tServer } from '../i18n/catalog';
-import { isSerious, type Match } from './match';
+import { advisorySeverity, isSerious, type Match, targetId, worstFirst } from './match';
 import { compareDeb } from './versions';
 
 /** Advisories kept per finding (a kernel's can be hundreds), worst first. */
@@ -26,13 +32,13 @@ export type FindingFacts = Pick<
 >;
 
 /** Bad enough to make a finding new again: a high score, or used in attacks. */
-const counts = (a: SecurityAdvisoryRow) => a.exploited || (a.score ?? 0) >= 7;
+const counts = (a: SecurityAdvisoryRow) => a.exploited || ['critical', 'high'].includes(advisorySeverity(a));
 
 /** What a verdict or an Ignore given now is about. */
 export function coverOf(f: Pick<FindingFacts, 'advisories' | 'targets'>): SecurityCoverRow {
   return {
     advisories: f.advisories.map((a) => a.id),
-    things: [...new Set(f.targets.map((t) => t.thing))],
+    things: [...new Set(f.targets.map(targetId))],
   };
 }
 
@@ -43,7 +49,7 @@ export function verdictHolds(
 ): boolean {
   if (!cover) return false;
   const things = new Set(cover.things);
-  return ignoreHolds(cover, f) && f.targets.every((t) => things.has(t.thing));
+  return ignoreHolds(cover, f) && f.targets.every((t) => things.has(targetId(t)));
 }
 
 /** Whether an Ignore still holds: until a new serious problem, wherever it runs. */
@@ -87,10 +93,21 @@ export function passChange(
     const now = byKey.get(row.key);
     byKey.delete(row.key);
     // A place read only in part (a helper without the package list) can be in both: what was read now counts.
-    const here = new Set(now?.targets.map((t) => `${t.thing}|${t.container ?? ''}`));
-    const kept = row.targets.filter(
-      (t) => unread.has(t.thing) && !here.has(`${t.thing}|${t.container ?? ''}`),
-    );
+    const here = new Set(now?.targets.map(targetId));
+    const kept = row.targets.filter((t) => {
+      const id = targetId(t);
+      if (here.has(id)) return false;
+      if (unread.has(t.thing) || unread.has(id)) return true;
+      if (t.container) return unread.has(id + (t.packages?.length ? '|libraries' : '|tag'));
+      if (t.device) return unread.has(t.thing + '|firmware');
+      if (t.how === 'service') return unread.has(id + '|version');
+      if (t.how === 'package' && unread.has(id + '|host')) return true;
+      return (
+        t.how === 'package' &&
+        /^(debian|ubuntu|alpine|rhel):/.test(row.key) &&
+        (unread.has(id + '|packages') || (!!t.kernel && unread.has(id + '|kernel')))
+      );
+    });
     if (!now && !kept.length) {
       out.gone.push(row.id);
       continue;
@@ -99,10 +116,12 @@ export function passChange(
     if (now && kept.length) {
       facts.targets = [...now.targets, ...kept].slice(0, TARGETS_KEEP);
       const ids = new Set(now.advisories.map((a) => a.id));
-      facts.advisories = [...now.advisories, ...row.advisories.filter((a) => !ids.has(a.id))].slice(
-        0,
-        ADVISORIES_KEEP,
-      );
+      facts.advisories = [...now.advisories, ...row.advisories.filter((a) => !ids.has(a.id))]
+        .sort(worstFirst)
+        .slice(0, ADVISORIES_KEEP);
+      facts.exploited ||= row.exploited;
+      if (compareSeverity(row.severity, facts.severity) < 0) facts.severity = row.severity;
+      if (row.fixed !== facts.fixed) facts.fixed = null;
     }
     // The same id can acquire a score or appear on the list of attacks later.
     // Compare each id with the previous pass, even when another id was already just as serious.
@@ -112,7 +131,19 @@ export function passChange(
       return before && ((a.exploited && !before.exploited) || (counts(a) && !counts(before)));
     });
     const cover = row.state === 'checking' ? coverOf(row) : row.judged;
-    const reopen = row.state !== 'open' && isSerious(facts) && (escalated || !verdictHolds(cover, facts));
+    const evidence =
+      row.verdict === 'unsure' &&
+      (facts.advisories
+        .slice(0, SECURITY_ADVISORIES_MAX)
+        .some((a) => a.detail && !previous.get(a.id)?.detail && counts(a)) ||
+        facts.targets.some(
+          (t) =>
+            t.kernel &&
+            t.kernel !== 'unknown' &&
+            !row.targets.some((old) => targetId(old) === targetId(t) && old.kernel === t.kernel),
+        ));
+    const reopen =
+      row.state !== 'open' && isSerious(facts) && (evidence || escalated || !verdictHolds(cover, facts));
     const unignore = row.ignoredAt !== null && (escalated || !ignoreHolds(row.ignored, facts));
     if (reopen || unignore || !same(row, facts)) out.update.push({ id: row.id, facts, reopen, unignore });
   }
@@ -127,7 +158,7 @@ function same(a: FindingFacts, b: FindingFacts): boolean {
       f.severity,
       f.exploited,
       f.fixed,
-      f.advisories.map((x) => [x.id, x.score, x.exploited]),
+      f.advisories.map((x) => [x.id, x.score, x.exploited, x.rating, x.network, x.detail]),
       f.targets.map((t) => [
         t.thing,
         t.name,
@@ -136,6 +167,9 @@ function same(a: FindingFacts, b: FindingFacts): boolean {
         t.fixed ?? null,
         t.packages ?? null,
         t.container ?? null,
+        t.device,
+        t.kernel,
+        t.pro,
         t.canUpdate ?? false,
       ]),
     ]);
@@ -172,19 +206,23 @@ export function planSteps(
   locale: string,
 ): LookPlanStepRow[] {
   const servers = new Map<string, { name: string; software: Map<string, SecurityTargetRow> }>();
-  const containers: LookPlanStepRow[] = [];
+  const containers = new Map<string, LookPlanStepRow>();
   for (const f of findings)
     for (const t of f.targets) {
       if (!t.canUpdate) continue;
       if (t.how === 'container' && t.container) {
         const server = t.thing.replace(/^server:/, '');
-        containers.push({
+        const id = targetId(t);
+        if (containers.has(id) && t.packages?.length) continue;
+        containers.set(id, {
           text: clip(
-            tServer(locale, 'security.step.container', { what: `${f.name} (${t.name})` }),
+            tServer(locale, 'security.step.container', {
+              what: t.packages?.length ? t.name : `${f.name} (${t.name})`,
+            }),
             LOOK_PLAN_STEP_MAX,
           ),
           step: clip(
-            `Update the app ${t.container} on server ${server} with app_update, to ${t.fixed ? `${t.fixed} or newer` : 'its newest version'}. Then check with app_updates that it runs that version, and say so if the newer image isn’t there yet.`,
+            `Update ${t.container} on ${server} with app_update to ${!t.packages?.length && t.fixed ? `${t.fixed} or newer` : 'the newest image'}. Verify with app_updates. Check security_check after the next scan for library fixes. Never install packages on the host for an image or assume it is fixed.`,
             LOOK_FIX_STEP_MAX,
           ),
         });
@@ -224,7 +262,7 @@ export function planSteps(
       ),
     };
   });
-  return [...packages, ...containers].slice(0, LOOK_PLAN_STEPS_MAX);
+  return [...packages, ...containers.values()].slice(0, LOOK_PLAN_STEPS_MAX);
 }
 
 /**

@@ -9,6 +9,9 @@ export interface SecurityAdvisoryRow {
   id: string;
   score: number | null;
   exploited: boolean;
+  rating?: SecuritySeverity;
+  network?: boolean;
+  detail?: boolean;
 }
 
 /** One place a finding runs, as the last pass that read it saw it. */
@@ -20,6 +23,9 @@ export interface SecurityTargetRow {
   fixed?: string;
   packages?: string[];
   container?: string;
+  device?: string;
+  kernel?: 'running' | 'restart' | 'unknown';
+  pro?: boolean;
   canUpdate?: boolean;
 }
 
@@ -37,6 +43,8 @@ export interface SecurityPlaceRow {
   /** Why, for the words: `packages` (compared), `updates` (only what waits), `mac`, `windows`, `helper`, `failed`… */
   why: string;
   count?: number;
+  total?: number;
+  tags?: number;
 }
 
 /**

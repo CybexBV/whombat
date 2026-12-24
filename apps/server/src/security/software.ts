@@ -2,11 +2,13 @@
  * The software Whombat can compare with CVE records (docs/decisions/security-watch.md): how each maker names it in the
  * records, and how Whombat knows it runs — a connection's kind, a container's image, or a package the maker ships
  * itself. The names come from the public list of CVE records of 2024 to 2026, not from guesses. What a distribution
- * packages isn't here: its fixes keep the old version number, so Debian's own advisories say what is fixed
- * (`debian.ts`). Proxmox's packages match by the package's name (`packageKey`). Pure.
+ * packages isn't here: its fixes keep the old version number, so distribution advisories say what is fixed
+ * (`match.ts`). Proxmox's packages match by the package's name (`packageKey`), UniFi's devices by their exact model
+ * (`firmware.ts`). Pure.
  */
 
 import type { HostServerPlatform } from '@whombat/core';
+import { firmwareKeysOf, firmwareName } from './firmware';
 
 export interface Software {
   /** Kept in findings: never change one. */
@@ -31,7 +33,7 @@ export interface Software {
 }
 
 /**
- * Raised when an entry is added or changed, so a Whombat reads the last weeks' records again: what matched nothing
+ * Raised when an entry is added or changed, so a Whombat refreshes its CVE history: what matched nothing
  * then wasn't kept.
  */
 export const SOFTWARE_REVISION = 2;
@@ -549,7 +551,7 @@ function proxmoxPackage(vendor: string, product: string, purl: string | undefine
   return /^[a-z0-9][a-z0-9+.]*-[a-z0-9+.-]+$|^[a-z][a-z0-9]{4,}$/.test(name) ? name : null;
 }
 
-/** The keys a record's `affected` entry is about: known software, or one of Proxmox's packages. */
+/** The keys a record's `affected` entry is about: known software, a device's firmware, or one of Proxmox's packages. */
 export function keysOf(
   entry: { vendor?: string; product?: string; packageURL?: string },
   says: string,
@@ -558,6 +560,8 @@ export function keysOf(
     (s) => !s.says || s.says.test(says),
   );
   if (known.length) return [...new Set(known.map((s) => s.key))];
+  const devices = firmwareKeysOf(entry);
+  if (devices.length) return devices;
   const pkg = proxmoxPackage(entry.vendor ?? '', entry.product ?? '', entry.packageURL);
   return pkg ? [packageKey(pkg)] : [];
 }
@@ -567,7 +571,7 @@ for (const s of SOFTWARE) if (!byKey.has(s.key)) byKey.set(s.key, s);
 
 /** The software of a key as people name it; a Proxmox package is its own name. */
 export function softwareName(key: string): string {
-  return byKey.get(key)?.name ?? key.replace(/^[a-z]+:/, '');
+  return byKey.get(key)?.name ?? firmwareName(key) ?? key.replace(/^[a-z]+:/, '');
 }
 
 /** What a connection of this kind runs, by the version it says. */
