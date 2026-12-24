@@ -46,8 +46,11 @@ export interface InstalledContainer {
   image: string;
   /** Its version, when Docker Compose's app says it. */
   version?: string | null;
-  /** Whombat can update it (an app Docker Compose started, not held back). */
+  /** Whombat can update it now (Docker Compose started it, or Unraid has its template, and there is a newer image). */
   canUpdate?: boolean;
+  via?: 'unraid';
+  /** The registry has nothing newer than the image it runs. */
+  waits?: boolean;
   running?: boolean;
   imageId?: string;
   contents?: { release: string; packages: InstalledPackage[] };
@@ -299,7 +302,7 @@ export function matchInventory(inventory: Inventory, lists: Lists, onMiss?: NonM
         how: 'container',
         ...(version ? { installed: version.slice(0, 120) } : {}),
         container: c.id,
-        ...(c.canUpdate ? { canUpdate: true } : {}),
+        ...updating(c),
       });
     }
     const release = releaseOf(s);
@@ -368,6 +371,12 @@ export function matchInventory(inventory: Inventory, lists: Lists, onMiss?: NonM
     });
   }
   return out.matches();
+}
+
+/** How a container gets its update: by Whombat, and in which way, or not before its maker has a newer image. */
+function updating(c: InstalledContainer): Pick<MatchTarget, 'canUpdate' | 'via' | 'waits'> {
+  if (c.waits) return { waits: true };
+  return c.canUpdate ? { canUpdate: true, ...(c.via ? { via: c.via } : {}) } : {};
 }
 
 export function containerVersion(c: InstalledContainer) {
@@ -447,7 +456,7 @@ function packageMatches(
       ...(container ? { container: container.id } : {}),
       ...(kernel ? { kernel: restart ? 'restart' : running.includes(kernel) ? 'running' : 'unknown' } : {}),
       ...(fix.pro ? { pro: true } : {}),
-      ...(!fix.pro && !kernel && (!container || container.canUpdate) ? { canUpdate: true } : {}),
+      ...(fix.pro || kernel ? {} : container ? updating(container) : { canUpdate: true }),
     };
     const key = (container ? 'container:' : '') + (debian ? 'debian' : release) + ':' + fix.source;
     for (const id of ids) {

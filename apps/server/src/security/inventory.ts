@@ -97,6 +97,23 @@ export function containerContents(c: InstalledContainer, raw: unknown): Installe
   if (release) return { release, packages: packagesOf(data) };
 }
 
+/**
+ * How a container is updated: as Docker Compose's app, else from its Unraid template, and only while the registry has a
+ * newer image than the one it runs (not known counts as maybe).
+ */
+export function containerUpdate(
+  g: {
+    app?: { blocked: string | null } | null | undefined;
+    template?: boolean | undefined;
+    updateAvailable?: boolean | undefined;
+  },
+  unraid: boolean,
+): Pick<InstalledContainer, 'canUpdate' | 'via' | 'waits'> {
+  if (g.updateAvailable === false) return { waits: true };
+  if (g.app && g.app.blocked === null) return { canUpdate: true };
+  return unraid && g.template === true ? { canUpdate: true, via: 'unraid' } : { canUpdate: false };
+}
+
 async function readServer(services: Services, id: string, now: Date, budget: Budget): Promise<ServerRead> {
   const hosts = hostsFor(services);
   const thing = thingId('server', id);
@@ -140,7 +157,7 @@ async function readServer(services: Services, id: string, now: Date, budget: Bud
         imageId: g.imageId ?? '',
         running: g.state === 'running' || g.state === 'unhealthy',
         version: g.app?.version ?? null,
-        canUpdate: !!g.app && g.app.blocked === null,
+        ...containerUpdate(g, detail.server.platform === 'unraid'),
       })),
     packages: null,
     waiting: null,

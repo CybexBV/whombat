@@ -195,6 +195,7 @@ export const recordSecurity = defineCommand({
       updated: change.update.length,
       gone: change.gone.length,
     };
+    await sayReady(ctx, live, change.update, input.locale);
     if (counts.updated || counts.gone) {
       const moved = new Set([...change.gone, ...change.update.map((u) => u.id)]);
       await republishSecurityCards(
@@ -274,6 +275,61 @@ export const startSecurityCheck = defineCommand({
     return { dispatchId: woken.dispatchId };
   },
 });
+
+/**
+ * What the person was told can't be updated yet, because its maker had nothing newer, and now can: one line in its
+ * thread and one push. The card there has its Update button by then.
+ */
+async function sayReady(
+  ctx: ApplyContext,
+  live: readonly SecurityFindingRow[],
+  updates: ReturnType<typeof passChange>['update'],
+  locale: string,
+): Promise<void> {
+  const ready = updates.flatMap((u) => {
+    const was = live.find((f) => f.id === u.id);
+    return was?.threadRootId &&
+      was.conversationId &&
+      !u.reopen &&
+      !was.ignoredAt &&
+      was.targets.some((t) => t.waits) &&
+      !was.targets.some((t) => t.canUpdate) &&
+      u.facts.targets.some((t) => t.canUpdate)
+      ? [{ id: u.id, name: u.facts.name, conversationId: was.conversationId, root: was.threadRootId }]
+      : [];
+  });
+  const person = ready.length ? await thePerson(ctx.tx, ctx.burrow.id) : null;
+  if (!person) return;
+  for (const r of ready) {
+    const conversation = await loadConversationRow(ctx.tx, r.conversationId);
+    if (!conversation) continue;
+    const text = tServer(locale, 'security.ready', { name: plainSentence(r.name, 120) });
+    const posted = await postMessage(ctx, {
+      conversation,
+      text,
+      threadRootId: r.root,
+      clientId: `security-ready:${r.id}:${ctx.now.getTime().toString(36)}`.slice(0, 120),
+      mentions: [],
+      dispatch: false,
+      notifyMentions: false,
+      notifyDmPerson: false,
+    });
+    await notifyInCommit(ctx, {
+      burrowId: ctx.burrow.id,
+      burrowSlug: ctx.burrow.slug,
+      principalId: person.id,
+      kind: 'needs_you' as const,
+      actorId: ctx.actor.id,
+      where: 'Chat',
+      text,
+      link: await linkOfMessage(ctx.tx, conversation, posted.id, r.root),
+      createdAt: ctx.now,
+      dedupKey: `security:${posted.id}`,
+      messageId: posted.id,
+      group: threadPushGroup(r.conversationId, r.root),
+    });
+  }
+}
 
 /** Posts the message about these findings with its plan, pushes it once, and notes where it was told. */
 async function tell(

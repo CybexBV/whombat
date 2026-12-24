@@ -181,6 +181,7 @@ function Row({ row, W, actions }: { row: SecurityCardRow; W: Words; actions: Sec
           </span>
         )}
         {row.live ? <Live text={row.live} /> : null}
+        {row.waiting ? <span className={s.badge}>{W.noFixYet}</span> : null}
       </div>
       {row.why && row.state === 'open' ? <p className={s.rowWhy}>{row.why}</p> : null}
       {row.track ? (
@@ -244,7 +245,7 @@ export function SecurityCard({
   const [first] = view.rows;
   const one = view.single ? first : null;
   const shield = view.phase === 'fixed' ? ShieldCheck : view.phase === 'ignored' ? ShieldOff : ShieldAlert;
-  const live = view.phase === 'open' || view.phase === 'failed' ? view.rows.find((r) => r.live)?.live : null;
+  const { live } = view;
   return (
     <section
       id={id}
@@ -406,7 +407,8 @@ export function SecurityCardContainer({
   const actions: SecurityCardActions = {
     update: update.update,
     how: () => {
-      send.mutate({ text: card.ask });
+      if (!view.how) return;
+      send.mutate({ text: view.how.text });
       if (!inThread) navigateHref(chatThreadHref('chat', messageId));
     },
     ignore: (row, ignored) => ignore.set({ id: row.id, title: row.name }, ignored),

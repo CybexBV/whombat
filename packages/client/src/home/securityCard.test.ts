@@ -32,7 +32,6 @@ const card = (over: Partial<SecurityCard> = {}): SecurityCard => ({
   summary: null,
   items: [item()],
   plan: null,
-  ask: 'How do I update chromium?',
   ...over,
 });
 
@@ -78,7 +77,7 @@ describe('securityCardView', () => {
       card({ items: [item({ places: [{ ...(place as NonNullable<typeof place>), canUpdate: false }] })] }),
       NOW,
     );
-    expect(view).toMatchObject({ update: null, how: { text: 'How do I update chromium?' } });
+    expect(view).toMatchObject({ update: null, how: { text: expect.stringContaining('chromium') } });
   });
 
   it('follows the update until the fix is in, and says so when it isn’t', () => {
@@ -104,6 +103,21 @@ describe('securityCardView', () => {
     });
     expect(fixed.rows[0]).toMatchObject({ bar: null, live: null, track: { done: true } });
     expect(phase(null, 'ignored')).toMatchObject({ phase: 'ignored', tone: 'mut', update: null });
+  });
+
+  it('says there is nothing to update to yet, also after an update that brought nothing', () => {
+    const waiting = item({ places: item().places.map((p) => ({ ...p, canUpdate: false, waiting: true })) });
+    for (const p of [null, plan('done', NOW - 3 * 60 * 60_000)])
+      expect(securityCardView(card({ items: [waiting], plan: p }), NOW)).toMatchObject({
+        phase: 'waiting',
+        live: expect.any(String),
+        update: null,
+        status: { busy: false },
+        how: { text: expect.stringContaining('flaresolverr on nas-01') },
+      });
+    // One that waits doesn't hold back one that can be updated.
+    const both = securityCardView(card({ items: [waiting, item({ findingId: 'sfd_2' })] }), NOW);
+    expect(both).toMatchObject({ phase: 'open', update: { findingIds: ['sfd_2'] }, how: null });
   });
 
   it('counts only what is still open when there are several', () => {

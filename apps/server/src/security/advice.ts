@@ -83,6 +83,7 @@ function versionText(value: string | null | undefined): string {
 export function fixWords(f: Pick<Advice, 'targets' | 'fixed'>, locale: string) {
   if (f.targets.length && f.targets.every((t) => t.kernel === 'restart'))
     return tServer(locale, 'security.fix.restart');
+  if (f.targets.length && f.targets.every((t) => t.waits)) return tServer(locale, 'security.fix.waits');
   const version = versionText(f.fixed);
   if (!version) return '';
   const key = f.targets.some((t) => t.how === 'container' && t.packages?.length)

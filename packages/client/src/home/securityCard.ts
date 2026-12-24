@@ -18,11 +18,11 @@ import { clientTree } from '../i18n/catalog';
 import { SECURITY_CARD_WORDS } from '../i18n/messages/securityCard';
 
 /**
- * Where it stands: `open` waits for the person, `updating` the assistant is at it, `checking` it updated and the next
- * comparison says whether the fix is in, `failed` it didn't work or the old version is still there, then `fixed` and
- * `ignored`.
+ * Where it stands: `open` asks the person, `waiting` its maker has nothing newer yet, `updating` the assistant is at it,
+ * `checking` it updated and the next comparison says whether the fix is in, `failed` it didn't work or the old version
+ * is still there, then `fixed` and `ignored`.
  */
-export type SecurityCardPhase = 'open' | 'updating' | 'checking' | 'failed' | 'fixed' | 'ignored';
+export type SecurityCardPhase = 'open' | 'waiting' | 'updating' | 'checking' | 'failed' | 'fixed' | 'ignored';
 
 export type SecurityTone = 'bad' | 'warn' | 'brand' | 'mut' | 'ok';
 
@@ -70,6 +70,8 @@ export interface SecurityCardRow {
   places: { name: string; href: string | null; version: string | null }[];
   links: { id: string; url: string }[];
   canUpdate: boolean;
+  /** Its maker has no version with the fix yet, anywhere it runs. */
+  waiting: boolean;
 }
 
 export interface SecurityCardView {
@@ -80,6 +82,8 @@ export interface SecurityCardView {
   text: string | null;
   /** “Fixed” or “Ignored” in place of the gauge. */
   badge: string | null;
+  /** “Attackers use this now”, while nothing is being done about it. */
+  live: string | null;
   /** How the update goes, or null while it waits. */
   status: { text: string; busy: boolean; tone: SecurityTone } | null;
   /** The plan's steps when there are several: while it waits and while they are taken. */
@@ -89,7 +93,7 @@ export interface SecurityCardView {
   single: boolean;
   /** The person's yes, for exactly these findings. */
   update: { label: string; findingIds: string[] } | null;
-  /** Asks the assistant how to do it where Whombat can't. */
+  /** Asks the assistant: how to do it where Whombat can't, or what to do until there is an update. */
   how: { label: string; text: string } | null;
   /** For screen readers. */
   label: string;
@@ -175,6 +179,8 @@ function rowOf(item: SecurityCardItem, W: Words, locale?: string | null): Securi
     level - 1
   ] as string;
   const track = trackOf(item, W);
+  const waiting =
+    item.state === 'open' && item.places.length > 0 && item.places.every((p) => p.waiting === true);
   return {
     id: item.findingId,
     name: item.name,
@@ -186,7 +192,7 @@ function rowOf(item: SecurityCardItem, W: Words, locale?: string | null): Securi
     live: item.counts.exploited > 0 && item.state === 'open' ? W.live : null,
     why: item.why,
     track,
-    fix: track ? null : item.fix,
+    fix: track || waiting ? null : item.fix,
     bar: item.state === 'fixed' ? null : barOf(item.counts, W, locale),
     places: item.places.map((p) => ({
       name: p.name,
@@ -195,7 +201,24 @@ function rowOf(item: SecurityCardItem, W: Words, locale?: string | null): Securi
     })),
     links: item.advisories,
     canUpdate: item.state === 'open' && item.places.some((p) => p.canUpdate),
+    waiting,
   };
+}
+
+/** What the person asks the assistant about these findings, in a chat message of their own. */
+function question(text: string, rows: readonly SecurityCardRow[], locale?: string | null): string {
+  const list = (all: readonly string[], max: number) =>
+    new Intl.ListFormat(locale ?? 'en').format([...new Set(all)].slice(0, max));
+  return interpolate(text, {
+    what: list(
+      rows.map((r) => r.name),
+      3,
+    ),
+    where: list(
+      rows.flatMap((r) => r.places.map((p) => p.name)),
+      2,
+    ),
+  });
 }
 
 function phaseOf(card: SecurityCard, now: number): { phase: SecurityCardPhase; still: boolean } {
@@ -203,8 +226,16 @@ function phaseOf(card: SecurityCard, now: number): { phase: SecurityCardPhase; s
   if (!open)
     return { phase: card.items.every((i) => i.state === 'fixed') ? 'fixed' : 'ignored', still: false };
   if (card.plan?.state === 'doing') return { phase: 'updating', still: false };
+  const still = card.plan?.state === 'done' && now - Date.parse(card.plan.at) >= CHECKED_BY_MS;
+  // Nothing newer anywhere: that is the news, also when an update already ran.
+  if (
+    (card.plan?.state !== 'done' || still) &&
+    card.items.every(
+      (i) => i.state !== 'open' || (i.places.length > 0 && i.places.every((p) => p.waiting === true)),
+    )
+  )
+    return { phase: 'waiting', still: false };
   if (card.plan?.state === 'done') {
-    const still = now - Date.parse(card.plan.at) >= CHECKED_BY_MS;
     return { phase: still ? 'failed' : 'checking', still };
   }
   if (card.plan?.research?.state === 'failed') return { phase: 'failed', still: false };
@@ -218,6 +249,7 @@ export function securityCardView(card: SecurityCard, now: number, locale?: strin
   const rows = card.items.map((i) => rowOf(i, W, locale));
   const open = rows.filter((r) => r.state === 'open');
   const updatable = open.filter((r) => r.canUpdate);
+  const byHand = open.filter((r) => !r.canUpdate && !r.waiting);
   const single = rows.length === 1;
   const asks = phase === 'open' || phase === 'failed';
   const [first] = rows;
@@ -236,9 +268,11 @@ export function securityCardView(card: SecurityCard, now: number, locale?: strin
       ? { text: updatable.length > 1 ? W.updatingMany : W.updating, busy: true, tone: 'brand' as const }
       : phase === 'checking'
         ? { text: W.checking, busy: true, tone: 'ok' as const }
-        : phase === 'failed'
-          ? { text: still ? W.still : W.failed, busy: false, tone: 'warn' as const }
-          : null;
+        : phase === 'waiting'
+          ? { text: W.waiting, busy: false, tone: 'warn' as const }
+          : phase === 'failed'
+            ? { text: still ? W.still : W.failed, busy: false, tone: 'warn' as const }
+            : null;
   const badge = phase === 'fixed' ? W.fixed : phase === 'ignored' ? W.ignored : null;
   const text = phase === 'fixed' ? null : (card.summary ?? (single ? (first?.why ?? null) : null));
   const worst = Math.max(1, ...open.map((r) => r.level)) as 1 | 2 | 3 | 4;
@@ -248,6 +282,7 @@ export function securityCardView(card: SecurityCard, now: number, locale?: strin
     title,
     text,
     badge,
+    live: phase === 'updating' || phase === 'checking' ? null : (open.find((r) => r.live)?.live ?? null),
     status,
     steps: showsSteps ? { head: W.plan, items: steps } : null,
     rows,
@@ -267,9 +302,11 @@ export function securityCardView(card: SecurityCard, now: number, locale?: strin
           }
         : null,
     how:
-      asks && updatable.length < open.length
-        ? { label: updatable.length ? W.howRest : W.how, text: card.ask }
-        : null,
+      phase === 'waiting'
+        ? { label: W.until, text: question(W.untilAsk, open, locale) }
+        : asks && byHand.length
+          ? { label: updatable.length ? W.howRest : W.how, text: question(W.howAsk, byHand, locale) }
+          : null,
     label: [badge ?? (single ? first?.gradeLabel : null), title, status?.text].filter(Boolean).join('. '),
   };
 }

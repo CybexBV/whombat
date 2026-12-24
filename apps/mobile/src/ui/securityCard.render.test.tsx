@@ -32,7 +32,6 @@ const card = (state: 'open' | 'fixed', canUpdate = true): SecurityCardData => ({
     },
   ],
   plan: null,
-  ask: 'How do I update chromium?',
 });
 
 const draw = (

@@ -410,6 +410,7 @@ function Row({
           <Pill text={row.state === 'fixed' ? W.fixed : W.ignored} color={colorOf(theme, row.tone)} />
         )}
         {row.live ? <Pill text={row.live} color={theme.colors.bad} dot /> : null}
+        {row.waiting ? <Pill text={W.noFixYet} color={theme.colors.mut} /> : null}
       </View>
       {row.why && open ? (
         <Text size={14} lh={1.45} color={theme.colors.ink2}>
@@ -501,8 +502,7 @@ export function SecurityCard({
   const [first] = view.rows;
   const one = view.single && first ? first : null;
   const color = colorOf(theme, view.tone);
-  const live =
-    view.phase === 'open' || view.phase === 'failed' ? (view.rows.find((r) => r.live)?.live ?? null) : null;
+  const { live } = view;
   const ShieldGlyph =
     view.phase === 'fixed' ? ShieldCheck : view.phase === 'ignored' ? ShieldOff : ShieldAlert;
   const setIgnored = (row: SecurityCardRow, ignored: boolean) =>

@@ -171,6 +171,8 @@ function same(a: FindingFacts, b: FindingFacts): boolean {
         t.kernel,
         t.pro,
         t.canUpdate ?? false,
+        t.via,
+        t.waits,
       ]),
     ]);
   return pick(a) === pick(b);
@@ -222,7 +224,9 @@ export function planSteps(
             LOOK_PLAN_STEP_MAX,
           ),
           step: clip(
-            `Update ${t.container} on ${server} with app_update to ${!t.packages?.length && t.fixed ? `${t.fixed} or newer` : 'the newest image'}. Verify with app_updates. Check security_check after the next scan for library fixes. Never install packages on the host for an image or assume it is fixed.`,
+            t.via === 'unraid'
+              ? `Update ${t.container} on ${server} with container_update (action update), and wait until it ends. Check security_check after the next scan for library fixes. Never install packages on the host for an image or assume it is fixed.`
+              : `Update ${t.container} on ${server} with app_update to ${!t.packages?.length && t.fixed ? `${t.fixed} or newer` : 'the newest image'}. Verify with app_updates. Check security_check after the next scan for library fixes. Never install packages on the host for an image or assume it is fixed.`,
             LOOK_FIX_STEP_MAX,
           ),
         });

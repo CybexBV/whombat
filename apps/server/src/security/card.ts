@@ -49,6 +49,7 @@ const places = (f: Pick<SecurityFindingRow, 'targets'>): SecurityCardItem['place
       ...(href ? { href } : {}),
       ...(t.installed ? { installed: t.installed.slice(0, 120) } : {}),
       canUpdate: t.canUpdate === true,
+      ...(t.waits ? { waiting: true } : {}),
     };
   });
 
@@ -63,7 +64,8 @@ export function cardItemOf(f: SecurityFindingRow, locale: string): SecurityCardI
     why: plainSentence(f.why ?? '', SECURITY_WHY_MAX) || null,
     places: places(f),
     fixed: f.fixed?.slice(0, 120) || null,
-    fix: fixWords(f, locale) || null,
+    // Whether its maker has the fix yet is each place's to say (`waiting`), as it is when the card is read.
+    fix: fixWords({ ...f, targets: f.targets.map((t) => ({ ...t, waits: false })) }, locale) || null,
     counts: countsOf(f),
     advisories: advisoryLinks(f).slice(0, SECURITY_CARD_LINKS_MAX),
   };
@@ -76,17 +78,11 @@ export function securityCardOf(
   locale: string,
 ): StoredSecurityCard {
   const items = rows.slice(0, SECURITY_CARD_ITEMS_MAX).map((f) => cardItemOf(f, locale));
-  const names = [...new Set(items.map((i) => i.name))].slice(0, 3);
-  const where = [...new Set(items.flatMap((i) => i.places.map((p) => p.name)))].slice(0, 2);
   return {
     kind: 'security',
     title: words.title.slice(0, LOOK_TITLE_MAX),
     summary: words.summary?.slice(0, LOOK_SUMMARY_MAX) || null,
     items,
-    ask: tServer(locale, 'security.ask.how', {
-      what: new Intl.ListFormat(locale).format(names),
-      where: new Intl.ListFormat(locale).format(where),
-    }).slice(0, 300),
   };
 }
 
@@ -135,7 +131,7 @@ export async function securityCards(
   );
 }
 
-const cannot = (p: SecurityCardItem['places'][number]) => ({ ...p, canUpdate: false });
+const cannot = ({ waiting: _, ...p }: SecurityCardItem['places'][number]) => ({ ...p, canUpdate: false });
 
 /** Sends the cards these findings are on again: they resolve on read, so the frame carries them as they are now. */
 export async function republishSecurityCards(

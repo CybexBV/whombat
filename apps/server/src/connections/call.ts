@@ -62,6 +62,7 @@ import { ScopeNeededError } from '../mcp/client-pool';
 import { loadConversationRow } from '../read/conversations';
 import { loadGrants, loadPrincipalRow } from '../read/principals';
 import { updateAdvice } from '../security/advice';
+import { coveredByPress } from '../security/pressed';
 import { liveFindings } from '../security/reads';
 import type { Services } from '../services';
 import { answerBody, recordLaunchOrigin, recordTaskOrigin } from '../t3code/origins';
@@ -309,7 +310,18 @@ export const callConnectionTool = defineCommand({
     const plan = await planCall(db, services, actor.id, input);
     // Gone or not this agent's to use: `apply` refuses with the reason.
     if (!plan) return null;
-    const tier = GRANT_TIER[plan.tier];
+    // The person pressed Update for exactly this: their press was the yes (security-watch.md).
+    const pressed =
+      plan.tier === 'ask' &&
+      !approvalId &&
+      !input.askAgainOf &&
+      plan.row.catalogId === SERVERS_CATALOG &&
+      (await coveredByPress(db, plan.row.burrowId, {
+        tool: input.tool,
+        args: plan.args,
+        server: plan.server,
+      }));
+    const tier = pressed ? 'can' : GRANT_TIER[plan.tier];
     const grants: Grant[] = [
       { agentId: actor.id, keyId: plan.keyId, tier: input.askAgainOf ? askAgainTier(tier) : tier },
     ];
@@ -330,6 +342,7 @@ export const callConnectionTool = defineCommand({
     // A server's security findings belong only in the person's own chat.
     if (
       !approvalId &&
+      !pressed &&
       plan.tier === 'ask' &&
       plan.server &&
       (input.tool === 'app_update' || (input.tool === 'server_update' && plan.args.action === 'install')) &&

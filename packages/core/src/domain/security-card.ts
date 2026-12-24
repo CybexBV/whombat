@@ -25,8 +25,10 @@ export const SecurityCardPlace = z.object({
   name: z.string().min(1).max(160),
   href: HomeHref.optional(),
   installed: z.string().min(1).max(120).optional(),
-  /** Whombat can update it there itself, after the person's yes. */
+  /** Whombat can update it there itself, after the person's yes, and there is something newer to go to. */
   canUpdate: z.boolean(),
+  /** Its maker has no newer version yet: there is nothing to update to, for Whombat or the person. */
+  waiting: z.boolean().optional(),
 });
 export type SecurityCardPlace = z.infer<typeof SecurityCardPlace>;
 
@@ -70,8 +72,6 @@ export const SecurityCard = z.object({
   items: z.array(SecurityCardItem).min(1).max(SECURITY_CARD_ITEMS_MAX),
   /** The updates as one plan: waiting for the person's yes, being done, or done. Null: there is none yet. */
   plan: LookPlanView.nullable(),
-  /** What the person asks the assistant when Whombat can't update it there: “How do I update …?”. */
-  ask: z.string().min(1).max(300),
 });
 export type SecurityCard = z.infer<typeof SecurityCard>;
 
@@ -81,7 +81,6 @@ export const StoredSecurityCard = z.object({
   title: z.string().min(1).max(LOOK_TITLE_MAX),
   summary: z.string().max(LOOK_SUMMARY_MAX).nullable(),
   items: z.array(SecurityCardItem).min(1).max(SECURITY_CARD_ITEMS_MAX),
-  ask: z.string().min(1).max(300),
 });
 export type StoredSecurityCard = z.infer<typeof StoredSecurityCard>;
 

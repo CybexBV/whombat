@@ -68,8 +68,17 @@ describe('a security card', () => {
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]).toMatchObject({
       path: `/conversations/${CHAT}/messages`,
-      body: { text: card.ask, threadRootId: 'msg_security' },
+      body: { text: expect.stringContaining('Linux kernel'), threadRootId: 'msg_security' },
     });
+  });
+
+  it('offers no update while its maker has none, and asks what to do until then', async () => {
+    const user = userEvent.setup();
+    const sent = draw(CARD_STATES['security-waiting'] as SecurityCard);
+    await user.click(await screen.findByRole('button', { name: 'What can I do until then?' }));
+    expect(screen.queryByRole('button', { name: 'Update now' })).toBeNull();
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body).toMatchObject({ text: expect.stringContaining('flaresolverr on nas-01') });
   });
 
   it('ignores the one it is about', async () => {

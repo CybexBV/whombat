@@ -771,13 +771,17 @@ const security = (over: Partial<SecurityCard> = {}): SecurityCard => ({
   summary: null,
   items: [securityBrowser],
   plan: null,
-  ask: 'How do I update chromium (flaresolverr on nas-01) myself, and why can’t you do it for me?',
   ...over,
 });
 
 const byHand = (item: SecurityCardItem): SecurityCardItem => ({
   ...item,
   places: item.places.map((p) => ({ ...p, canUpdate: false })),
+});
+
+const notYet = (item: SecurityCardItem): SecurityCardItem => ({
+  ...item,
+  places: item.places.map((p) => ({ ...p, canUpdate: false, waiting: true })),
 });
 
 const securitySeveral = security({
@@ -847,6 +851,7 @@ export const CARD_STATES = {
   'feature-request-decided': featureRequestDecided,
   security: security(),
   'security-by-hand': security({ items: [byHand(securityBrowser)] }),
+  'security-waiting': security({ items: [notYet(securityBrowser)] }),
   'security-updating': security({
     plan: securityPlan('doing', ['Update chromium (flaresolverr on nas-01)']),
   }),

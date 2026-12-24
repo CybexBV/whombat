@@ -25,12 +25,14 @@ import { FakeHostsService } from '../hosts/testing/fake';
 import { rootAnswer } from '../managed/root-socket';
 import { loadMessages } from '../read/messages';
 import { buildDispatchContext } from '../runtime/context';
+import { dispatchScopeOf, runInDispatchScope } from '../runtime/dispatch-scope';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { mcpClient } from '../test/mcp';
 import { addPersonalAgent } from '../test/personal';
 import { sessionFor } from '../test/tokens';
 import { CHECKING_MAX_MS } from './commands';
+import { coveredByPress } from './pressed';
 import { readCveRecord } from './records';
 import { SECURITY_WATCH_MS, type SecurityWatcher, useSecurityWatcherForTests } from './watch';
 
@@ -342,6 +344,60 @@ describe('a known security problem', () => {
     expect(await cardOf(root)).toMatchObject({ items: [{ state: 'ignored' }] });
   });
 
+  it('says it once there is something to update to, when its maker had nothing newer before', async () => {
+    await pass();
+    await inCheck((mcp) => mcp.call('security_report', REPORT));
+    const [finding] = await live();
+    const root = finding?.threadRootId ?? '';
+    await t.services.db
+      .update(securityFindings)
+      .set({ targets: (finding?.targets ?? []).map(({ canUpdate: _, ...x }) => ({ ...x, waits: true })) });
+    expect(await cardOf(root)).toMatchObject({ items: [{ places: [{ canUpdate: false, waiting: true }] }] });
+    expect((await page()).findings[0]).not.toHaveProperty('update');
+    const said = () => t.services.db.select().from(messages).where(eq(messages.threadRootId, root));
+    const before = (await said()).length;
+    await pass();
+    await pass();
+    const after = await said();
+    expect(after).toHaveLength(before + 1);
+    expect(after.at(-1)?.text).toContain('spiceterm');
+    expect(await cardOf(root)).toMatchObject({ items: [{ places: [{ canUpdate: true }] }] });
+    expect(
+      await t.services.db.select().from(notifications).where(eq(notifications.kind, 'needs_you')),
+    ).toHaveLength(2);
+  });
+
+  it('counts the press on Update as the yes for that update, and no other', async () => {
+    await pass();
+    await inCheck((mcp) => mcp.call('security_report', REPORT));
+    const [finding] = await live();
+    const call = (packages: string[]) => ({
+      tool: 'server_update',
+      args: { action: 'install', packages },
+      server: { id: PVE },
+    });
+    const covered = async (packages: string[]) => {
+      const [turn] = await fixesOf();
+      if (!turn) throw new Error('no update turn');
+      return runInDispatchScope(dispatchScopeOf(turn), () =>
+        coveredByPress(t.services.db, TEST_BURROW_ID, call(packages)),
+      );
+    };
+    const pressed = await t.api.inject({
+      method: 'POST',
+      url: `/api/v1/burrows/burrow-hq/security/update`,
+      headers: { cookie },
+      payload: { findingIds: [finding?.id] },
+    });
+    expect(pressed.statusCode).toBe(200);
+    expect(await covered(['spiceterm'])).toBe(true);
+    expect(await covered(['spiceterm', 'vncterm'])).toBe(false);
+    // Outside the turn their press woke it covers nothing, nor once that update is over.
+    expect(await coveredByPress(t.services.db, TEST_BURROW_ID, call(['spiceterm']))).toBe(false);
+    await t.services.db.update(lookResearches).set({ state: 'fixed' });
+    expect(await covered(['spiceterm'])).toBe(false);
+  });
+
   it('gives a message from before there was a card its card, and says what it can’t update', async () => {
     await pass();
     await inCheck((mcp) => mcp.call('security_report', REPORT));
@@ -363,8 +419,7 @@ describe('a known security problem', () => {
     expect(res.statusCode).toBe(409);
     expect(await fixesOf()).toHaveLength(0);
     expect(await cardOf(root)).toMatchObject({
-      items: [{ places: [{ canUpdate: false }] }],
-      ask: expect.stringContaining('spiceterm'),
+      items: [{ name: 'spiceterm', places: [{ canUpdate: false }] }],
     });
   });
 

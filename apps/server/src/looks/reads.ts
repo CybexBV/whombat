@@ -145,6 +145,22 @@ export async function plansOnMessages(db: Db | Tx, messageIds: readonly string[]
   return rows.sort((a, b) => Number(a.goneAt !== null) - Number(b.goneAt !== null));
 }
 
+/** The security plan this turn carries out, by the person's Go ahead; null for any other turn. */
+export async function securityPlanOfTurn(db: Db | Tx, dispatchId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ id: lookResearches.id })
+    .from(lookResearches)
+    .where(
+      and(
+        eq(lookResearches.dispatchId, dispatchId),
+        like(lookResearches.lookKey, 'security:%'),
+        eq(lookResearches.state, 'fixing'),
+        isNull(lookResearches.goneAt),
+      ),
+    );
+  return row?.id ?? null;
+}
+
 /** Ends the plan a message had, for the one that takes its place there; one being carried out goes on. */
 export async function endPlanOnMessage(tx: Tx, messageId: string, now: Date): Promise<void> {
   await tx
