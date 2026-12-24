@@ -441,8 +441,8 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
 - Weather (from Home 2.60, the owner): Settings → Weather. Choose your own outdoor sensors, switch on Area forecast,
   enter your solar panels and say what may use it. Home fetches the forecast of a whole square and never says where in it
   the home is: one by one degree in the Netherlands, Germany and around, hour by hour, and five by five degrees
-  elsewhere. The page shows the square. The forecast needs the home’s place in Settings first. Climate uses your own
-  sensors only.
+  elsewhere in Europe. Outside Europe there is no area forecast yet; own sensors work everywhere. The page shows the
+  square. The forecast needs the home’s place in Settings first. Climate uses your own sensors only.
 - What can start a routine (from Home 2.60, the owner): Routines → What can start a routine. Add a calendar (one on a
   dashboard, an .ics file, or a file on a server at home), a message from another device (a webhook), an MQTT message or
   a camera. For a calendar with a login, Home first says who answers there, and warns when the login would go without
