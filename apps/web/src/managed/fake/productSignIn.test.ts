@@ -32,6 +32,16 @@ describe('the fake Control keeps sign-in links and downloads with their app', ()
     await expect(reloaded.control.verifySignIn(legacy)).rejects.toMatchObject(invalid);
   });
 
+  it('keeps a sign-out when another tab saves its own copy of the world after it', async () => {
+    const tab = await createFakeWorld();
+    await tab.control.verifySignIn(await requestFakeLink(tab, whombat));
+    const other = await createFakeWorld();
+    expect(await other.control.session()).not.toBeNull();
+    await tab.control.signOut();
+    await requestFakeLink(other, whombat);
+    expect(await (await createFakeWorld()).control.session()).toBeNull();
+  });
+
   it('leaves a QR code waiting after a wrong-app exchange and refuses a replay', async () => {
     const world = await createFakeWorld();
     const { control } = world;
