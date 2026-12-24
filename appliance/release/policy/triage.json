@@ -345,9 +345,9 @@
     },
     {
       "match": { "package": "linux", "id": "CVE-2019-14899" },
-      "status": "fix-planned",
-      "justification": "how Linux answers for an address of another of its links, not a bug with a fix. The box drops what arrives for its Tailscale address on the local network (appliance/nix/modules/network.nix, NX-548), in host releases after whombat-20261223.16.",
-      "owner": "appliance"
+      "status": "not-affected",
+      "justification": "inline_mitigations_already_exist: how Linux answers for an address of another of its links, not a bug with a fix. The box drops what arrives for its Tailscale address on the local network, before anything looks at it (appliance/nix/modules/network.nix, NX-548; since whombat-20261224.1).",
+      "owner": "appliance (2026-12-24)"
     },
     {
       "match": { "package": "nss", "id": ["CVE-2017-11695", "CVE-2017-11696", "CVE-2017-11697", "CVE-2017-11698"] },
