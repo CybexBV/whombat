@@ -48,6 +48,9 @@ export const FIND_MY_IN_USE_S = 60;
 /** What locks a Mac's screen. */
 const LOCK_KEYS = 'ctrl+cmd+q';
 
+/** Steps of Whombat's that may count as input on the Mac: keys do, and a press the app doesn't take becomes a click. */
+const OWN_INPUT: ReadonlySet<HostScreenOp> = new Set(['unlock', 'keys', 'ui.press', 'ui.open', 'ui.focus']);
+
 /** The first Whombat Helper that reads Find My (an element's own actions, quit, the Mac's maps). */
 const HELPER_MIN = [1, 1, 0] as const;
 
@@ -149,6 +152,8 @@ export interface StepsOptions {
 export class Steps {
   /** How long each step took (ms), by op: what a test on a real Mac reads. */
   readonly took = new Map<HostScreenOp, number[]>();
+  /** The opening of Find My it works in, which knows since when input is a person's. */
+  open: OpenFindMy | null = null;
 
   constructor(
     private readonly hosts: Hosts,
@@ -166,6 +171,7 @@ export class Steps {
       const took = this.took.get(body.op);
       if (took) took.push(now() - at);
       else this.took.set(body.op, [now() - at]);
+      if (this.open && OWN_INPUT.has(body.op)) this.open.handsOffAt = now();
     }
   }
 
@@ -315,12 +321,10 @@ export async function withFindMy<T>(
     screen: { w: status.status?.w ?? null, h: status.status?.h ?? null },
     handsOffAt: askedAt,
   };
+  s.open = open;
   try {
     // Inside the try: an unlock that timed out may still have unlocked the Mac, so it is locked again either way.
-    if (locked) {
-      await s.must({ op: 'unlock' });
-      open.handsOffAt = c.now();
-    }
+    if (locked) await s.must({ op: 'unlock' });
     const apps = await s.must({ op: 'ui.apps' });
     const wasOpen = (apps.apps ?? []).some((a) => a.bundleId?.toLowerCase() === FIND_MY_APP);
     try {

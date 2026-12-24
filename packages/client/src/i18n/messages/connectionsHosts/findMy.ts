@@ -9,9 +9,9 @@ export const HOSTS_FIND_MY_WORDS = treeCatalogs(
     readAgain: 'Read again',
     reading: 'Reading Find My on {server}…',
     read: 'Read {ago}',
-    note: 'Spots are at the street Find My names, give or take 100 m. Without a street they’re somewhere in the town. Show exactly takes Find My’s own map.',
+    note: 'Spots are at the street Find My names, give or take 100\u00a0m. Without a street they’re somewhere in the town. Show exactly takes Find My’s own map.',
     noteFollow:
-      'Spots are at the street Find My names, give or take 100 m. Without a street they’re somewhere in the town. Follow shows Find My’s own map.',
+      'Spots are at the street Find My names, give or take 100\u00a0m. Without a street they’re somewhere in the town. Follow shows Find My’s own map.',
     seen: 'seen {ago}',
     saidThen: '{when}, read {ago}',
     noStreet: '{place} (no street)',
@@ -106,9 +106,9 @@ export const HOSTS_FIND_MY_WORDS = treeCatalogs(
     readAgain: 'Opnieuw lezen',
     reading: 'Zoek mijn lezen op {server}…',
     read: '{ago} gelezen',
-    note: 'Plekken staan bij de straat die Zoek mijn noemt, op ongeveer 100 m na. Zonder straat staan ze ergens in de plaats. Precies tonen neemt de eigen kaart van Zoek mijn.',
+    note: 'Plekken staan bij de straat die Zoek mijn noemt, op ongeveer 100\u00a0m na. Zonder straat staan ze ergens in de plaats. Precies tonen neemt de eigen kaart van Zoek mijn.',
     noteFollow:
-      'Plekken staan bij de straat die Zoek mijn noemt, op ongeveer 100 m na. Zonder straat staan ze ergens in de plaats. Volgen toont de eigen kaart van Zoek mijn.',
+      'Plekken staan bij de straat die Zoek mijn noemt, op ongeveer 100\u00a0m na. Zonder straat staan ze ergens in de plaats. Volgen toont de eigen kaart van Zoek mijn.',
     seen: '{ago} gezien',
     saidThen: '{when}, {ago} gelezen',
     noStreet: '{place} (geen straat)',

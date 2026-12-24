@@ -323,6 +323,37 @@ describe('it ends', () => {
     }
   });
 
+  it('never for a press of Whombat’s own that counts as input on the Mac', async () => {
+    const t = await setup();
+    // A press the app doesn't take becomes a click: the Mac counts from it as from anyone's.
+    let clicked = -600;
+    t.each((second) => {
+      t.look();
+      t.mac.idle = second - clicked;
+    });
+    t.mac.before = (step) => {
+      if (step.op === 'ui.press') clicked = t.second();
+    };
+    t.follow();
+    await t.done();
+    expect(t.look().end?.code).toBe('time');
+    // Someone who goes on using it is still seen, right after such a press too.
+    const used = await setup();
+    let last = -600;
+    used.each((second) => {
+      used.look();
+      if (second > 40) last = second;
+      used.mac.idle = second - last;
+    });
+    used.mac.before = (step) => {
+      if (step.op === 'ui.press') last = used.second();
+    };
+    used.follow();
+    await used.done();
+    expect(used.look().end?.code).toBe('in_use');
+    expect(used.second()).toBeLessThan(60);
+  });
+
   it('when the Mac locks, when another app stays in front, and when Find My has no location for them', async () => {
     const lockedMeanwhile = await setup();
     lockedMeanwhile.each((second) => {

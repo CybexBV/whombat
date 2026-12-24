@@ -293,9 +293,10 @@ export class FindMyStore {
     return e;
   }
 
-  #steps(hosts: Hosts, serverId: string, actor: HostsActor, view?: string): Steps {
+  /** The steps of a job, whose looks the hosts service writes down as one (`what`: a read, a picture, a follow). */
+  #steps(hosts: Hosts, serverId: string, actor: HostsActor, what: string): Steps {
     return new Steps(hosts, serverId, actor, {
-      ...(view ? { view } : {}),
+      view: `${what}_${randomBytes(9).toString('base64url')}`,
       closing: () => this.#closing,
       now: this.#now,
     });
@@ -341,6 +342,7 @@ export class FindMyStore {
 
   /** One job's work; it words its own failure, and the line never breaks for the jobs behind it. */
   async #work(job: Job, open: OpenFindMy): Promise<(() => Promise<void>) | undefined> {
+    job.steps.open = open;
     try {
       return await job.work(open);
     } catch (err) {
@@ -483,7 +485,7 @@ export class FindMyStore {
     const fresh = e.readAt !== null && !e.problem && this.#now() - e.readAt < freshMs;
     if (!e.reading && !fresh) {
       e.reading = true;
-      this.#queue(e, this.#readJob(e, this.#steps(hosts, serverId, actor), label, look));
+      this.#queue(e, this.#readJob(e, this.#steps(hosts, serverId, actor, 'read'), label, look));
     }
     return this.#shown(e);
   }
@@ -612,7 +614,7 @@ export class FindMyStore {
     if (e.exacts.get(person)?.state === 'taking') return this.#shown(e);
     e.exacts.delete(person);
     e.exacts.set(person, { person, state: 'taking', takenAt: null, problem: null });
-    this.#queue(e, this.#exactJob(e, person, this.#steps(hosts, serverId, actor), label));
+    this.#queue(e, this.#exactJob(e, person, this.#steps(hosts, serverId, actor, 'picture'), label));
     return this.#shown(e);
   }
 
@@ -687,7 +689,7 @@ export class FindMyStore {
         ...this.#clock,
         follow: this.#followTiming,
         serverId: e.serverId,
-        steps: this.#steps(hosts, serverId, actor, `follow_${randomBytes(9).toString('base64url')}`),
+        steps: this.#steps(hosts, serverId, actor, 'follow'),
         allowed,
         problem: (err) => problemOf(err, label),
       },

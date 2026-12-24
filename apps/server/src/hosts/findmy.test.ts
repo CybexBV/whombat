@@ -129,6 +129,10 @@ describe('a read', () => {
     });
     expect(mac.locked).toBe(true);
     expect(mac.running).toBe(false);
+    // Its looks are one view, so the hosts service writes down one read and not each look.
+    const views = new Set(mac.views);
+    expect(views.size).toBe(1);
+    expect([...views][0]).toMatch(/^read_[A-Za-z0-9_-]+$/);
     // Only rows and tabs are pressed: never a row's own actions (Remove Friend).
     expect(mac.ops()).not.toContain('ui.action');
     expect(warned).toEqual([]);
