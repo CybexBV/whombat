@@ -2,7 +2,9 @@
  * A Mac with Find My for `findmy.ts`'s tests, behind a stand-in for the hosts service's `call`: it answers the screen
  * steps (snake_case, as the hub does) the way Whombat Helper 1.1.0 and Find My do on a real Mac. The rows are Find My's
  * own shape: words joined by a middle dot between no-break spaces, a chosen row with its street; the People tab is
- * an `AXRadioButton`, the map the window's largest `AXImage`, the pins `AXGenericElement`s. Made-up people only.
+ * an `AXRadioButton`, the map the window's largest `AXImage`, the pins `AXGenericElement`s. What comes back went through
+ * the hosts service, so the no-break spaces are gone from it (`spaces`), while the helper finds an element by its words as
+ * the Mac has them: a row pressed by all it said is never found. Made-up people only.
  */
 import { type HostsRequest, HostsUnavailable } from '../client';
 
@@ -76,6 +78,8 @@ export class FakeFindMyMac {
   pressLetsGo = false;
   /** Find My's map as the screen shows it (base64). */
   mapPicture = 'ZmluZG15';
+  /** What the hosts service makes of a no-break space in the answers: nothing, or a plain space (a newer one). */
+  spaces = '';
   /** The clock `answers` goes by. */
   now: () => number = () => 0;
   /** Told before each step is answered: what happens on the Mac meanwhile. */
@@ -122,7 +126,7 @@ export class FakeFindMyMac {
     this.maxInFlight = Math.max(this.maxInFlight, this.inFlight);
     try {
       if (this.gate) await this.gate;
-      return this.#answer(body) as T;
+      return JSON.parse(JSON.stringify(this.#answer(body)).replaceAll('\u00a0', this.spaces)) as T;
     } finally {
       this.inFlight--;
     }
@@ -272,8 +276,9 @@ export class FakeFindMyMac {
       const name = norm(String(b.name ?? ''));
       const role = b.role === 'radio' ? 'AXRadioButton' : 'AXButton';
       const of = this.#elements().filter((e) => e.role === role);
-      const hit =
-        of.find((e) => norm(String(e.desc)) === name) ?? of.find((e) => norm(String(e.desc)).includes(name));
+      const whole = of.filter((e) => norm(String(e.desc)) === name);
+      const part = of.filter((e) => norm(String(e.desc)).includes(name) && !whole.includes(e));
+      const hit = [...whole, ...part][Number(b.index ?? 0)];
       if (!hit) return refuse('not_found', `Nothing called “${String(b.name)}” in Find My.`);
       const desc = String(hit.desc);
       if (role === 'AXRadioButton') {

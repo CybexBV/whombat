@@ -141,7 +141,12 @@ export interface FindMyReadFacts {
   at: string;
   tookMs: number;
   steps: number;
+  /** Find My was in front before the read, as the last one left it. */
+  wasInFront: boolean;
   people: number;
+  /** Who could be chosen in Find My, and whose words said how old their location is. */
+  chosen: number;
+  aged: number;
   streets: number;
   spots: number;
   /** Whose old location the read waited for, and whose got newer. */
@@ -492,7 +497,7 @@ export class FindMyStore {
 
   #readJob(e: Entry, s: Steps, label: string, look: boolean): Omit<Job, 'finish'> {
     let startedAt = this.#now();
-    const counts = { waited: 0, late: 0 };
+    const counts = { wasInFront: false, chosen: 0, waited: 0, late: 0 };
     const over = (problem: HostFindMyProblem | null) => {
       e.problem = problem;
       e.reading = false;
@@ -501,6 +506,7 @@ export class FindMyStore {
         tookMs: this.#now() - startedAt,
         steps: s.count,
         people: e.people.length,
+        aged: e.people.filter((p) => p.seen).length,
         streets: e.people.filter((p) => p.address).length,
         spots: e.people.filter((p) => p.location).length,
         ...counts,
@@ -517,11 +523,13 @@ export class FindMyStore {
       failed,
       work: async (open) => {
         startedAt = this.#now();
-        const { people, waited, late } = await readPeople(s, this.#clock, open, {
+        counts.wasInFront = open.wasInFront;
+        const { people, chosen, waited, late } = await readPeople(s, this.#clock, open, {
           // Whoever looks gets the wait; the background doesn't keep the screen for a phone that never answers.
           worthWaiting: (id) => look || findMyPatience(e.misses.get(id) ?? 0),
           ...(look ? { early: async (soFar) => void (await this.#keep(e, soFar, s, label)) } : {}),
         });
+        counts.chosen = chosen.size;
         counts.waited = waited.size;
         counts.late = late.size;
         this.#noteMisses(e, people, late);

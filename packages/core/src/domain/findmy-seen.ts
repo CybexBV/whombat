@@ -89,6 +89,16 @@ export interface FindMyNews {
   when: string | null;
 }
 
+/** A house number, in front of its street or behind it (“12 Main St, …”, “Kade 12a, …”). */
+const HOUSE_NUMBER = /^\d+\p{L}?\s+|\s+\d[\d\s/–-]*\p{L}?(?=,)/u;
+
+/** Whether two streets can be one: the same words, or one of them without the number, which Find My leaves out at times. */
+function sameStreet(a: string, b: string): boolean {
+  if (a === b) return true;
+  const bare = (s: string) => s.replace(HOUSE_NUMBER, '');
+  return HOUSE_NUMBER.test(a) !== HOUSE_NUMBER.test(b) && bare(a) === bare(b);
+}
+
 /**
  * Whether Find My has a newer location in `next` than it had in `last`, `elapsedMs` later: other words for where, or an
  * age that got younger. The same words again, however much later, or an older age are the location it already had: a
@@ -97,8 +107,8 @@ export interface FindMyNews {
 export function findMyIsNewer(last: FindMyNews, next: FindMyNews, elapsedMs: number): boolean {
   if (!next.place && !next.address) return false;
   if (last.place !== next.place) return true;
-  // A street that only appears is a row that was chosen since; another street is another location.
-  if (last.address && next.address && last.address !== next.address) return true;
+  // A street that only appears, or gets its number, is a row that was chosen since; another street is another location.
+  if (last.address && next.address && !sameStreet(last.address, next.address)) return true;
   if (last.when === next.when) return false;
   const was = findMyAge(last.when);
   const is = findMyAge(next.when);
