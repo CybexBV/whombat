@@ -345,10 +345,8 @@ export class FindMyFollow {
         else if (this.#offCentre(chosen)) await this.#centre(chosen);
         const at = this.deps.now();
         const elements: readonly HostUiElement[] = chosen ? await s.list() : [];
-        const row = chosen ? readChosen(elements, chosen.listed, true) : null;
-        const asListed = !row?.address || row.address === chosen?.listed.address;
-        const undone =
-          chosen?.again === true && asListed && (this.#row?.row.address ?? null) !== (row?.address ?? null);
+        const row = chosen ? readChosen(elements, chosen.listed) : null;
+        const undone = chosen?.again === true && !row?.address && Boolean(this.#row?.row.address);
         if (chosen) chosen.again = false;
         if (undone) {
           // Pressing them again let go of them instead: choose them once more and leave it at that.

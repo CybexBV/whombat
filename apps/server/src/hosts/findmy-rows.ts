@@ -41,11 +41,52 @@ const OWN_PLACE_LABELS: ReadonlySet<string> = new Set(
  */
 const DISTANCE = /^[<~≈]?\s*\d+(?:[.,]\d+)?\s*(?:km|m|mi|ft|yd)$/i;
 
-/** A town with its state or province (“San Jose, CA”). */
-const TOWN_WITH_STATE = /^[^,]+,\s*\p{Lu}{2,3}$/u;
+/** What stands between the commas of a place or a street. */
+const between = (words: string) => words.split(',').map((p) => p.trim());
 
-/** Whether words are a street with its town: “Damrak 1, Amsterdam” or, as Find My mostly has it, “Damrak, Amsterdam”. */
-const isStreet = (words: string) => words.includes(',') && !TOWN_WITH_STATE.test(words);
+/** What countries are called in the languages Find My is likely to speak; made when first asked. */
+let countries: ReadonlySet<string> | null = null;
+function isCountry(name: string): boolean {
+  if (!countries) {
+    const names = new Set<string>();
+    const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+    for (const language of ['en', 'nl', 'de', 'fr', 'es', 'it', 'pt']) {
+      const regions = new Intl.DisplayNames([language], { type: 'region', fallback: 'none' });
+      for (const a of letters)
+        for (const b of letters) {
+          const country = regions.of(a + b);
+          if (country) names.add(country.toLowerCase());
+        }
+    }
+    countries = names;
+  }
+  return countries.has(name.toLowerCase());
+}
+
+/** Whether words only name a town with the country or state it lies in: “Cologne, Germany”, “San Jose, CA”. */
+function isTown(words: string): boolean {
+  const [town, region, ...more] = between(words);
+  return (
+    Boolean(town && region) &&
+    !more.length &&
+    (/^\p{Lu}{2,3}$/u.test(region ?? '') || isCountry(region ?? ''))
+  );
+}
+
+/**
+ * The street in what a chosen row says, or null when it only names a town. `place` is what the list said: for someone
+ * abroad it has the country (“Cologne, Germany”), which the street gets too, since a street and a town of the same names
+ * can be in another country.
+ */
+function streetIn(words: string, place: string | null): string | null {
+  if (!words.includes(',') || words === place) return null;
+  const last = between(words).at(-1);
+  const listed = between(place ?? '');
+  // “…, Luxembourg” is a street where the list says the town is Luxembourg.
+  if (isTown(words) && last !== listed[0]) return null;
+  const country = listed.length > 1 ? listed.at(-1) : undefined;
+  return country && country !== last ? `${words}, ${country}` : words;
+}
 
 /** A row of Find My's sidebar, in Find My's own words. */
 export interface FindMyRow {
@@ -68,14 +109,15 @@ const isNearby = (part: string) => NEARBY.has(part.toLowerCase());
 
 /**
  * A row's description as name, place, street, when and nearby. As Find My lists people: “Mara Visser · Nearby · Home ·
- * Now”, someone further away “Ruben Visser · 5,5 km · Lelystad · Now”, and at times with the street instead of a place
- * (“Noor Visser · Kerkpad, Wilgendam · Now”). The name is first and the when last, a distance is left out, and a row of
- * two parts (“Mara’s Keys · No location found”) has no place.
+ * Now”, someone further away “Ruben Visser · 5,5 km · Lelystad · Now”, and abroad with the country, “Noor Visser · 210 km ·
+ * Cologne, Germany · Now”. The name is first and the when last, a distance is left out, and a row of two parts (“Mara’s
+ * Keys · No location found”) has no place.
  *
  * Once a person is chosen their row starts with the place and ends with the street: “Mara Visser · Home · Nearby ·
- * Damrak 1, Amsterdam · 5 minutes ago”, or has only the street when they have no card of their own. `listed` is their row
- * as it was in the list, for reading it after they were chosen: it says which word is the place in any language, and
- * keeps it when the chosen row leaves it out. A row that still looks as listed is read as listed.
+ * Damrak 1, Amsterdam · 5 minutes ago”, or has only the street when they have no card of their own, mostly without its
+ * number (“Ruben Visser · 5,5 km · Stationsplein, Lelystad · Now”). `listed` is their row as it was in the list, for
+ * reading it after they were chosen: it says which word is the place in any language, and keeps it when the chosen row
+ * leaves it out. A row that still looks as listed is read as listed.
  */
 export function parseFindMyRow(
   description: string,
@@ -93,10 +135,11 @@ export function parseFindMyRow(
   let place: string | null = null;
   let address: string | null = null;
   if (first !== null && last !== null && words.length >= 2) {
-    const street = isStreet(last) || (listed !== null && (/\d/.test(last) || first === listed.place));
-    if (street) {
+    address = streetIn(last, listed?.place ?? null);
+    // A street without a comma, in a row that was chosen.
+    if (!address && listed && (/\d/.test(last) || first === listed.place) && !isTown(last)) address = last;
+    if (address || first === listed?.place) {
       place = first;
-      address = last;
       nearby ||= words.length > 2;
     } else {
       // Two words and no street: the word for nearby in a language Whombat doesn't know, and the place.
@@ -104,10 +147,9 @@ export function parseFindMyRow(
       nearby = true;
     }
   } else if (last !== null) {
-    if (isStreet(last) && last !== listed?.place) {
-      address = last;
-      place = listed?.place ?? null;
-    } else place = last;
+    // In the list a comma comes with the country or region of a town; only a number makes it a street there.
+    address = listed || /\d/.test(last) ? streetIn(last, listed?.place ?? null) : null;
+    place = address ? (listed?.place ?? null) : last;
   }
   return {
     name: name.slice(0, 200),
