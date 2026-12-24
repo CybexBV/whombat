@@ -8,7 +8,7 @@
 import { z } from 'zod';
 import { ConversationId, MessageId } from '../ids.js';
 import { Timestamp } from './common.js';
-import { HomeHref } from './home.js';
+import { HomeHref } from './home-href.js';
 import { LOOK_SUMMARY_MAX, LOOK_TITLE_MAX } from './look-research.js';
 
 /** How bad the advisory says it is (CVSS: 9.0 and up, 7.0, 4.0, below); `unknown` without a score. */
@@ -81,6 +81,11 @@ export const SecurityFinding = z.object({
   foundAt: Timestamp,
   /** The question “Ask Dusty” starts with. */
   ask: z.string().min(1).max(300),
+  /**
+   * Whombat can update it itself (session minor 148): `ready` for the person's yes (`things.updateSecurity`), `doing` it
+   * now. Absent: the person updates it, or an older Whombat.
+   */
+  update: z.enum(['ready', 'doing']).optional(),
   /** The thread it was told in. */
   thread: z.object({ conversationId: ConversationId, threadRootId: MessageId }).optional(),
 });
@@ -101,6 +106,16 @@ export const SecurityPlace = z.object({
   href: HomeHref.optional(),
 });
 export type SecurityPlace = z.infer<typeof SecurityPlace>;
+
+/** `things.updateSecurity`: update what these findings name, everywhere Whombat can. The press is the yes. */
+export const SecurityUpdateInput = z.object({
+  findingIds: z.array(z.string().min(1).max(64)).min(1).max(24),
+});
+export type SecurityUpdateInput = z.infer<typeof SecurityUpdateInput>;
+
+/** Where it is carried out: the thread in the person's Chat that says how it goes. */
+export const SecurityUpdateResult = z.object({ conversationId: ConversationId, threadRootId: MessageId });
+export type SecurityUpdateResult = z.infer<typeof SecurityUpdateResult>;
 
 /** `things.security`: the Security page. */
 export const SecurityView = z.object({

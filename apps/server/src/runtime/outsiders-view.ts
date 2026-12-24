@@ -52,6 +52,7 @@ const CARD_WORDS: Readonly<Record<Exclude<MessageCard['kind'], 'approval' | 'rep
   task: 'a server task',
   automation_plan: 'a plan for an automation',
   look_plan: 'a plan for something that needs a look',
+  security: 'a security update',
   feature_request: 'a feature request',
   council: 'a council',
   delegation: 'work handed to T3 Code',

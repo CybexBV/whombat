@@ -15,6 +15,7 @@ import { badRequest, forbidden } from '../lib/errors';
 import { commitAs } from '../routes/burrows';
 import { type RouteDef, route } from '../routes/define';
 import { ignoreSecurity } from '../security/commands';
+import { updateSecurity } from '../security/update';
 import { securityView } from '../security/view';
 import { runThingAction } from './actions';
 import { thingPage } from './page';
@@ -98,6 +99,7 @@ export const thingRoutes: RouteDef[] = [
     if (ctx.access.principal.kind !== 'person') throw forbidden('Only you can see pages here.');
     return securityView(ctx.services, ctx.access.burrow.id);
   }),
+  route(api.things.updateSecurity, (ctx) => updateSecurity(ctx, ctx.body.findingIds)),
   route(api.things.ignoreSecurity, async (ctx) => {
     await commitAs(ctx, ignoreSecurity, { findingId: ctx.params.finding, ignored: ctx.body.ignored });
     return securityView(ctx.services, ctx.access.burrow.id);

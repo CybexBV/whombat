@@ -80,6 +80,14 @@ export const SECURITY = splitPairs({
     'Does the security problem in {name} affect me, and what should I do? ({ids})',
     'Heb ik last van het beveiligingsprobleem in {name}, en wat moet ik doen? ({ids})',
   ],
+  'security.ask.how': [
+    'How do I update {what} ({where}) myself, and why can’t you do it for me?',
+    'Hoe werk ik {what} ({where}) zelf bij, en waarom kun jij dat niet voor me doen?',
+  ],
+  'security.update.none': [
+    'There’s nothing here I can update for you.',
+    'Hier kan ik niets voor je bijwerken.',
+  ],
   'security.ask.updates': [
     'Which security updates are waiting on {server}, and do any of them matter now?',
     'Welke beveiligingsupdates staan klaar op {server}, en is er een die nu belangrijk is?',

@@ -118,6 +118,22 @@ export async function waitingSecurityPlans(db: Db | Tx, burrowId: string): Promi
   return rows.map((r) => r.id);
 }
 
+/** The security plans that are being carried out now, by research id. */
+export async function runningSecurityPlans(db: Db | Tx, burrowId: string): Promise<Set<string>> {
+  const rows = await db
+    .select({ id: lookResearches.id })
+    .from(lookResearches)
+    .where(
+      and(
+        eq(lookResearches.burrowId, burrowId),
+        like(lookResearches.lookKey, 'security:%'),
+        eq(lookResearches.state, 'fixing'),
+        isNull(lookResearches.goneAt),
+      ),
+    );
+  return new Set(rows.map((r) => r.id));
+}
+
 /** Latest live (`goneAt is null`) look research row for `thingId`, or null. */
 export async function liveResearchRowForThing(
   db: Db | Tx,

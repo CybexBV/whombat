@@ -123,6 +123,7 @@ export * from './schedules.js';
 export * from './search.js';
 export * from './search-pace.js';
 export * from './security.js';
+export * from './security-card.js';
 export * from './service-works.js';
 export * from './session.js';
 export * from './signins.js';

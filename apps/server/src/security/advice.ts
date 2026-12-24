@@ -56,14 +56,18 @@ type Advice = Pick<
   'verdict' | 'name' | 'targets' | 'advisories' | 'severity' | 'exploited' | 'why' | 'fixed'
 >;
 
-/** Lead with the most serious advisories. Never turn a URL from a feed, a device or a model into a link. */
-function sources(f: Advice, locale: string): string {
+/** The public pages about it, the most serious first. Never a URL from a feed, a device or a model. */
+export function advisoryLinks(f: Pick<Advice, 'advisories'>): { id: string; url: string }[] {
   const all = f.advisories.map((a) => a.id);
-  const ids = [
+  return [
     ...all.filter((id) => CveId.safeParse(id).success),
     ...all.filter((id) => /^(?:D[SL]A-\d+(?:-\d+)?|USN-\d+-\d+|GHSA-[a-z0-9-]+)$/.test(id)),
-  ];
-  const shown = ids.slice(0, 3).map((id) => `[${id}](${advisoryUrl(id)})`);
+  ].map((id) => ({ id, url: advisoryUrl(id) }));
+}
+
+function sources(f: Advice, locale: string): string {
+  const ids = advisoryLinks(f);
+  const shown = ids.slice(0, 3).map(({ id, url }) => `[${id}](${url})`);
   if (ids.length > shown.length)
     shown.push(tServer(locale, 'security.advice.more', { count: ids.length - shown.length }));
   return shown.join(' · ') || tServer(locale, 'security.advice.noCve');

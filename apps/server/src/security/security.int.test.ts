@@ -7,7 +7,7 @@
  * only what is critical. Postgres because every step is a signed commit, a queued turn and a read of the page.
  */
 import type { SecurityDispatchContext } from '@whombat/core';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { issueDispatchToken } from '../auth/agent-tokens';
 import {
@@ -23,6 +23,7 @@ import { startHosts } from '../hosts/index';
 import { hostsFor } from '../hosts/service';
 import { FakeHostsService } from '../hosts/testing/fake';
 import { rootAnswer } from '../managed/root-socket';
+import { loadMessages } from '../read/messages';
 import { buildDispatchContext } from '../runtime/context';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
@@ -102,6 +103,15 @@ const ours = (view: { findings: Record<string, unknown>[]; places: Record<string
   ...view,
   findings: view.findings.filter((f) => (f.advisories as unknown[]).length > 0),
 });
+const fixesOf = () => t.services.db.select().from(dispatches).where(eq(dispatches.trigger, 'look_fix'));
+/** A message's card as the apps read it. */
+const cardOf = async (id: string | undefined) => {
+  const rows = await t.services.db
+    .select()
+    .from(messages)
+    .where(eq(messages.id, id ?? ''));
+  return (await loadMessages(t.services.db, rows, IDS.mara))[0]?.card;
+};
 const page = async () => {
   const res = await t.api.inject({
     method: 'GET',
@@ -149,7 +159,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await t.services.db.delete(securityFindings);
   await t.services.db.delete(securityPasses);
-  await t.services.db.delete(dispatches).where(eq(dispatches.trigger, 'security'));
+  await t.services.db.delete(dispatches).where(inArray(dispatches.trigger, ['security', 'look_fix']));
   await t.services.db.delete(lookResearches);
   await t.services.db.delete(notifications).where(eq(notifications.kind, 'needs_you'));
   ready = true;
@@ -226,7 +236,11 @@ describe('a known security problem', () => {
       .select()
       .from(messages)
       .where(eq(messages.id, plan?.threadRootId ?? ''));
-    expect(message).toMatchObject({ card: { kind: 'look_plan', researchId: plan?.id } });
+    expect(message?.card).toMatchObject({
+      kind: 'security',
+      title: REPORT.title,
+      items: [{ findingId: finding?.id, name: 'spiceterm' }],
+    });
     expect(message?.text).toContain('Extra high');
     expect(message?.text).toContain('3.4.2');
     expect(message?.text).toContain('3.4.3');
@@ -258,8 +272,7 @@ describe('a known security problem', () => {
       payload: { key: plan?.lookKey },
     });
     expect(go.statusCode).toBe(200);
-    const fixes = await t.services.db.select().from(dispatches).where(eq(dispatches.trigger, 'look_fix'));
-    expect(fixes).toHaveLength(1);
+    expect(await fixesOf()).toHaveLength(1);
 
     // It ran: the next comparison finds nothing, and the plan is over.
     fake.packages.installed.set(PVE, [installed('spiceterm', '3.4.3')]);
@@ -272,6 +285,87 @@ describe('a known security problem', () => {
     const [after] = await t.services.db.select().from(lookResearches);
     expect(after?.goneAt).not.toBeNull();
     expect((await page()).findings).toEqual([]);
+    expect(await cardOf(message?.id)).toMatchObject({ items: [{ state: 'fixed' }] });
+  });
+
+  it('tells it as a card that stays true, and Update on it runs once', async () => {
+    await pass();
+    await inCheck((mcp) => mcp.call('security_report', REPORT));
+    const [finding] = await live();
+    const root = finding?.threadRootId ?? '';
+    expect(await cardOf(root)).toMatchObject({
+      kind: 'security',
+      items: [
+        {
+          name: 'spiceterm',
+          state: 'open',
+          importance: 'extra high',
+          fixed: '3.4.3',
+          places: [{ installed: '3.4.2', canUpdate: true }],
+          counts: { critical: 1, high: 0, exploited: 0, more: false },
+        },
+      ],
+      plan: { state: 'waiting' },
+    });
+    expect((await page()).findings).toMatchObject([{ update: 'ready' }]);
+
+    const update = () =>
+      t.api.inject({
+        method: 'POST',
+        url: `/api/v1/burrows/burrow-hq/security/update`,
+        headers: { cookie },
+        payload: { findingIds: [finding?.id] },
+      });
+    const pressed = await update();
+    expect(pressed.statusCode).toBe(200);
+    expect(pressed.json()).toMatchObject({ threadRootId: root });
+    // The plan that waited is the one that runs; a second press joins it.
+    expect((await update()).json()).toMatchObject({ threadRootId: root });
+    expect(await fixesOf()).toHaveLength(1);
+    expect(await t.services.db.select().from(lookResearches)).toMatchObject([{ state: 'fixing' }]);
+    expect(await cardOf(root)).toMatchObject({ plan: { state: 'doing' } });
+    expect((await page()).findings).toMatchObject([{ update: 'doing' }]);
+
+    // It ended and the old version still runs: the next press makes a plan of its own on the same card.
+    await t.services.db.update(lookResearches).set({ state: 'failed' });
+    expect((await update()).json()).toMatchObject({ threadRootId: root });
+    expect(await fixesOf()).toHaveLength(2);
+    expect(await cardOf(root)).toMatchObject({ plan: { state: 'doing' } });
+
+    const ignored = await t.api.inject({
+      method: 'POST',
+      url: `/api/v1/burrows/burrow-hq/security/${finding?.id}/ignore`,
+      headers: { cookie },
+      payload: { ignored: true },
+    });
+    expect(ignored.statusCode).toBe(200);
+    expect(await cardOf(root)).toMatchObject({ items: [{ state: 'ignored' }] });
+  });
+
+  it('gives a message from before there was a card its card, and says what it can’t update', async () => {
+    await pass();
+    await inCheck((mcp) => mcp.call('security_report', REPORT));
+    const [finding] = await live();
+    const root = finding?.threadRootId ?? '';
+    await t.services.db.update(messages).set({ card: null }).where(eq(messages.id, root));
+    await pass();
+    expect(await cardOf(root)).toMatchObject({ title: REPORT.title, items: [{ findingId: finding?.id }] });
+
+    await t.services.db
+      .update(securityFindings)
+      .set({ targets: (finding?.targets ?? []).map((x) => ({ ...x, canUpdate: false })) });
+    const res = await t.api.inject({
+      method: 'POST',
+      url: `/api/v1/burrows/burrow-hq/security/update`,
+      headers: { cookie },
+      payload: { findingIds: [finding?.id] },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(await fixesOf()).toHaveLength(0);
+    expect(await cardOf(root)).toMatchObject({
+      items: [{ places: [{ canUpdate: false }] }],
+      ask: expect.stringContaining('spiceterm'),
+    });
   });
 
   it('is told nobody when it doesn’t affect them', async () => {

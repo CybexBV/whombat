@@ -237,6 +237,7 @@ export class SecurityWatcher {
           places: inventory.places.slice(0, 200),
           readAt: this.store.state.readAt ? new Date(this.store.state.readAt) : null,
           failed: this.#failed || lists.stale.size > 0,
+          locale: await burrowLocale(services, burrowId),
         },
         as,
       );

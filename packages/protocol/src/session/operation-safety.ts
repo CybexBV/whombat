@@ -625,6 +625,7 @@ const TABLE = {
   'things.security': READ,
   // Ignoring a finding and bringing it back set the same row to the same value.
   'things.ignoreSecurity': RECEIPT,
+  'things.updateSecurity': RECEIPT,
   'things.settingsCopy': READ,
   'things.setWatch': NEVER,
   'things.setWatchLimit': NEVER,

@@ -13,6 +13,7 @@ import {
 import type { SecurityFindingRow, SecurityPlaceRow } from '../db/schema/index';
 import { type ServerMessageKey, tpServer, tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
+import { runningSecurityPlans } from '../looks/reads';
 import type { Services } from '../services';
 import { advisoryUrl, fixWords } from './advice';
 import { hrefOf } from './inventory';
@@ -64,7 +65,18 @@ export function findingWords(f: SecurityFindingRow, locale: string): string {
   return `${match} ${more}`.trim().slice(0, 400);
 }
 
-export function toFinding(f: SecurityFindingRow, locale: string): SecurityFinding {
+export function toFinding(
+  f: SecurityFindingRow,
+  locale: string,
+  /** The plans that are being carried out now. */
+  doing: ReadonlySet<string> = new Set(),
+): SecurityFinding {
+  const update =
+    f.researchId && doing.has(f.researchId)
+      ? ('doing' as const)
+      : f.targets.some((t) => t.canUpdate)
+        ? ('ready' as const)
+        : null;
   const ids = real(f).map((a) => a.id);
   const fix = fixWords(f, locale);
   return {
@@ -93,6 +105,7 @@ export function toFinding(f: SecurityFindingRow, locale: string): SecurityFindin
       ? tServer(locale, 'security.ask.updates', { server: f.name })
       : tServer(locale, 'security.ask', { name: f.name, ids: ids.slice(0, 3).join(', ') })
     ).slice(0, 300),
+    ...(update ? { update } : {}),
     ...(f.conversationId && f.threadRootId
       ? { thread: { conversationId: f.conversationId, threadRootId: f.threadRootId } }
       : {}),
@@ -186,14 +199,15 @@ export function inOrder(rows: readonly SecurityFindingRow[]): SecurityFindingRow
 
 /** `things.security`: the page for a burrow. */
 export async function securityView(services: Services, burrowId: string): Promise<SecurityView> {
-  const [locale, rows, pass] = await Promise.all([
+  const [locale, rows, pass, doing] = await Promise.all([
     burrowLocale(services, burrowId),
     liveFindings(services.db, burrowId),
     lastPass(services, burrowId),
+    runningSecurityPlans(services.db, burrowId),
   ]);
   const findings = inOrder(rows)
     .slice(0, 300)
-    .map((f) => toFinding(f, locale));
+    .map((f) => toFinding(f, locale, doing));
   const count = (group: SecurityGroup) => findings.filter((f) => f.group === group).length;
   const now = count('now');
   const later = count('later');
