@@ -84,6 +84,16 @@ function setup(mac = new FakeFindMyMac()) {
   };
 }
 
+/** The Mac's answers, with no person's row found by any press. */
+function refusingRows(mac: FakeFindMyMac): FakeFindMyMac['call'] {
+  const answer = mac.call.bind(mac);
+  return async (req) => {
+    const { op, role } = (req.body ?? {}) as { op?: string; role?: string };
+    if (op !== 'ui.press' || role !== 'button') return answer(req);
+    return { ok: false, op, code: 'not_found', message: '' } as never;
+  };
+}
+
 /** Everyone's phone answered just now, so a read has nobody to wait for. */
 function allNew(mac: FakeFindMyMac) {
   for (const p of mac.people) {
@@ -325,9 +335,7 @@ describe('the exact picture', () => {
     await store.idle('studio');
     const steps = mac.steps.slice(before);
     expect(steps.filter((s) => s.op === 'ui.press' && s.name === 'Zoom in')).toHaveLength(2);
-    expect(String(steps.find((s) => s.op === 'ui.press' && s.role === 'button')?.name)).toMatch(
-      /^Mara Visser\u00a0·/,
-    );
+    expect(steps.find((s) => s.op === 'ui.press' && s.role === 'button')?.name).toBe('Mara Visser ·');
     expect(steps.find((s) => s.op === 'look')).toEqual({
       op: 'look',
       crop: { x: 600, y: 120, w: 1800, h: 1200 },
@@ -653,12 +661,106 @@ describe('who is who', () => {
     ];
     // Sam leaves the list between the list and the press: “Sam” would then press Sam Visser.
     mac.before = (step) => {
-      if (step.op === 'ui.press' && String(step.name).startsWith('Sam\u00a0'))
+      if (step.op === 'ui.press' && step.name === 'Sam ·')
         mac.people = mac.people.filter((p) => p.name !== 'Sam');
     };
     const seen = await read();
     expect(seen.people.find((p) => p.name === 'Sam')).toMatchObject({ place: 'Lelystad', address: null });
     expect(seen.people.find((p) => p.name === 'Sam Visser')?.address).toBe('Havenweg 3, Dronten');
+  });
+
+  it('a row is found by its name on a real Mac, whatever became of the spaces in it', async () => {
+    // The hosts service leaves no-break spaces out, or makes them plain ones; the Mac still has them.
+    for (const spaces of ['', ' ']) {
+      const { mac, store, read } = setup();
+      allNew(mac);
+      mac.spaces = spaces;
+      mac.people.push({ name: 'Mara', row: ['Lelystad', 'Now'], chosen: ['Kade 1, Lelystad', 'Now'] });
+      const seen = await read();
+      expect(seen.people.map((p) => p.address)).toEqual([
+        'Damrak 1, Amsterdam',
+        'Stationsplein 2, Lelystad',
+        null,
+        'Kade 1, Lelystad',
+      ]);
+      // Each was pressed once: a press that finds nothing would come before one that does.
+      const rows = mac.steps.filter((s) => s.op === 'ui.press' && s.role === 'button');
+      expect(rows.map((s) => s.name)).toEqual(['Mara Visser ·', 'Ruben Visser ·', 'Mara ·']);
+      expect(store.facts()[0]?.read).toMatchObject({
+        wasInFront: false,
+        people: 4,
+        chosen: 3,
+        aged: 3,
+        streets: 3,
+      });
+      // Find My open already, and the last thing anyone used.
+      mac.running = true;
+      store.refresh(mac, 'studio', ACTOR, 'Studio', { freshMs: 0 });
+      await store.idle('studio');
+      expect(store.facts()[0]?.read?.wasInFront).toBe(true);
+    }
+  });
+
+  it('a row that holds someone else’s whole name is passed over for their own', async () => {
+    const { mac, read } = setup();
+    mac.people = [
+      { name: 'Big Sam', row: ['9 km', 'Dronten', 'Now'], chosen: ['Havenweg 3, Dronten', 'Now'] },
+      { name: 'Sam', row: ['5 km', 'Lelystad', 'Now'], chosen: ['Kade 1, Lelystad', 'Now'] },
+    ];
+    expect((await read()).people.map((p) => [p.name, p.address])).toEqual([
+      ['Big Sam', 'Havenweg 3, Dronten'],
+      ['Sam', 'Kade 1, Lelystad'],
+    ]);
+  });
+});
+
+describe('a street that is in the list already', () => {
+  const ruben = (when = '5 min ago') => ({
+    name: 'Ruben Visser',
+    row: ['2 km', 'Kerkpad, Wilgendam', when],
+    // Once chosen it may have the number too.
+    chosen: ['2 km', 'Kerkpad 4, Wilgendam', when],
+  });
+
+  it('is their street in the list’s words, and still they are chosen, so that Find My asks where they are', async () => {
+    const { mac, store, read } = setup();
+    mac.people = [ruben()];
+    const told: unknown[] = [];
+    store.onRead((_, people) => told.push(...people.map((p) => [p.place, p.address])));
+    const [seen] = (await read()).people;
+    expect(seen).toMatchObject({ place: null, address: 'Kerkpad, Wilgendam', when: '5 min ago' });
+    // The number that came with choosing them is no other location.
+    expect(store.facts()[0]?.read).toMatchObject({ chosen: 1, waited: 1, late: 0, streets: 1 });
+    // The same words when the Mac couldn't choose them, so nobody seems to move between two reads.
+    mac.call = refusingRows(mac);
+    await store.settled('studio');
+    store.refresh(mac, 'studio', ACTOR, 'Studio', { freshMs: 0 });
+    await store.idle('studio');
+    expect(store.facts()[0]?.read).toMatchObject({ chosen: 0, streets: 1 });
+    expect(told).toEqual([
+      [null, 'Kerkpad, Wilgendam'],
+      [null, 'Kerkpad, Wilgendam'],
+    ]);
+  });
+
+  it('is the new one once they moved', async () => {
+    const { mac, store, read } = setup();
+    mac.people = [
+      {
+        ...ruben(),
+        answers: {
+          after: 5000,
+          row: ['3 km', 'Havenkade, Oosterhaven', 'Now'],
+          chosen: ['3 km', 'Havenkade 9, Oosterhaven', 'Now'],
+        },
+      },
+    ];
+    expect((await read()).people[0]).toMatchObject({
+      place: null,
+      address: 'Havenkade 9, Oosterhaven',
+      when: 'Now',
+    });
+    expect(store.facts()[0]?.read).toMatchObject({ waited: 1, late: 1 });
   });
 });
 

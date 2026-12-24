@@ -24,6 +24,7 @@ import {
 import { type HostsActor, HostsError, HostsUnavailable } from './client';
 import { hostsErrorText } from './errors';
 import {
+  buttonsOf,
   type FindMyRow,
   findMyRows,
   geocodeQuery,
@@ -32,7 +33,6 @@ import {
   parseFindMyRow,
   rowId,
   rowParts,
-  rowsByName,
 } from './findmy-rows';
 import { screenStep } from './screen';
 import { HOSTS_TEXT, type HostsService } from './service';
@@ -229,6 +229,8 @@ export interface OpenFindMy {
   screen: ScreenSize;
   /** Nobody touched the Mac at this time and Whombat typed nothing after it: later input is a person's. */
   handsOffAt: number;
+  /** Find My was in front before it was opened: on a Mac nobody used since, the last opening brought it there. */
+  wasInFront: boolean;
 }
 
 /**
@@ -320,18 +322,20 @@ export async function withFindMy<T>(
   const open: OpenFindMy = {
     screen: { w: status.status?.w ?? null, h: status.status?.h ?? null },
     handsOffAt: askedAt,
+    wasInFront: false,
   };
   s.open = open;
   try {
     // Inside the try: an unlock that timed out may still have unlocked the Mac, so it is locked again either way.
     if (locked) await s.must({ op: 'unlock' });
-    const apps = await s.must({ op: 'ui.apps' });
-    const wasOpen = (apps.apps ?? []).some((a) => a.bundleId?.toLowerCase() === FIND_MY_APP);
+    const apps = (await s.must({ op: 'ui.apps' })).apps ?? [];
+    const was = apps.find((a) => a.bundleId?.toLowerCase() === FIND_MY_APP);
+    open.wasInFront = was?.active === true;
     try {
       await s.must({ op: 'ui.open', target: FIND_MY_APP }, { not_found: 'no_find_my' });
       return await work(open);
     } finally {
-      if (!wasOpen) await s.quietly({ op: 'ui.quit', app: FIND_MY_APP });
+      if (!was) await s.quietly({ op: 'ui.quit', app: FIND_MY_APP });
     }
   } finally {
     if (mustLock) o.onLock?.(await lockAgain(s, c));
@@ -394,30 +398,46 @@ export async function showPeople(s: Steps, c: MacClock): Promise<HostUiElement[]
   return elements;
 }
 
+/** Rows of others that hold a person's name, tried before Whombat says it can't choose them. */
+const PRESS_TRIES = 4;
+
 /**
- * Chooses a person: presses their row by everything it says, and answers whether it was theirs. The helper takes a part
- * of a name when no whole one is there, so “Sam” could press “Sam Visser”: what it pressed has to be this person.
+ * Chooses a person: presses their row, and answers whether it was theirs. A row is found by a part of its words, so by
+ * the name and the middle dot after it: that part stays when “Now” becomes “1 minute ago”, and “Sam ·” isn't “Sam
+ * Visser ·”. Never by everything a row says: Find My puts no-break spaces around its dots, which don't come through as
+ * they are, and a Mac finds nothing by words that differ. It can still be someone else's row (“Big Sam ·”): what was
+ * pressed has to be this person, else the next one that matches is tried.
  */
-export async function choosePerson(s: Steps, name: string, description: string): Promise<boolean> {
-  const press = (n: string) => s.try({ op: 'ui.press', app: FIND_MY_APP, name: n, role: 'button' });
-  let r = await press(description);
-  if (!r.ok && r.code === 'not_found') {
-    // The row says something else since it was listed (“Now” became “1 minute ago”).
-    const again = rowsByName(await s.list()).get(name)?.[0]?.description;
-    if (!again) return false;
-    r = await press(again);
-  }
-  if (r.ok) {
+export async function choosePerson(s: Steps, name: string): Promise<boolean> {
+  /** Presses the row found by `words`: whether it was theirs, null when there is none. */
+  const press = async (words: string, index: number): Promise<boolean | null> => {
+    const r = await s.try({
+      op: 'ui.press',
+      app: FIND_MY_APP,
+      name: words.slice(0, HOST_SCREEN_LIMITS.name),
+      role: 'button',
+      ...(index ? { index } : {}),
+    });
+    if (!r.ok) {
+      if (r.code === 'not_found') return null;
+      throw new FindMyFailed(stepProblem('ui.press', r));
+    }
     const pressed = r.element?.description ?? r.element?.title;
     return !pressed || rowParts(pressed)[0]?.slice(0, 200) === name;
-  }
-  if (r.code === 'not_found') return false;
-  throw new FindMyFailed(stepProblem('ui.press', r));
+  };
+  // The name alone where the dot isn't found after it.
+  for (const words of [`${name} ·`, name])
+    for (let i = 0; i < PRESS_TRIES; i++) {
+      const theirs = await press(words, i);
+      if (theirs) return true;
+      if (theirs === null) break;
+    }
+  return false;
 }
 
 /**
- * A person's row in a list, read as chosen (`listed`: as it was before); of a name that is there twice, the row that has
- * the street. `later`: they may have moved since they were listed, so a place the row itself doesn't say, and its street
+ * A person's row in a list, read as chosen (`listed`: as it was before); of several buttons with their name, the one that
+ * has the street. `later`: they may have moved since they were listed, so a place the row itself doesn't say, and its street
  * doesn't name, is left out rather than kept from before.
  */
 export function readChosen(
@@ -425,7 +445,7 @@ export function readChosen(
   listed: FindMyRow,
   later = false,
 ): FindMyRow | null {
-  const rows = (rowsByName(elements).get(listed.name) ?? []).flatMap((e) => {
+  const rows = buttonsOf(elements, listed.name).flatMap((e) => {
     const row = parseFindMyRow(e.description ?? '', listed);
     if (!row) return [];
     const kept = later && row.address !== null && row.place !== null && row.place === listed.place;
@@ -465,16 +485,17 @@ function listIsNewer({ listed, chosen }: Reading): boolean {
 }
 
 /**
- * What a read says about a person: their chosen row, which has the street, unless they moved since. The place is always
- * in the list's words: what is kept of a place is compared by them.
+ * What a read says about a person: their chosen row, which has the street, unless they moved since. What the list says
+ * itself stays in the list's words, a street too: what is kept of where someone is, is compared by them.
  */
 function personOf(p: Reading): ReadPerson {
   const { row, at } = p.chosen && !listIsNewer(p) ? p.chosen : p.listed;
+  const moved = p.chosen?.moved === true && row === p.chosen.row;
   return {
     id: rowId(p.listed.row),
     name: p.listed.row.name,
-    place: p.chosen?.moved && row === p.chosen.row ? row.place : p.listed.row.place,
-    address: row.address,
+    place: moved ? row.place : p.listed.row.place,
+    address: moved ? row.address : (p.listed.row.address ?? row.address),
     when: row.when,
     nearby: row.nearby || p.listed.row.nearby,
     rowAt: at,
@@ -489,9 +510,10 @@ export interface ReadOptions {
   early?: (people: ReadPerson[]) => Promise<void>;
 }
 
-/** What a read found, whom it waited for and whose location came in meanwhile. */
+/** What a read found, whom it could choose, whom it waited for and whose location came in meanwhile. */
 export interface PeopleRead {
   people: ReadPerson[];
+  chosen: Set<string>;
   waited: Set<string>;
   late: Set<string>;
 }
@@ -510,16 +532,17 @@ export async function readPeople(
   let at = c.now();
   let elements = await showPeople(s, c);
   const people = new Map<string, Reading>();
+  const chosen = new Set<string>();
   for (const row of findMyRows(elements))
     people.set(rowId(row), { listed: { row, at }, chosen: null, late: false });
 
-  /** Reads the list again: everyone's row as it is now, except the chosen person's, which reads differently. */
-  const listAgain = async (chosen: string | null) => {
+  /** Reads the list again: everyone's row as it is now, except the chosen person's (`but`), which reads differently. */
+  const listAgain = async (but: string | null) => {
     at = c.now();
     elements = await s.list();
     for (const row of findMyRows(elements)) {
       const p = people.get(rowId(row));
-      if (!p || row.twin || row.name === chosen) continue;
+      if (!p || row.twin || row.name === but) continue;
       p.listed = { row, at };
       if (p.chosen) p.chosen.left ??= p.listed;
     }
@@ -527,14 +550,16 @@ export async function readPeople(
   /** Chooses a person and reads their row once it has the street, or as it is after a few tries. */
   const choose = async (p: Reading) => {
     const { row } = p.listed;
-    const description = rowsByName(elements).get(row.name)?.[0]?.description ?? row.description;
-    if (!(await choosePerson(s, row.name, description))) return;
+    if (!(await choosePerson(s, row.name))) return;
+    chosen.add(rowId(row));
     for (let i = 0; i < c.timing.settleTries; i++) {
       await c.sleep(c.timing.settleMs);
       await listAgain(row.name);
       const now = readChosen(elements, row);
-      if (now) p.chosen = { row: now, at, left: null, moved: false };
-      if (now?.address) return;
+      if (!now || !hasLocation(now)) continue;
+      p.chosen = { row: now, at, left: null, moved: false };
+      // Where the list has the street already, the row may still be the list's: it changes a moment after the press.
+      if (now.address && (now.address !== row.address || i > 0)) return;
     }
   };
 
@@ -576,6 +601,7 @@ export async function readPeople(
   }
   return {
     people: [...people.values()].map(personOf),
+    chosen,
     waited,
     late: new Set([...people].flatMap(([id, p]) => (p.late ? [id] : []))),
   };
@@ -676,8 +702,7 @@ export async function exactPicture(
   name: string,
 ): Promise<TakenPicture> {
   const [listed] = findMyRows(await showPeople(s, c)).filter((r) => r.name === name);
-  if (!listed || listed.twin || !(await choosePerson(s, name, listed.description)))
-    throw new FindMyFailed({ code: 'not_found' });
+  if (!listed || listed.twin || !(await choosePerson(s, name))) throw new FindMyFailed({ code: 'not_found' });
   // Closer than Find My's own start, when the buttons are there (their names are English only).
   for (let i = 0; i < 2; i++)
     if (!(await s.try({ op: 'ui.press', app: FIND_MY_APP, name: 'Zoom in', role: 'button' })).ok) break;

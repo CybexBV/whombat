@@ -77,6 +77,16 @@ describe('a newer location', () => {
       ['Paused', '5 minutes ago', 4000],
     ] as const)
       expect(findMyIsNewer(row('Home', was), row('Home', is), after), `${was} → ${is}`).toBe(false);
+    // A house number Find My adds or leaves out says more or less of the same street; another number is another house.
+    const street = (is: string, was = 'Kerkpad, Wilgendam') =>
+      findMyIsNewer(row(null, 'Now', was), row(null, 'Now', is), 4000);
+    for (const same of ['Kerkpad 4, Wilgendam', 'Kerkpad 12a, Wilgendam', 'Kerkpad 12-14, Wilgendam'])
+      expect(street(same), same).toBe(false);
+    expect(street('Kerkpad, Wilgendam', 'Kerkpad 4, Wilgendam')).toBe(false);
+    expect(street('123 Main St, San Jose, CA', 'Main St, San Jose, CA')).toBe(false);
+    expect(street('Kerkpad 90, Wilgendam', 'Kerkpad 4, Wilgendam')).toBe(true);
+    expect(street('Havenkade 4, Wilgendam')).toBe(true);
+    expect(street('Kerkpad 4, Rietveen')).toBe(true);
     // A street Find My adds to a row once it is chosen isn't news.
     expect(findMyIsNewer(row('Home', 'Now'), row('Home', 'Now', 'Kerkpad 4, Wilgendam'), 700)).toBe(false);
     // Nor is a location that went.
