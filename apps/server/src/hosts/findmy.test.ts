@@ -570,6 +570,21 @@ describe('a location that comes in late', () => {
     expect(Date.parse(ruben?.rowAt ?? '') - Date.parse(ruben?.seen?.at ?? '')).toBe(5 * MIN);
   });
 
+  it('holds a busy Mac no longer than that either, for a read or a picture', async () => {
+    const { mac, store, read, later, elapsed } = setup();
+    // Each time it is asked how it is, it takes three seconds to say.
+    mac.before = (step) => {
+      if (step.op === 'status') later(3000);
+    };
+    expect((await read()).people[1]?.when).toBe('5 min ago');
+    expect(elapsed()).toBeLessThan(20_000);
+    const from = elapsed();
+    store.exact(mac, 'studio', findMyPersonId('Ruben Visser'), ACTOR, 'Studio');
+    await store.idle('studio');
+    expect(store.view('studio').exact).toMatchObject({ state: 'ready', when: '5 min ago' });
+    expect(elapsed() - from).toBeLessThan(20_000);
+  });
+
   it('is waited for less in the background once a phone didn’t answer three times: every fourth read', async () => {
     const { mac, store, later } = setup();
     store.hold(['studio']);
