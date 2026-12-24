@@ -27,9 +27,9 @@ def worker_count(value):
     return workers
 
 
-# Packages typechecked at once, as the local `pnpm typecheck` does. The biggest ones (server, web, client) take about 9 GB
-# each, so two fit the 24 GB guest; four at once ran a 12 GB guest out of memory.
-TYPECHECK_CONCURRENCY = 2
+# Packages typechecked at once, one checker each, as the local `pnpm typecheck` does. The biggest ones (server, web, the
+# phone, client) take 4 to 6 GB, so four fit the 24 GB guest.
+TYPECHECK_CONCURRENCY = 4
 
 
 def phases():
@@ -39,7 +39,8 @@ def phases():
         ('install', ['pnpm', 'install', '--frozen-lockfile', '--store-dir', '/srv/whombat-ci/cache/pnpm']),
         ('lint', ['pnpm', 'lint']),
         ('notices', ['pnpm', 'notices', '--check']),
-        ('types', ['pnpm', '-r', '--workspace-concurrency=' + str(TYPECHECK_CONCURRENCY), 'typecheck']),
+        ('types', ['pnpm', '-r', '--workspace-concurrency=' + str(TYPECHECK_CONCURRENCY), 'typecheck',
+                   '--checkers', '1']),
         ('types-root', ['pnpm', 'exec', 'tsc', '-p', 'tsconfig.json']),
         ('unit', ['pnpm', 'exec', 'vitest', 'run', '--reporter=default', '--reporter=json',
                   '--outputFile=' + str(REPORTS / 'unit-results.json')]),
