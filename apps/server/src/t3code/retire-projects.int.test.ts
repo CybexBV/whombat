@@ -602,6 +602,8 @@ describe('after the update', () => {
       'councils.resetSetup',
       'codeProjects.visit',
     ]);
+    // A picture has no empty answer: this read is refused in plain words too.
+    const refusedReads = new Set(['hosts.findMyPicture']);
     const call = (def: (typeof retiredRoutes)[number], body: Record<string, unknown>) =>
       def.handler({
         params: {
@@ -616,10 +618,10 @@ describe('after the update', () => {
         access: { burrow, principal },
         services: t.services,
       } as never);
-    expect(retiredRoutes).toHaveLength(29);
+    expect(retiredRoutes).toHaveLength(31);
     for (const def of retiredRoutes) {
       const { id, method } = def.endpoint;
-      if (method === 'GET' || answers.has(id)) {
+      if ((method === 'GET' && !refusedReads.has(id)) || answers.has(id)) {
         const answer = await call(def, { on: false, projects: false });
         expect(def.endpoint.response.safeParse(answer).success, id).toBe(true);
       } else {
