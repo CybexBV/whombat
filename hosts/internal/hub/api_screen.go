@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"rackoon/internal/hub/model"
@@ -509,9 +510,9 @@ func screenAnswer(serverID, op string, resp proto.ScreenResponse) (map[string]an
 				if j >= 50 {
 					break
 				}
-				wins = append(wins, cleanText(w, 200))
+				wins = append(wins, screenText(w, 200))
 			}
-			apps = append(apps, map[string]any{"name": cleanText(a.Name, 200), "bundle_id": cleanText(a.BundleID, 200),
+			apps = append(apps, map[string]any{"name": screenText(a.Name, 200), "bundle_id": cleanText(a.BundleID, 200),
 				"pid": a.PID, "active": a.Active, "windows": wins})
 		}
 		out["apps"] = apps
@@ -573,12 +574,26 @@ func uiElementJSON(e proto.UIElement) map[string]any {
 		if i >= 16 {
 			break
 		}
-		actions = append(actions, cleanText(a, 64))
+		actions = append(actions, screenText(a, 64))
 	}
 	return map[string]any{"id": cleanText(e.ID, 128), "role": cleanText(e.Role, 64), "subrole": cleanText(e.Subrole, 64),
-		"title": cleanText(e.Title, 200), "desc": cleanText(e.Description, 200), "value": cleanText(e.Value, 200),
+		"title": screenText(e.Title, 200), "desc": screenText(e.Description, 200), "value": screenText(e.Value, 200),
 		"ident": cleanText(e.Identifier, 200), "enabled": e.Enabled, "focused": e.Focused,
-		"x": e.X, "y": e.Y, "w": e.W, "h": e.H, "actions": actions, "app": cleanText(e.App, 200), "window": cleanText(e.Window, 200)}
+		"x": e.X, "y": e.Y, "w": e.W, "h": e.H, "actions": actions, "app": screenText(e.App, 200), "window": screenText(e.Window, 200)}
+}
+
+// screenText is cleanText for words from a Mac's screen. Apps put other spaces
+// between them than the plain one (Find My has no-break spaces around its
+// dots), and cleanText leaves those out: the words would run together, and
+// what was listed would no longer find its element. They become plain spaces,
+// which Whombat Helper takes for the same.
+func screenText(s string, n int) string {
+	return cleanText(strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return ' '
+		}
+		return r
+	}, s), n)
 }
 
 // screenStatusJSON is a Mac's screen as the REST API shows it.

@@ -36,6 +36,8 @@ func TestScreenFindMySteps(t *testing.T) {
 	jpeg.Encode(&picture, image.NewRGBA(image.Rect(0, 0, 120, 80)), nil)
 	idle := 42
 	lat, lon := 52.3727, 4.8932
+	// A row as Find My has it: no-break spaces around the dots.
+	const macRow = "Pat Example\u00a0·\u00a0Nearby\u00a0·\u00a0Home\u00a0·\u00a0Now"
 	fa.mu.Lock()
 	fa.screenAnswer = func(req proto.ScreenRequest) proto.ScreenResponse {
 		switch req.Op {
@@ -45,6 +47,9 @@ func TestScreenFindMySteps(t *testing.T) {
 			return r
 		case proto.ScreenUIAction:
 			return proto.ScreenResponse{OK: true, Element: &proto.UIElement{ID: "w0.1", Role: "AXButton", Title: "Pat Example", Actions: []string{"Open Details", "Play"}}}
+		case proto.ScreenUIList:
+			return proto.ScreenResponse{OK: true, Elements: []proto.UIElement{{ID: "w0.1", Role: "AXButton", Description: macRow, Value: "two\nlines\x07",
+				App: "Find\u00a0My", Window: "Find\u202fMy"}}}
 		case proto.ScreenUIQuit:
 			return proto.ScreenResponse{OK: true, Message: "It is still closing."}
 		case proto.ScreenMapGeocode:
@@ -86,6 +91,14 @@ func TestScreenFindMySteps(t *testing.T) {
 	if recs := e.audit("screen.ui.action"); len(recs) != 1 || recs[0].Details["action"] != "Open Details" || recs[0].Details["role"] != "button" ||
 		recs[0].Details["app"] != "com.apple.findmy" || recs[0].Details["name"] != "" {
 		t.Fatalf("ui.action audit %+v", recs)
+	}
+	// What is listed keeps its spaces, as plain ones: the helper compares names
+	// with every space alike, so the words find their element again.
+	svc.json(http.MethodPost, path, map[string]any{"op": "ui.list", "app": "com.apple.findmy"}, 200, &out)
+	listed := out["elements"].([]any)[0].(map[string]any)
+	if listed["desc"] != strings.ReplaceAll(macRow, "\u00a0", " ") || listed["value"] != "two lines" ||
+		listed["app"] != "Find My" || listed["window"] != "Find My" {
+		t.Fatalf("ui.list %q", listed)
 	}
 	svc.json(http.MethodPost, path, map[string]any{"op": "ui.quit", "app": "com.apple.findmy"}, 200, &out)
 	if out["ok"] != true || out["message"] != "It is still closing." {
