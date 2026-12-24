@@ -18,6 +18,7 @@ import {
   type FindMyTimelinePerson,
   type FindMyTimelineRow,
   type FindMyTimelineSegment,
+  findMyNoAddress,
   findMyStopKey,
   findMyTimelineDay,
   findMyTimelineTolerance,
@@ -166,7 +167,8 @@ type StopRow = typeof findMyStops.$inferSelect;
 /** A stored row as `findMyTimelineDay` takes it. */
 export function rowOf(r: StopRow): FindMyTimelineRow {
   const at = { firstAt: r.firstAt, lastAt: r.lastAt };
-  if (r.kind === 'place' && r.place)
+  // “Address unavailable” was kept as a place once: Find My had a location and didn't say where.
+  if (r.kind === 'place' && r.place && !findMyNoAddress(r.address ?? r.place))
     return {
       kind: 'place',
       place: r.place,

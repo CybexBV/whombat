@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { findMyPersonId } from './findmy-rows';
 import {
   type LastStop,
+  rowOf,
   rowsForDay,
   sameStop,
   saysOf,
@@ -172,6 +173,35 @@ describe('a day from the rows', () => {
     ];
     const picked = rowsForDay(rows, at(0), at(120)).map((r) => (r.kind === 'place' ? r.place : r.kind));
     expect(picked).toEqual(['B', 'C', 'D']);
+  });
+
+  it('is one stay when Find My had no address for a moment, also in what was kept as a place once', () => {
+    const kept = (place: string, address: string | null, from: number, to: number) =>
+      rowOf({
+        kind: 'place',
+        place,
+        address,
+        lat: null,
+        lon: null,
+        accuracyM: null,
+        code: null,
+        firstAt: at(from),
+        lastAt: at(to),
+      } as Parameters<typeof rowOf>[0]);
+    const street = 'Kerkpad, Wilgendam';
+    const rows = [
+      kept('Wilgendam', street, 0, 60),
+      kept('Address unavailable', null, 65, 65),
+      kept('Wilgendam', street, 70, 120),
+    ];
+    const segments = timelineDay(rows, {
+      from: at(-60),
+      to: at(24 * 60),
+      now: at(121),
+      toleranceMs: TOLERANCE,
+    });
+    expect(segments).toHaveLength(1);
+    expect(segments[0]).toMatchObject({ kind: 'stay', address: street, from: at(0).toISOString() });
   });
 
   it('is cut at the day’s bounds', () => {

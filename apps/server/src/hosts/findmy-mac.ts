@@ -29,6 +29,7 @@ import {
   findMyRows,
   geocodeQuery,
   hasLocation,
+  isUnnamed,
   type ListedRow,
   parseFindMyRow,
   rowId,
@@ -491,14 +492,15 @@ function lateLooks(c: MacClock): () => boolean {
 
 /**
  * What a read says about a person: their chosen row, which has the street, unless they moved since. The place is always
- * in the list's words: what is kept of a place is compared by them.
+ * in the list's words, when it has any: what is kept of a place is compared by them.
  */
 function personOf(p: Reading): ReadPerson {
   const { row, at } = p.chosen && !listIsNewer(p) ? p.chosen : p.listed;
+  const own = p.chosen?.moved === true || isUnnamed(p.listed.row);
   return {
     id: rowId(p.listed.row),
     name: p.listed.row.name,
-    place: p.chosen?.moved && row === p.chosen.row ? row.place : p.listed.row.place,
+    place: own && row === p.chosen?.row ? row.place : p.listed.row.place,
     address: row.address,
     when: row.when,
     nearby: row.nearby || p.listed.row.nearby,
@@ -546,7 +548,8 @@ export async function readPeople(
     elements = await s.list();
     for (const row of findMyRows(elements)) {
       const p = people.get(rowId(row));
-      if (!p || row.twin || row.name === but) continue;
+      // An address Find My is still looking up takes nothing away from what it said before.
+      if (!p || row.twin || row.name === but || (isUnnamed(row) && !isUnnamed(p.listed.row))) continue;
       p.listed = { row, at };
       if (p.chosen) p.chosen.left ??= p.listed;
     }
@@ -560,7 +563,7 @@ export async function readPeople(
       await c.sleep(c.timing.settleMs);
       await listAgain(row.name);
       const now = readChosen(elements, row);
-      if (!now || !hasLocation(now)) continue;
+      if (!now || !hasLocation(now) || isUnnamed(now)) continue;
       p.chosen = { row: now, at, left: null, moved: false };
       if (now.address) return;
     }
@@ -570,8 +573,9 @@ export async function readPeople(
   for (const p of located) await choose(p);
 
   const newestOf = (p: Reading) => (p.chosen && !listIsNewer(p) ? p.chosen.row : p.listed.row);
-  const old = (p: Reading) => (findMyAge(newestOf(p).when)?.minS ?? 1) > 0;
-  const waiting = located.filter((p) => old(p) && o.worthWaiting(rowId(p.listed.row)));
+  /** Their location is old, or Find My hasn't said where it is. */
+  const lacking = (p: Reading) => isUnnamed(newestOf(p)) || (findMyAge(newestOf(p).when)?.minS ?? 1) > 0;
+  const waiting = located.filter((p) => lacking(p) && o.worthWaiting(rowId(p.listed.row)));
   const waited = new Set(waiting.map((p) => rowId(p.listed.row)));
   if (waiting.length) {
     await o.early?.([...people.values()].map(personOf));
@@ -587,8 +591,9 @@ export async function readPeople(
         if (name === last) {
           // Still chosen: its row has the street, so a newer one is read as it stands.
           const now = readChosen(elements, p.listed.row);
-          if (now && p.chosen && findMyIsNewer(p.chosen.row, now, at - p.chosen.at)) {
-            p.chosen = { row: now, at, left: null, moved: true };
+          if (!now || !hasLocation(now) || isUnnamed(now)) continue;
+          if (!p.chosen || findMyIsNewer(p.chosen.row, now, at - p.chosen.at)) {
+            p.chosen = { row: now, at, left: null, moved: p.chosen !== null };
             p.late = true;
           }
         } else if (listIsNewer(p)) {
@@ -597,7 +602,7 @@ export async function readPeople(
           last = name;
         }
       }
-      return waiting.some(old);
+      return waiting.some(lacking);
     };
     // Everyone was read by now: a step that fails here ends the wait, not the read.
     const more = lateLooks(c);

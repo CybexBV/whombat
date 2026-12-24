@@ -208,6 +208,34 @@ describe('following someone', () => {
     expect(new Set(rows)).toEqual(new Set(['Damrak 1, Amsterdam']));
   });
 
+  it('goes on through looks without an address, and counts the location they belong to once', async () => {
+    const t = await setup();
+    const ruben = t.mac.people[1];
+    if (!ruben) throw new Error('no Ruben');
+    const say = (words: string, when: string) => {
+      ruben.row = ['2 km', words.includes(',') ? 'Wilgendam' : words, when];
+      ruben.chosen = ['2 km', words, when];
+    };
+    say('Kerkpad, Wilgendam', '3 min ago');
+    const shown = new Set<string | null | undefined>();
+    t.each((second) => {
+      // A newer location, whose address Find My finds later; then the address goes and comes back for nothing new.
+      if (second === 60) say('Address unavailable', 'Now');
+      if (second === 80) say('Havenkade, Wilgendam', 'Now');
+      if (second === 120) say('Address unavailable', 'Now');
+      if (second === 140) say('Havenkade, Wilgendam', 'Now');
+      const { row } = t.look();
+      if (row) shown.add(row.address ?? row.place);
+    });
+    t.follow(RUBEN);
+    await t.done();
+    expect(shown).toEqual(new Set(['Kerkpad, Wilgendam', 'Address unavailable', 'Havenkade, Wilgendam']));
+    expect(t.look()).toMatchObject({ end: { code: 'time' }, news: { count: 1 } });
+    // They stay in the middle of the map all that time: chosen again every half minute.
+    const rows = t.mac.steps.filter((s) => s.op === 'ui.press' && s.role === 'button');
+    expect(rows.length).toBeGreaterThanOrEqual(6);
+  });
+
   it('calls a house number that comes and goes no news', async () => {
     const t = await setup();
     const ruben = t.mac.people[1];

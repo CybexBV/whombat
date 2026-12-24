@@ -11,7 +11,7 @@ import { FindMyWatchId } from '../ids.js';
 import { type DateInput, dayKey, formatClock, toDate } from '../text/time.js';
 import { Timestamp } from './common.js';
 import type { FindMySpot } from './findmy-timeline.js';
-import { FIND_MY_PLACE_MAX, findMyPlaceKey, type HostFindMyPerson } from './hosts-findmy.js';
+import { FIND_MY_PLACE_MAX, findMyNoAddress, findMyPlaceKey, type HostFindMyPerson } from './hosts-findmy.js';
 
 /** How long a watch lasts when nothing happens (hours). */
 export const FIND_MY_WATCH_HOURS = 24;
@@ -110,7 +110,7 @@ export function findMyDistanceM(
   return 2 * 6_371_000 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-const key = (s: string | null | undefined) => (s ? findMyPlaceKey(s) : '');
+const key = (s: string | null | undefined) => (s && !findMyNoAddress(s) ? findMyPlaceKey(s) : '');
 
 /**
  * Whether a read shows someone left where a watch found them (pure). Someone Find My has no place for now hasn't left.

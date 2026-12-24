@@ -60,7 +60,7 @@ import {
   usedSince,
   withFindMy,
 } from './findmy-mac';
-import { geocodeQuery, hasLocation } from './findmy-rows';
+import { geocodeQuery, hasLocation, isUnnamed } from './findmy-rows';
 import { screenStep } from './screen';
 
 /** How long things are kept and waited for (ms); tests shorten nothing, they inject the clock and the waits. */
@@ -581,8 +581,11 @@ export class FindMyStore {
   }
 
   #tell(e: Entry): void {
-    // Two people of one name can't be told apart, so what is said by name never hears of them.
-    const people = e.people.filter((p) => !p.ambiguous);
+    // Two people of one name can't be told apart, so what is said by name never hears of them; and a location without an
+    // address is no place to compare.
+    const people = e.people
+      .filter((p) => !p.ambiguous)
+      .map((p) => (isUnnamed(p) ? { ...p, place: null, location: null } : p));
     const at = new Date(e.readAt ?? this.#now());
     for (const listener of this.#listeners) {
       try {
