@@ -127,6 +127,11 @@ async function choose(page: Page, device: string): Promise<void> {
   const row = whombat(page, device);
   await expect(row).toHaveAttribute('data-availability', 'ready', { timeout: 30_000 });
   await row.getByRole('button', { name: /^Use / }).click();
+  // What the Whombat is connected to may come along, so a page of its own asks for the yes first.
+  const confirm = page.locator('[data-connect-bring-assistant]');
+  await confirm.locator('[data-connect-bring-only]').click({ timeout: 30_000 });
+  await expect(confirm).toHaveAttribute('data-connect-bring-assistant', 'ready', { timeout: 30_000 });
+  await confirm.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(now(page)).toHaveAttribute('data-home-assistant-now', 'ready', { timeout: 30_000 });
   await expect(told(page)).toContainText('now helps with this home');
   await expect(row.getByRole('button', { name: /^Use / })).toHaveCount(0);
