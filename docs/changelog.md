@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 24 December 2026
 
+- In Find My, tap someone and the map goes to them, and goes along when they move. “Show exactly” is gone: it was a
+  picture of your Mac’s screen, and something was often in the way.
 - A Find My timeline no longer lists “Address unavailable” as a place someone went to, nor shows them on their way when
   Find My only left out the street. Days you already have are right again too.
 - Find My now shows how long ago it saw someone, and keeps counting: a “Now” from this morning no longer says “Now”
