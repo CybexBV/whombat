@@ -7,6 +7,7 @@ import { ErrorNote, SkeletonRows } from '../../components/ListState';
 import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import { CHAT_WORDS, SETTLE_WORDS } from '../../i18n/shared';
+import { pressWhenSeen } from '../../lib/pressWhenSeen';
 import { useBurrowContext, useNow } from '../messaging/useRoom';
 import styles from './SettledPane.module.css';
 import { SettledRow } from './SettledRow';
@@ -97,6 +98,7 @@ export function SettledPane({
             </ul>
             {shelf.hasMore && (
               <button
+                ref={pressWhenSeen}
                 type="button"
                 className={styles.showMore}
                 disabled={shelf.loadingMore}

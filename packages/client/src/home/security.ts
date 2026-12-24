@@ -30,6 +30,7 @@ export function securityText(locale?: string | null) {
     checked: (at: string, now: Date | number, timeZone: string) =>
       interpolate(w.checked, { when: formatUpdated(at, now, timeZone, locale) }),
     checking: (name: string) => interpolate(w.checking, { name }),
+    updating: (name: string) => interpolate(w.updating, { name }),
     more: (n: number) => interpolate(w.more, { n }),
     ignoredDone: (title: string) => interpolate(w.ignoredDone, { title }),
     backDone: (title: string) => interpolate(w.backDone, { title }),

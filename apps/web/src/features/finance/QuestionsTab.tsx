@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { pressWhenSeen } from '../../lib/pressWhenSeen';
 import { useFinanceFormat } from './format';
 import { groupQuestions } from './model';
 import { DossierLink, EmptyCard, fin, TabLink } from './parts';
@@ -147,6 +148,7 @@ export function QuestionsTab({
       {questions.hasMore ? (
         <div className={cx(fin.row, fin.center)}>
           <button
+            ref={pressWhenSeen}
             type="button"
             className={fin.linkish}
             data-questions-more=""

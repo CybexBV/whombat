@@ -16,7 +16,13 @@ import {
   severityTone,
   startedChatPath,
 } from '@whombat/client';
-import { useSecurityIgnore, useSecurityProblems, useStartChat, useTheAgent } from '@whombat/client/react';
+import {
+  useSecurityIgnore,
+  useSecurityProblems,
+  useSecurityUpdate,
+  useStartChat,
+  useTheAgent,
+} from '@whombat/client/react';
 import { chatThreadHref, type SecurityFinding, type SecurityPlace } from '@whombat/core';
 import { ChevronDown, ExternalLink, ShieldAlert } from 'lucide-react';
 import { type ReactNode, useId, useMemo, useState } from 'react';
@@ -57,6 +63,9 @@ export function SecurityPage({ burrow }: { burrow: string }) {
     if (o?.undo) toast.show(message, { action: { label: undo, onAction: o.undo } });
     else toast.show(message, o?.failed ? { duration: FAILED_TOAST_MS } : undefined);
   });
+  const update = useSecurityUpdate(burrow, T, (message, o) =>
+    toast.show(message, o.failed ? { duration: FAILED_TOAST_MS } : undefined),
+  );
   const start = useStartChat(burrow);
   const navigateHref = useNavigateHref();
   const ask = (f: SecurityFinding) => {
@@ -120,6 +129,8 @@ export function SecurityPage({ burrow }: { burrow: string }) {
                     agentName={agentWords.Name}
                     askLabel={agentWords.ask}
                     busy={ignore.busy(f.id)}
+                    updating={update.busy}
+                    onUpdate={() => update.update([f.id])}
                     onIgnore={(value) => ignore.set(f, value)}
                     onAsk={() => ask(f)}
                   />
@@ -187,6 +198,8 @@ function Finding({
   agentName,
   askLabel,
   busy,
+  updating,
+  onUpdate,
   onIgnore,
   onAsk,
 }: {
@@ -195,6 +208,8 @@ function Finding({
   agentName: string;
   askLabel: string;
   busy: boolean;
+  updating: boolean;
+  onUpdate: () => void;
   onIgnore: (ignored: boolean) => void;
   onAsk: () => void;
 }) {
@@ -212,6 +227,12 @@ function Finding({
           <p className={styles.checking}>
             <StatusMark level="learning" />
             <span>{T.checking(agentName)}</span>
+          </p>
+        ) : null}
+        {f.update === 'doing' ? (
+          <p className={styles.checking}>
+            <StatusMark level="learning" />
+            <span>{T.updating(agentName)}</span>
           </p>
         ) : null}
         <dl className={styles.facts}>
@@ -249,6 +270,11 @@ function Finding({
         </dl>
       </div>
       <div className={styles.actions}>
+        {f.update === 'ready' && f.group !== 'ignored' ? (
+          <Button size="sm" variant="primary" disabled={updating} onClick={onUpdate}>
+            {T.update}
+          </Button>
+        ) : null}
         <Button size="sm" variant="secondary" onClick={onAsk}>
           {askLabel}
         </Button>

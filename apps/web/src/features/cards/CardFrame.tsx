@@ -10,17 +10,6 @@ import styles from './Card.module.css';
 import f from './CardFrame.module.css';
 import { useCardTimeZone } from './cardLook';
 
-/** Where cards start folded: a phone's width (the body opens in place with Show more). */
-const FOLDS_AT = '(max-width: 640px)';
-
-function startsFolded(): boolean {
-  try {
-    return typeof window !== 'undefined' && !!window.matchMedia?.(FOLDS_AT).matches;
-  } catch {
-    return false;
-  }
-}
-
 /**
  * The status line's mark, by shape (colour never says it alone): a filled dot waiting for the person, an open ring at
  * work, the branch arrow handed over, a tick done, a square stopped, a ring with a bar where it didn't finish, a hollow
@@ -42,7 +31,7 @@ export interface CardFrameProps {
   content?: ReactNode;
   /** The main button first, then at most two others, always in this place under the sentence. */
   actions?: ReactNode;
-  /** What opens in place under the actions (a plan's steps); folded at a phone's width at first. */
+  /** The long part under the actions (a plan's steps). */
   body?: ReactNode;
   /** Every technical word, under one Details at the card's end. */
   details?: ReactNode;
@@ -53,8 +42,8 @@ export interface CardFrameProps {
 
 /**
  * One layout for the cards in a thread (docs/decisions/chat-threads-cards.md): a status line (mark, word, time), a plain
- * title, a headline and one sentence, the main button with at most two others in a fixed place, what opens in place
- * (folded on a phone, with Show more / Show less), and the technical words under one Details.
+ * title, a headline and one sentence, the main button with at most two others in a fixed place, the long part (always
+ * open, on a phone too), and the technical words under one Details.
  */
 export function CardFrame({
   card,
@@ -68,9 +57,7 @@ export function CardFrame({
   data,
 }: CardFrameProps) {
   const timeZone = useCardTimeZone();
-  const bodyId = useId();
   const detailsId = useId();
-  const [folded, setFolded] = useState(startsFolded);
   const [open, setOpen] = useState(false);
   return (
     <section
@@ -78,7 +65,6 @@ export function CardFrame({
       aria-label={frame.label}
       data-card={card}
       data-mark={frame.mark}
-      data-folded={(!!body && folded) || undefined}
       {...data}
     >
       <div className={f.status}>
@@ -95,30 +81,11 @@ export function CardFrame({
       </div>
       <h3 className={f.title}>{frame.title}</h3>
       {frame.headline && <p className={f.headline}>{frame.headline}</p>}
-      {frame.sentence && (
-        <RichText text={frame.sentence} className={cx(f.sentence, !!body && folded && f.clamp)} />
-      )}
+      {frame.sentence && <RichText text={frame.sentence} className={f.sentence} />}
       {content}
       {actions && <div className={f.actions}>{actions}</div>}
-      {body && (
-        <>
-          <button
-            type="button"
-            className={f.fold}
-            aria-expanded={!folded}
-            aria-controls={bodyId}
-            onClick={() => setFolded((v) => !v)}
-            data-card-fold=""
-          >
-            <Icon icon={ChevronDown} size={14} className={cx(f.chevron, !folded && f.chevronOpen)} />
-            {folded ? CARD_FRAME_WORDS.showMore : CARD_FRAME_WORDS.showLess}
-          </button>
-          <div id={bodyId} className={f.body} hidden={folded}>
-            {!folded && body}
-          </div>
-        </>
-      )}
-      {details && (!body || !folded) && (
+      {body && <div className={f.body}>{body}</div>}
+      {details && (
         <div className={f.details} data-card-details="" data-open={open || undefined}>
           <div className={f.footRow}>
             <button

@@ -1,0 +1,757 @@
+/*
+ * A known security problem in the chat (security-watch.md): a card in the colour of how important it is, green once
+ * fixed. A gauge, the version track, one bar of the known problems by how bad they are, and the buttons. Tokens only.
+ */
+
+.card {
+  --tone: var(--bad);
+  --critical: color-mix(in srgb, var(--bad) 85%, var(--ink));
+  --high: var(--chart2);
+  --medium: color-mix(in srgb, var(--chart2) 42%, var(--sf));
+  --low: color-mix(in srgb, var(--mut) 50%, var(--sf));
+  --unknown: color-mix(in srgb, var(--mut) 25%, var(--sf));
+
+  container-type: inline-size;
+  display: grid;
+  gap: 14px;
+  max-width: var(--max-card);
+  overflow: hidden;
+  padding: 18px 20px 16px;
+  border: 1px solid color-mix(in srgb, var(--tone) 38%, transparent);
+  border-radius: var(--radius-card);
+  background:
+    radial-gradient(120% 140px at 0 0, color-mix(in srgb, var(--tone) 17%, transparent), transparent 72%),
+    var(--sf);
+  color: var(--ink);
+}
+
+.card[data-tone="warn"],
+.gauge[data-tone="warn"] {
+  --tone: var(--chart2);
+}
+
+.card[data-tone="brand"],
+.gauge[data-tone="brand"] {
+  --tone: var(--warn);
+}
+
+.card[data-tone="mut"],
+.gauge[data-tone="mut"],
+.badge[data-tone="mut"] {
+  --tone: var(--mut);
+}
+
+.card[data-tone="ok"],
+.badge[data-tone="ok"] {
+  --tone: var(--ok);
+}
+
+.gauge[data-tone="bad"] {
+  --tone: var(--bad);
+}
+
+/* Head: the shield in its colour, how important it is, and the headline. */
+.head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.shield {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--tone) 18%, var(--sf));
+  color: var(--tone);
+}
+
+/* Attackers use it: a ring that goes out from the shield. */
+.shield[data-live]::after {
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--tone);
+  border-radius: 50%;
+  animation: security-ring 2.4s ease-out infinite;
+  content: "";
+}
+
+@keyframes security-ring {
+  from {
+    opacity: 0.65;
+    transform: scale(1);
+  }
+
+  70%,
+  to {
+    opacity: 0;
+    transform: scale(1.45);
+  }
+}
+
+.headText {
+  display: grid;
+  flex: 1;
+  gap: 5px;
+  min-width: 0;
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 0;
+}
+
+.gauge {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 7px;
+  color: var(--ink);
+  font: 600 13px / 1.25 var(--font-sans);
+}
+
+.gaugeBars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 14px;
+}
+
+.gaugeBars > span {
+  width: 4px;
+  border-radius: 1.5px;
+  background: color-mix(in srgb, var(--mut) 28%, transparent);
+}
+
+.gaugeBars > span:nth-child(1) {
+  height: 5px;
+}
+
+.gaugeBars > span:nth-child(2) {
+  height: 8px;
+}
+
+.gaugeBars > span:nth-child(3) {
+  height: 11px;
+}
+
+.gaugeBars > span:nth-child(4) {
+  height: 14px;
+}
+
+.gaugeBars > span[data-on] {
+  background: var(--tone);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--tone) 16%, var(--sf));
+  color: var(--ink);
+  font: 600 12.5px / 1.4 var(--font-sans);
+}
+
+.live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px 2px 8px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--bad) 15%, var(--sf));
+  color: var(--ink);
+  font: 600 12.5px / 1.4 var(--font-sans);
+}
+
+.liveDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--bad);
+  animation: security-blink 1.6s ease-in-out infinite;
+}
+
+@keyframes security-blink {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+.title {
+  margin: 0;
+  font: 700 19px / 1.3 var(--font-sans);
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.text,
+.fix {
+  margin: 0;
+  color: var(--ink2);
+  font: 400 14.5px / 1.5 var(--font-sans);
+  overflow-wrap: anywhere;
+}
+
+.fix {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* Where it runs. */
+.places {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.software {
+  align-self: center;
+  margin-right: 4px;
+  font: 600 14.5px / 1.4 var(--font-sans);
+  overflow-wrap: anywhere;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 3px 10px 3px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--sf2);
+  color: var(--ink2);
+  font: 500 13px / 1.4 var(--font-sans);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.chip svg {
+  flex: none;
+  color: var(--mut);
+}
+
+a.chip:hover {
+  background: var(--sel);
+  color: var(--ink);
+}
+
+.placeVersion {
+  color: var(--mut);
+  font: var(--type-mono-meta);
+}
+
+/* The version track: what you have, the way there, and the version with the fix. */
+.track {
+  display: grid;
+  grid-template-columns: auto minmax(90px, 1fr) auto;
+  align-items: end;
+  gap: 4px 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius-panel);
+  background: color-mix(in srgb, var(--sf2) 65%, transparent);
+}
+
+.end {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.end[data-end="to"] {
+  text-align: right;
+}
+
+.endLabel {
+  color: var(--mut);
+  font: 500 12px / 1.3 var(--font-sans);
+}
+
+.version {
+  color: var(--ink);
+  font: 600 15px / 1.3 var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.end[data-end="to"] .version {
+  color: var(--ok-text);
+}
+
+.track[data-done] .end:not([data-end="to"]) .version {
+  color: var(--mut);
+  font-weight: 400;
+  text-decoration: line-through;
+}
+
+.rail {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 20px;
+}
+
+.dot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--tone);
+}
+
+.dot svg {
+  display: none;
+}
+
+.dot[data-end="to"] {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--ok);
+  background: transparent;
+  color: var(--ok);
+}
+
+.dot[data-end="to"] svg {
+  display: block;
+}
+
+.track[data-done] .dot[data-end="to"] {
+  background: var(--ok);
+  color: var(--sf);
+}
+
+.line {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-evenly;
+  height: 4px;
+  margin: 0 3px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--tone), var(--ok));
+}
+
+.track:not([data-done]) .line {
+  opacity: 0.95;
+}
+
+.track[data-done] .line,
+.track[data-done] .dot[data-end="from"] {
+  background: var(--ok);
+}
+
+.tick {
+  width: 6px;
+  height: 6px;
+  border: 1.5px solid var(--sf);
+  border-radius: 50%;
+  background: var(--mut);
+}
+
+.behind {
+  position: absolute;
+  bottom: 11px;
+  left: 50%;
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--tone) 16%, var(--sf));
+  color: var(--ink);
+  font: 600 12px / 1.45 var(--font-sans);
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.track:has(.behind) {
+  padding-top: 20px;
+}
+
+/* While it updates, the way there moves. */
+.track[data-updating] .line {
+  background: linear-gradient(
+    90deg,
+    var(--ok) 0 35%,
+    color-mix(in srgb, var(--ok) 25%, var(--sf2)) 50%,
+    var(--ok) 65% 100%
+  );
+  background-size: 200% 100%;
+  animation: security-flow 1.4s linear infinite;
+}
+
+@keyframes security-flow {
+  from {
+    background-position: 200% 0;
+  }
+
+  to {
+    background-position: 0 0;
+  }
+}
+
+/* The known problems by how bad they are. */
+.problems {
+  display: grid;
+  gap: 8px;
+}
+
+.problemsHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+  margin: 0;
+}
+
+.total {
+  font: 600 14.5px / 1.4 var(--font-sans);
+}
+
+.exploited {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink);
+  font: 600 13px / 1.4 var(--font-sans);
+}
+
+.exploited svg {
+  color: var(--bad);
+}
+
+.stack {
+  display: flex;
+  gap: 2px;
+  overflow: hidden;
+  height: 14px;
+  border-radius: 5px;
+}
+
+.stack > span {
+  flex: 1 1 0;
+  min-width: 5px;
+  animation: security-grow 0.6s ease-out both;
+  transform-origin: left;
+}
+
+@keyframes security-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+.stack > [data-severity="critical"],
+.swatch[data-severity="critical"] {
+  background: var(--critical);
+}
+
+.stack > [data-severity="high"],
+.swatch[data-severity="high"] {
+  background: var(--high);
+}
+
+.stack > [data-severity="medium"],
+.swatch[data-severity="medium"] {
+  background: var(--medium);
+}
+
+.stack > [data-severity="low"],
+.swatch[data-severity="low"] {
+  background: var(--low);
+}
+
+.stack > [data-severity="unknown"],
+.swatch[data-severity="unknown"] {
+  background: var(--unknown);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 16px;
+  margin: 0;
+  padding: 0;
+  color: var(--ink2);
+  font: 400 13px / 1.4 var(--font-sans);
+  list-style: none;
+}
+
+.legend > li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+/* Several findings: a row each. */
+.rows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  gap: 6px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.row[data-state="fixed"],
+.row[data-state="ignored"] {
+  gap: 4px;
+}
+
+.rowHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.rowName {
+  min-width: 0;
+  font: 600 15px / 1.35 var(--font-sans);
+  overflow-wrap: anywhere;
+}
+
+.rowWhy {
+  margin: 0;
+  color: var(--ink2);
+  font: 400 14px / 1.45 var(--font-sans);
+}
+
+.rowTrack {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin: 0;
+  color: var(--ink2);
+  font: 400 13px / 1.45 var(--font-mono);
+}
+
+.rowFix {
+  margin: 0;
+  font: 600 14px / 1.45 var(--font-sans);
+}
+
+.rowTrack strong {
+  color: var(--ok-text);
+  font-weight: 600;
+}
+
+.arrow {
+  color: var(--mut);
+}
+
+.rowBehind {
+  color: var(--mut);
+  font: 400 13px / 1.4 var(--font-sans);
+}
+
+.rowBar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink2);
+  font: 400 13px / 1.4 var(--font-sans);
+}
+
+.rowBar .stack {
+  flex: 0 1 200px;
+  height: 8px;
+  border-radius: 3px;
+}
+
+.rowFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+
+.quiet {
+  min-height: 28px;
+  margin-left: auto;
+  padding: 0 4px;
+  border: none;
+  background: none;
+  color: var(--ink2);
+  font: 500 13px var(--font-sans);
+  cursor: pointer;
+}
+
+.quiet:hover {
+  color: var(--ink);
+}
+
+/* How the update goes, and the steps it takes. */
+.status {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 14px;
+  border-radius: var(--radius-panel);
+  background: color-mix(in srgb, var(--ok) 12%, var(--sf));
+  font: 500 14px / 1.45 var(--font-sans);
+}
+
+.status[data-tone="warn"] {
+  background: color-mix(in srgb, var(--warn) 14%, var(--sf));
+}
+
+.spin {
+  flex: none;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--line2);
+  border-top-color: var(--ok);
+  border-radius: 50%;
+  animation: security-spin 0.9s linear infinite;
+}
+
+@keyframes security-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.plan {
+  display: grid;
+  gap: 4px;
+  color: var(--ink2);
+  font: 400 14px / 1.45 var(--font-sans);
+}
+
+.planHead {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.plan ul {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding-left: 18px;
+}
+
+.plan li::marker {
+  color: var(--tone);
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 18px;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--brand);
+  font: 400 13px / 1.5 var(--font-sans);
+  text-decoration: none;
+}
+
+.link:hover {
+  color: var(--ink);
+}
+
+.link:focus-visible,
+.chip:focus-visible,
+.quiet:focus-visible {
+  border-radius: 6px;
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+/* A narrow card: the versions stand over the way between them, and the buttons share the row. */
+@container (max-width: 430px) {
+  .track {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .rail {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  /* No room above the line: the words sit on it. */
+  .behind {
+    bottom: auto;
+    background: color-mix(in srgb, var(--tone) 22%, var(--sf));
+  }
+
+  .track:has(.behind) {
+    padding-top: 12px;
+  }
+
+  .buttons {
+    width: 100%;
+  }
+
+  .buttons > * {
+    flex: 1 1 auto;
+  }
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .buttons > *,
+  .quiet {
+    min-height: 44px;
+  }
+
+  .link,
+  a.chip {
+    min-height: 32px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shield[data-live]::after,
+  .liveDot,
+  .stack > span,
+  .spin,
+  .track[data-updating] .line {
+    animation: none;
+  }
+}

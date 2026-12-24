@@ -7,7 +7,6 @@
  */
 
 import { type EmojiPart, LARGE_EMOJI_MAX } from '@whombat/core/text/emoji';
-import { FOLD_HIDDEN_MIN, FOLD_TEXT_MIN, LEAD_LONG, LEAD_TARGET } from '@whombat/core/text/fold';
 import { HTML_PREVIEW_MAX, htmlTitle } from '@whombat/core/text/html';
 import { isSafeImageSrc, SVG_IMAGE_MAX } from '@whombat/core/text/images';
 import {
@@ -23,6 +22,7 @@ import {
   type TableAlign,
   type TableBlock,
 } from '@whombat/core/text/markdown';
+import { FOLD_HIDDEN_MIN, FOLD_TEXT_MIN, LEAD_LONG, LEAD_TARGET } from '../lib/message-fold.ts';
 
 /* Original images.ts SVG detection -------------------------------------------------------------- */
 

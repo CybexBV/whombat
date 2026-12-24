@@ -5,15 +5,13 @@ import {
   type Attachment,
   CARD_KINDS,
   type ChatSubject,
-  type DispatchTrigger,
   type Message,
   type MessageCard,
   type Reaction,
   type StoredCard,
   type ThreadSettle,
 } from '@whombat/core';
-import { and, asc, eq, gt, inArray, or, type SQL, type SQLWrapper, sql } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/pg-core';
+import { asc, eq, gt, inArray, type SQL, type SQLWrapper, sql } from 'drizzle-orm';
 import { automationPlanCards } from '../automations/plan-store';
 import { threadSettleOf } from '../chats/settle-rules';
 import { messageSubjectOf } from '../chats/view';
@@ -22,7 +20,6 @@ import type { Db } from '../db/client';
 import {
   approvals as approvalsTable,
   attachments,
-  dispatches,
   feedbackIntegrations,
   feedbackReports,
   messageColumns,

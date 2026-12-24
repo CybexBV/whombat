@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { LoadErrorNote } from '../../app/runtime';
 import { SkeletonRows } from '../../components/ListState';
 import { useWebI18n } from '../../i18n/provider';
+import { pressWhenSeen } from '../../lib/pressWhenSeen';
 import { useBurrowContext, useNow } from '../messaging/useRoom';
 import settings from '../settings/SettingsScreen.module.css';
 import { DoneList } from './DoneList';
@@ -56,6 +57,7 @@ export function DoneScreen({ burrow }: DoneScreenProps) {
               {data.before && limit < MOST && (
                 <div className={styles.more}>
                   <button
+                    ref={pressWhenSeen}
                     type="button"
                     className={styles.btn}
                     disabled={isFetching}

@@ -110,6 +110,7 @@ import {
   reportCardLabel,
   reportCardState,
   runNowText,
+  type SecurityCard,
   scheduleCardTitle,
   scheduleStatusLabels,
   type Tone,
@@ -144,7 +145,7 @@ export interface CardSummary {
   planId?: string | null;
   /**
    * The cards' one layout (docs/decisions/chat-threads-cards.md): the status line, title and sentence of a plan or a
-   * run card, the plan's steps under Show more and the technical facts under Details.
+   * run card, the plan's steps and the technical facts under Details.
    */
   head?: CardHeadModel | null;
   /** A quiet mono line under the card (a report's state: `Burrow Billing · New · Likely bug`), in `tone`. */
@@ -170,13 +171,13 @@ export interface CardSummary {
   thingWatch?: { watchId: string } | null;
 }
 
-/** A card's head in the one layout, with its time in the person's zone and what folds under it. */
+/** A card's head in the one layout, with its time in the person's zone and what stands under it. */
 export interface CardHeadModel extends CardFrame {
   /** “11:22”, or null. */
   time: string | null;
   /** The step a plan names (“Current step” · its title). */
   callout: { label: string; text: string } | null;
-  /** A plan's steps, under Show more. */
+  /** A plan's steps. */
   steps: { id: string; title: string; mark: CardMark; state: string; note: string | null }[];
   /** The technical facts under Details, a line each (`Run #1907 · RUN · FAILED`, the branch, the tests). */
   facts: string[];
@@ -191,7 +192,7 @@ const STEP_MARK: Record<Plan['steps'][number]['state'], CardMark> = {
   cancelled: 'stopped',
 };
 
-/** A plan card's head: its focus step called out, every step under Show more (Details: what it counts). */
+/** A plan card's head: its focus step called out, every step under it (Details: what it counts). */
 export function planHead(plan: Plan, assistant: string, timeZone: string, locale?: string): CardHeadModel {
   const frame = planFrame(plan, assistant, locale);
   const focus = planFocus(plan, locale);
@@ -437,6 +438,8 @@ export interface ChatItem {
    * and as its line once no longer needed. Null on every other message and while it isn't resolved.
    */
   lookPlan: LookPlanItem | null;
+  /** A known security problem (Whombat security-watch.md), always shown whole. Null on every other message. */
+  security: SecurityCard | null;
   /**
    * A tracker's feature request put to the person: shown whole while it waits — its value, Approve, Approve and build,
    * Decline, Ask the customer — and as its line (`line`) once decided, replaced or stopped, which opens it in place. Null
@@ -780,8 +783,9 @@ export function cardSummary(card: MessageCard | null, ctx: ViewContext): CardSum
     // Shown whole (`ChatItem.deviceSkill`, `ChatItem.automationPlan`).
     case 'device_skill':
     case 'automation_plan':
-    // Shown whole (`ChatItem.lookPlan`, `ChatItem.featureRequest`).
+    // Shown whole (`ChatItem.lookPlan`, `ChatItem.security`, `ChatItem.featureRequest`).
     case 'look_plan':
+    case 'security':
     case 'feature_request':
     // Retired cards (Whombat's own council, the Tasks checklist): the message's words alone.
     case 'council':
@@ -987,6 +991,7 @@ export function chatItems(
         deviceSkill: null,
         automationPlan: null,
         lookPlan: null,
+        security: null,
         featureRequest: null,
         financeQuestion: null,
         card: null,
@@ -1046,6 +1051,7 @@ export function chatItems(
           ? planCardView(m.card.plan, ctx.people.agent?.name ?? ctx.people.name(m.authorId), ctx.locale)
           : null,
       lookPlan: m.card?.kind === 'look_plan' ? lookPlanItem(m.card, ctx.locale) : null,
+      security: m.card?.kind === 'security' ? m.card : null,
       featureRequest: featureRequestItem(m.card, ctx.people, ctx.locale),
       financeQuestion: m.card?.kind === 'finance_question' ? m.card : null,
       card: cardSummary(m.card, ctx),

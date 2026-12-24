@@ -23,6 +23,7 @@ import { Modal, ModalTitle } from '../../../components/Modal';
 import { useToast } from '../../../components/Toast';
 import { liveT } from '../../../i18n/live';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
+import { pressWhenSeen } from '../../../lib/pressWhenSeen';
 import things from '../Things.module.css';
 import styles from './ThingPage.module.css';
 
@@ -189,6 +190,7 @@ export function RunsOnDialog({
         {guests.hasNextPage && !guests.isPlaceholderData ? (
           <li>
             <button
+              ref={pressWhenSeen}
               type="button"
               className={cx(styles.pickRow, things.cardLink)}
               disabled={guests.isFetchingNextPage}

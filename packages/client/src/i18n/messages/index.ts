@@ -120,6 +120,7 @@ import { PERSONAL_PASSKEY_WORDS } from './personalPasskey';
 import { KIT_BACKUP_WORDS } from './recovery';
 import { REMOTE_HELP_CLIENT_WORDS } from './remoteHelp';
 import { SECURITY_PAGE_WORDS } from './security';
+import { SECURITY_CARD_WORDS } from './securityCard';
 import { SETTINGS_ASSISTANT_WORDS } from './settingsAssistant';
 import { HERMES_WORDS_TREE, THIS_WHOMBAT_WORDS, WHOMBAT_NAME_WORDS } from './thisWhombat';
 import { UNIFIED_WORDS } from './unified';
@@ -153,6 +154,7 @@ const AREAS = [
   SETTINGS_ASSISTANT_WORDS,
   EXPOSURE_PAGE_WORDS,
   SECURITY_PAGE_WORDS,
+  SECURITY_CARD_WORDS,
   MEMBERS_WORDS,
   GITHUB_SIGNIN_WORDS,
   HOST_OPTION_WORDS,

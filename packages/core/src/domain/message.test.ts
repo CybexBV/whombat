@@ -7,7 +7,6 @@ import {
   MESSAGE_TOO_LONG,
   Message,
   MessageTextInput,
-  mayFoldMessage,
   messageTextFits,
   messageTextJsonBytes,
   replySuggestions,
@@ -126,37 +125,6 @@ describe('message text limits (CT-151)', () => {
     expect(messageTextFits(quotes)).toBe(false);
     expect(MessageTextInput.safeParse(quotes).error?.issues[0]?.message).toBe(MESSAGE_TOO_LONG);
     expect(MESSAGE_MAX_JSON_BYTES).toBeLessThan(64 * 1024);
-  });
-});
-
-describe('mayFoldMessage', () => {
-  const agent = { kind: 'agent' as const };
-  const reply = {
-    authorId: 'prn_dusty',
-    detail: undefined,
-    deletedAt: null,
-    jobResult: null,
-    suggestions: [],
-  };
-  it('folds an agent’s message for the person', () => {
-    expect(mayFoldMessage(reply, agent, 'prn_john')).toBe(true);
-  });
-  it('never folds a person’s message, the viewer’s own, an answer to what they asked, a deleted one or a job’s result', () => {
-    expect(mayFoldMessage({ ...reply, authorId: 'prn_john' }, { kind: 'person' }, 'prn_mara')).toBe(false);
-    expect(mayFoldMessage(reply, agent, 'prn_dusty')).toBe(false);
-    expect(mayFoldMessage({ ...reply, detail: true }, agent, 'prn_john')).toBe(false);
-    expect(mayFoldMessage({ ...reply, deletedAt: '2026-11-29T10:00:00.000Z' }, agent, 'prn_john')).toBe(
-      false,
-    );
-    expect(mayFoldMessage(reply, undefined, 'prn_john')).toBe(false);
-  });
-  it('never folds a message that offers quick replies', () => {
-    expect(mayFoldMessage({ ...reply, suggestions: ['Yes', 'No'] }, agent, 'prn_john')).toBe(false);
-    expect(mayFoldMessage({ ...reply, suggestions: [] }, agent, 'prn_john')).toBe(true);
-  });
-  it('never folds a message that asks the person something', () => {
-    expect(mayFoldMessage({ ...reply, asks: true }, agent, 'prn_john')).toBe(false);
-    expect(mayFoldMessage({ ...reply, asks: false }, agent, 'prn_john')).toBe(true);
   });
 });
 

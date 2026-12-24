@@ -1,10 +1,10 @@
 /**
  * The Security page (`things.security`, Whombat security-watch.md): the page's read, asked only of a Whombat that has it,
- * and Ignore with Bring it back (`things.ignoreSecurity`), whose answer is the whole page as it is then. Works in React
- * DOM and React Native.
+ * Ignore with Bring it back (`things.ignoreSecurity`), whose answer is the whole page as it is then, and Update
+ * (`things.updateSecurity`), on the page and on a problem's card in the chat. Works in React DOM and React Native.
  */
 import { useQueryClient } from '@tanstack/react-query';
-import type { SecurityFinding, SecurityView } from '@whombat/core';
+import { chatThreadHref, type SecurityFinding, type SecurityView } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { protocolAtLeast, SECURITY_MINOR } from '@whombat/protocol/session';
 import { useCallback, useRef, useState } from 'react';
@@ -21,9 +21,9 @@ const SECURITY_STALE_MS = 60_000;
 /** How often the page is read again while the first comparison or the assistant's look is still going on. */
 const SECURITY_POLL_MS = 20_000;
 
-/** Whether the page is about to change by itself: before the first comparison, or while the assistant looks. */
+/** Whether the page is about to change by itself: before the first comparison, or while the assistant looks or updates. */
 function securityBusy(view: SecurityView | undefined): boolean {
-  return !!view && (view.readAt === null || view.findings.some((f) => f.checking));
+  return !!view && (view.readAt === null || view.findings.some((f) => f.checking || f.update === 'doing'));
 }
 
 /** Known security problems in what the person runs; `supported` false on an older Whombat, which is asked nothing. */
@@ -110,4 +110,54 @@ export function useSecurityIgnore(
   );
   const busy = useCallback((id: string) => running.has(id), [running]);
   return { set, busy };
+}
+
+/**
+ * *Update* on a security card or the Security page (`things.updateSecurity`): the person's yes to updating what these
+ * findings name. The card and the page follow by themselves; `note` hears it started, or why it didn't, and gets the
+ * thread that says how it goes.
+ */
+export function useSecurityUpdate(
+  burrow: string,
+  words: Pick<SecurityIgnoreWords, 'failedPress'> & { started: string },
+  note: (message: string, options: { failed: boolean; thread: string | null }) => void,
+) {
+  const { client } = useWhombat();
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const pressed = useRef(false);
+  const ref = useRef({ words, note });
+  ref.current = { words, note };
+  const update = useCallback(
+    async (findingIds: readonly string[]) => {
+      // Two quick taps are one press.
+      if (pressed.current || !findingIds.length) return;
+      pressed.current = true;
+      setBusy(true);
+      try {
+        const result = await client.request(api.things.updateSecurity, {
+          params: { burrow },
+          body: { findingIds: [...findingIds] },
+        });
+        const w = ref.current.words;
+        if (result.status === 'ok')
+          ref.current.note(w.started, {
+            failed: false,
+            thread: chatThreadHref('chat', result.data.threadRootId),
+          });
+        else ref.current.note(commitOutcomeText(result) ?? w.failedPress, { failed: true, thread: null });
+      } catch (error) {
+        ref.current.note(hostErrorInfo(error).message || ref.current.words.failedPress, {
+          failed: true,
+          thread: null,
+        });
+      } finally {
+        pressed.current = false;
+        setBusy(false);
+        void qc.invalidateQueries({ queryKey: queryKeys.scope('things.security', { burrow }) });
+      }
+    },
+    [client, qc, burrow],
+  );
+  return { update: (ids: readonly string[]) => void update(ids), busy };
 }

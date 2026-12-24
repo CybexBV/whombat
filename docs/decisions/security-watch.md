@@ -1,4 +1,4 @@
-# Known security problems in what you run (SEC-01…SEC-24)
+# Known security problems in what you run (SEC-01…SEC-28)
 
 John, 2026-12-23: “I want Whombat to automatically check for the latest security issues. For example, today I found
 this myself, and I think Whombat should find it for me: CVE-2026-157312 … so we always have the latest security reports
@@ -36,6 +36,10 @@ public record of that problem named the package and the fixed version within hou
 | SEC-22 | **Give the reviewer up to eight advisories.** Lead with active attacks, then severity, network vector and score. Reconsider uncertain findings when serious impact details or the running kernel become known. | A package version alone cannot establish that an attacker can reach a feature. |
 | SEC-23 | **Compare the booted kernel image when it can be identified.** Leave kernel changes and restarts to the owner. | A fixed image installed alongside the running one does not protect a machine until it boots. |
 | SEC-24 | **Check packages inside running Docker containers** through the read-only agent view. Match the guest and image, exclude partial reads, and update a Compose app at most once per plan. Show incomplete checks for services, images and device firmware. | The host and the container can use different distributions. A package version cannot identify a fixed image. |
+| SEC-25 | **A security message is a card that stays true** (message card `security`, session minor 148): how important it is as a gauge, the headline and what it means, the version there beside the one with the fix and how many versions lie between, the known problems as one bar by how bad they are, and where it runs. It shows the update while it runs and turns green once the fix does. The message keeps its words for notifications, search and an app from before. | John, 2026-12-24: “this is to plain and to dull. We should see a more alive version of this, it should maybe even use colors / graphs / whatever to spice it up a bit.” A message that says “update this” after it was updated is wrong. |
+| SEC-26 | **Update is one press, on the card and on the Security page** (`things.updateSecurity`): the plan that waits for exactly these findings, else one made of them, and the press is its Go ahead. A second press joins the update that runs. Only where Whombat can update it. | John: “Also show buttons with actions that the user can click on (for example: update the package)?” One way to say yes and one place that says how it went, whichever button it was. |
+| SEC-27 | **Where Whombat can't update it, the card asks how**: “How do I update it?” puts that question in the card's thread as the person's own message, and the assistant answers there. | A problem without a next step only worries. |
+| SEC-28 | **Messages from before the card get it** at the next comparison, while their finding is still there. Their words stay as they were sent. | The ones waiting now are the ones that matter. |
 
 ## Left out
 

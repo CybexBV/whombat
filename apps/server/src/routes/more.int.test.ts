@@ -37,6 +37,8 @@ describe('more detail', () => {
     const short = await post(IDS.dusty, { text: 'Use Typeset.', more: 'why not the other two' });
     const [row] = await t.services.db.select().from(messages).where(eq(messages.id, short));
     expect(row?.more).toEqual({ hint: 'why not the other two', requestedById: null, requestedAt: null });
+    expect((await ask(short)).statusCode).toBe(200);
+    expect(await expands(short)).toHaveLength(1);
 
     const own = await post(IDS.mara, { text: 'Thanks', more: 'nothing' });
     const [person] = await t.services.db.select().from(messages).where(eq(messages.id, own));
