@@ -1,0 +1,194 @@
+/**
+ * Find My's rows, read as people (docs/decisions/findmy-follow.md): the one line of words Find My gives for each person,
+ * and what Whombat may ask the geocoder from it. Find My words a row in the Mac's language, so what a word means is
+ * read from where it stands, and only then from the words Whombat knows. Pure.
+ */
+import { createHash } from 'node:crypto';
+import { HOST_FIND_MY_PEOPLE_MAX, type HostFindMyPerson, type HostUiElement } from '@whombat/core';
+
+/** Find My's word for a person near the Mac, in the languages it is likely to speak. */
+const NEARBY: ReadonlySet<string> = new Set([
+  'nearby',
+  'in de buurt',
+  'dichtbij',
+  'in der nähe',
+  'à proximité',
+  'cerca',
+  'nelle vicinanze',
+  'por perto',
+  'perto',
+]);
+
+/**
+ * Places Find My names after the person's own cards: alone they say nothing about where on a map, and the geocoder
+ * would find some other place of that name.
+ */
+const OWN_PLACE_LABELS: ReadonlySet<string> = new Set(
+  [
+    ['home', 'work', 'school', 'gym'],
+    ['thuis', 'huis', 'werk', 'sportschool'],
+    ['zuhause', 'arbeit', 'schule', 'fitnessstudio'],
+    ['domicile', 'maison', 'travail', 'école', 'salle de sport'],
+    ['casa', 'trabajo', 'escuela', 'gimnasio'],
+    ['lavoro', 'scuola', 'palestra'],
+    ['trabalho', 'escola', 'ginásio'],
+  ].flat(),
+);
+
+/**
+ * How far away someone is (“5,5 km”, “800 m”, “3.4 mi”): never a street, though a decimal comma looks like one, and no
+ * place either.
+ */
+const DISTANCE = /^[<~≈]?\s*\d+(?:[.,]\d+)?\s*(?:km|m|mi|ft|yd)$/i;
+
+/** A row of Find My's sidebar, in Find My's own words. */
+export interface FindMyRow {
+  name: string;
+  place: string | null;
+  address: string | null;
+  when: string | null;
+  nearby: boolean;
+}
+
+/** A row's parts: Find My joins them with a middle dot between no-break spaces. */
+export function rowParts(description: string): string[] {
+  return description
+    .split('·')
+    .map((p) => p.trim())
+    .filter(Boolean);
+}
+
+const isNearby = (part: string) => NEARBY.has(part.toLowerCase());
+
+/**
+ * A row's description as name, place, street, when and nearby. As Find My lists people: “Mara Visser · Nearby · Home ·
+ * Now”, someone further away “Ruben Visser · 5,5 km · Lelystad · Now”. The name is first and the when last, a distance
+ * is left out, and a row of two parts (“Mara’s Keys · No location found”) has no place.
+ *
+ * Once a person is chosen their row starts with the place and ends with the street: “Mara Visser · Home · Nearby ·
+ * Damrak 1, Amsterdam · 5 minutes ago”, or has only the street when they have no card of their own. `listed` is their row
+ * as it was in the list, for reading it after they were chosen: it says which word is the place in any language, and
+ * keeps it when the chosen row leaves it out. A row that still looks as listed is read as listed.
+ */
+export function parseFindMyRow(
+  description: string,
+  listed: Pick<FindMyRow, 'place'> | null = null,
+): FindMyRow | null {
+  const parts = rowParts(description);
+  const name = parts[0];
+  if (!name) return null;
+  const when = parts.length >= 2 ? (parts[parts.length - 1] ?? null) : null;
+  const said = parts.length >= 3 ? parts.slice(1, -1).filter((p) => !DISTANCE.test(p)) : [];
+  let nearby = said.some(isNearby);
+  const words = said.filter((p) => !isNearby(p));
+  const first = words[0] ?? null;
+  const last = words[words.length - 1] ?? null;
+  let place: string | null = null;
+  let address: string | null = null;
+  if (first !== null && last !== null && words.length >= 2) {
+    const street = last.includes(',') || (listed !== null && (/\d/.test(last) || first === listed.place));
+    if (street) {
+      place = first;
+      address = last;
+      nearby ||= words.length > 2;
+    } else {
+      // Two words and no street: the word for nearby in a language Whombat doesn't know, and the place.
+      place = last;
+      nearby = true;
+    }
+  } else if (last !== null) {
+    // “Damrak 1, Amsterdam” is a street, “San Jose, CA” a town with its state: the list never shows a street, and a
+    // chosen row shows a town only when it is the one from the list.
+    const street = listed
+      ? last.includes(',') && last !== listed.place
+      : last.includes(',') && /\d/.test(last);
+    if (street) {
+      address = last;
+      place = listed?.place ?? null;
+    } else place = last;
+  }
+  return {
+    name: name.slice(0, 200),
+    place: place?.slice(0, 300) ?? null,
+    address: address?.slice(0, 300) ?? null,
+    when: when?.slice(0, 100) ?? null,
+    nearby,
+  };
+}
+
+/** Whether Find My has a location for them at all. */
+export const hasLocation = (r: Pick<FindMyRow, 'place' | 'address'>) =>
+  r.place !== null || r.address !== null;
+
+/** A person's id: the same for the same name on every read (12 hex characters of its SHA-256). */
+export function findMyPersonId(name: string): string {
+  return createHash('sha256').update(name, 'utf8').digest('hex').slice(0, 12);
+}
+
+/** Find My's rows by name: the buttons whose description has the middle dot, those of one name together. */
+export function rowsByName(elements: readonly HostUiElement[]): Map<string, HostUiElement[]> {
+  const out = new Map<string, HostUiElement[]>();
+  for (const e of elements) {
+    if (e.role !== 'AXButton' || !e.description?.includes('·')) continue;
+    const name = rowParts(e.description)[0]?.slice(0, 200);
+    if (!name) continue;
+    const same = out.get(name);
+    if (same) same.push(e);
+    else if (out.size < HOST_FIND_MY_PEOPLE_MAX) out.set(name, [e]);
+  }
+  // Rows of the list stand under each other. A button of that name anywhere else is something about the person.
+  for (const [name, same] of out)
+    if (same.length > 1) {
+      const row = same.reduce((a, b) => (b.x < a.x ? b : a));
+      out.set(
+        name,
+        same.filter((e) => e.x === row.x && e.w === row.w),
+      );
+    }
+  return out;
+}
+
+/** Whether two rows of one name can be one person listed twice: nothing about where they are differs. */
+function sameWhereabouts(a: FindMyRow, b: FindMyRow): boolean {
+  const names = (address: string | null, place: string | null) =>
+    address !== null && place !== null && address.toLowerCase().includes(place.toLowerCase());
+  if (a.place === b.place) return !a.address || !b.address || a.address === b.address;
+  return names(a.address, b.place) || names(b.address, a.place);
+}
+
+/** A row in the list, with the element's whole description to find it by. */
+export interface ListedRow extends FindMyRow {
+  description: string;
+  /**
+   * Which of several people with this same name it is, from 1; 0 for a name nobody shares. A shared name says nothing
+   * about which person a row is, so nothing is ever kept or done by it.
+   */
+  twin: number;
+}
+
+/** Everyone in Find My's list, in its order. */
+export function findMyRows(elements: readonly HostUiElement[]): ListedRow[] {
+  const rows: ListedRow[] = [];
+  for (const same of rowsByName(elements).values()) {
+    const people: ListedRow[] = [];
+    for (const e of same) {
+      const row = parseFindMyRow(e.description ?? '');
+      if (row && !people.some((p) => sameWhereabouts(p, row)))
+        people.push({ ...row, description: e.description ?? '', twin: 0 });
+    }
+    rows.push(...(people.length > 1 ? people.map((p, i) => ({ ...p, twin: i + 1 })) : people));
+  }
+  return rows.slice(0, HOST_FIND_MY_PEOPLE_MAX);
+}
+
+/** A row's id: its name's, or one that no person kept anywhere can have when others share the name. */
+export function rowId(row: Pick<ListedRow, 'name' | 'twin'>): string {
+  return findMyPersonId(row.twin ? `${row.name}\u0000${row.twin}` : row.name);
+}
+
+/** What the geocoder is asked for a person: the street, else a place that is somewhere (not “Home”). */
+export function geocodeQuery(p: Pick<HostFindMyPerson, 'address' | 'place'>): string | null {
+  if (p.address) return p.address;
+  if (p.place && !OWN_PLACE_LABELS.has(p.place.toLowerCase())) return p.place;
+  return null;
+}

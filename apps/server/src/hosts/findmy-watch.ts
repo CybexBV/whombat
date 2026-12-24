@@ -20,6 +20,7 @@ import {
   type FindMyWatchView,
   findMyWatchArrived,
   findMyWatchEndText,
+  findMyWatchKnows,
   findMyWatchLeft,
   findMyWatchStartText,
   type HostFindMyPerson,
@@ -37,8 +38,8 @@ import { forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow, loadMessages } from '../read/messages';
 import type { Services } from '../services';
-import { type FindMyPace, findMyConnectionRow, findMyConnections } from './findmy-connection';
-
+import { findMyFor } from './findmy';
+import { type FindMyPace, findMyConnectionRow, findMyConnections, macOf } from './findmy-connection';
 import { type WatchRow, watchView } from './findmy-watch-cards';
 
 const HOUR_MS = 3_600_000;
@@ -263,6 +264,8 @@ export const endFindMyWatch = defineCommand({
     watchId: FindMyWatchId,
     status: z.enum(['happened', 'expired', 'stopped']),
     to: z.string().min(1).max(WORDS_MAX).nullable(),
+    /** Its day is over and Find My doesn't say where they are. */
+    unknown: z.boolean().optional(),
   }),
   async apply(tx, ctx, input) {
     const row = await lockWatch(tx, input.watchId);
@@ -270,7 +273,7 @@ export const endFindMyWatch = defineCommand({
     if (row.agentId !== ctx.actor.id) throw forbidden('Only the assistant that started a watch ends it.');
     if (row.status !== 'watching') return { ended: false, watch: watchView(row) };
     const ended = await endWatch(ctx, row, input.status, input.status === 'happened' ? input.to : null);
-    const text = findMyWatchEndText(watchView(ended));
+    const text = findMyWatchEndText(watchView(ended), null, input.unknown === true);
     const conversation = await loadConversationRow(tx, row.conversationId);
     if (text && conversation)
       await postMessage(ctx, {
@@ -351,6 +354,20 @@ export class FindMyWatcher {
     });
   }
 
+  /** Whether the last read of the watch's Mac says where they are: what the box remembers, never a read of its own. */
+  async #knows(w: WatchRow, now: Date): Promise<boolean> {
+    const [connection] = (await findMyConnections(this.services.db, { burrowId: w.burrowId })).filter(
+      (c) => c.id === w.connectionId,
+    );
+    const mac = connection ? macOf(connection) : null;
+    const shown = mac ? findMyFor(this.services).peek(mac) : null;
+    return findMyWatchKnows(
+      shown?.people.find((p) => p.id === w.person),
+      shown?.readAt ?? null,
+      now,
+    );
+  }
+
   /**
    * Each background pass: watches past their day end as `expired`, and those whose connection was removed, or whose Mac
    * is no longer one of the servers (`macGone`, only when the fleet was read), as `stopped`.
@@ -375,7 +392,8 @@ export class FindMyWatcher {
       for (const w of rows) {
         if (done.has(w.id)) continue;
         done.add(w.id);
-        await this.#end(w, status, null).catch((err: unknown) =>
+        const unknown = status === 'expired' && !(await this.#knows(w, now));
+        await this.#end(w, status, null, unknown).catch((err: unknown) =>
           services.log.warn(
             { watch: w.id, err: err instanceof Error ? err.name : 'error' },
             'Find My: a watch wasn’t ended',
@@ -384,10 +402,15 @@ export class FindMyWatcher {
       }
   }
 
-  async #end(w: WatchRow, status: 'happened' | 'expired' | 'stopped', to: string | null): Promise<void> {
+  async #end(
+    w: WatchRow,
+    status: 'happened' | 'expired' | 'stopped',
+    to: string | null,
+    unknown = false,
+  ): Promise<void> {
     await this.services.pipeline.commit(
       endFindMyWatch,
-      { watchId: w.id, status, to },
+      { watchId: w.id, status, to, ...(unknown ? { unknown } : {}) },
       { burrowId: w.burrowId, actorId: w.agentId },
     );
   }

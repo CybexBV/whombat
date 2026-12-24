@@ -1,466 +1,111 @@
 /**
- * Find My on a Mac's page (docs/archive/implementation/macos/findmy.md §4): Whombat reads the Find My app on a Mac through
- * Whombat Helper, as a person reads it, finds each person's place with the Mac's own geocoder and has the Mac draw the
- * map. Find My has no API and gives no coordinates, so a person's spot is their address's (about 100 m); “Show exactly”
- * cuts Find My's own map of that person from the Mac's screen.
+ * Find My on a Mac's page (docs/archive/implementation/macos/findmy.md §4): what Whombat read of it, the jobs in line on
+ * each Mac and the pictures. How a job reads the app is `findmy-mac.ts`; following one person is `findmy-follow.ts`.
  *
- * Someone using the Mac is left alone (`in_use`). A locked Mac is unlocked for the read and locked again after it, and
- * Find My is quit again when it wasn't open, whatever happened in between. One job at a time per Mac.
+ * One Mac does one thing at a time. Jobs that wait while Find My is open for another are done with it open, so a locked
+ * Mac isn't unlocked once for each; following lets them in between two looks.
  *
  * What was read lives in this process's memory only and goes an hour after the last look, or once a Find My connection
- * stops reading it in the background: Whombat keeps no history of where anyone was, never logs a place and signs none of
- * these steps (the hosts service audits them, without places). After every read the Find My connections on that Mac
- * compare each person's place (`findmy-places.ts`).
+ * stops reading it in the background: Whombat keeps no history of where anyone was, never logs a place and signs none
+ * of these steps (the hosts service audits them, without people or places). After every read the Find My connections on
+ * that Mac compare each person's place (`findmy-places.ts`); following is no read, and nothing compares what it sees.
  */
-import { createHash } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import {
+  type FindMyFollowMode,
+  findMyAge,
   findMyProblemText,
+  findMySeen,
   HOST_FIND_MY_FRESH_MS,
-  HOST_FIND_MY_PEOPLE_MAX,
   HOST_SCREEN_LIMITS,
   type HostFindMy,
-  type HostFindMyCode,
   type HostFindMyExact,
+  type HostFindMyFollow,
+  type HostFindMyFollowMap,
   type HostFindMyMap,
   type HostFindMyMapQuery,
   type HostFindMyPerson,
   type HostFindMyPicture,
   type HostFindMyProblem,
-  type HostScreenBody,
-  type HostScreenCode,
-  type HostScreenOp,
-  type HostScreenResult,
-  type HostUiElement,
 } from '@whombat/core';
 import { ApiError } from '../lib/errors';
 import type { Housekeeping } from '../lib/housekeeping';
-import { type HostsActor, HostsError, HostsUnavailable } from './client';
-import { hostsErrorText } from './errors';
+import type { HostsActor } from './client';
+import {
+  FIND_MY_FOLLOW_TIMING,
+  FindMyFollow,
+  type FindMyFollowFacts,
+  type FindMyFollowTiming,
+  FollowEnds,
+  noFollow,
+} from './findmy-follow';
+import {
+  exactPicture,
+  FIND_MY_MAC_TIMING,
+  type FindMyMacTiming,
+  findMyPatience,
+  type Hosts,
+  type LockOutcome,
+  locate,
+  lockAgain,
+  type MacClock,
+  type MapPicture,
+  type OpenFindMy,
+  problemOf,
+  type ReadPerson,
+  readPeople,
+  type Sleep,
+  Steps,
+  stepProblem,
+  usedSince,
+  withFindMy,
+} from './findmy-mac';
+import { geocodeQuery, hasLocation } from './findmy-rows';
 import { screenStep } from './screen';
-import { HOSTS_TEXT, type HostsService } from './service';
-
-type Hosts = Pick<HostsService, 'call'>;
-
-/** Find My's bundle id: its name is the Mac's language's, the id is the same everywhere. */
-export const FIND_MY_APP = 'com.apple.findmy';
-
-/** Someone touched the Mac's keyboard or mouse this recently (seconds): they are using it, so Whombat waits. */
-export const FIND_MY_IN_USE_S = 60;
-
-/** The first Whombat Helper that reads Find My (an element's own actions, quit, the Mac's maps). */
-const HELPER_MIN = [1, 1, 0] as const;
-
-/** The steps Whombat Helper 1.1.0 brought: an older helper or agent answers them `unsupported`. */
-const NEW_OPS: ReadonlySet<HostScreenOp> = new Set(['ui.action', 'ui.quit', 'map.geocode', 'map.snapshot']);
-
-/** Places Find My names after the person's own cards: alone they say nothing about where on a map. */
-const OWN_PLACE_LABELS: ReadonlySet<string> = new Set(['home', 'work', 'school', 'gym']);
 
 /** How long things are kept and waited for (ms); tests shorten nothing, they inject the clock and the waits. */
 export const FIND_MY_TIMING = {
+  ...FIND_MY_MAC_TIMING,
   /** What was read goes this long after the last look. */
   keepMs: 60 * 60_000,
   /** An exact picture is kept this long. */
   pictureMs: 10 * 60_000,
   /** The same map picture answers again for this long. */
   mapMs: 60_000,
-  /** Find My gets this many tries, `pollMs` apart, to show its tabs (8 s). */
-  openTries: 16,
-  pollMs: 500,
-  /** The sidebar follows a pressed tab or row a moment later. */
-  settleMs: 700,
-  /** Tries for the sidebar to follow. */
-  settleTries: 3,
-  /** Find My's map moves to the person and draws its tiles. */
-  mapSettleMs: 1500,
   /** How often the store forgets what is past its time even when nobody asks. */
   sweepMs: 5 * 60_000,
 } as const;
-export type FindMyTiming = { -readonly [K in keyof typeof FIND_MY_TIMING]: number };
+export type FindMyTiming = FindMyMacTiming & {
+  keepMs: number;
+  pictureMs: number;
+  mapMs: number;
+  sweepMs: number;
+};
 
-/* Reading Find My's rows (pure) -------------------------------------------------------------------------------------- */
+/** Following unlocks a Mac at most this many times in this long (ms): opening and closing it isn't free for the Mac. */
+export const FIND_MY_FOLLOW_UNLOCKS = { times: 4, withinMs: 10 * 60_000 } as const;
 
-/** Find My's word for a person near the Mac. Only English is known; in other languages it reads as their place. */
-const NEARBY = 'nearby';
+/** How often Whombat tries again to lock a Mac it couldn't lock, a minute apart. */
+export const FIND_MY_LOCK_AGAIN_TRIES = 15;
 
-/**
- * How far away someone is (“5,5 km”, “800 m”, “3.4 mi”): never a street, though a decimal comma looks like one, and no
- * place either.
- */
-const DISTANCE = /^[<~≈]?\s*\d+(?:[.,]\d+)?\s*(?:km|m|mi|ft|yd)$/i;
-
-/** A row of Find My's sidebar, in Find My's own words. */
-export interface FindMyRow {
-  name: string;
-  place: string | null;
-  address: string | null;
-  when: string | null;
-  nearby: boolean;
-}
-
-/** A row's parts: Find My joins them with a middle dot between no-break spaces. */
-export function rowParts(description: string): string[] {
-  return description
-    .split('·')
-    .map((p) => p.trim())
-    .filter(Boolean);
-}
-
-/**
- * A sidebar row's description as name, place, street, when and nearby: “Mara Visser · Nearby · Home · Now”, a selected
- * row “Mara Visser · Home · Nearby · Damrak 1, Amsterdam · 5 minutes ago”, someone further away “Ruben Visser · 5,5 km
- * · Lelystad · Now”. The name is first and the when last; a distance is left out; the street is the part with a comma;
- * the place is what is left. A row of two parts (“Mara’s Keys · No location found”) has no place.
- */
-export function parseFindMyRow(description: string): FindMyRow | null {
-  const parts = rowParts(description);
-  const name = parts[0];
-  if (!name) return null;
-  const when = parts.length >= 2 ? (parts[parts.length - 1] ?? null) : null;
-  const middle = parts.length >= 3 ? parts.slice(1, -1).filter((p) => !DISTANCE.test(p)) : [];
-  const nearby = middle.some((p) => p.toLowerCase() === NEARBY);
-  const address = middle.find((p) => p.includes(',')) ?? null;
-  const place = middle.find((p) => p !== address && p.toLowerCase() !== NEARBY) ?? null;
-  return {
-    name: name.slice(0, 200),
-    place: place?.slice(0, 300) ?? null,
-    address: address?.slice(0, 300) ?? null,
-    when: when?.slice(0, 100) ?? null,
-    nearby,
-  };
-}
-
-/** A person's id: the same for the same name on every read (12 hex characters of its SHA-256). */
-export function findMyPersonId(name: string): string {
-  return createHash('sha256').update(name, 'utf8').digest('hex').slice(0, 12);
-}
-
-/** Find My's rows in a list of the app's elements: buttons whose description has the middle dot, each name once. */
-export function findMyRows(elements: readonly HostUiElement[]): FindMyRow[] {
-  const rows: FindMyRow[] = [];
-  const seen = new Set<string>();
-  for (const e of elements) {
-    if (e.role !== 'AXButton' || !e.description?.includes('·')) continue;
-    const row = parseFindMyRow(e.description);
-    if (!row || seen.has(row.name)) continue;
-    seen.add(row.name);
-    rows.push(row);
-    if (rows.length >= HOST_FIND_MY_PEOPLE_MAX) break;
-  }
-  return rows;
-}
-
-/** Find My's tabs (People, Devices, Items, Me), People first in any language. */
-const tabsOf = (elements: readonly HostUiElement[]) => elements.filter((e) => e.role === 'AXRadioButton');
-
-/** The window's largest picture: Find My's map. */
-export function largestImage(elements: readonly HostUiElement[]): HostUiElement | null {
-  let best: HostUiElement | null = null;
-  for (const e of elements)
-    if (e.role === 'AXImage' && e.w > 0 && e.h > 0 && (!best || e.w * e.h > best.w * best.h)) best = e;
-  return best;
-}
-
-/** Whether a helper's version is older than the first that reads Find My; an unreadable one isn't judged here. */
-export function helperTooOld(version: string | null | undefined): boolean {
-  const m = version?.match(/^(\d+)\.(\d+)(?:\.(\d+))?/);
-  if (!m) return false;
-  const v = [Number(m[1]), Number(m[2]), Number(m[3] ?? 0)];
-  for (let i = 0; i < 3; i++) {
-    const have = v[i] ?? 0;
-    const need = HELPER_MIN[i] ?? 0;
-    if (have !== need) return have < need;
-  }
-  return false;
-}
-
-/** What the geocoder is asked for a person: the street, else a place that is somewhere (not “Home”). */
-export function geocodeQuery(p: Pick<HostFindMyPerson, 'address' | 'place'>): string | null {
-  if (p.address) return p.address;
-  if (p.place && !OWN_PLACE_LABELS.has(p.place.toLowerCase())) return p.place;
-  return null;
-}
-
-/* Steps on the Mac --------------------------------------------------------------------------------------------------- */
-
-/** A job ended for a reason the person reads (`findMyProblemText`). */
-export class FindMyFailed extends Error {
-  constructor(readonly problem: HostFindMyProblem) {
-    super(problem.code);
-    this.name = 'FindMyFailed';
-  }
-}
-
-/** A refused step as a problem: a step the helper doesn't know means it (or its agent) is older than Find My. */
-export function stepProblem(
-  op: HostScreenOp,
-  r: Pick<HostScreenResult, 'code' | 'message'>,
-  instead: Partial<Record<HostScreenCode, HostFindMyCode>> = {},
-): HostFindMyProblem {
-  const code: HostScreenCode = r.code ?? 'failed';
-  const mapped: HostFindMyCode =
-    instead[code] ?? (code === 'unsupported' && NEW_OPS.has(op) ? 'helper_old' : code);
-  return r.message ? { code: mapped, message: r.message } : { code: mapped };
-}
-
-/** Why a job stopped, as the person reads it; the hosts service's own refusals in Whombat's words. */
-export function problemOf(err: unknown, label: string): HostFindMyProblem {
-  if (err instanceof FindMyFailed) return err.problem;
-  if (err instanceof HostsUnavailable)
-    return err.reason === 'timeout' ? { code: 'timeout' } : { code: 'failed', message: HOSTS_TEXT.down };
-  if (err instanceof HostsError)
-    return {
-      code: err.status === 501 ? 'unsupported' : 'failed',
-      message: hostsErrorText(err, { server: label, op: 'screen' }),
-    };
-  return { code: 'failed' };
-}
-
-/** The screen steps of one job, as the person who asked for it. */
-class Steps {
-  constructor(
-    private readonly hosts: Hosts,
-    readonly serverId: string,
-    private readonly actor: HostsActor,
-  ) {}
-
-  /** A step, refused or not. */
-  try(body: HostScreenBody): Promise<HostScreenResult> {
-    return screenStep(this.hosts, this.serverId, body, this.actor);
-  }
-
-  /** A step that must work: its refusal ends the job with the Mac's reason. */
-  async must(
-    body: HostScreenBody,
-    instead?: Partial<Record<HostScreenCode, HostFindMyCode>>,
-  ): Promise<HostScreenResult> {
-    const r = await this.try(body);
-    if (!r.ok) throw new FindMyFailed(stepProblem(body.op, r, instead));
-    return r;
-  }
-
-  /** A step to put things back: tried once, whatever it answers. */
-  async quietly(body: HostScreenBody): Promise<boolean> {
-    try {
-      return (await this.try(body)).ok;
-    } catch {
-      return false;
-    }
-  }
-
-  /** Find My's elements. */
-  list(): Promise<HostScreenResult> {
-    return this.must({ op: 'ui.list', app: FIND_MY_APP, limit: HOST_SCREEN_LIMITS.list });
-  }
-}
-
-type Sleep = (ms: number) => Promise<void>;
-
-/** The screen's size the Mac reported, to keep a crop inside it. */
-interface ScreenSize {
-  w: number | null;
-  h: number | null;
-}
-
-/**
- * Opens Find My on the Mac for `work` and puts the Mac back after it: Find My quit again when it wasn't open, the
- * screen locked again when it was locked. Someone using the Mac, a helper without Accessibility or older than Find My
- * ends it before anything moves on the screen.
- */
-async function withFindMy<T>(s: Steps, work: (screen: ScreenSize) => Promise<T>): Promise<T> {
-  const st = await s.must({ op: 'status' });
-  const helper = st.helper;
-  if (!helper?.installed || !helper.running) throw new FindMyFailed({ code: 'no_helper' });
-  if (helper.ax === false) throw new FindMyFailed({ code: 'no_access' });
-  // A status without the idle time comes from an agent or helper older than Find My: such an agent would also send
-  // the whole screen for the cropped picture.
-  if (helperTooOld(helper.version) || helper.idleS === undefined)
-    throw new FindMyFailed({ code: 'helper_old' });
-  const locked = st.status?.locked === true;
-  if (!locked && helper.idleS !== null && helper.idleS < FIND_MY_IN_USE_S)
-    throw new FindMyFailed({ code: 'in_use' });
-  const screen = { w: st.status?.w ?? null, h: st.status?.h ?? null };
-  try {
-    // Inside the try: an unlock that timed out may still have unlocked the Mac, so it is locked again either way.
-    if (locked) await s.must({ op: 'unlock' });
-    const apps = await s.must({ op: 'ui.apps' });
-    const wasOpen = (apps.apps ?? []).some((a) => a.bundleId?.toLowerCase() === FIND_MY_APP);
-    try {
-      await s.must({ op: 'ui.open', target: FIND_MY_APP }, { not_found: 'no_find_my' });
-      return await work(screen);
-    } finally {
-      if (!wasOpen) await s.quietly({ op: 'ui.quit', app: FIND_MY_APP });
-    }
-  } finally {
-    if (locked) await s.quietly({ op: 'keys', keys: 'ctrl+cmd+q' });
-  }
-}
-
-/** Waits until Find My's window shows its tabs (up to 8 s): a Mac without Find My, or signed out, never does. */
-async function findMyTabs(s: Steps, t: FindMyTiming, sleep: Sleep): Promise<HostUiElement[]> {
-  for (let i = 0; i < t.openTries; i++) {
-    const r = await s.try({ op: 'ui.list', app: FIND_MY_APP, limit: HOST_SCREEN_LIMITS.list });
-    if (r.ok) {
-      const tabs = tabsOf(r.elements ?? []);
-      if (tabs.length) return tabs;
-    } else if (r.code !== 'not_found' && r.code !== 'busy' && r.code !== 'timeout' && r.code !== 'failed')
-      throw new FindMyFailed(stepProblem('ui.list', r));
-    await sleep(t.pollMs);
-  }
-  throw new FindMyFailed({ code: 'no_find_my' });
-}
-
-/** Presses People (the first tab, by its own name) and answers Find My's elements once the sidebar shows it. */
-async function showPeople(s: Steps, t: FindMyTiming, sleep: Sleep): Promise<HostUiElement[]> {
-  const people = (await findMyTabs(s, t, sleep))[0];
-  const name = people?.description || people?.title;
-  if (!name) throw new FindMyFailed({ code: 'no_find_my' });
-  await s.must({ op: 'ui.press', app: FIND_MY_APP, name, role: 'radio' }, { not_found: 'no_find_my' });
-  let elements: HostUiElement[] = [];
-  for (let i = 0; i < t.settleTries; i++) {
-    await sleep(t.settleMs);
-    elements = (await s.list()).elements ?? [];
-    // A chosen tab says 1; one that doesn't say is taken as chosen.
-    const tab = tabsOf(elements)[0];
-    if (!tab?.value || tab.value === '1') break;
-  }
-  return elements;
-}
-
-/** Presses a person's row: by its whole description first, by the name when the row changed since the list. */
-async function pressRow(s: Steps, name: string, description: string | null): Promise<boolean> {
-  const press = (n: string) => s.try({ op: 'ui.press', app: FIND_MY_APP, name: n, role: 'button' });
-  let r = description && description.length <= HOST_SCREEN_LIMITS.name ? await press(description) : null;
-  if (!r || (!r.ok && r.code === 'not_found')) r = await press(name);
-  if (r.ok) return true;
-  if (r.code === 'not_found') return false;
-  throw new FindMyFailed(stepProblem('ui.press', r));
-}
-
-/** The street Find My shows once a person's row is chosen, or null when it shows none. */
-async function streetOf(s: Steps, t: FindMyTiming, sleep: Sleep, row: FindMyRow, description: string | null) {
-  if (!(await pressRow(s, row.name, description))) return null;
-  for (let i = 0; i < t.settleTries; i++) {
-    await sleep(t.settleMs);
-    const chosen = findMyRows((await s.list()).elements ?? []).find((r) => r.name === row.name);
-    if (chosen?.address) return chosen.address;
-  }
-  return null;
-}
-
-/** A person as read, before the geocoder. */
-type Read = Omit<HostFindMyPerson, 'location'>;
-
-/** Find My's People with the street of each who has a place. */
-async function readPeople(s: Steps, t: FindMyTiming, sleep: Sleep): Promise<Read[]> {
-  const elements = await showPeople(s, t, sleep);
-  const descriptions = new Map<string, string>();
-  for (const e of elements)
-    if (e.role === 'AXButton' && e.description?.includes('·')) {
-      const name = parseFindMyRow(e.description)?.name;
-      if (name && !descriptions.has(name)) descriptions.set(name, e.description);
-    }
-  const people: Read[] = [];
-  for (const row of findMyRows(elements)) {
-    const address = row.place ? await streetOf(s, t, sleep, row, descriptions.get(row.name) ?? null) : null;
-    people.push({
-      id: findMyPersonId(row.name),
-      name: row.name,
-      place: row.place,
-      address: address ?? row.address,
-      when: row.when,
-      nearby: row.nearby,
-    });
-  }
-  return people;
-}
-
-/** Each person's place from the Mac's geocoder; a failure leaves them without one and says why. */
-async function locate(
-  s: Steps,
-  people: readonly Read[],
-  label: string,
-): Promise<{ people: HostFindMyPerson[]; problem: HostFindMyProblem | null }> {
-  const queries = [...new Set(people.map(geocodeQuery).filter((q): q is string => q !== null))];
-  const found = new Map<string, HostFindMyPerson['location']>();
-  let problem: HostFindMyProblem | null = null;
-  for (let i = 0; i < queries.length && !problem; i += HOST_SCREEN_LIMITS.queries) {
-    const batch = queries.slice(i, i + HOST_SCREEN_LIMITS.queries);
-    const r = await s.try({ op: 'map.geocode', queries: batch }).catch((err: unknown) => {
-      problem = problemOf(err, label);
-      return null;
-    });
-    if (!r) break;
-    if (!r.ok) {
-      problem = stepProblem('map.geocode', r);
-      break;
-    }
-    batch.forEach((q, j) => {
-      const p = r.places?.[j];
-      if (p) found.set(q, { lat: p.lat, lon: p.lon, accuracyM: p.accuracyM });
-    });
-  }
-  return {
-    people: people.map((p) => {
-      const q = geocodeQuery(p);
-      return { ...p, location: (q && found.get(q)) || null };
-    }),
-    problem,
-  };
-}
-
-/** A crop of the map inside the screen, in its pixels. */
-export function cropOf(e: Pick<HostUiElement, 'x' | 'y' | 'w' | 'h'>, screen: ScreenSize) {
-  const max = HOST_SCREEN_LIMITS.position;
-  const x = Math.min(Math.max(0, e.x), max);
-  const y = Math.min(Math.max(0, e.y), max);
-  let w = Math.max(1, Math.min(e.w - (x - e.x), max));
-  let h = Math.max(1, Math.min(e.h - (y - e.y), max));
-  if (screen.w) w = Math.max(1, Math.min(w, screen.w - x));
-  if (screen.h) h = Math.max(1, Math.min(h, screen.h - y));
-  return { x, y, w, h };
-}
-
-/**
- * Whether a picture is the crop that was asked for: its shape is the crop's. An agent that doesn't cut would answer
- * the whole screen, which must never pass for Find My's map.
- */
-export function isCropOf(look: Pick<HostScreenResult, 'w' | 'h'>, crop: { w: number; h: number }): boolean {
-  if (!look.w || !look.h) return false;
-  const expected = (crop.h * look.w) / crop.w;
-  return look.w <= crop.w + 1 && Math.abs(look.h - expected) <= Math.max(2, expected * 0.02);
-}
-
-/** Find My's own map of one person, from the Mac's screen. */
-async function exactPicture(
-  s: Steps,
-  t: FindMyTiming,
-  sleep: Sleep,
-  person: HostFindMyPerson,
-  screen: ScreenSize,
-): Promise<Omit<HostFindMyPicture, 'server' | 'person' | 'takenAt'>> {
-  await showPeople(s, t, sleep);
-  if (!(await pressRow(s, person.name, null))) throw new FindMyFailed({ code: 'not_found' });
-  // Closer than Find My's own start, when the buttons are there (their names are English only).
-  for (let i = 0; i < 2; i++)
-    if (!(await s.try({ op: 'ui.press', app: FIND_MY_APP, name: 'Zoom in', role: 'button' })).ok) break;
-  await sleep(t.mapSettleMs);
-  const map = largestImage((await s.list()).elements ?? []);
-  if (!map) throw new FindMyFailed({ code: 'failed', message: 'Find My’s map wasn’t on the screen.' });
-  const crop = cropOf(map, screen);
-  const look = await s.must({ op: 'look', crop, format: 'jpeg', maxW: 1280 });
-  if (!look.imageB64 || !isCropOf(look, crop)) throw new FindMyFailed({ code: 'helper_old' });
-  return { imageB64: look.imageB64, format: look.format ?? 'jpeg', w: look.w ?? 0, h: look.h ?? 0 };
-}
+/** What a stopping Whombat gives a job to put the Mac back (ms). */
+const CLOSE_MS = 20_000;
 
 /* What Whombat keeps in memory --------------------------------------------------------------------------------------- */
 
-interface Picture {
-  imageB64: string;
-  format: 'png' | 'jpeg';
-  w: number;
-  h: number;
+interface Picture extends MapPicture {
   at: number;
+}
+
+/** Something to do on the Mac. */
+interface Job {
+  steps: Steps;
+  /** Its work with Find My open, and what it does once the Mac is put back, when there is more. */
+  work: (open: OpenFindMy) => Promise<(() => Promise<void>) | undefined>;
+  /** It didn't work. */
+  failed: (err: unknown) => void;
+  /** Tells whoever waits for it that it is over. */
+  finish: () => void;
 }
 
 interface Entry {
@@ -469,23 +114,47 @@ interface Entry {
   readAt: number | null;
   problem: HostFindMyProblem | null;
   people: HostFindMyPerson[];
-  exact: HostFindMyExact | null;
+  /** The exact pictures people asked for, the last one last. */
+  exacts: Map<string, HostFindMyExact>;
   pictures: Map<string, Picture>;
   map: { key: string; at: number; value: HostFindMyMap } | null;
-  /** The last job in line; jobs run one after another. */
-  tail: Promise<void>;
-  /** Jobs in line or running: an entry with one is never forgotten. */
-  jobs: number;
+  jobs: Job[];
+  /** The jobs in line or running, each until it is over. */
+  unfinished: Set<Promise<void>>;
+  /** The Mac's work, while there is any. */
+  busy: Promise<void> | null;
   /** A read is in line or running. */
   reading: boolean;
-  /** An exact picture is in line and hasn't started: the person it takes is read when it starts. */
-  exactWaiting: boolean;
+  /** Reads in a row in which someone's old location didn't get newer. */
+  misses: Map<string, number>;
+  /** Following now, or how the last time ended; `starts`: it hasn't begun yet. */
+  follow: { session: FindMyFollow; starts: boolean } | null;
+  /** When following unlocked this Mac. */
+  unlocks: number[];
+  /** Whombat unlocked this Mac and couldn't lock it again. */
+  left: { since: number; handsOffAt: number; tries: number; steps: () => Steps } | null;
+  lastRead: FindMyReadFacts | null;
+}
+
+/** What a test on a real Mac may know of a read: counts and times, never who or where. */
+export interface FindMyReadFacts {
+  at: string;
+  tookMs: number;
+  steps: number;
+  people: number;
+  streets: number;
+  spots: number;
+  /** Whose old location the read waited for, and whose got newer. */
+  waited: number;
+  late: number;
+  problem: string | null;
 }
 
 export interface FindMyDeps {
   now: () => number;
   sleep?: Sleep;
   timing?: Partial<FindMyTiming>;
+  followTiming?: Partial<FindMyFollowTiming>;
   /** Told only a server and a code, never a place. */
   warn?: (facts: { server: string; code: string }, msg: string) => void;
 }
@@ -495,6 +164,22 @@ export type FindMyReadListener = (serverId: string, people: readonly HostFindMyP
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
+/** A person as the apps read them, with the geocoder's spot. */
+function personShown(
+  { rowAt, ...p }: ReadPerson,
+  found: ReadonlyMap<string, HostFindMyPerson['location']>,
+): HostFindMyPerson {
+  const q = p.ambiguous ? null : geocodeQuery(p);
+  const location = (q && found.get(q)) || null;
+  return {
+    ...p,
+    location,
+    rowAt: iso(rowAt),
+    seen: findMySeen(p.when, rowAt),
+    spot: location ? (p.address ? 'street' : 'place') : null,
+  };
+}
+
 /** Find My on the Macs of this Whombat: what was read, the jobs in line and the pictures, per Mac. */
 export class FindMyStore {
   /** By lower case id: a Mac's id reads the same whatever case a caller wrote it in. */
@@ -502,16 +187,21 @@ export class FindMyStore {
   readonly #now: () => number;
   readonly #sleep: Sleep;
   readonly #warn: NonNullable<FindMyDeps['warn']>;
+  readonly #clock: MacClock;
   readonly timing: FindMyTiming;
+  readonly #followTiming: FindMyFollowTiming;
   readonly #listeners = new Set<FindMyReadListener>();
   /** Macs a Find My connection reads in the background: what was read there stays while it does. */
   #held: ReadonlySet<string> = new Set();
+  #closing = false;
 
   constructor(deps: FindMyDeps) {
     this.#now = deps.now;
     this.#sleep = deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.#warn = deps.warn ?? (() => {});
     this.timing = { ...FIND_MY_TIMING, ...deps.timing };
+    this.#followTiming = { ...FIND_MY_FOLLOW_TIMING, ...deps.followTiming };
+    this.#clock = { now: this.#now, sleep: this.#sleep, timing: this.timing };
   }
 
   /** Tells `listener` of every read that worked from now on; returns its removal. */
@@ -525,17 +215,20 @@ export class FindMyStore {
     this.#held = new Set([...serverIds].map((id) => id.toLowerCase()));
   }
 
-  /** Forgets what is past its time: a Mac nobody looked at for an hour, old pictures and maps. */
+  /** Forgets what is past its time: a Mac nobody looked at for an hour, old pictures and maps, why following ended. */
   sweep(): void {
     const now = this.#now();
     for (const [id, e] of this.#entries) {
-      if (e.jobs === 0 && now - e.lookedAt > this.timing.keepMs && !this.#held.has(id)) {
+      if (e.follow?.session.forgotten) e.follow = null;
+      const idle = !e.busy && !e.left && !e.follow;
+      if (idle && now - e.lookedAt > this.timing.keepMs && !this.#held.has(id)) {
         this.#entries.delete(id);
         continue;
       }
       for (const [person, pic] of e.pictures)
         if (now - pic.at > this.timing.pictureMs) e.pictures.delete(person);
-      if (e.exact?.state === 'ready' && !e.pictures.has(e.exact.person)) e.exact = null;
+      for (const [person, exact] of e.exacts)
+        if (exact.state === 'ready' && !e.pictures.has(person)) e.exacts.delete(person);
       if (e.map && now - e.map.at > this.timing.mapMs) e.map = null;
     }
   }
@@ -557,13 +250,19 @@ export class FindMyStore {
   }
 
   #shown(e: Entry): HostFindMy {
+    const exacts = [...e.exacts.values()].map((x) => ({
+      ...x,
+      problem: x.problem ? { ...x.problem } : null,
+    }));
     return {
       server: e.serverId,
       reading: e.reading,
       readAt: e.readAt === null ? null : iso(e.readAt),
       problem: e.problem ? { ...e.problem } : null,
       people: e.people.map((p) => ({ ...p, location: p.location ? { ...p.location } : null })),
-      exact: e.exact ? { ...e.exact, problem: e.exact.problem ? { ...e.exact.problem } : null } : null,
+      exact: exacts.at(-1) ?? null,
+      ...(exacts.length ? { exacts } : {}),
+      ...(e.left ? { leftUnlocked: iso(e.left.since) } : {}),
     };
   }
 
@@ -576,126 +275,378 @@ export class FindMyStore {
         readAt: null,
         problem: null,
         people: [],
-        exact: null,
+        exacts: new Map(),
         pictures: new Map(),
         map: null,
-        tail: Promise.resolve(),
-        jobs: 0,
+        jobs: [],
+        unfinished: new Set(),
+        busy: null,
         reading: false,
-        exactWaiting: false,
+        misses: new Map(),
+        follow: null,
+        unlocks: [],
+        left: null,
+        lastRead: null,
       };
       this.#entries.set(serverId.toLowerCase(), e);
     } else if (look) e.lookedAt = this.#now();
     return e;
   }
 
-  /** Puts a job in line behind the Mac's others. */
-  #queue(e: Entry, job: () => Promise<void>): void {
-    e.jobs++;
-    // A job words its own failures; the line never breaks for the jobs behind it.
-    e.tail = e.tail
-      .then(job)
-      .catch(() => {})
-      .finally(() => {
-        e.jobs--;
-      });
+  #steps(hosts: Hosts, serverId: string, actor: HostsActor, view?: string): Steps {
+    return new Steps(hosts, serverId, actor, {
+      ...(view ? { view } : {}),
+      closing: () => this.#closing,
+      now: this.#now,
+    });
   }
 
-  /** Waits until the Mac's jobs in line are done (tests). */
+  /* The Mac's work ------------------------------------------------------------------------------------------------ */
+
+  /** Puts a job in line behind the Mac's others. */
+  #queue(e: Entry, job: Omit<Job, 'finish'>): void {
+    let resolve = () => {};
+    const over = new Promise<void>((r) => {
+      resolve = r;
+    });
+    e.unfinished.add(over);
+    e.jobs.push({
+      ...job,
+      finish: () => {
+        e.unfinished.delete(over);
+        resolve();
+      },
+    });
+    this.#start(e);
+  }
+
+  /** Does what is in line until nothing is; following first, which lets the jobs in between its looks. */
+  #start(e: Entry): void {
+    if (e.busy) return;
+    const work = async () => {
+      await null;
+      for (;;) {
+        const job = e.follow?.starts ? null : e.jobs.shift();
+        if (e.follow?.starts) await this.#runFollow(e, e.follow);
+        else if (job) await this.#runJobs(e, job);
+        else {
+          // Nothing awaits between here and the last look at the line, so nothing can slip in unseen.
+          e.busy = null;
+          return;
+        }
+      }
+    };
+    e.busy = work();
+  }
+
+  /** One job's work; it words its own failure, and the line never breaks for the jobs behind it. */
+  async #work(job: Job, open: OpenFindMy): Promise<(() => Promise<void>) | undefined> {
+    try {
+      return await job.work(open);
+    } catch (err) {
+      job.failed(err);
+      return undefined;
+    }
+  }
+
+  /** Opens Find My for a job and does the others in line with it open; what needs no screen is done after it. */
+  async #runJobs(e: Entry, first: Job): Promise<void> {
+    const begun: Job[] = [];
+    const after: (() => Promise<void>)[] = [];
+    try {
+      await withFindMy(
+        first.steps,
+        this.#clock,
+        async (open) => {
+          for (let job: Job | undefined = first; job; job = e.jobs.shift()) {
+            // Someone may have come back to the Mac meanwhile: then the next job finds that out by itself.
+            if (job !== first && !(await this.#stillFree(job.steps, open))) {
+              e.jobs.unshift(job);
+              return;
+            }
+            begun.push(job);
+            const more = await this.#work(job, open);
+            if (more) after.push(more);
+          }
+        },
+        this.#putBack(e, first.steps),
+      );
+    } catch (err) {
+      if (!begun.length) {
+        begun.push(first);
+        first.failed(err);
+      }
+    }
+    for (const more of after) await more();
+    for (const job of begun) job.finish();
+  }
+
+  async #stillFree(s: Steps, open: OpenFindMy): Promise<boolean> {
+    const askedAt = this.#now();
+    const status = await s.quietly({ op: 'status' });
+    return status !== null && status.status?.locked !== true && !usedSince(status, askedAt, open.handsOffAt);
+  }
+
+  /** What `withFindMy` needs to know, and tells, about locking this Mac again. */
+  #putBack(e: Entry, s: Steps) {
+    return {
+      leftOpenAt: e.left?.handsOffAt ?? null,
+      onLock: (outcome: LockOutcome) => this.#locked(e, outcome, s),
+    };
+  }
+
+  #locked(e: Entry, outcome: LockOutcome, s: Steps): void {
+    if (outcome === 'locked' || outcome === 'used') {
+      e.left = null;
+      return;
+    }
+    const now = this.#now();
+    e.left = {
+      since: e.left?.since ?? now,
+      handsOffAt: now,
+      tries: e.left?.tries ?? 0,
+      steps: () => s,
+    };
+    this.#warn({ server: e.serverId, code: outcome }, 'Find My: the Mac wasn’t seen to lock again');
+  }
+
+  /** Tries again to lock the Macs Whombat couldn't lock, until each is locked or someone uses it (every minute). */
+  lockLeft(): void {
+    for (const e of this.#entries.values()) if (e.left && !e.busy) e.busy = this.#lockLeft(e, e.left);
+  }
+
+  async #lockLeft(e: Entry, left: NonNullable<Entry['left']>): Promise<void> {
+    try {
+      const s = left.steps();
+      const askedAt = this.#now();
+      const status = await s.quietly({ op: 'status' });
+      // A Mac that doesn't answer is asked again the next time.
+      if (!status) return;
+      if (status.status?.locked === true || usedSince(status, askedAt, left.handsOffAt)) e.left = null;
+      else if (left.tries < FIND_MY_LOCK_AGAIN_TRIES) {
+        left.tries++;
+        this.#locked(e, await lockAgain(s, this.#clock), s);
+      }
+    } finally {
+      e.busy = null;
+      if (e.jobs.length || e.follow?.starts) this.#start(e);
+    }
+  }
+
+  /** Waits until the Mac's reads and pictures in line are done; following is no part of it. */
   async idle(serverId: string): Promise<void> {
     const key = serverId.toLowerCase();
-    for (let e = this.#entries.get(key); e && e.jobs > 0; e = this.#entries.get(key)) await e.tail;
+    for (let e = this.#entries.get(key); e?.unfinished.size; e = this.#entries.get(key))
+      await Promise.all(e.unfinished);
+  }
+
+  /** Waits until nothing runs on the Mac any more, following included (tests and shutdown). */
+  async settled(serverId: string): Promise<void> {
+    const key = serverId.toLowerCase();
+    for (let e = this.#entries.get(key); e?.busy; e = this.#entries.get(key)) await e.busy;
   }
 
   /**
-   * `hosts.findMyRefresh`: a read starts unless one is in line or the last worked under two minutes ago. `look: false`
-   * (the background) doesn't count as someone looking.
+   * Whombat stops: following ends, jobs take no new step, and what runs gets a moment to put its Mac back, so an update
+   * never leaves a Mac unlocked with Find My open.
+   */
+  async close(): Promise<void> {
+    this.#closing = true;
+    for (const e of this.#entries.values()) e.follow?.session.stop('closing');
+    const busy = [...this.#entries.values()].flatMap((e) => (e.busy ? [this.settled(e.serverId)] : []));
+    if (!busy.length) return;
+    let timer: NodeJS.Timeout | undefined;
+    const enough = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, CLOSE_MS);
+    });
+    await Promise.race([Promise.all(busy), enough]);
+    clearTimeout(timer);
+  }
+
+  /* Reading ------------------------------------------------------------------------------------------------------- */
+
+  /**
+   * `hosts.findMyRefresh`: a read starts unless one is in line or the last worked under `freshMs` ago (two minutes).
+   * `look: false` (the background) doesn't count as someone looking.
    */
   refresh(
     hosts: Hosts,
     serverId: string,
     actor: HostsActor,
     label: string,
-    options: { look?: boolean } = {},
+    options: { look?: boolean; freshMs?: number } = {},
   ): HostFindMy {
     this.sweep();
-    const e = this.#entry(serverId, options.look !== false);
-    const fresh = e.readAt !== null && !e.problem && this.#now() - e.readAt < HOST_FIND_MY_FRESH_MS;
+    const look = options.look !== false;
+    const e = this.#entry(serverId, look);
+    const freshMs = options.freshMs ?? HOST_FIND_MY_FRESH_MS;
+    const fresh = e.readAt !== null && !e.problem && this.#now() - e.readAt < freshMs;
     if (!e.reading && !fresh) {
       e.reading = true;
-      this.#queue(e, () => this.#read(e, new Steps(hosts, serverId, actor), label));
+      this.#queue(e, this.#readJob(e, this.#steps(hosts, serverId, actor), label, look));
     }
     return this.#shown(e);
   }
 
-  async #read(e: Entry, s: Steps, label: string): Promise<void> {
-    try {
-      const read = await withFindMy(s, () => readPeople(s, this.timing, this.#sleep));
-      // The geocoder works while the Mac is locked again: the screen is left as soon as Find My is read.
-      const located = await locate(s, read, label);
-      e.people = located.people;
-      e.readAt = this.#now();
-      e.problem = located.problem;
-      e.map = null;
-      const at = new Date(e.readAt);
-      for (const listener of this.#listeners) {
-        try {
-          listener(e.serverId, e.people, at);
-        } catch {
-          // A listener says its own failures; the read stands.
-        }
-      }
-    } catch (err) {
-      e.problem = problemOf(err, label);
-      this.#warn({ server: e.serverId, code: e.problem.code }, 'Find My: a read didn’t work');
-    } finally {
+  #readJob(e: Entry, s: Steps, label: string, look: boolean): Omit<Job, 'finish'> {
+    let startedAt = this.#now();
+    const counts = { waited: 0, late: 0 };
+    const over = (problem: HostFindMyProblem | null) => {
+      e.problem = problem;
       e.reading = false;
+      e.lastRead = {
+        at: iso(startedAt),
+        tookMs: this.#now() - startedAt,
+        steps: s.count,
+        people: e.people.length,
+        streets: e.people.filter((p) => p.address).length,
+        spots: e.people.filter((p) => p.location).length,
+        ...counts,
+        problem: problem?.code ?? null,
+      };
+    };
+    const failed = (err: unknown) => {
+      const problem = problemOf(err, label);
+      over(problem);
+      this.#warn({ server: e.serverId, code: problem.code }, 'Find My: a read didn’t work');
+    };
+    return {
+      steps: s,
+      failed,
+      work: async (open) => {
+        startedAt = this.#now();
+        const { people, waited, late } = await readPeople(s, this.#clock, open, {
+          // Whoever looks gets the wait; the background doesn't keep the screen for a phone that never answers.
+          worthWaiting: (id) => look || findMyPatience(e.misses.get(id) ?? 0),
+          ...(look ? { early: async (soFar) => void (await this.#keep(e, soFar, s, label)) } : {}),
+        });
+        counts.waited = waited.size;
+        counts.late = late.size;
+        this.#noteMisses(e, people, late);
+        // The geocoder works while the Mac is locked again: the screen is left as soon as Find My is read.
+        return async () => {
+          try {
+            const problem = await this.#keep(e, people, s, label);
+            over(problem);
+            this.#tell(e);
+          } catch (err) {
+            failed(err);
+          }
+        };
+      },
+    };
+  }
+
+  /** Keeps what was read, with each person's spot; answers why the geocoder found none, when it couldn't. */
+  async #keep(
+    e: Entry,
+    people: readonly ReadPerson[],
+    s: Steps,
+    label: string,
+  ): Promise<HostFindMyProblem | null> {
+    const { found, problem } = await locate(
+      s,
+      people.filter((p) => !p.ambiguous),
+      label,
+    );
+    e.people = people.map((p) => personShown(p, found));
+    e.readAt = this.#now();
+    e.map = null;
+    // A picture of where someone was isn't kept once Find My has no location for them, or no longer has them.
+    const located = new Set(e.people.filter((p) => hasLocation(p) && !p.ambiguous).map((p) => p.id));
+    for (const person of [...e.pictures.keys()]) if (!located.has(person)) e.pictures.delete(person);
+    for (const [person, exact] of e.exacts)
+      if (exact.state === 'ready' && !located.has(person))
+        e.exacts.set(person, { person, state: 'failed', takenAt: null, problem: { code: 'not_found' } });
+    return problem;
+  }
+
+  /** Counts the reads in a row in which someone's old location didn't get newer. */
+  #noteMisses(e: Entry, people: readonly ReadPerson[], late: ReadonlySet<string>): void {
+    const misses = new Map<string, number>();
+    for (const p of people)
+      if (hasLocation(p) && !late.has(p.id) && findMyAge(p.when)?.minS !== 0)
+        misses.set(p.id, (e.misses.get(p.id) ?? 0) + 1);
+    e.misses = misses;
+  }
+
+  #tell(e: Entry): void {
+    // Two people of one name can't be told apart, so what is said by name never hears of them.
+    const people = e.people.filter((p) => !p.ambiguous);
+    const at = new Date(e.readAt ?? this.#now());
+    for (const listener of this.#listeners) {
+      try {
+        listener(e.serverId, people, at);
+      } catch {
+        // A listener says its own failures; the read stands.
+      }
     }
   }
 
-  /** `hosts.findMyExact`: Find My's own map of one person is taken, after the Mac's other job if one runs. */
-  exact(hosts: Hosts, serverId: string, person: string, actor: HostsActor, label: string): HostFindMy {
+  /* The exact picture --------------------------------------------------------------------------------------------- */
+
+  /** The person as read last, or a refusal: nobody is pictured or followed whom Whombat didn't read. */
+  #person(serverId: string, person: string, label: string): { e: Entry; p: HostFindMyPerson } {
     this.sweep();
     const e = this.#entries.get(serverId.toLowerCase());
-    if (!e?.people.some((p) => p.id === person))
+    const p = e?.people.find((x) => x.id === person);
+    if (!e || !p)
       throw new ApiError(
         'not_found',
         `Whombat didn’t read that person from Find My on ${label}. Read it again and try once more.`,
         { details: { code: 'find_my_person' } },
       );
+    if (p.ambiguous)
+      throw new ApiError(
+        'conflict',
+        `Find My on ${label} has more than one ${p.name}, so Whombat can’t tell which one you mean.`,
+        { details: { code: 'find_my_same_name' } },
+      );
     e.lookedAt = this.#now();
-    if (e.exact?.person === person && e.exact.state === 'taking') return this.#shown(e);
-    e.exact = { person, state: 'taking', takenAt: null, problem: null };
-    if (!e.exactWaiting) {
-      e.exactWaiting = true;
-      this.#queue(e, () => this.#exact(e, new Steps(hosts, serverId, actor), label));
-    }
+    return { e, p };
+  }
+
+  /** `hosts.findMyExact`: Find My's own map of one person is taken, after the Mac's other job if one runs. */
+  exact(hosts: Hosts, serverId: string, person: string, actor: HostsActor, label: string): HostFindMy {
+    const { e } = this.#person(serverId, person, label);
+    if (e.exacts.get(person)?.state === 'taking') return this.#shown(e);
+    e.exacts.delete(person);
+    e.exacts.set(person, { person, state: 'taking', takenAt: null, problem: null });
+    this.#queue(e, this.#exactJob(e, person, this.#steps(hosts, serverId, actor), label));
     return this.#shown(e);
   }
 
-  async #exact(e: Entry, s: Steps, label: string): Promise<void> {
-    e.exactWaiting = false;
-    const id = e.exact?.state === 'taking' ? e.exact.person : null;
-    if (!id) return;
-    const settle = (exact: HostFindMyExact) => {
-      if (e.exact?.person === id) e.exact = exact;
-    };
-    // A read in between may no longer have the person: then there is nobody to take.
-    const person = e.people.find((p) => p.id === id);
-    if (!person) {
-      settle({ person: id, state: 'failed', takenAt: null, problem: { code: 'not_found' } });
-      return;
-    }
-    try {
-      const pic = await withFindMy(s, (screen) => exactPicture(s, this.timing, this.#sleep, person, screen));
-      const at = this.#now();
-      e.pictures.set(id, { ...pic, at });
-      settle({ person: id, state: 'ready', takenAt: iso(at), problem: null });
-    } catch (err) {
+  #exactJob(e: Entry, person: string, s: Steps, label: string): Omit<Job, 'finish'> {
+    const failed = (err: unknown) => {
       const problem = problemOf(err, label);
       this.#warn({ server: e.serverId, code: problem.code }, 'Find My: an exact picture didn’t work');
-      settle({ person: id, state: 'failed', takenAt: null, problem });
-    }
+      e.pictures.delete(person);
+      e.exacts.set(person, { person, state: 'failed', takenAt: null, problem });
+    };
+    return {
+      steps: s,
+      failed,
+      work: async (open) => {
+        // A read in between may no longer have the person: then there is nobody to take.
+        const p = e.people.find((x) => x.id === person);
+        if (!p || p.ambiguous) {
+          e.exacts.set(person, { person, state: 'failed', takenAt: null, problem: { code: 'not_found' } });
+          return undefined;
+        }
+        const { picture, row, rowAt } = await exactPicture(s, this.#clock, open, p.name);
+        const at = this.#now();
+        e.pictures.set(person, { ...picture, at });
+        e.exacts.set(person, {
+          person,
+          state: 'ready',
+          takenAt: iso(at),
+          problem: null,
+          when: row.when,
+          seen: findMySeen(row.when, rowAt),
+        });
+        return undefined;
+      },
+    };
   }
 
   /** `hosts.findMyPicture`: the exact picture of a person, while it is kept. */
@@ -709,6 +660,130 @@ export class FindMyStore {
     const { at, ...rest } = pic;
     return { server: serverId, person, ...rest, takenAt: iso(at) };
   }
+
+  /* Following ----------------------------------------------------------------------------------------------------- */
+
+  /**
+   * `hosts.findMyFollow`: a view asks to follow someone. Following that runs is joined: the same person gets more time,
+   * someone else takes over the Mac without closing it.
+   */
+  follow(
+    hosts: Hosts,
+    serverId: string,
+    ask: { person: string; viewer: string },
+    actor: HostsActor,
+    label: string,
+    allowed: () => Promise<FindMyFollowMode>,
+  ): HostFindMyFollow {
+    const { e, p } = this.#person(serverId, ask.person, label);
+    const who = { id: p.id, name: p.name };
+    const running = e.follow?.session;
+    if (running && !running.over) {
+      running.join(ask.viewer, who);
+      return running.view(ask.viewer);
+    }
+    const session = new FindMyFollow(
+      {
+        ...this.#clock,
+        follow: this.#followTiming,
+        serverId: e.serverId,
+        steps: this.#steps(hosts, serverId, actor, `follow_${randomBytes(9).toString('base64url')}`),
+        allowed,
+        problem: (err) => problemOf(err, label),
+      },
+      who,
+      ask.viewer,
+    );
+    e.follow = { session, starts: true };
+    this.#start(e);
+    return session.view(ask.viewer);
+  }
+
+  async #runFollow(e: Entry, follow: NonNullable<Entry['follow']>): Promise<void> {
+    follow.starts = false;
+    const { session } = follow;
+    await session.run(
+      async (work) => {
+        const mode = await session.allowed();
+        const putBack = this.#putBack(e, session.steps);
+        await withFindMy(session.steps, this.#clock, work, {
+          ...putBack,
+          beforeUnlock: () => {
+            if (mode !== 'locked') throw new FollowEnds('locked');
+            const now = this.#now();
+            const { times, withinMs } = FIND_MY_FOLLOW_UNLOCKS;
+            e.unlocks = e.unlocks.filter((at) => now - at < withinMs);
+            const oldest = e.unlocks[0];
+            if (oldest !== undefined && e.unlocks.length >= times)
+              throw new FollowEnds('resting', oldest + withinMs);
+            e.unlocks.push(now);
+            session.unlocked = true;
+          },
+          onLock: (outcome) => {
+            session.lockedAgain = outcome;
+            putBack.onLock(outcome);
+          },
+        });
+      },
+      async (open) => {
+        const job = e.jobs.shift();
+        if (!job) return false;
+        await (await this.#work(job, open))?.();
+        job.finish();
+        return true;
+      },
+    );
+  }
+
+  /** `hosts.findMyFollowing`: what following shows a view, which still looks by asking. */
+  following(serverId: string, viewer: string): HostFindMyFollow {
+    this.sweep();
+    const e = this.#entries.get(serverId.toLowerCase());
+    const session = e?.follow?.session;
+    if (!e || !session) return noFollow(serverId, this.#now());
+    e.lookedAt = this.#now();
+    session.keep(viewer);
+    return session.view(viewer);
+  }
+
+  /** `hosts.findMyUnfollow`: a view stops looking. */
+  unfollow(serverId: string, viewer: string): HostFindMyFollow {
+    this.#entries.get(serverId.toLowerCase())?.follow?.session.leave(viewer);
+    return this.following(serverId, viewer);
+  }
+
+  /** `hosts.findMyFollowMap`: Find My's map of the person followed, for a view that looks. */
+  followMap(serverId: string, viewer: string, label: string): HostFindMyFollowMap {
+    const map = this.#entries.get(serverId.toLowerCase())?.follow?.session.map(viewer);
+    if (!map)
+      throw new ApiError('not_found', `Whombat isn’t following anyone in Find My on ${label} now.`, {
+        details: { code: 'find_my_follow' },
+      });
+    return map;
+  }
+
+  /** Ends following on a Mac (its connection went or changed). */
+  endFollow(serverId: string): void {
+    this.#entries.get(serverId.toLowerCase())?.follow?.session.stop('off');
+  }
+
+  /** What a test on a real Mac may know, per Mac: counts and times of the last read and the last following. */
+  facts(): {
+    server: string;
+    read: FindMyReadFacts | null;
+    follow: FindMyFollowFacts | null;
+    leftUnlocked: string | null;
+  }[] {
+    this.sweep();
+    return [...this.#entries.values()].map((e) => ({
+      server: e.serverId,
+      read: e.lastRead,
+      follow: e.follow?.session.facts() ?? null,
+      leftUnlocked: e.left ? iso(e.left.since) : null,
+    }));
+  }
+
+  /* The map ------------------------------------------------------------------------------------------------------- */
 
   /**
    * `hosts.findMyMap`: the Mac draws a map with everyone who has a place (at most its 20 pins), in the page's theme;
@@ -794,4 +869,9 @@ export function findMyFor(services: {
     store = made;
   }
   return store;
+}
+
+/** The server stops: whatever Find My is doing puts its Mac back first. */
+export async function closeFindMy(services: object): Promise<void> {
+  await instances.get(services)?.close();
 }

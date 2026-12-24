@@ -7,7 +7,7 @@
  */
 import type { HostFindMyPerson } from '@whombat/core';
 import { and, asc, eq } from 'drizzle-orm';
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type FindMyPeopleDeps, findMyWatchTool } from '../connections/adapters/findmy';
 import type { AdapterContext } from '../connections/adapters/types';
 import { catalogConnections, findMyWatches, messages } from '../db/schema/index';
@@ -17,7 +17,8 @@ import { IDS, useAutomationWorld } from '../test/automations';
 import { insertConnection } from '../test/connections';
 import { sessionFor } from '../test/tokens';
 import type { HostsActor } from './client';
-import { FindMyStore, findMyPersonId } from './findmy';
+import { FindMyStore, findMyFor } from './findmy';
+import { findMyPersonId } from './findmy-rows';
 import { findMyWatcherFor, watchedConnections } from './findmy-watch';
 import type { HostsService } from './service';
 import { FakeFindMyMac } from './testing/fake-findmy';
@@ -210,9 +211,32 @@ describe('a one-time Find My watch', () => {
     const watcher = findMyWatcherFor(w.services);
     await watcher.sweep(w.now());
     expect((await watches())[0]?.status).toBe('watching');
+    // The day is over and nothing was read since: Whombat doesn't say he stayed.
     await watcher.sweep(new Date(w.now().getTime() + 24 * HOUR + 1));
     expect((await watches())[0]).toMatchObject({ status: 'expired', fromAddress: null });
-    expect((await saidUnder((await watches())[0]))[0]?.text).toContain('24 hours');
+    const unknown = (await saidUnder((await watches())[0]))[0]?.text;
+    expect(unknown).toContain('can’t say');
+    expect(unknown).not.toContain('still');
+
+    // With a read of just now that has him, it knows.
+    await tool()({ person: 'Ruben' });
+    const last = (await watches()).at(-1);
+    await w.services.db
+      .update(findMyWatches)
+      .set({ endsAt: w.now() })
+      .where(eq(findMyWatches.id, last?.id ?? ''));
+    const at = w.now().toISOString();
+    const peek = vi.spyOn(findMyFor(w.services), 'peek').mockReturnValue({
+      server: 'studio',
+      reading: false,
+      readAt: at,
+      problem: null,
+      people: [{ ...ruben('Lelystad', 'Stationsplein 2, Lelystad'), rowAt: at, seen: { at, withinS: 60 } }],
+      exact: null,
+    });
+    await watcher.sweep(w.now());
+    peek.mockRestore();
+    expect((await saidUnder((await watches()).at(-1)))[0]?.text).toContain('24 hours');
 
     await tool()({ person: 'Ruben' });
     await w.services.db.delete(catalogConnections).where(eq(catalogConnections.id, connectionId));

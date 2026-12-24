@@ -74,14 +74,17 @@ function ago(ms: number): string {
 }
 
 /** A person as the assistant reads them: never their spot on a map. */
-function personOut(p: HostFindMyPerson) {
+function personOut(p: HostFindMyPerson, now: number) {
+  // How old Find My's location of them is now, not when it was read: a “Now” from ten minutes ago is ten minutes old.
+  // Words that say no age (“Paused”) stay Find My's own.
+  const seen = p.seen ? ago(now - new Date(p.seen.at).getTime()) : p.when;
   return {
     name: p.name,
     place: p.place,
     ...(p.address ? { street: p.address } : {}),
-    // Find My's own words for when it saw them (“Now”, “5 min ago”).
-    ...(p.when ? { seen: p.when } : {}),
+    ...(seen ? { seen } : {}),
     ...(p.nearby ? { nearby: true } : {}),
+    ...(p.ambiguous ? { note: 'Someone else on Find My has the same name.' } : {}),
   };
 }
 
@@ -131,7 +134,7 @@ export function peopleAnswer(
       readAt: shown.readAt,
       ...(why ? { note: `This is the read from ${read}. ${why}` } : {}),
       ...(missing ? { notFound: missing } : {}),
-      people: picked.map(personOut),
+      people: picked.map((p) => personOut(p, options.now)),
     },
     isError: false,
   };

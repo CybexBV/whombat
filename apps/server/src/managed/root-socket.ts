@@ -84,6 +84,9 @@
  *                                               at the hour
  *   GET  /security/cve/<CVE-…>                  one CVE as the assistant looks it up: the public record, and where an
  *                                               affected version runs
+ *   GET  /find-my                               how the last Find My read and the last following of each Mac went:
+ *                                               steps, seconds, how many people had a street or a newer location,
+ *                                               why it ended; never who or where
  *   GET  /own-address                           the box's own address as Network and access shows it: host, state,
  *                                               Open from anywhere, whether the old address is closed, how many
  *                                               people can sign in only there, the app origin used for links and
@@ -132,6 +135,7 @@ import {
   toRootFinanceBusiness,
 } from '../finance/root-reads';
 import { todoRootAnswer } from '../finance/todo-root';
+import { findMyRootAnswer } from '../hosts/findmy-root';
 import { ApiError, conflict } from '../lib/errors';
 import { enableGatewayRecovery, gatewayRootAnswer } from '../link-gateway/root';
 import { loadConversationRow } from '../read/conversations';
@@ -250,6 +254,7 @@ export async function rootAnswer(
   }
   if (parts[0] === 'own-address' && parts.length === 1) return ownAddressAnswer(services, method, body);
   if (parts[0] === 'security') return securityRootAnswer(services, method, parts.slice(1), body);
+  if (parts[0] === 'find-my') return findMyRootAnswer(services, method, parts.slice(1));
   if (parts[0] === 'finance' && parts[1] === 'businesses')
     return businessAnswer(services, method, parts, body);
   if (parts[0] === 'finance' && parts[1] === 'mail-sources')

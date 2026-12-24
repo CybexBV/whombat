@@ -23,10 +23,11 @@ import {
 import { listChanges } from '../home/changes';
 import { openChange } from '../home/registry';
 import { pinWidget, refreshWidget } from '../home/widgets';
+import { rootAnswer } from '../managed/root-socket';
 import { loadPrincipalRow } from '../read/principals';
 import type { BusFrame } from '../realtime/bus';
 import { IDS } from '../seed/test-world';
-import { setConnectionKeys } from '../test/connections';
+import { insertConnection, setConnectionKeys } from '../test/connections';
 import { useTestServer } from '../test/harness';
 import { mcpClient } from '../test/mcp';
 import { addPersonalAgent } from '../test/personal';
@@ -1355,6 +1356,48 @@ describe('a Mac (macos-servers.md)', () => {
     expect(byAssistant.out.isError).toBe(true);
     expect(byAssistant.body).toMatchObject({ code: 'destructive_action' });
     expect(fake.macos.steps).toHaveLength(steps);
+  });
+
+  it('follows someone only where the Find My connection lets it, and support reads counts and nothing else', async () => {
+    const viewer = 'viewer_owner';
+    const ask = () => as('POST', '/servers/studio/find-my/follow', { person: '0'.repeat(12), viewer });
+    // No connection reads this Mac.
+    expect((await as('GET', '/servers/studio/find-my')).body.follow).toBeNull();
+    expect(await ask()).toMatchObject({ status: 409, body: { error: { message: expect.any(String) } } });
+    const id = await insertConnection(t.services, {
+      catalogId: 'findmy',
+      burrowId: t.burrowId,
+      signIn: 'none',
+      fields: { mac: 'studio', background: 'off' },
+    });
+    try {
+      expect((await as('GET', '/servers/studio/find-my')).body.follow).toBe('off');
+      expect((await ask()).status).toBe(409);
+      await t.services.db
+        .update(catalogConnections)
+        .set({ fields: { mac: 'STUDIO', background: 'off', follow: 'locked' } })
+        .where(eq(catalogConnections.id, id));
+      expect((await as('GET', '/servers/studio/find-my')).body.follow).toBe('locked');
+      // On now, but nobody was read by that id: nothing moves on the Mac.
+      const steps = fake.macos.steps.length;
+      expect((await ask()).status).toBe(404);
+      expect(fake.macos.steps).toHaveLength(steps);
+      expect((await as('GET', `/servers/studio/find-my/follow?viewer=${viewer}`)).body).toMatchObject({
+        state: 'none',
+        person: null,
+      });
+      expect((await as('POST', '/servers/studio/find-my/follow/stop', { viewer })).body.state).toBe('none');
+      expect((await as('GET', `/servers/studio/find-my/follow/map?viewer=${viewer}&n=1`)).status).toBe(404);
+
+      const root = await rootAnswer(t.services, 'GET', '/find-my', null);
+      expect(root).toMatchObject({
+        status: 200,
+        body: { connections: [{ server: 'STUDIO', follow: 'locked' }], macs: expect.any(Array) },
+      });
+      expect((await rootAnswer(t.services, 'POST', '/find-my', {})).status).toBe(405);
+    } finally {
+      await t.services.db.delete(catalogConnections).where(eq(catalogConnections.id, id));
+    }
   });
 
   it('asks before a step on the screen where the Mac asks first, never before a look', async () => {

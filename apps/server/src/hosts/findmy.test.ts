@@ -1,131 +1,19 @@
 /**
- * Find My on a Mac's page without Postgres (docs/archive/implementation/macos/findmy.md §4): Find My's rows read as people,
- * and the reads and exact pictures against a made-up Mac behind a stand-in hosts service, with the clock and the waits
- * injected (nothing sleeps).
+ * Find My on a Mac's page without Postgres (docs/archive/implementation/macos/findmy.md §4): the reads and exact pictures
+ * against a made-up Mac behind a stand-in hosts service, with the clock and the waits injected (nothing sleeps).
  */
 import { HostFindMy, HostFindMyMap, HostFindMyPicture } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { Housekeeping } from '../lib/housekeeping';
 import type { HostsActor } from './client';
-import {
-  cropOf,
-  FIND_MY_APP,
-  FindMyStore,
-  findMyFor,
-  findMyPersonId,
-  findMyRows,
-  geocodeQuery,
-  helperTooOld,
-  isCropOf,
-  largestImage,
-  parseFindMyRow,
-  rowParts,
-  stepProblem,
-} from './findmy';
+import { FindMyStore, findMyFor } from './findmy';
+import { cropOf, FIND_MY_APP, helperTooOld, isCropOf, largestImage, stepProblem } from './findmy-mac';
+import { findMyPersonId } from './findmy-rows';
 import { toHostUiElement } from './map';
-import { DOT, FakeFindMyMac } from './testing/fake-findmy';
+import { FakeFindMyMac } from './testing/fake-findmy';
 
 const ACTOR: HostsActor = { id: 'pr_owner', name: 'Owner', role: 'admin' };
 const MIN = 60_000;
-
-describe('Find My’s rows', () => {
-  it('split on the middle dot and its no-break spaces', () => {
-    expect(rowParts(`Mara Visser${DOT}Nearby${DOT}Home${DOT}Now`)).toEqual([
-      'Mara Visser',
-      'Nearby',
-      'Home',
-      'Now',
-    ]);
-    expect(rowParts('Mara Visser · Home')).toEqual(['Mara Visser', 'Home']);
-  });
-
-  it('read as name, place, street, when and nearby, wherever Find My puts “Nearby”', () => {
-    expect(parseFindMyRow(`Mara Visser${DOT}Nearby${DOT}Home${DOT}Now`)).toEqual({
-      name: 'Mara Visser',
-      place: 'Home',
-      address: null,
-      when: 'Now',
-      nearby: true,
-    });
-    expect(parseFindMyRow(`Ruben Visser${DOT}Nearby${DOT}Lelystad${DOT}5 min ago`)).toMatchObject({
-      place: 'Lelystad',
-      when: '5 min ago',
-      nearby: true,
-    });
-    // A chosen row adds the street: the part with a comma.
-    expect(
-      parseFindMyRow(`Mara Visser${DOT}Home${DOT}Nearby${DOT}Damrak 1, Amsterdam${DOT}5 minutes ago`),
-    ).toEqual({
-      name: 'Mara Visser',
-      place: 'Home',
-      address: 'Damrak 1, Amsterdam',
-      when: '5 minutes ago',
-      nearby: true,
-    });
-    expect(parseFindMyRow(`Ruben Visser${DOT}Lelystad${DOT}Now`)).toMatchObject({
-      place: 'Lelystad',
-      nearby: false,
-    });
-  });
-
-  it('never take the distance for the street or the place, also with a decimal comma', () => {
-    expect(parseFindMyRow(`Ruben Visser${DOT}5,5 km${DOT}Lelystad${DOT}Now`)).toEqual({
-      name: 'Ruben Visser',
-      place: 'Lelystad',
-      address: null,
-      when: 'Now',
-      nearby: false,
-    });
-    expect(parseFindMyRow(`Ruben Visser${DOT}5,5 km${DOT}Stationsplein 1, Lelystad${DOT}Now`)).toMatchObject({
-      place: null,
-      address: 'Stationsplein 1, Lelystad',
-    });
-    for (const far of ['3.4 mi', '800 m', '12 km', '1,2\u00a0km', '<0.1 mi'])
-      expect(parseFindMyRow(`Ruben Visser${DOT}${far}${DOT}Lelystad${DOT}Now`)).toMatchObject({
-        place: 'Lelystad',
-        address: null,
-      });
-  });
-
-  it('have no place with fewer than three parts', () => {
-    expect(parseFindMyRow(`Mara’s Keys${DOT}No location found`)).toEqual({
-      name: 'Mara’s Keys',
-      place: null,
-      address: null,
-      when: 'No location found',
-      nearby: false,
-    });
-    expect(parseFindMyRow('Mara Visser')).toMatchObject({ name: 'Mara Visser', place: null, when: null });
-    expect(parseFindMyRow(' · ')).toBeNull();
-  });
-
-  it('are the buttons with the middle dot, each name once; pins, tabs and the map are not', () => {
-    const el = (role: string, desc: string) => toHostUiElement({ id: desc, role, desc });
-    const rows = findMyRows([
-      el('AXRadioButton', 'People'),
-      el('AXButton', `Mara Visser${DOT}Nearby${DOT}Home${DOT}Now`),
-      el('AXGenericElement', 'Mara Visser,Map pin'),
-      el('AXButton', `Mara Visser${DOT}Home${DOT}Now`),
-      el('AXButton', 'Zoom in'),
-      el('AXImage', 'Map'),
-      el('AXButton', `Noor Visser${DOT}No location found`),
-    ]);
-    expect(rows.map((r) => r.name)).toEqual(['Mara Visser', 'Noor Visser']);
-  });
-
-  it('give each person an id that stays with the name', () => {
-    expect(findMyPersonId('Mara Visser')).toMatch(/^[0-9a-f]{12}$/);
-    expect(findMyPersonId('Mara Visser')).toBe(findMyPersonId('Mara Visser'));
-    expect(findMyPersonId('Mara Visser')).not.toBe(findMyPersonId('Ruben Visser'));
-  });
-
-  it('ask the geocoder for the street, else a place that is somewhere', () => {
-    expect(geocodeQuery({ address: 'Damrak 1, Amsterdam', place: 'Home' })).toBe('Damrak 1, Amsterdam');
-    expect(geocodeQuery({ address: null, place: 'Lelystad' })).toBe('Lelystad');
-    expect(geocodeQuery({ address: null, place: 'Home' })).toBeNull();
-    expect(geocodeQuery({ address: null, place: null })).toBeNull();
-  });
-});
 
 describe('the Mac’s side', () => {
   it('needs Whombat Helper 1.1.0', () => {
@@ -171,6 +59,7 @@ describe('the Mac’s side', () => {
 function setup(mac = new FakeFindMyMac()) {
   let now = Date.parse('2026-11-22T20:00:00Z');
   const warned: { server: string; code: string }[] = [];
+  mac.now = () => now;
   const store = new FindMyStore({
     now: () => now,
     sleep: async (ms) => {
@@ -195,9 +84,18 @@ function setup(mac = new FakeFindMyMac()) {
   };
 }
 
+/** Everyone's phone answered just now, so a read has nobody to wait for. */
+function allNew(mac: FakeFindMyMac) {
+  for (const p of mac.people) {
+    if (p.row.length > 1) p.row = [...p.row.slice(0, -1), 'Now'];
+    if (p.chosen) p.chosen = [...p.chosen.slice(0, -1), 'Now'];
+  }
+}
+
 describe('a read', () => {
   it('unlocks a locked Mac, reads People and their streets, quits Find My and locks the Mac again', async () => {
     const { mac, read, warned, elapsed } = setup();
+    allNew(mac);
     mac.locked = true;
     // A locked Mac is nobody's at the moment, whatever its last key press.
     mac.idle = 5;
@@ -207,7 +105,7 @@ describe('a read', () => {
     expect(Date.parse(seen.readAt ?? '')).toBe(Date.parse('2026-11-22T20:00:00Z') + elapsed());
     expect(seen.people.map((p) => [p.name, p.place, p.address, p.when, p.nearby])).toEqual([
       ['Mara Visser', 'Home', 'Damrak 1, Amsterdam', 'Now', true],
-      ['Ruben Visser', 'Lelystad', 'Stationsplein 2, Lelystad', '5 min ago', false],
+      ['Ruben Visser', 'Lelystad', 'Stationsplein 2, Lelystad', 'Now', false],
       ['Noor Visser', null, null, 'No location found', false],
     ]);
     expect(seen.people[0]?.id).toBe(findMyPersonId('Mara Visser'));
@@ -218,12 +116,12 @@ describe('a read', () => {
     expect(ops.slice(0, 4)).toEqual(['status', 'unlock', 'ui.apps', 'ui.open']);
     expect(mac.steps[3]).toMatchObject({ target: FIND_MY_APP });
     expect(mac.steps.find((s) => s.op === 'ui.press')).toMatchObject({ name: 'People', role: 'radio' });
-    // Find My is put back and the Mac locked again before the geocoder runs (it works while locked).
+    // Find My is put back and the Mac locked again, and seen to be, before the geocoder runs (it works while locked).
     const quit = ops.indexOf('ui.quit');
     const lock = ops.indexOf('keys');
     expect(quit).toBeGreaterThan(0);
-    expect(lock).toBeGreaterThan(quit);
-    expect(ops.indexOf('map.geocode')).toBeGreaterThan(lock);
+    expect(ops.slice(quit)).toEqual(['ui.quit', 'keys', 'status', 'map.geocode']);
+    expect(seen.leftUnlocked).toBeUndefined();
     expect(mac.steps[lock]).toMatchObject({ keys: 'ctrl+cmd+q' });
     expect(mac.steps.find((s) => s.op === 'map.geocode')).toEqual({
       op: 'map.geocode',
@@ -293,8 +191,9 @@ describe('a read', () => {
     const seen = await read();
     expect(seen.problem).toEqual({ code: 'no_find_my' });
     expect(mac.ops().filter((o) => o === 'ui.list')).toHaveLength(16);
-    expect(elapsed()).toBe(8000);
-    expect(mac.ops().slice(-2)).toEqual(['ui.quit', 'keys']);
+    // Eight seconds for the tabs, and a moment to see the Mac lock.
+    expect(elapsed()).toBe(8500);
+    expect(mac.ops().slice(-3)).toEqual(['ui.quit', 'keys', 'status']);
     expect(mac.locked).toBe(true);
   });
 
@@ -303,7 +202,7 @@ describe('a read', () => {
     mac.locked = true;
     mac.unlockTimesOut = true;
     expect((await read()).problem?.code).toBe('timeout');
-    expect(mac.ops()).toEqual(['status', 'unlock', 'keys']);
+    expect(mac.ops()).toEqual(['status', 'unlock', 'keys', 'status']);
     expect(mac.locked).toBe(true);
   });
 
@@ -327,8 +226,10 @@ describe('a read', () => {
     expect(mac.steps.length).toBeGreaterThan(steps);
   });
 
-  it('runs one job at a time on a Mac: a read in line isn’t doubled, an exact picture waits for it', async () => {
+  it('runs one job at a time on a Mac: a read in line isn’t doubled, an exact picture is taken in the same go', async () => {
     const { mac, store, read, later } = setup();
+    allNew(mac);
+    mac.locked = true;
     await read();
     later(3 * MIN);
     const mara = findMyPersonId('Mara Visser');
@@ -349,10 +250,14 @@ describe('a read', () => {
     await store.idle('studio');
     expect(mac.maxInFlight).toBe(1);
     const ops = mac.steps.slice(before).map((s) => String(s.op));
-    // One read, then one picture.
-    expect(ops.filter((o) => o === 'status')).toHaveLength(2);
-    expect(ops.filter((o) => o === 'look')).toHaveLength(1);
-    expect(ops.indexOf('look')).toBeGreaterThan(ops.indexOf('map.geocode'));
+    // One read and then one picture, with the Mac unlocked once for both and locked after the last.
+    for (const once of ['unlock', 'ui.open', 'look', 'ui.quit', 'keys', 'map.geocode'])
+      expect(
+        ops.filter((o) => o === once),
+        once,
+      ).toHaveLength(1);
+    expect(ops.indexOf('look')).toBeLessThan(ops.indexOf('ui.quit'));
+    expect(mac.locked).toBe(true);
     expect(store.view('studio')).toMatchObject({ reading: false, exact: { state: 'ready' } });
   });
 
@@ -416,20 +321,27 @@ describe('the exact picture', () => {
     await store.idle('studio');
     const steps = mac.steps.slice(before);
     expect(steps.filter((s) => s.op === 'ui.press' && s.name === 'Zoom in')).toHaveLength(2);
-    expect(steps.find((s) => s.op === 'ui.press' && s.role === 'button')).toMatchObject({
-      name: 'Mara Visser',
-    });
+    expect(String(steps.find((s) => s.op === 'ui.press' && s.role === 'button')?.name)).toMatch(
+      /^Mara Visser\u00a0·/,
+    );
     expect(steps.find((s) => s.op === 'look')).toEqual({
       op: 'look',
       crop: { x: 600, y: 120, w: 1800, h: 1200 },
       format: 'jpeg',
       max_w: 1280,
     });
-    expect(steps.slice(-2).map((s) => s.op)).toEqual(['ui.quit', 'keys']);
+    expect(steps.slice(-3).map((s) => s.op)).toEqual(['ui.quit', 'keys', 'status']);
     expect(mac.locked).toBe(true);
 
     const seen = store.view('studio');
-    expect(seen.exact).toEqual({ person: mara, state: 'ready', takenAt: expect.any(String), problem: null });
+    expect(seen.exact).toEqual({
+      person: mara,
+      state: 'ready',
+      takenAt: expect.any(String),
+      problem: null,
+      when: 'Now',
+      seen: { at: expect.any(String), withinS: 60 },
+    });
     const pic = HostFindMyPicture.parse(store.picture('studio', mara, 'Studio'));
     expect(pic).toMatchObject({ person: mara, imageB64: 'ZmluZG15', format: 'jpeg', w: 1280, h: 853 });
 
@@ -541,5 +453,290 @@ describe('the process’s Find My store', () => {
     expect(findMyFor(services)).toBe(store);
     expect(housekeeping.jobs().map((j) => j.name)).toEqual(['find my forget']);
     await housekeeping.close(0);
+  });
+});
+
+describe('a location that comes in late', () => {
+  it('is waited for: the read chooses someone and reads their row again once it got newer', async () => {
+    const { mac, store, read, elapsed } = setup();
+    const ruben = mac.people[1];
+    if (!ruben) throw new Error('no Ruben');
+    ruben.answers = {
+      after: 6000,
+      row: ['8 km', 'Dronten', 'Now'],
+      chosen: ['8 km', 'Havenweg 3, Dronten', 'Now'],
+    };
+    mac.places['Havenweg 3, Dronten'] = { lat: 52.53, lon: 5.72, accuracy_m: 100 };
+    const told: (string | null)[][] = [];
+    store.onRead((_, people) => told.push(people.map((p) => p.address)));
+    const seen = await read();
+    expect(seen.people[1]).toMatchObject({
+      address: 'Havenweg 3, Dronten',
+      when: 'Now',
+      location: { lat: 52.53, lon: 5.72 },
+      spot: 'street',
+    });
+    // Everything about them is one row: its own time, and how old the location was then.
+    expect(seen.people[1]?.seen?.at).toBe(seen.people[1]?.rowAt);
+    expect(elapsed()).toBeLessThan(20_000);
+    // Whoever compares places hears of the read once, with the newer location.
+    expect(told).toEqual([['Damrak 1, Amsterdam', 'Havenweg 3, Dronten', null]]);
+    expect(store.facts()[0]?.read).toMatchObject({
+      people: 3,
+      streets: 2,
+      waited: 1,
+      late: 1,
+      problem: null,
+    });
+  });
+
+  it('shows what is known while it waits, and stops waiting after ten seconds', async () => {
+    const { mac, store, elapsed } = setup();
+    const during: (string | null)[] = [];
+    mac.before = (step) => {
+      if (step.op !== 'status') return;
+      const seen = store.peek('studio');
+      if (seen?.reading && seen.people.length) during.push(seen.people[1]?.when ?? null);
+    };
+    store.refresh(mac, 'studio', ACTOR, 'Studio');
+    await store.idle('studio');
+    expect(during.length).toBeGreaterThan(5);
+    expect(new Set(during)).toEqual(new Set(['5 min ago']));
+    expect(elapsed()).toBeLessThan(16_000);
+    const seen = store.view('studio');
+    expect(seen).toMatchObject({ reading: false, problem: null });
+    // Five minutes old when it was read, whatever the time is now.
+    const ruben = seen.people[1];
+    expect(Date.parse(ruben?.rowAt ?? '') - Date.parse(ruben?.seen?.at ?? '')).toBe(5 * MIN);
+  });
+
+  it('is waited for less in the background once a phone didn’t answer three times: every fourth read', async () => {
+    const { mac, store, later } = setup();
+    store.hold(['studio']);
+    const background = async () => {
+      later(15 * MIN);
+      store.refresh(mac, 'studio', ACTOR, 'Studio', { look: false });
+      await store.idle('studio');
+      return store.facts()[0]?.read?.waited;
+    };
+    const waited: (number | undefined)[] = [];
+    for (let i = 0; i < 9; i++) waited.push(await background());
+    expect(waited).toEqual([1, 1, 1, 0, 1, 0, 0, 0, 1]);
+    // Someone who looks gets the wait whatever the background gave up on.
+    later(15 * MIN);
+    store.refresh(mac, 'studio', ACTOR, 'Studio');
+    await store.idle('studio');
+    expect(store.facts()[0]?.read?.waited).toBe(1);
+  });
+
+  it('is worth no read that already has everyone: a step that fails while it waits ends the wait', async () => {
+    const { mac, read, warned } = setup();
+    const answer = mac.call.bind(mac);
+    let lists = 0;
+    mac.call = async (req) => {
+      const { op } = (req.body ?? {}) as { op?: string };
+      if (op === 'ui.list' && ++lists > 5) return { ok: false, op, code: 'timeout', message: '' } as never;
+      return answer(req);
+    };
+    const seen = await read();
+    expect(seen.problem).toBeNull();
+    expect(seen.people.map((p) => p.address)).toEqual([
+      'Damrak 1, Amsterdam',
+      'Stationsplein 2, Lelystad',
+      null,
+    ]);
+    expect(warned).toEqual([]);
+  });
+
+  it('gives the Mac back at once to someone who comes back to it', async () => {
+    const { mac, read, elapsed } = setup();
+    let lists = 0;
+    mac.before = (step) => {
+      // Their hand is on the mouse from the fifth list on.
+      if (step.op === 'ui.list' && ++lists === 6) mac.idle = 0;
+    };
+    const seen = await read();
+    expect(seen.problem).toBeNull();
+    expect(seen.people[1]?.when).toBe('5 min ago');
+    expect(elapsed()).toBeLessThan(8000);
+  });
+});
+
+describe('who is who', () => {
+  it('two people of one name are listed and nothing more: no street, no picture, nobody told', async () => {
+    const { mac, store, read } = setup();
+    mac.people = [
+      { name: 'Sam Visser', row: ['5 km', 'Lelystad', 'Now'] },
+      { name: 'Sam Visser', row: ['9 km', 'Dronten', 'Now'] },
+      {
+        name: 'Mara Visser',
+        row: ['Nearby', 'Home', 'Now'],
+        chosen: ['Home', 'Nearby', 'Damrak 1, Amsterdam', 'Now'],
+      },
+    ];
+    const told: string[][] = [];
+    store.onRead((_, people) => told.push(people.map((p) => p.name)));
+    const seen = await read();
+    expect(seen.people.map((p) => [p.name, p.place, p.address, p.ambiguous ?? false])).toEqual([
+      ['Sam Visser', 'Lelystad', null, true],
+      ['Sam Visser', 'Dronten', null, true],
+      ['Mara Visser', 'Home', 'Damrak 1, Amsterdam', false],
+    ]);
+    const ids = seen.people.map((p) => p.id);
+    expect(new Set(ids).size).toBe(3);
+    // Whatever was kept for the one Sam there was before belongs to neither.
+    expect(ids).not.toContain(findMyPersonId('Sam Visser'));
+    expect(told).toEqual([['Mara Visser']]);
+    expect(() => store.exact(mac, 'studio', ids[0] ?? '', ACTOR, 'Studio')).toThrow(
+      /more than one Sam Visser/,
+    );
+    expect(mac.steps.some((s) => s.op === 'ui.press' && String(s.name).startsWith('Sam'))).toBe(false);
+  });
+
+  it('a pressed row counts only when it is the person’s own', async () => {
+    const { mac, read } = setup();
+    mac.people = [
+      { name: 'Sam', row: ['5 km', 'Lelystad', 'Now'], chosen: ['Kade 1, Lelystad', 'Now'] },
+      { name: 'Sam Visser', row: ['9 km', 'Dronten', 'Now'], chosen: ['Havenweg 3, Dronten', 'Now'] },
+    ];
+    // Sam leaves the list between the list and the press: “Sam” would then press Sam Visser.
+    mac.before = (step) => {
+      if (step.op === 'ui.press' && String(step.name).startsWith('Sam\u00a0'))
+        mac.people = mac.people.filter((p) => p.name !== 'Sam');
+    };
+    const seen = await read();
+    expect(seen.people.find((p) => p.name === 'Sam')).toMatchObject({ place: 'Lelystad', address: null });
+    expect(seen.people.find((p) => p.name === 'Sam Visser')?.address).toBe('Havenweg 3, Dronten');
+  });
+});
+
+describe('putting the Mac back', () => {
+  it('looks whether the Mac locked, tries again, and says so when it didn’t', async () => {
+    const { mac, store, read, warned, later } = setup();
+    allNew(mac);
+    mac.locked = true;
+    mac.lockIgnored = 2;
+    expect((await read()).leftUnlocked).toBeUndefined();
+    expect(mac.locked).toBe(true);
+    expect(mac.ops().filter((o) => o === 'keys')).toHaveLength(3);
+
+    mac.lockIgnored = 100;
+    later(3 * MIN);
+    const seen = await read();
+    expect(seen.problem).toBeNull();
+    expect(seen.leftUnlocked).toBeDefined();
+    expect(warned.at(-1)).toEqual({ server: 'studio', code: 'open' });
+
+    // Every minute it tries again, and once it worked there is nothing left to say.
+    mac.lockIgnored = 0;
+    later(MIN);
+    store.lockLeft();
+    await store.settled('studio');
+    expect(mac.locked).toBe(true);
+    expect(store.view('studio').leftUnlocked).toBeUndefined();
+  });
+
+  it('leaves a Mac it couldn’t lock to whoever uses it since', async () => {
+    const { mac, store, read, later } = setup();
+    allNew(mac);
+    mac.locked = true;
+    mac.lockIgnored = 100;
+    expect((await read()).leftUnlocked).toBeDefined();
+    mac.lockIgnored = 0;
+    later(5 * MIN);
+    mac.idle = 10;
+    const keys = mac.ops().filter((o) => o === 'keys').length;
+    store.lockLeft();
+    await store.settled('studio');
+    expect(mac.ops().filter((o) => o === 'keys')).toHaveLength(keys);
+    expect(store.view('studio').leftUnlocked).toBeUndefined();
+  });
+
+  it('leaves a Mac alone when macOS doesn’t say whether anyone is at it', async () => {
+    const { mac, read } = setup();
+    mac.idle = null;
+    const seen = await read();
+    expect(seen.problem?.code).toBe('busy');
+    expect(mac.ops()).toEqual(['status', 'status']);
+    // It often says so the second time, and a locked Mac is nobody's.
+    mac.before = () => {
+      mac.idle = mac.steps.filter((s) => s.op === 'status').length % 2 ? null : 600;
+    };
+    expect((await read()).problem).toBeNull();
+  });
+
+  it('puts the Mac back when Whombat stops in the middle of a read', async () => {
+    const { mac, store } = setup();
+    mac.locked = true;
+    let closed: Promise<void> | null = null;
+    mac.before = (step) => {
+      if (step.op === 'ui.press') closed ??= store.close();
+    };
+    store.refresh(mac, 'studio', ACTOR, 'Studio');
+    await store.idle('studio');
+    await closed;
+    expect(mac.locked).toBe(true);
+    expect(mac.running).toBe(false);
+    // Nothing new starts after it.
+    const steps = mac.steps.length;
+    store.refresh(mac, 'studio', ACTOR, 'Studio');
+    await store.idle('studio');
+    expect(mac.steps).toHaveLength(steps);
+  });
+});
+
+describe('pictures of more than one person', () => {
+  it('are each their own: one asked for later never takes the place of the first', async () => {
+    const { mac, store, read } = setup();
+    allNew(mac);
+    await read();
+    const [mara, ruben] = [findMyPersonId('Mara Visser'), findMyPersonId('Ruben Visser')];
+    store.exact(mac, 'studio', mara, ACTOR, 'Studio');
+    const asked = HostFindMy.parse(store.exact(mac, 'studio', ruben, ACTOR, 'Studio'));
+    expect(asked.exact?.person).toBe(ruben);
+    expect(asked.exacts?.map((x) => [x.person, x.state])).toEqual([
+      [mara, 'taking'],
+      [ruben, 'taking'],
+    ]);
+    await store.idle('studio');
+    expect(store.view('studio').exacts?.map((x) => x.state)).toEqual(['ready', 'ready']);
+    expect(store.picture('studio', mara, 'Studio').person).toBe(mara);
+    expect(store.picture('studio', ruben, 'Studio').person).toBe(ruben);
+  });
+
+  it('go once Find My has no location for someone any more', async () => {
+    const { mac, store, read, later } = setup();
+    allNew(mac);
+    await read();
+    const mara = findMyPersonId('Mara Visser');
+    store.exact(mac, 'studio', mara, ACTOR, 'Studio');
+    await store.idle('studio');
+    expect(store.picture('studio', mara, 'Studio').person).toBe(mara);
+    later(3 * MIN);
+    if (mac.people[0]) mac.people[0] = { name: 'Mara Visser', row: ['No location found'] };
+    const seen = await read();
+    expect(seen.exact).toMatchObject({ person: mara, state: 'failed', problem: { code: 'not_found' } });
+    expect(() => store.picture('studio', mara, 'Studio')).toThrow(/gone/);
+  });
+
+  it('are never kept when another app stays in front of Find My', async () => {
+    const { mac, store, read } = setup();
+    allNew(mac);
+    await read();
+    const mara = findMyPersonId('Mara Visser');
+    // It opened behind another app: asked to come forward once, it does.
+    mac.before = (step) => {
+      if (step.op === 'ui.open') mac.inFront = 'com.apple.finder';
+    };
+    store.exact(mac, 'studio', mara, ACTOR, 'Studio');
+    await store.idle('studio');
+    expect(store.view('studio').exact?.state).toBe('ready');
+    expect(mac.ops().filter((o) => o === 'ui.focus')).toHaveLength(1);
+
+    mac.comesForward = false;
+    store.exact(mac, 'studio', mara, ACTOR, 'Studio');
+    await store.idle('studio');
+    expect(store.view('studio').exact).toMatchObject({ state: 'failed', problem: { code: 'failed' } });
+    expect(() => store.picture('studio', mara, 'Studio')).toThrow();
   });
 });

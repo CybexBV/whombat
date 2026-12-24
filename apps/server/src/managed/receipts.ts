@@ -1,3 +1,4 @@
+import { SECRET_API_OPS } from '@whombat/protocol/session';
 import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { commandReceipts, type ReceiptState } from '../db/schema/index';
@@ -418,6 +419,28 @@ export class CommandReceipts {
       : false;
     const answer = publicState(row?.state ?? null, row?.outcome ?? undefined, live);
     return row && answer.state !== 'not_found' ? { ...answer, digest: row.digest } : answer;
+  }
+
+  /**
+   * Drops the results still kept for ops whose results aren't kept: an op can become one of them (Find My's, whose
+   * answer says where people are), and what its receipts held until then would stay for the whole retention window.
+   */
+  async forgetSecretResults(ops: readonly string[] = SECRET_API_OPS): Promise<number> {
+    const { outcome } = commandReceipts;
+    const rows = await dbWrite(this.db, (w) =>
+      w
+        .update(commandReceipts)
+        .set({ outcome: sql`(${outcome} - 'output') || '{"redacted": true}'::jsonb` })
+        .where(
+          and(
+            inArray(commandReceipts.op, [...ops]),
+            sql`${outcome}->>'kind' = 'result'`,
+            sql`${outcome}->>'redacted' is distinct from 'true'`,
+          ),
+        )
+        .returning({ op: commandReceipts.op }),
+    );
+    return rows.length;
   }
 
   /** Removes finished receipts older than the retention window. `accepted` ones stay (their result is unknown). */

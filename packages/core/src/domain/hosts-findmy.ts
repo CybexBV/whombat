@@ -8,6 +8,7 @@
 import { z } from 'zod';
 import { ConnectionId } from '../ids.js';
 import { Timestamp } from './common.js';
+import { FindMySeen } from './findmy-seen.js';
 import {
   HOST_SCREEN_IMAGE_MAX,
   HOST_SCREEN_LIMITS,
@@ -20,8 +21,14 @@ const Id = z.string().min(1).max(200);
 /** Find My's people a read keeps at most. */
 export const HOST_FIND_MY_PEOPLE_MAX = 50;
 
-/** A read newer than this answers a refresh by itself (ms): the tab opening twice reads once. */
+/** A read newer than this answers the tab opening, and whoever else needs one, by itself (ms). */
 export const HOST_FIND_MY_FRESH_MS = 2 * 60_000;
+
+/** A person who presses Read again gets a new read unless the last is newer than this (ms). */
+export const HOST_FIND_MY_AGAIN_MS = 30_000;
+
+/** The open tab asks what the box read meanwhile this often (ms): its memory only, never the Mac. */
+export const HOST_FIND_MY_LOOK_MS = 30_000;
 
 /** The apps read again this often while the tab stays open (ms). */
 export const HOST_FIND_MY_REFRESH_MS = 15 * 60_000;
@@ -47,6 +54,23 @@ export type FindMyBackground = (typeof FIND_MY_BACKGROUND_CHOICES)[number]['valu
 export function findMyBackgroundMinutes(value: string | null | undefined): number | null {
   const choice = FIND_MY_BACKGROUND_CHOICES.find((c) => c.value === value);
   return choice && choice.value !== 'off' ? Number(choice.value) : null;
+}
+
+/**
+ * What a Find My connection's Follow (its `follow` field) may do, Off first and the default: following keeps Find My open
+ * on the Mac's screen for minutes, and on a locked Mac that means unlocked for as long, so the person chooses it.
+ */
+export const FIND_MY_FOLLOW_CHOICES = [
+  { value: 'off', label: 'Off' },
+  { value: 'unlocked', label: 'Only while the Mac is unlocked' },
+  { value: 'locked', label: 'Also while the Mac is locked' },
+] as const;
+export const FIND_MY_FOLLOW_MODES = ['off', 'unlocked', 'locked'] as const;
+export type FindMyFollowMode = (typeof FIND_MY_FOLLOW_MODES)[number];
+
+/** A `follow` value as its mode; Off for none or one it doesn't know. */
+export function findMyFollowMode(value: string | null | undefined): FindMyFollowMode {
+  return FIND_MY_FOLLOW_MODES.find((m) => m === value) ?? 'off';
 }
 
 /**
@@ -110,6 +134,9 @@ export type HostFindMyProblem = z.infer<typeof HostFindMyProblem>;
  * One person on Find My's People tab. `id` is stable for the name (12 hex characters of its SHA-256), `place` and `when`
  * are Find My's own words in the Mac's language (“Home”, “Now”), `address` the street when Find My gave one, and
  * `location` where the Mac's geocoder put the address (else the place): about `accuracyM` metres, not Find My's dot.
+ *
+ * All of it is one row of Find My's, read at `rowAt`: `when` says how old the location was then, and `seen` the same as a
+ * time, when Whombat knows the words. An older box leaves out everything after `location`.
  */
 export const HostFindMyPerson = z.object({
   id: z.string().regex(/^[0-9a-f]{12}$/),
@@ -125,15 +152,31 @@ export const HostFindMyPerson = z.object({
       accuracyM: z.number().nonnegative(),
     })
     .nullable(),
+  /** When their row was read: `when` counts from here. */
+  rowAt: Timestamp.optional(),
+  /** When Find My last had their location; null when its words don't say (“Paused”) or in a language Whombat doesn't know. */
+  seen: FindMySeen.nullable().optional(),
+  /** What `location` is: the street Find My named (about 100 m), or only somewhere in the place. */
+  spot: z.enum(['street', 'place']).nullable().optional(),
+  /**
+   * Someone else on Find My has the same name, so Whombat can't tell which of them it would choose: they are listed as
+   * Find My lists them and nothing more. No street, no picture, no Follow, and never an automation, watch or timeline.
+   */
+  ambiguous: z.boolean().optional(),
 });
 export type HostFindMyPerson = z.infer<typeof HostFindMyPerson>;
 
-/** The exact picture of one person: being taken, ready to fetch (`hosts.findMyPicture`) or failed. */
+/**
+ * The exact picture of one person: being taken, ready to fetch (`hosts.findMyPicture`) or failed. `when` and `seen` are
+ * the person's row as it was with the picture: a picture taken now may show a location from an hour ago.
+ */
 export const HostFindMyExact = z.object({
   person: z.string().regex(/^[0-9a-f]{12}$/),
   state: z.enum(['taking', 'ready', 'failed']),
   takenAt: Timestamp.nullable(),
   problem: HostFindMyProblem.nullable(),
+  when: z.string().max(100).nullable().optional(),
+  seen: FindMySeen.nullable().optional(),
 });
 export type HostFindMyExact = z.infer<typeof HostFindMyExact>;
 
@@ -148,6 +191,11 @@ export const HostFindMy = z.object({
   problem: HostFindMyProblem.nullable(),
   people: z.array(HostFindMyPerson).max(HOST_FIND_MY_PEOPLE_MAX),
   exact: HostFindMyExact.nullable(),
+  /**
+   * Every exact picture asked for and still kept, `exact` among them: two devices may ask for two people. Absent: none,
+   * or an older box, which has only the last.
+   */
+  exacts: z.array(HostFindMyExact).max(HOST_FIND_MY_PEOPLE_MAX).optional(),
   /**
    * How a Find My connection reads this Mac without anyone looking: every `everyMinutes`, and the name of the
    * automation that needs it when that is the reason. `timeline`: the connection's timeline is why it reads this often
@@ -168,6 +216,16 @@ export const HostFindMy = z.object({
     })
     .nullable()
     .optional(),
+  /**
+   * Whombat unlocked this Mac for a read or a picture and couldn't lock it again at this time; it keeps trying until the
+   * Mac is locked or someone uses it. Null or absent: nothing to say.
+   */
+  leftUnlocked: Timestamp.nullable().optional(),
+  /**
+   * What the Find My connection's Follow is set to (findmy-follow.ts); null: no connection reads this Mac. Absent on a
+   * box that can't follow yet.
+   */
+  follow: z.enum(FIND_MY_FOLLOW_MODES).nullable().optional(),
 });
 export type HostFindMy = z.infer<typeof HostFindMy>;
 

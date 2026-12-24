@@ -12,7 +12,6 @@ import {
   HOST_DESTRUCTIVE_ACTIONS,
   type HostActionAccepted,
   type HostAlert,
-  type HostFindMy,
   type HostGuestAction,
   type HostGuestDetail,
   type HostInstallBody,
@@ -34,7 +33,6 @@ import { ApiError, forbidden, notAllowed, notFound } from '../lib/errors';
 import type { PrincipalRow } from '../read/principals';
 import { commitAs } from '../routes/burrows';
 import { type HandlerContext, type RouteDef, route } from '../routes/define';
-import type { Services } from '../services';
 import { sshDestination } from '../vault/ssh';
 import { entryCount, ownEntry, serverRows, vaultSecretAad } from '../vault/store';
 import { agentUpdatesFor } from './agent-signing';
@@ -45,8 +43,6 @@ import { serverAsksOf } from './asks-store';
 import { HOSTS_API, type HostsActor, HostsUnavailable, networksOf, poolsOf, seg } from './client';
 import { type HostsChangeInput, recordHostsChange } from './commands';
 import { type HostsNames, hostsCall, refusedBeforeActing } from './errors';
-import { findMyFor } from './findmy';
-import { findMyBackgroundFor } from './findmy-background';
 import { type InstallPlan, installsFor } from './install';
 import {
   ADDRESS_FIELD_TEXT,
@@ -116,7 +112,7 @@ interface Guarded {
 }
 
 /** The service, if this burrow sees servers; the person as the actor, with the hosts role their place gives. */
-async function guard(ctx: AlertCtx, options: { manage?: boolean } = {}): Promise<Guarded> {
+export async function guard(ctx: AlertCtx, options: { manage?: boolean } = {}): Promise<Guarded> {
   const hosts = hostsFor(ctx.services);
   const person = ctx.access.principal;
   if (person.kind !== 'person')
@@ -155,10 +151,6 @@ async function sign(ctx: AlertCtx, input: HostsChangeInput): Promise<string> {
 
 const S = (serverId: string) => `${HOSTS_API}/servers/${seg(serverId)}`;
 
-/** A Find My answer with how its Mac is read in the background (null: only while someone looks). */
-function withBackground(services: Services, view: HostFindMy): HostFindMy {
-  return { ...view, background: findMyBackgroundFor(services).about(view.server) };
-}
 const G = (serverId: string, guestId: string) => `${S(serverId)}/guests/${seg(guestId)}`;
 
 /** A guest's display name for texts (its name, else its id) and whether it is the guest this Whombat runs in. */
@@ -176,7 +168,7 @@ async function guestInfo(
 }
 
 /** The name messages give a server (“The Titan”, “BlackBox”), from the fleet; its id when the fleet doesn't know it. */
-async function shownNameOf(g: Guarded, serverId: string): Promise<string> {
+export async function shownNameOf(g: Guarded, serverId: string): Promise<string> {
   if (!knownServer(serverId)) await g.hosts.fleetRaw().catch(() => null);
   return serverLabel(serverId);
 }
@@ -1945,53 +1937,6 @@ export const hostsRoutes: RouteDef[] = [
         ),
       { server: serverLabel(serverId), op: 'screen' },
     );
-  }),
-
-  // Find My on a Find My connection's page (the Mac it reads): an owner's, as a look is (a read unlocks the Mac and
-  // reads its screen). What was read stays in memory only (`findmy.ts`), and none of its steps is signed. Each answer
-  // says how the Mac is read without anyone looking (`findmy-background.ts`).
-  route(api.hosts.findMy, async (ctx) => {
-    await guard(ctx, { manage: true });
-    return withBackground(ctx.services, findMyFor(ctx.services).view(ctx.params.serverId));
-  }),
-
-  route(api.hosts.findMyRefresh, async (ctx) => {
-    const g = await guard(ctx, { manage: true });
-    const { serverId } = ctx.params;
-    const label = await shownNameOf(g, serverId);
-    // The read runs on after this answer, outside the request's command (its receipt keeps nothing).
-    return withBackground(
-      ctx.services,
-      outsideCommandScope(() => findMyFor(ctx.services).refresh(g.hosts, serverId, g.actor, label)),
-    );
-  }),
-
-  route(api.hosts.findMyExact, async (ctx) => {
-    const g = await guard(ctx, { manage: true });
-    const { serverId } = ctx.params;
-    const label = await shownNameOf(g, serverId);
-    return withBackground(
-      ctx.services,
-      outsideCommandScope(() =>
-        findMyFor(ctx.services).exact(g.hosts, serverId, ctx.body.person, g.actor, label),
-      ),
-    );
-  }),
-
-  route(api.hosts.findMyMap, async (ctx) => {
-    const g = await guard(ctx, { manage: true });
-    const { serverId } = ctx.params;
-    const label = await shownNameOf(g, serverId);
-    return hostsCall(() => findMyFor(ctx.services).map(g.hosts, serverId, ctx.query, g.actor, label), {
-      server: label,
-      op: 'screen',
-    });
-  }),
-
-  route(api.hosts.findMyPicture, async (ctx) => {
-    await guard(ctx, { manage: true });
-    const { serverId } = ctx.params;
-    return findMyFor(ctx.services).picture(serverId, ctx.query.person, serverLabel(serverId));
   }),
 
   route(api.hosts.inspect, async (ctx) => {

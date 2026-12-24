@@ -7,6 +7,7 @@ import {
   findMyWatchArrived,
   findMyWatchCardLines,
   findMyWatchEndText,
+  findMyWatchKnows,
   findMyWatchLeft,
   findMyWatchStartText,
 } from './findmy-watch';
@@ -110,5 +111,35 @@ describe('the words', () => {
       'at Home',
     );
     expect(findMyWatchEndText({ ...watch, status: 'expired' })).toContain('24 hours');
+    // Nobody knows where they are: then it doesn't say they stayed, or didn't come.
+    for (const change of ['leaves', 'arrives'] as const) {
+      const said = findMyWatchEndText({ ...watch, change, status: 'expired' }, null, true);
+      expect(said).toContain(watch.name);
+      expect(said).not.toMatch(/still|didn’t/);
+    }
+  });
+});
+
+describe('what Whombat knows when a watch runs out', () => {
+  const now = '2026-12-24T14:00:00.000Z';
+  const ago = (minutes: number) => new Date(Date.parse(now) - minutes * 60_000).toISOString();
+  const there = (rowAt: string, seenAt: string | null) => ({
+    place: 'Home',
+    address: null,
+    rowAt,
+    seen: seenAt ? { at: seenAt, withinS: 60 } : null,
+  });
+
+  it('is where someone was a moment ago, not hours ago or never', () => {
+    expect(findMyWatchKnows(there(ago(5), ago(6)), ago(5), now)).toBe(true);
+    expect(findMyWatchKnows(there(ago(5), null), ago(5), now)).toBe(true);
+    // Read just now, but Find My's location is from this morning.
+    expect(findMyWatchKnows(there(ago(5), ago(300)), ago(5), now)).toBe(false);
+    // Not read for hours: the Mac was away.
+    expect(findMyWatchKnows(there(ago(300), ago(300)), ago(300), now)).toBe(false);
+    // They stopped sharing, or aren't there at all.
+    expect(findMyWatchKnows({ place: null, address: null, seen: null }, ago(5), now)).toBe(false);
+    expect(findMyWatchKnows(undefined, ago(5), now)).toBe(false);
+    expect(findMyWatchKnows(there(ago(5), null), null, now)).toBe(false);
   });
 });

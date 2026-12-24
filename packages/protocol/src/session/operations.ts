@@ -525,6 +525,12 @@ export const SECRET_API_OPS: readonly string[] = [
   'teamReports.create',
   'teamReports.reply',
   'teamReports.act',
+  // Find My (Whombat findmy-follow.md): the answer says where people are. That lives in the box's memory only, and a
+  // receipt is a row in its database, and in its backups, for a week.
+  'hosts.findMyRefresh',
+  'hosts.findMyExact',
+  'hosts.findMyFollow',
+  'hosts.findMyUnfollow',
   // Whombat Finance (Whombat finance.md): every change to the owner's books (`finance.ts`).
   ...FINANCE_SECRET_OPS,
 ];
@@ -548,9 +554,10 @@ export const EXPORT_OPS: readonly string[] = [];
 export const EXPORT_READ_OPS: readonly string[] = [
   // A Mac's screenshot (Whombat macos-servers.md): hundreds of kilobytes.
   'hosts.screenLook',
-  // Find My on a Mac's page: the Mac's map picture and Find My's own map of one person.
+  // Find My on a Mac's page: the Mac's map picture and Find My's own map of one person, once and while following them.
   'hosts.findMyMap',
   'hosts.findMyPicture',
+  'hosts.findMyFollowMap',
   // A Find My timeline: a week of several people's days, and the Mac's map of one person's day.
   'connections.findMyTimeline',
   'connections.findMyTimelineMap',

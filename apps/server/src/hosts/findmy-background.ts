@@ -268,13 +268,16 @@ export class FindMyBackgroundService extends FindMyBackground {
     });
   }
 
-  #pass = () =>
-    this.tick().catch((err: unknown) =>
+  #pass = () => {
+    // A Mac Whombat unlocked and couldn't lock again comes first: that doesn't wait for a read.
+    findMyFor(this.services).lockLeft();
+    return this.tick().catch((err: unknown) =>
       this.services.log.warn(
         { err: err instanceof Error ? err.name : 'error' },
         'Find My: the background pass failed',
       ),
     );
+  };
 
   /** Starts the loop: a pass every minute and at once, and every read compared for arrivals and leavings. */
   start(): void {

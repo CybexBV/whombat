@@ -11,9 +11,9 @@ import { automations, events, runtimeReleases } from '../db/schema/index';
 import { IDS, useAutomationWorld } from '../test/automations';
 import { insertConnection } from '../test/connections';
 import { withRollbackRelease } from '../test/release';
-import { findMyPersonId } from './findmy';
 import { listenedFindMyConnections } from './findmy-connection';
 import { FindMyPlacesWatch, findMyPlacesFor, keptPlaces } from './findmy-places';
+import { findMyPersonId } from './findmy-rows';
 import { timelinePaceOf } from './findmy-timeline-view';
 import { FIND_MY_SCHEMA } from './release-gate';
 

@@ -5,7 +5,7 @@
  */
 import type { FindMyTimelineRow, HostFindMyPerson } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { findMyPersonId } from './findmy';
+import { findMyPersonId } from './findmy-rows';
 import {
   type LastStop,
   rowsForDay,

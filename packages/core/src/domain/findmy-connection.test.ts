@@ -14,10 +14,12 @@ import {
   resolveBaseUrl,
 } from './connections-catalog.js';
 import {
+  FIND_MY_FOLLOW_MODES,
   FIND_MY_LISTENED_MS,
   FindMyPeopleArgs,
   FindMyPlaceChanged,
   findMyBackgroundMinutes,
+  findMyFollowMode,
   HOST_FIND_MY_FRESH_MS,
 } from './hosts-findmy.js';
 
@@ -40,17 +42,26 @@ describe('the Find My entry', () => {
     expect(resolveBaseUrl(e, {})).toBeNull();
   });
 
-  it('asks which Mac, and how often to read in the background, Off by default', () => {
+  it('asks which Mac, how often to read in the background and what Follow may do, both Off by default', () => {
     const e = findmy();
     expect(fieldsFor(e, 'none').map((f) => [f.id, f.kind])).toEqual([
       ['mac', 'select'],
       ['background', 'select'],
+      ['follow', 'select'],
     ]);
-    const [mac, background] = fieldsFor(e, 'none');
+    const [mac, background, follow] = fieldsFor(e, 'none');
     expect(mac).toMatchObject({ label: 'Mac', fromService: true, required: true });
     expect(mac?.options).toBeUndefined();
     expect(background?.default).toBe('off');
     expect(background?.options?.map((o) => o.value)).toEqual(['off', '5', '15', '30', '60']);
+    expect(follow?.default).toBe('off');
+    expect(follow?.options?.map((o) => o.value)).toEqual([...FIND_MY_FOLLOW_MODES]);
+    expect([undefined, null, 'always', 'locked'].map(findMyFollowMode)).toEqual([
+      'off',
+      'off',
+      'off',
+      'locked',
+    ]);
   });
 
   it('has three tools that read: where people are, where they were on a day, and a one-time watch', () => {
