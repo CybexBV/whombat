@@ -75,7 +75,7 @@
     {
       "name": "dependents-typecheck",
       "inFull": true,
-      "about": "A shared package's source changed: the types of the package, everything that uses it, and any other touched app or package, run on the development machine so they never fight Vitest for the build server's container memory. One checker per package: TypeScript's own four do more than twice the work and take twice the memory.",
+      "about": "A shared package's source changed: the types of the package, everything that uses it, and any other touched app or package, run on the development machine so they never fight Vitest for the build server's container memory. Two checkers per package: as quick there as TypeScript's own four, for a third less work and memory.",
       "when": ["packages/*/src/**"],
       "include": [
         "apps/**/*.{ts,tsx,mts,cts}",
@@ -84,7 +84,7 @@
         "**/tsconfig*.json"
       ],
       "unless": ["appliance/**", "hosts/**", "**/*.md"],
-      "run": "set --; for p in {npm-packages}; do set -- \"$@\" --filter \"...$p\"; done; pnpm \"$@\" --workspace-concurrency=${TYPECHECK_JOBS:-8} typecheck --checkers 1",
+      "run": "set --; for p in {npm-packages}; do set -- \"$@\" --filter \"...$p\"; done; pnpm \"$@\" --workspace-concurrency=${TYPECHECK_JOBS:-6} typecheck --checkers 2",
       "retry": false
     },
     {
