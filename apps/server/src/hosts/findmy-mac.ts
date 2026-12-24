@@ -339,6 +339,13 @@ export async function withFindMy<T>(
   }
 }
 
+/** Whether whoever has the Mac took it back since Find My was opened: they used it, or locked it. */
+async function takenBack(s: Steps, c: MacClock, open: OpenFindMy): Promise<boolean> {
+  const askedAt = c.now();
+  const status = await s.must({ op: 'status' });
+  return status.status?.locked === true || usedSince(status, askedAt, open.handsOffAt);
+}
+
 /** Whether another app is in front of Find My: its window could be in the picture. */
 export async function isCovered(s: Steps): Promise<boolean> {
   const active = ((await s.must({ op: 'ui.apps' })).apps ?? []).filter((a) => a.active);
@@ -544,10 +551,8 @@ export async function readPeople(
     /** One more look at the list; false once there is no use, or no right, to go on. */
     const lookOn = async (): Promise<boolean> => {
       await c.sleep(c.timing.lateMs);
-      const askedAt = c.now();
-      const status = await s.must({ op: 'status' });
       // Someone who comes back to their Mac gets it back at once.
-      if (status.status?.locked === true || usedSince(status, askedAt, open.handsOffAt)) return false;
+      if (await takenBack(s, c, open)) return false;
       await listAgain(last);
       for (const p of waiting) {
         const { name } = p.listed.row;
@@ -662,7 +667,7 @@ export interface TakenPicture {
 
 /**
  * Find My's own map of one person, from the Mac's screen. When their location is older than a minute it waits a few
- * seconds for the newer one Find My asked for.
+ * seconds for the newer one Find My asked for, unless someone comes back to the Mac.
  */
 export async function exactPicture(
   s: Steps,
@@ -688,6 +693,7 @@ export async function exactPicture(
   const first = now;
   for (let i = 0; i < c.timing.lateTries && (findMyAge(now.row.when)?.minS ?? 1) > 0; i++) {
     await c.sleep(c.timing.lateMs);
+    if (await takenBack(s, c, open)) break;
     now = await read();
     if (findMyIsNewer(first.row, now.row, now.at - first.at)) {
       // The map moves to where they are now.
@@ -698,6 +704,8 @@ export async function exactPicture(
   }
   let picture = await takeMap(s, open.screen, now.elements);
   if (await isCovered(s)) {
+    // Someone who is back at their Mac put that app there: it stays where it is.
+    if (await takenBack(s, c, open)) throw new FindMyFailed({ code: 'in_use' });
     // Asked to come in front once; an app that stays there keeps its window out of the picture.
     await bringForward(s, c);
     now = await read();

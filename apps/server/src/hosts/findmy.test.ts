@@ -387,6 +387,30 @@ describe('the exact picture', () => {
     });
   });
 
+  it('waits no longer once someone is back at the Mac, and never moves their window aside', async () => {
+    const { mac, store, read, elapsed } = setup();
+    await read();
+    const ruben = findMyPersonId('Ruben Visser');
+    /** Takes Ruben's picture, whose location is old; someone uses the Mac from the wait's second look on. */
+    const take = async (theirs: string | null) => {
+      Object.assign(mac, { idle: 600, inFront: null });
+      let looks = 0;
+      mac.before = (step) => {
+        if (step.op === 'status' && ++looks === 3) Object.assign(mac, { idle: 0, inFront: theirs });
+      };
+      const [from, step] = [elapsed(), mac.steps.length];
+      store.exact(mac, 'studio', ruben, ACTOR, 'Studio');
+      await store.idle('studio');
+      expect(elapsed() - from).toBeLessThan(8000);
+      expect(mac.ops().slice(step)).not.toContain('ui.focus');
+      return store.view('studio').exact;
+    };
+    // Find My is still in front: the picture is what it showed.
+    expect(await take(null)).toMatchObject({ state: 'ready', when: '5 min ago' });
+    // They opened something: that stays where it is, and the picture says why there is none.
+    expect(await take('com.apple.finder')).toMatchObject({ state: 'failed', problem: { code: 'in_use' } });
+  });
+
   it('is only for someone Whombat read', async () => {
     const { mac, store, read } = setup();
     expect(() => store.exact(mac, 'studio', findMyPersonId('Mara Visser'), ACTOR, 'Studio')).toThrow(
