@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 24 December 2026
 
+- Dusty checks older security reports, Ubuntu, Alpine, Red Hat Enterprise Linux, packages inside Docker containers
+  and supported UniFi firmware. Security shows what couldn’t be checked, and Dusty checks which kernel is running
+  before treating an installed update as a fix.
 - Whombat checks again when attackers start using a known flaw and explains in Chat how urgent an update is,
   what could happen if you wait and where to read the official advisory.
 
