@@ -16,7 +16,11 @@ beforeEach(() => {
     },
   );
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  // Test files share one page: a button left here is found by the next file's `getByRole('button')`.
+  document.body.replaceChildren();
+});
 
 function button() {
   const el = document.body.appendChild(document.createElement('button'));
