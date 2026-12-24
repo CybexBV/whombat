@@ -15,13 +15,14 @@
  *   17 or later, and on Gitea where its runs say they can be re-run (`rerun_url`).
  */
 import type { ThingLine, ThingPageBar, ThingPageItem, ThingPageKpi, ThingPagePanel } from '@whombat/core';
+import { hostedElsewhere } from '../../../connections/hosted';
 import type { CatalogConnectionRow } from '../../../connections/types';
 import type { Services } from '../../../services';
 import type { KindCheck } from '../../quiet/types';
 import { clip, line, list, num, plural, rec, span, str, thousands } from '../../words';
 import { actAs } from '../act';
 import { cachedRead, latestRead } from '../read';
-import type { KindAction, KindModule } from '../registry';
+import type { KindAction, KindModule, KindSeen } from '../registry';
 import { countLine, inventory, liveList, slotPanels, trend } from '../slots';
 import { fixed, itemLines, type KindNotice, lookInto } from '../storage/lines';
 import type { KindCtx, KindView } from '../types';
@@ -895,9 +896,6 @@ export function runnerLines(all: readonly GitRunner[], product: string): KindNot
   );
 }
 
-/** Hosts where the forge is someone else's: no machine of the person's to show. */
-const HOSTED = /(^|\.)(gitlab\.com|codeberg\.org|gitea\.com)$/i;
-
 /**
  * Waiting for you (Live): each failing default branch first, with Retry where the service can, then each merge or pull
  * request waiting for the account's review. The failing ones lead here because their check starts off: nothing else on
@@ -1043,13 +1041,13 @@ export function gitWeek(input: GitInput) {
 
 /** Its own line in the machine card: its version, when it runs on the person's own machine. */
 export function gitMachineLines(s: GitSnapshot): ThingPageBar[] {
-  if (!s.version) return [];
-  try {
-    if (HOSTED.test(new URL(s.home).hostname)) return [];
-  } catch {
-    return [];
-  }
+  if (!s.version || !webUrl(s.home) || hostedElsewhere(s.home)) return [];
   return [{ id: 'version', label: s.product, value: clip(s.version, 40), pct: null }];
+}
+
+/** Its version for the change log and the security comparison, when it is the person's own to update. */
+export function gitTracked(s: GitSnapshot): Pick<KindSeen, 'tracked'> {
+  return hostedElsewhere(s.home) ? {} : { tracked: { version: s.version, product: s.product } };
 }
 
 /** Offline ones first, then online, then paused and left over. */
@@ -1168,12 +1166,13 @@ function gitKind(service: GitService): KindModule {
     prefetch: (services, row, now) => gitLatest(service, services, row, now),
     async seen(services, row, now, timeZone) {
       const snapshot = await gitSnapshotOf(service, services, row, now);
-      return seenOfView(
+      const seen = seenOfView(
         gitCardView({ snapshot, now, timeZone }),
         ['reviews', 'failing'],
         undefined,
         gitSkipped(snapshot),
       );
+      return { ...seen, ...gitTracked(snapshot) };
     },
     checks: gitChecks(service),
     asksFirst: 'merging and deleting ask first',

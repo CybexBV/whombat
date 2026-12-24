@@ -208,6 +208,19 @@ export const SECURITY = splitPairs({
     { one: '1 gekoppelde dienst vergeleken', other: '{count} gekoppelde diensten vergeleken' },
   ],
   'security.place.servicesName': ['Connected services', 'Gekoppelde diensten'],
+  'security.place.makersName': ['Kept up to date by their makers', 'Bijgewerkt door de maker'],
+  'security.place.makers': [
+    '{names}. You don’t have to update these, so Whombat doesn’t compare them.',
+    '{names}. Deze hoef je niet zelf bij te werken, dus Whombat vergelijkt ze niet.',
+  ],
+  'security.place.skippedName': [
+    'Connections Whombat can’t compare',
+    'Koppelingen die Whombat niet kan vergelijken',
+  ],
+  'security.place.skipped': [
+    '{names}. If you run one of these yourself, keep it up to date.',
+    '{names}. Draai je er een zelf, werk die dan ook zelf bij.',
+  ],
 
   // The plan.
   'security.places.several': ['your servers', 'je servers'],

@@ -51,6 +51,8 @@ export interface SecurityPlaceRow {
   total?: number;
   tags?: number;
   stopped?: number;
+  /** The connections a row is about together (`makers`, `skipped`). */
+  names?: string[];
 }
 
 /**

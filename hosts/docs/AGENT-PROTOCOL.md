@@ -354,15 +354,16 @@ os_version}`. The agent takes the main process's pid from Docker and reads
 fixed files below `/proc/<pid>/root`: `/etc/os-release` or
 `/usr/lib/os-release`, `/var/lib/dpkg/status`, and `/lib/apk/db/installed` or
 `/usr/lib/apk/db/installed`. Nothing runs in the container, and the request
-carries no path. It opens each with `openat2` (Linux 5.6), without following
-a symlink or crossing a mount, and only regular files up to 16 MiB (os-release
+carries no path. It opens each one folder at a time, without following a
+symlink or crossing a mount (`openat2` isn't used: the agent's service has
+`RestrictSUIDSGID=yes`, where systemd refuses it), and only regular files up to 16 MiB (os-release
 64 KiB). The process's cgroup must name the container, a process in the host's
 mount namespace or root is refused, and Docker must name the same container,
 image, pid and start afterwards. At most 10000 rows and 4 MiB; rows with a
 field over 256 bytes or that isn't UTF-8 are left out; `truncated` says so for
 each. One container is read at a time. Codes: `guest_not_running` (also
 paused), `busy` (it changed meanwhile), `unsupported` (no dpkg or apk database
-at those paths, an older kernel, not Linux), `unknown_guest`.
+at those paths, not Linux), `unknown_guest`.
 An agent that doesn't know the view answers `unsupported`, or
 `remote_control_disabled` when its console switch is off.
 

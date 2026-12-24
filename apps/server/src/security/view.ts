@@ -142,8 +142,37 @@ function imageCoverage(p: SecurityPlaceRow, locale: string) {
     .slice(0, 300);
 }
 
+/** The longest list of names a row says, so its sentence fits after it. */
+const NAMES_MAX = 180;
+
+/** “Google, HubSpot and Notion”, as many as fit, then “and 4 more”. */
+export function namesListed(names: readonly string[], locale: string): string {
+  const list = new Intl.ListFormat(locale === 'en' ? 'en-GB' : locale, { type: 'conjunction' });
+  for (let shown = names.length; shown > 1; shown--) {
+    const more = names.length - shown;
+    const words = more
+      ? [names.slice(0, shown).join(', '), tServer(locale, 'security.advice.more', { count: more })].join(' ')
+      : list.format(names);
+    if (words.length <= NAMES_MAX) return words;
+  }
+  const more = names.length - 1;
+  return [
+    (names[0] ?? '').slice(0, 120),
+    more > 0 ? tServer(locale, 'security.advice.more', { count: more }) : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
 export function toPlace(p: SecurityPlaceRow, locale: string): SecurityPlace {
   const count = p.count ?? 0;
+  if (p.why === 'makers' || p.why === 'skipped')
+    return {
+      name: tServer(locale, `security.place.${p.why}Name`),
+      state: p.state,
+      words: tServer(locale, `security.place.${p.why}`, { names: namesListed(p.names ?? [], locale) }),
+      href: '/connected',
+    };
   if (p.why === 'history')
     return {
       name: tServer(locale, 'security.place.historyName'),

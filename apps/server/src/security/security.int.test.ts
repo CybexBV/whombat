@@ -10,7 +10,9 @@ import type { SecurityDispatchContext } from '@whombat/core';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { issueDispatchToken } from '../auth/agent-tokens';
+import { trackConnection } from '../changes/connections';
 import {
+  catalogConnections,
   dispatches,
   events,
   lookResearches,
@@ -697,5 +699,67 @@ it('uses a container’s own release, keeps an unread finding and verifies the l
     else guest.image_id = before;
     fake.packages.containers.delete(key);
     fake.packages.installed.delete('basalt');
+  }
+});
+
+it('compares the person’s own GitLab and names the connections it leaves out', async () => {
+  const connect = (id: string, catalogId: string, label: string, baseUrl: string) => ({
+    id,
+    burrowId: TEST_BURROW_ID,
+    catalogId,
+    label,
+    handle: id,
+    transport: 'rest' as const,
+    signIn: 'token' as const,
+    baseUrl,
+  });
+  const own = connect('cnc_own_git', 'gitlab', 'Our GitLab', 'https://git.example.com');
+  const all = [
+    own,
+    connect('cnc_hosted_git', 'gitlab', 'Hosted GitLab', 'https://gitlab.com'),
+    connect('cnc_notes', 'notion', 'Team notes', 'https://api.notion.com'),
+    connect('cnc_api', 'custom_api', 'Stock API', 'https://stock.example.com'),
+  ];
+  await t.services.db.insert(catalogConnections).values(all);
+  try {
+    await trackConnection(t.services, own, { version: '18.5.1-ee', product: 'GitLab' }, null, now);
+    publish({
+      cveMetadata: { cveId: 'CVE-2026-6161', state: 'PUBLISHED' },
+      containers: {
+        cna: {
+          descriptions: [{ lang: 'en', value: 'A visitor could read a private project.' }],
+          affected: [
+            {
+              vendor: 'GitLab',
+              product: 'GitLab',
+              versions: [{ version: '18.5', status: 'affected', lessThan: '18.5.4' }],
+            },
+          ],
+          metrics: [{ cvssV3_1: { baseScore: 5, vectorString: 'CVSS:3.1/AV:N' } }],
+        },
+      },
+    });
+    await pass();
+    expect((await live()).find((f) => f.key === 'gitlab')).toMatchObject({
+      targets: [{ thing: 'connection:cnc_own_git', how: 'service', fixed: '18.5.4' }],
+    });
+    const [passed] = await t.services.db
+      .select()
+      .from(securityPasses)
+      .where(eq(securityPasses.burrowId, TEST_BURROW_ID));
+    const names = (why: string) => passed?.places.find((p) => p.why === why)?.names;
+    expect(names('makers')).toEqual(expect.arrayContaining(['Hosted GitLab', 'Team notes']));
+    expect(names('makers')).not.toContain('Our GitLab');
+    expect(names('skipped')).toContain('Stock API');
+    const { places } = await page();
+    expect(places.some((p) => String(p.words).includes('Team notes'))).toBe(true);
+    expect(places.some((p) => String(p.words).includes('Stock API'))).toBe(true);
+  } finally {
+    await t.services.db.delete(catalogConnections).where(
+      inArray(
+        catalogConnections.id,
+        all.map((c) => c.id),
+      ),
+    );
   }
 });

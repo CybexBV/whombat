@@ -183,6 +183,19 @@ export function createSecurityFixtures() {
           state: 'unsupported',
           words: 'Whombat can’t compare what is installed on a Mac yet.',
         },
+        {
+          name: 'Kept up to date by their makers',
+          state: 'unsupported',
+          words:
+            'GitHub, Google and Notion. You don’t have to update these, so Whombat doesn’t compare them.',
+          href: '/connected',
+        },
+        {
+          name: 'Connections Whombat can’t compare',
+          state: 'unsupported',
+          words: 'Pterodactyl. If you run one of these yourself, keep it up to date.',
+          href: '/connected',
+        },
       ],
       summary: summary(findings),
       note: NOTE,

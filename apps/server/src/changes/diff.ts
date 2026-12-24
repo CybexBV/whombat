@@ -49,6 +49,8 @@ export type TrackedDevice = Omit<ServiceDevice, 'version'> & { version: string |
  */
 export interface TrackedFacts {
   version?: string | null;
+  /** Which product answers, for a kind that covers more than one (Forgejo or Gitea). */
+  product?: string;
   firmware?: Record<string, string> | null;
   devices?: TrackedDevice[] | null;
   routes?: TrackedRoutes | null;
@@ -57,6 +59,7 @@ export interface TrackedFacts {
 /** What is kept of a service between reads. */
 export interface ServiceState {
   version?: string;
+  product?: string;
   firmware?: Record<string, string>;
   devices?: ServiceDevice[];
   routes?: TrackedRoutes;
@@ -66,6 +69,7 @@ export interface ServiceState {
 export function nextServiceState(before: ServiceState | null, read: TrackedFacts): ServiceState {
   const out: ServiceState = { ...(before ?? {}) };
   if (typeof read.version === 'string' && read.version.trim()) out.version = clip(read.version.trim(), 60);
+  if (read.product) out.product = clip(read.product, 60);
   if (read.firmware) out.firmware = cleanMap(read.firmware);
   if (read.devices) out.devices = cleanDevices(before?.devices ?? [], read.devices);
   if (read.routes) out.routes = { via: read.routes.via, map: cleanMap(read.routes.map) };

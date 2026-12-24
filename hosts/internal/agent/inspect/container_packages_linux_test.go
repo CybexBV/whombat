@@ -5,10 +5,13 @@ package inspect
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"unsafe"
 
 	"golang.org/x/sys/unix"
 )
@@ -34,13 +37,6 @@ type containerProc struct {
 
 func newContainerProc(t *testing.T) *containerProc {
 	t.Helper()
-	var how unix.OpenHow
-	how.Flags = unix.O_PATH
-	fd, err := unix.Openat2(unix.AT_FDCWD, "/", &how)
-	if err != nil {
-		t.Skipf("no openat2 here: %v", err)
-	}
-	unix.Close(fd)
 	d := t.TempDir()
 	f := &containerProc{t: t, proc: filepath.Join(d, "proc"), host: filepath.Join(d, "host"), ctr: filepath.Join(d, "ctr")}
 	for _, p := range []string{f.proc + "/1/ns", f.proc + "/42/ns", f.host, f.ctr} {
@@ -122,6 +118,57 @@ func TestReadContainerPackages(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+}
+
+// The agent's service has RestrictSUIDSGID=yes: systemd answers openat2 with
+// ENOSYS there. The filter below does the same, for this test's thread only.
+func TestReadContainerPackagesInTheAgentsService(t *testing.T) {
+	f := newContainerProc(t)
+	f.write(f.ctr+"/etc/os-release", "ID=debian\nVERSION_ID=12\n")
+	f.write(f.ctr+"/var/lib/dpkg/status", debianStatus)
+	type result struct {
+		got     *ContainerPackages
+		err     error
+		skipped error
+	}
+	done := make(chan result)
+	go func() {
+		// Never unlocked: the thread ends with the goroutine, and the filter with it.
+		runtime.LockOSThread()
+		if err := refuseOpenat2(); err != nil {
+			done <- result{skipped: err}
+			return
+		}
+		got, err := f.read()
+		done <- result{got: got, err: err}
+	}()
+	r := <-done
+	if r.skipped != nil {
+		t.Skipf("no seccomp filter here: %v", r.skipped)
+	}
+	if r.err != nil || len(r.got.Packages) != 2 {
+		t.Fatalf("%+v, %v", r.got, r.err)
+	}
+}
+
+func refuseOpenat2() error {
+	filter := []unix.SockFilter{
+		{Code: unix.BPF_LD | unix.BPF_W | unix.BPF_ABS, K: 0}, // the system call's number
+		{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, Jf: 1, K: unix.SYS_OPENAT2},
+		{Code: unix.BPF_RET | unix.BPF_K, K: unix.SECCOMP_RET_ERRNO | uint32(unix.ENOSYS)},
+		{Code: unix.BPF_RET | unix.BPF_K, K: unix.SECCOMP_RET_ALLOW},
+	}
+	prog := unix.SockFprog{Len: uint16(len(filter)), Filter: &filter[0]}
+	if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
+		return err
+	}
+	if err := unix.Prctl(unix.PR_SET_SECCOMP, unix.SECCOMP_MODE_FILTER, uintptr(unsafe.Pointer(&prog)), 0, 0); err != nil {
+		return err
+	}
+	if _, err := unix.Openat2(unix.AT_FDCWD, "/", &unix.OpenHow{Flags: unix.O_PATH}); err != unix.ENOSYS {
+		return fmt.Errorf("openat2 still answers: %v", err)
+	}
+	return nil
 }
 
 // A container can put anything at the paths the agent reads.
