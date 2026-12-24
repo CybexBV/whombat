@@ -99,6 +99,25 @@ describe('a day of segments', () => {
     expect(day([place(at('10:00'), at('12:00'), 'Home')], at('23:00', '2026-11-22'))).toEqual([]);
   });
 
+  it('has nobody on the way where Find My only left the street out, or gave it later', () => {
+    const kept = (first: string, last: string, address: string | null, town = 'Cologne, Germany') => ({
+      ...place(at(first), at(last), town),
+      address,
+    });
+    const street = 'Domstraße, Cologne, Germany';
+    // A town kept as a street once, the street itself, and no street at all.
+    const rows = [
+      kept('10:00', '10:20', 'Cologne, Germany'),
+      kept('10:25', '10:40', street),
+      kept('10:45', '10:45', null),
+      kept('10:50', '11:00', 'Rheinweg, Bonn, Germany', 'Bonn, Germany'),
+    ];
+    expect(brief(day(rows, at('11:02'))).filter((s) => s.startsWith('trip'))).toEqual(['trip 10:45–10:50']);
+    // Two streets in one town are two places.
+    const moved = [kept('10:00', '10:20', street), kept('10:25', '10:40', 'Marktplatz, Cologne, Germany')];
+    expect(brief(day(moved, at('10:42'))).filter((s) => s.startsWith('trip'))).toEqual(['trip 10:20–10:25']);
+  });
+
   it('is one stay where the same street was kept as a place for a while', () => {
     const street = 'Kade, Wilgendam';
     const kept = (first: string, last: string, address: string | null) => ({

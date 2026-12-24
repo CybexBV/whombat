@@ -106,6 +106,17 @@ export function findMyStopKey(row: {
   return row.kind === 'place' ? `at:${findMyPlaceKey(row.address || row.place || '')}` : row.kind;
 }
 
+/**
+ * Whether two places can be one, said more and less exactly: the same place words, and no street for one of them. Find My
+ * leaves a street out at times, which shows nobody on their way.
+ */
+function lessExact(a: FindMyTimelineRow, b: FindMyTimelineRow): boolean {
+  if (a.kind !== 'place' || b.kind !== 'place') return false;
+  const place = findMyPlaceKey(a.place);
+  const hasStreet = (r: typeof a) => !!r.address && findMyPlaceKey(r.address) !== place;
+  return place === findMyPlaceKey(b.place) && (!hasStreet(a) || !hasStreet(b));
+}
+
 /* A day of segments ------------------------------------------------------------------------------ */
 
 /**
@@ -428,7 +439,8 @@ function pieceOf(row: FindMyTimelineRow, from: number, to: number): Piece {
  *
  * - each `place` row is a `stay`, each `none` row a `no_location` gap and each `unread` row a gap with its code;
  * - between two rows read within `toleranceMs` of each other (`findMyTimelineTolerance`): a `trip` between two
- *   different places, otherwise the row without a place takes the time between; further apart, a `not_read` gap;
+ *   different places (not when one only lacks its street), otherwise the row without a place takes the time between;
+ *   further apart, a `not_read` gap;
  * - two stays with the same key (`findMyStopKey`) with only gaps between them are one stay with those gaps as holes;
  * - the last stay, while its last read is within the tolerance of now, runs to now, `ongoing` on today;
  * - after the last row, time longer than the tolerance up to now is `not_read`; before the first row there is nothing.
@@ -461,7 +473,7 @@ export function findMyTimelineDay(
       if (first - prevEnd > tolerance)
         pieces.push({ kind: 'gap', from: prevEnd, to: first, why: 'not_read' });
       else if (prevRow.kind === 'place' && row.kind === 'place') {
-        if (findMyStopKey(prevRow) === findMyStopKey(row)) start = prevEnd;
+        if (findMyStopKey(prevRow) === findMyStopKey(row) || lessExact(prevRow, row)) start = prevEnd;
         else if (first > prevEnd) pieces.push({ kind: 'trip', from: prevEnd, to: first });
       } else if (prevRow.kind !== 'place') before.to = first;
       else start = prevEnd;
