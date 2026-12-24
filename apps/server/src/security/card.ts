@@ -16,11 +16,12 @@ import {
   type StoredSecurityCard,
   topics,
 } from '@whombat/core';
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { ApplyContext } from '../commit/types';
 import type { Db, Tx } from '../db/client';
-import { lookResearches, messages, type SecurityFindingRow, securityFindings } from '../db/schema/index';
+import { messages, type SecurityFindingRow, securityFindings } from '../db/schema/index';
 import { tServer } from '../i18n/catalog';
+import { plansOnMessages } from '../looks/reads';
 import { lookPlanViewOf } from '../looks/research';
 import { loadMessageRow, loadMessages, type MessageRow } from '../read/messages';
 import { advisoryLinks, fixWords, importanceOf, plainSentence } from './advice';
@@ -99,19 +100,11 @@ export async function securityCards(
   const ids = [...new Set(stored.flatMap((s) => s.card.items.map((i) => i.findingId)))];
   const [found, plans] = await Promise.all([
     db.select().from(securityFindings).where(inArray(securityFindings.id, ids)),
-    db
-      .select()
-      .from(lookResearches)
-      .where(
-        inArray(
-          lookResearches.planMessageId,
-          stored.map((s) => s.id),
-        ),
-      )
-      .orderBy(desc(lookResearches.startedAt)),
+    plansOnMessages(
+      db,
+      stored.map((x) => x.id),
+    ),
   ]);
-  // The one still in force, else the last there was.
-  plans.sort((a, b) => Number(a.goneAt !== null) - Number(b.goneAt !== null));
   const byId = new Map(found.map((f) => [f.id, f]));
   return new Map(
     stored.map(({ id, card }) => {
@@ -186,12 +179,7 @@ export async function dressToldMessages(
     const rows = told
       .filter((f) => f.threadRootId === m.id)
       .sort((a, b) => Number(b.urgent) - Number(a.urgent) || Number(b.exploited) - Number(a.exploited));
-    const [plan] = await ctx.tx
-      .select({ title: lookResearches.title, summary: lookResearches.summary })
-      .from(lookResearches)
-      .where(eq(lookResearches.planMessageId, m.id))
-      .orderBy(desc(lookResearches.startedAt))
-      .limit(1);
+    const [plan] = await plansOnMessages(ctx.tx, [m.id]);
     const [first] = rows;
     if (!first) continue;
     const title =

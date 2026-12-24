@@ -28,14 +28,13 @@ import {
   type SecurityVerdict,
   securityKey,
 } from '@whombat/core';
-import { and, eq, inArray, isNull, lt, ne } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../commit/types';
 import { defineCommand } from '../commit/types';
 import type { Db, Tx } from '../db/client';
 import {
   dispatches,
-  lookResearches,
   type SecurityFindingRow,
   type SecurityPlaceRow,
   securityFindings,
@@ -51,7 +50,12 @@ import { wakeQuietly } from '../domain/wake';
 import { homeAudience, publishHomeChanged } from '../home/notify';
 import { tServer } from '../i18n/catalog';
 import { badRequest, forbidden, notFound } from '../lib/errors';
-import { insertLookResearch, runningSecurityPlans, waitingSecurityPlans } from '../looks/reads';
+import {
+  endPlanOnMessage,
+  insertLookResearch,
+  runningSecurityPlans,
+  waitingSecurityPlans,
+} from '../looks/reads';
 import { findingPushText, planMessageText } from '../looks/research';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
@@ -650,16 +654,7 @@ export const offerSecurityUpdate = defineCommand({
     if (first?.conversationId && message?.card?.kind === 'security') {
       const researchId = newId('lookResearch');
       // The plan it had is replaced: one that failed, or one that also did more than this press asks.
-      await tx
-        .update(lookResearches)
-        .set({ goneAt: ctx.now })
-        .where(
-          and(
-            eq(lookResearches.planMessageId, message.id),
-            ne(lookResearches.state, 'fixing'),
-            isNull(lookResearches.goneAt),
-          ),
-        );
+      await endPlanOnMessage(tx, message.id, ctx.now);
       await insertLookResearch(tx, {
         id: researchId,
         burrowId: ctx.burrow.id,
