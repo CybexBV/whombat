@@ -175,4 +175,52 @@ describe('LongestFirst sequencer', () => {
       'iso-a:e.ts',
     ]);
   });
+
+  it('keeps the files of one environment together, so a worker keeps the modules it loaded', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sequencer-'));
+    const file = (name: string, environment?: string) => {
+      const comment = environment ? `/** @vitest-environment ${environment} */\n` : '';
+      writeFileSync(join(root, name), `${comment}export {};\n`);
+      return {
+        moduleId: join(root, name),
+        project: {
+          name: 'client',
+          config: { isolate: false, environment: 'node', sequence: { groupOrder: 0 } },
+        },
+      } as unknown as TestSpecification;
+    };
+    // Without an earlier run's times, as in public CI: the size decides.
+    const sizes: Record<string, number> = {
+      'a.ts': 9000,
+      'b.ts': 8000,
+      'c.ts': 7000,
+      'd.ts': 6000,
+      'e.ts': 5000,
+    };
+    const sequencer = new LongestFirst({
+      config: { root },
+      cache: {
+        getFileTestResults: () => undefined,
+        getFileStats: (key: string) => ({ size: sizes[key.slice('client:'.length)] ?? 0 }),
+      },
+    } as never);
+    try {
+      const ordered = await sequencer.sort([
+        file('e.ts'),
+        file('d.ts', 'jsdom'),
+        file('c.ts'),
+        file('b.ts', 'jsdom'),
+        file('a.ts'),
+      ]);
+      expect(ordered.map((s) => s.moduleId.slice(root.length + 1))).toEqual([
+        'a.ts',
+        'c.ts',
+        'e.ts',
+        'b.ts',
+        'd.ts',
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
