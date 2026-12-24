@@ -84,6 +84,9 @@ describe('a newer location', () => {
       expect(street(same), same).toBe(false);
     expect(street('Kerkpad, Wilgendam', 'Kerkpad 4, Wilgendam')).toBe(false);
     expect(street('123 Main St, San Jose, CA', 'Main St, San Jose, CA')).toBe(false);
+    // A number that is part of the street's name isn't the house's.
+    expect(street('1e Kerkstraat 4, Wilgendam', '1e Kerkstraat, Wilgendam')).toBe(false);
+    expect(street('1e Kerkstraat 4, Wilgendam', '2e Kerkstraat 4, Wilgendam')).toBe(true);
     expect(street('Kerkpad 90, Wilgendam', 'Kerkpad 4, Wilgendam')).toBe(true);
     expect(street('Havenkade 4, Wilgendam')).toBe(true);
     expect(street('Kerkpad 4, Rietveen')).toBe(true);
