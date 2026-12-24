@@ -116,15 +116,27 @@
       "owner": "release (2026-12-23)"
     },
     {
-      "match": { "sbom": "whombat-hosts-whombat-agent", "package": ["github.com/klauspost/compress", "github.com/go-jose/go-jose/v4"] },
-      "status": "under-investigation",
-      "justification": "linked through the Incus client (umoci for images, zitadel/oidc for its OIDC sign-in). The agent signs in to Incus with a certificate; whether it can be made to unpack an image or read a key set from a server it doesn't trust needs a code read. Fix: klauspost/compress >= 1.20.2 and go-jose >= 4.1.6 with the agent's next release.",
-      "owner": "hosts"
+      "match": { "sbom": "whombat-hosts-whombat-agent", "id": ["CVE-2026-116585", "CVE-2026-116586", "CVE-2026-116587", "GHSA-6mp9-8xrw-74r4", "GO-2026-6822"] },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: go-jose and zitadel/oidc come with the Incus client's OIDC sign-in, which only an https connection with that sign-in chosen sets up. The agent connects to the server's own Incus over its local socket (ConnectIncusUnix, hosts/internal/agent/broker) and never chooses it. Bump to go-jose >= 4.1.6 and oidc >= 3.47.0 with the agent's next change anyway.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "sbom": "whombat-hosts-whombat-agent", "package": "github.com/klauspost/compress", "id": ["CVE-2026-116591", "CVE-2026-63209"] },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_present: govulncheck finds none of the vulnerable symbols in the agent's binary. The package comes with the Incus client's unpacking of OCI images, which the agent never asks for. Bump to >= 1.20.2 with the agent's next change anyway.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "sbom": "whombat-hosts-whombat-agent", "id": "GO-2026-7077" },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: the flaw is in the SFTP server of pkg/sftp; the agent has only the client, through the Incus client. Bump to >= 1.13.13 with the agent's next change anyway.",
+      "owner": "release (2026-12-24)"
     },
     {
       "match": { "package": "guava", "id": "CVE-2026-102554", "sbom": "whombat-app-android" },
-      "status": "under-investigation",
-      "justification": "the flaw needs Java deserialization of a crafted Guava collection. expo-notifications reads serialized objects the app stored itself; confirm nothing from outside reaches it, or constrain guava to >= 33.7.2-android.",
+      "status": "fix-planned",
+      "justification": "the app reads serialized objects in one place, its own notification store (expo-notifications), which other apps can't write. Fix: constrain guava to >= 33.7.2-android in the next change to the Android build.",
       "owner": "app"
     },
     {
@@ -134,16 +146,274 @@
       "owner": "appliance"
     },
     {
-      "match": { "package": "nodejs-slim", "id": ["CVE-2026-143941", "CVE-2026-143942", "CVE-2026-143943", "CVE-2026-143948"] },
-      "status": "under-investigation",
-      "justification": "Node.js 24.22.3 runs Whombat; fixed in 24.24.0 and 22.24.0 (nixos-26.11 has 22.24.0, and 24.22.3 with one more patch, on 2026-12-20). Each needs one feature (HTTP/2 file responses, client certificates on TLS 1.2, an IPv6 address checked against a DNS name, public keys as PEM); which the server uses for what comes from outside needs a code read.",
+      "match": { "package": "nodejs-slim", "id": "CVE-2026-143941" },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: it needs an HTTP/2 answer made with respondWithFD(). The one HTTP/2 server (apps/server/src/managed/direct) pipes its files from createReadStream, and no bundled package calls it. Fixed in 24.24.0, which comes with the nixos-26.11 pin.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "nodejs-slim", "id": "CVE-2026-143942" },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: it needs a TLS server that asks for client certificates (requestCert); neither the runtime nor a bundled package has one. Fixed in 24.24.0, which comes with the nixos-26.11 pin.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "nodejs-slim", "id": "CVE-2026-143948" },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: no public key in PEM form comes from outside. The runtime derives its own from its private keys, and ssh2 writes the PEM itself from a host key's bytes. The services' standard input is /dev/null, which never waits. Fixed in 24.24.0, which comes with the nixos-26.11 pin.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "nodejs-slim", "version": "24.22.3", "id": "CVE-2026-143943" },
+      "status": "fix-planned",
+      "justification": "fixed in Node.js 24.24.0, which comes with the nixos-26.11 pin that has it. Requests to an address a person gave (lib/outbound.ts) already hand TLS the address without brackets.",
       "owner": "runtime"
     },
     {
-      "match": { "package": "gnutls", "version": "3.8.13", "id": ["CVE-2026-33845", "CVE-2026-3833"] },
+      "match": { "package": "gnutls", "id": ["CVE-2026-33845", "CVE-2026-3833", "CVE-2025-32990"] },
       "status": "false-positive",
-      "justification": "fixed in GnuTLS 3.8.13, the version in the closure (GNUTLS-SA-2026-04-29-3 and -5); NVD names no version, so every one matches.",
-      "owner": "release (2026-12-23)"
+      "justification": "fixed in GnuTLS 3.8.13 (GNUTLS-SA-2026-04-29-3 and -5) and 3.8.10 (CVE-2025-32990, certtool alone); the closure has 3.8.14. NVD names no version, so every one matches.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "ffmpeg", "version": "9.0.2", "id": ["CVE-2026-107696", "CVE-2026-125181", "CVE-2026-125196", "CVE-2026-125202", "CVE-2026-125204", "CVE-2026-125208", "CVE-2026-125210", "CVE-2026-125211", "CVE-2026-125212", "CVE-2026-125213", "CVE-2026-125214", "CVE-2026-125218", "CVE-2026-125219", "CVE-2026-125222", "CVE-2026-125227", "CVE-2026-125229", "CVE-2026-125233", "CVE-2026-125235", "CVE-2026-125239", "CVE-2026-125241", "CVE-2026-125248", "CVE-2026-125249", "CVE-2026-125250", "CVE-2026-125251", "CVE-2026-125256", "CVE-2026-125257", "CVE-2026-125259", "CVE-2026-125260", "CVE-2026-125262", "CVE-2026-125269", "CVE-2026-135706", "CVE-2026-135709", "CVE-2026-135722", "CVE-2026-135723", "CVE-2026-135725", "CVE-2026-135734", "CVE-2026-135736", "CVE-2026-135737", "CVE-2026-135738", "CVE-2026-135739", "CVE-2026-135740", "CVE-2026-135742", "CVE-2026-135743", "CVE-2026-151019", "CVE-2026-151021", "CVE-2026-151025", "CVE-2026-151029", "CVE-2026-151034", "CVE-2026-151035", "CVE-2026-151036", "CVE-2026-151040", "CVE-2026-151041", "CVE-2026-151042"] },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: only ALSA's plugins link this full build (closure), for AC-3 output and sample rates; its programs are on no PATH. The box's sound goes through PipeWire.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "ffmpeg-headless", "id": ["CVE-2026-125181", "CVE-2026-125210", "CVE-2026-125211", "CVE-2026-125212", "CVE-2026-125213", "CVE-2026-125214", "CVE-2026-125219", "CVE-2026-125222", "CVE-2026-125227", "CVE-2026-125235", "CVE-2026-125239", "CVE-2026-125251", "CVE-2026-125256", "CVE-2026-125262", "CVE-2026-135706", "CVE-2026-135742"] },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_present: a part this build leaves out (libaribcaption, LCEVC, Intel Quick Sync, VDPAU, libmodplug, ZeroMQ: `ffmpeg -buildconf`), or one of Windows, macOS, 32-bit, big-endian or RISC-V builds; the image is x86_64 Linux.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "ffmpeg-headless", "version": "9.0.2", "id": ["CVE-2026-125202", "CVE-2026-125208", "CVE-2026-125248", "CVE-2026-125249"] },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: it needs a graphics chip or a V4L2 device. The agent's commands have neither (/dev is bubblewrap's own, apps/runner/src/commands/wrapper.ts), and no service decodes or encodes video on one.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "ffmpeg-headless", "version": "9.0.2", "id": ["CVE-2026-107696", "CVE-2026-125196", "CVE-2026-125204", "CVE-2026-125218", "CVE-2026-125229", "CVE-2026-125233", "CVE-2026-125241", "CVE-2026-125250", "CVE-2026-125257", "CVE-2026-125259", "CVE-2026-125260", "CVE-2026-125269", "CVE-2026-135709", "CVE-2026-135722", "CVE-2026-135723", "CVE-2026-135725", "CVE-2026-135734", "CVE-2026-135736", "CVE-2026-135737", "CVE-2026-135738", "CVE-2026-135739", "CVE-2026-135740", "CVE-2026-135743"] },
+      "status": "fix-planned",
+      "justification": "in the ffmpeg command among the agent's tools, inside the wall around its commands; speech to text gives it nothing but 16-bit WAV it checked. Fixed in ffmpeg 9.1, which comes with the nixos-26.11 pin that has it (a host release).",
+      "owner": "appliance"
+    },
+    {
+      "match": { "package": "ffmpeg-headless", "version": "9.0.2", "id": ["CVE-2026-151019", "CVE-2026-151021", "CVE-2026-151025", "CVE-2026-151029", "CVE-2026-151034", "CVE-2026-151035", "CVE-2026-151036", "CVE-2026-151040", "CVE-2026-151041", "CVE-2026-151042"] },
+      "status": "fix-planned",
+      "justification": "in filters of the ffmpeg command among the agent's tools, inside the wall around its commands; no service uses one. Fixed on ffmpeg's master after 9.1; the release with it comes with the nixos-26.11 pin that has it (a host release).",
+      "owner": "appliance"
+    },
+    {
+      "match": { "package": "imagemagick", "id": ["CVE-2014-9826", "CVE-2017-5506"] },
+      "status": "false-positive",
+      "justification": "fixed in 2014 and 2017 (Debian: since 6.8.9.9 and 6.9.7.4); the closure has 7.1.2-36. NVD names no version that ends it.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "imagemagick", "version": "7.1.2-36", "id": ["CVE-2026-151153", "CVE-2026-151767"] },
+      "status": "fix-planned",
+      "justification": "in the magick command among the agent's tools, whose commands have a time limit; no service uses it. Fixed in ImageMagick 7.1.2-38, which comes with the nixos-26.11 pin that has it (a host release).",
+      "owner": "appliance"
+    },
+    {
+      "match": { "package": "cyrus-sasl", "id": "CVE-2026-129483" },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_present: the SRP mechanism isn't built (nixpkgs doesn't enable it; the package's plugins have no libsrp). Nothing in the image runs a SASL server: OpenLDAP's client library links it, for GnuPG.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "libsoup", "id": ["CVE-2026-2369", "CVE-2026-3099"] },
+      "status": "false-positive",
+      "justification": "fixed in libsoup 3.6.6 and 3.8.0 (Red Hat, who named them); the closure has 3.8.1. NVD names no version that ends it.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "libsoup", "version": "3.8.1", "id": ["CVE-2026-2436", "CVE-2026-4271", "CVE-2026-5119", "CVE-2026-66338"] },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: flaws of a libsoup server, or of a client behind an HTTP proxy. In the closure only GTK's file search (tinysparql) and GUPnP link it, both through Chromium's GTK; no Whombat service and no tool of the agent opens a connection with it.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "cjson", "id": "CVE-2026-67216" },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: the flaw is in cJSON_Compare. The closure's only user of cJSON is librist, which imports the functions that build and print JSON alone.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "game-music-emu", "version": "0.6.5", "id": ["CVE-2026-151647", "CVE-2026-151648"] },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: only a GStreamer plugin links it, in the closure through GTK 4. Nothing in the image plays a file through GStreamer, and ffmpeg is built without it.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "glibc", "id": ["CVE-2026-0861", "CVE-2026-19499", "CVE-2026-84243"] },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_present: CVE-2026-0861 ends at glibc 2.42, and the closure's 2.44-79 has the release branch's fixes of the other two (nixpkgs' 2.44-master.patch); the scanners compare versions only.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "glibc", "id": "CVE-2019-1010023" },
+      "status": "not-affected",
+      "justification": "upstream treats it as a non-security bug and no real threat (the note in NVD's own entry): somebody must run ldd on a hostile program.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "glibc", "id": "CVE-2026-146838" },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: it needs the character set of the yi_US locale; the image has C.utf8 and en_US.utf8 only.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "glibc", "version": "2.44-79", "id": ["CVE-2026-136270", "CVE-2026-146837"] },
+      "status": "fix-planned",
+      "justification": "both need somebody who sets another program's environment. The agent's commands can't gain rights through a set-uid program (no_new_privs), and the services' environment is systemd's. Fixed on glibc's 2.44 branch (nixpkgs' 2.44-109), which comes with the nixos-26.11 pin that has it (a host release).",
+      "owner": "appliance"
+    },
+    {
+      "match": { "package": "harfbuzz", "id": "CVE-2026-113679" },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_present: the flaw is in the experimental WebAssembly shaper, which nixpkgs doesn't build (hb-features.h leaves HB_HAS_WASM undefined).",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "krb5", "id": "CVE-2007-3149" },
+      "status": "false-positive",
+      "justification": "a disputed report of 2007 about sudo built with Kerberos, not about Kerberos. The system has no sudo, and the recovery system's isn't built with it.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "libgit2", "version": "1.9.7", "id": "CVE-2026-154428" },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: it needs a checkout on a case-insensitive file system; the box's are case-sensitive. Only Nix's fetchers link it, and a box fetches no repository with Nix. Fixed in 1.9.8, which comes with the pin.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "libplist", "id": ["CVE-2017-5835", "CVE-2017-5836"] },
+      "status": "false-positive",
+      "justification": "fixed in 2017, before libplist 2.0 (Debian: since 1.12+git e37ca00); the closure has 2.7.0. NVD names no version that ends it.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "libsndfile", "version": "1.2.2", "id": ["CVE-2022-33065", "CVE-2025-52194"] },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: both need a crafted sound file opened with it. PipeWire's and PulseAudio's libraries and GStreamer link it, but no service opens a sound file, and none of the programs that do is among the agent's tools.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "libssh", "id": "CVE-2026-59850" },
+      "status": "false-positive",
+      "justification": "fixed in libssh 0.12.1 (Red Hat, who named it, and Debian); the closure has 0.12.2. NVD names no version that ends it.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "libxslt", "id": "CVE-2025-7425" },
+      "status": "not-affected",
+      "justification": "inline_mitigations_already_exist: libxml2 stops it since 2.15.2 (the range Red Hat, who named it, gives); the closure has libxml2 2.15.4.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "linux", "id": ["CVE-2018-10902", "CVE-2018-14625", "CVE-2020-1749", "CVE-2021-20194", "CVE-2023-39179", "CVE-2023-39180", "CVE-2023-6535", "CVE-2023-6610"] },
+      "status": "false-positive",
+      "justification": "fixed upstream between Linux 4.18 and 6.7 (Debian: since 4.17.15, 4.19.9, 5.4.6, 5.10.19, 6.5.3 twice, 6.6.15 and 6.6.13); the closure has 7.3. NVD names no version that ends it.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "linux", "id": ["CVE-2016-3699", "CVE-2022-3636", "CVE-2022-0400"] },
+      "status": "false-positive",
+      "justification": "never a flaw of a released upstream kernel: a Secure Boot patch of Red Hat's own (CVE-2016-3699) and a commit no release had (CVE-2022-3636); CVE-2022-0400 was closed as having no security impact (Debian's notes).",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "linux", "id": ["CVE-2017-6264", "CVE-2020-16119", "CVE-2022-1247"] },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_present: NVIDIA's Tegra driver of Android, DCCP and ROSE; the image's kernel configuration has none of them.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "linux", "id": "CVE-2021-3864" },
+      "status": "not-affected",
+      "justification": "inline_mitigations_already_exist: it needs a core dump written into the current folder. The box writes none: kernel.core_pattern is a pipe to a program that keeps nothing, fs.suid_dumpable is 0 and the core limit is 0 (appliance/nix/modules/base.nix).",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "linux", "id": "CVE-2023-3640" },
+      "status": "affected",
+      "justification": "no fix exists upstream (Debian: unimportant). It weakens one hardening measure for a program that already runs on the box, and does nothing without another flaw. The kernel moves with every nixos-26.11 pin.",
+      "owner": "appliance"
+    },
+    {
+      "match": { "package": "linux", "id": "CVE-2019-14899" },
+      "status": "affected",
+      "justification": "how Linux answers for an address of another of its links, not a bug with a fix: the answer is a firewall rule for the VPN's address. What Whombat's own apps and services send is encrypted by itself, inside the VPN too. Fix: that rule in appliance/nix/modules/network.nix.",
+      "owner": "appliance"
+    },
+    {
+      "match": { "package": "nss", "id": ["CVE-2017-11695", "CVE-2017-11696", "CVE-2017-11697", "CVE-2017-11698"] },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: they need a crafted certificate database of the old DBM kind in the user's own profile (Debian: unimportant). Chromium keeps the SQLite kind, and nothing opens one from elsewhere.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "openssh", "id": ["CVE-2023-51767", "CVE-2026-3497"] },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: both are in the SSH server, and no sshd runs (no unit, NX-10). CVE-2026-3497 is also in a GSSAPI patch of other distributions that nixpkgs' openssh doesn't have.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "openssl", "version": "3.5.9", "id": ["CVE-2026-107494", "CVE-2026-124709", "CVE-2026-95691"] },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: they are in OpenSSL's own QUIC, which only its command-line program uses (no other program or library of the closure imports OSSL_QUIC_*). Fixed in 3.5.10, which comes with the nixos-26.11 pin.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "openssl", "version": "3.5.9", "id": ["CVE-2026-88823", "CVE-2026-95692"] },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: they are in AES-GCM-SIV, which only Python's cryptography offers in the closure, and no code of Whombat's asks for. Fixed in 3.5.10, which comes with the nixos-26.11 pin.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "openssl", "version": "3.5.9", "id": ["CVE-2026-107493", "CVE-2026-107496", "CVE-2026-121482", "CVE-2026-84786"] },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: every program of the closure that calls PEM_X509_INFO_read* (curl, Kerberos, llama.cpp, sbsign) passes no stack of its own; only OpenSSL's command-line program encrypts CMS or uses DANE; what verifies CMS or PKCS#7 (Kerberos' PKINIT, the Secure Boot tools) never sees a stranger's message. Fixed in 3.5.10, which comes with the nixos-26.11 pin.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "podman", "id": "CVE-2022-2989" },
+      "status": "false-positive",
+      "justification": "fixed in Podman 4.2.0 (GHSA-4wjj-jwc9-2x96); the closure has 6.2.1. NVD names no version that ends it.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "python3", "id": "CVE-2026-119170" },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: only for Python with OpenSSL in FIPS mode, which the image never turns on.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "speex", "version": "1.2.1", "id": "CVE-2026-116741" },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: the flaw is in speex_bits_read_whole_bytes on a buffer set with speex_bits_init_buffer or speex_bits_set_bit_buffer. The closure's only user of libspeex is ffmpeg, which imports none of the three.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "unbound", "version": "1.26.2", "id": "CVE-2026-129515" },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: only GnuTLS's DANE library links libunbound, and only GnuTLS's own commands load that; no service or tool of the agent does, and no unbound daemon runs (no unit). Fixed in 1.26.3, which comes with the nixos-26.11 pin.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": ["util-linux", "util-linux-minimal"], "id": "CVE-2026-53613" },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: it needs an fstab entry with `user` or `users`, which the image doesn't have, and since 2.42.4 also a system without /proc.",
+      "owner": "release (2026-12-24)"
+    },
+    {
+      "match": { "package": "vim", "version": "9.2.1252", "id": "CVE-2026-151185" },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_in_execute_path: a person has to mark text of a PowerShell script in vim and press K, with PowerShell installed. The image has no PowerShell, and vim is only among the agent's tools.",
+      "owner": "release (2026-12-24)"
     },
     {
       "match": { "package": "unbound", "id": "CVE-2026-131913" },
@@ -230,16 +500,16 @@
       "owner": "app (W2-APP)"
     },
     {
-      "match": { "id": ["GHSA-78wr-2p64-hpwj", "GHSA-gwrp-pvrq-jmwv"] },
-      "status": "under-investigation",
-      "justification": "commons-io 2.6 enters the release APK via expo-document-picker (gradle dependencyInsight). Inputs are documents the user picked on the phone, not remote data; whether FilenameUtils.normalize/XmlStreamReader are called on them needs a code read of expo-document-picker 57.0.2. Upstream (Expo) fix or a Gradle constraint to commons-io >= 2.14.0.",
-      "owner": "app (W2-APP)"
+      "match": { "id": ["GHSA-78wr-2p64-hpwj", "GHSA-gwrp-pvrq-jmwv"], "sbom": "whombat-app-android" },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_present: the flaws are in XmlStreamReader and FilenameUtils.normalize. expo-document-picker 57.0.2 calls FilenameUtils.getExtension alone and expo-file-system FileUtils and IOUtils; R8 drops the rest: the published apps (Whombat 3.417.0, Whombat Home 1.42.0) hold none of XmlStreamReader's texts.",
+      "owner": "release (2026-12-24)"
     },
     {
-      "match": { "id": "GHSA-4jrv-ppp4-jm57" },
-      "status": "under-investigation",
-      "justification": "gson 2.8.6 enters the release APK via expo-log-box (dependencyInsight): the developer error overlay, fed by the local bundler, not remote input. Confirm it is inert in release builds or constrain gson >= 2.8.9.",
-      "owner": "app (W2-APP)"
+      "match": { "id": "GHSA-4jrv-ppp4-jm57", "sbom": "whombat-app-android" },
+      "status": "not-affected",
+      "justification": "vulnerable_code_not_present: gson comes with expo-log-box, the developers' error overlay, which registers nothing outside a debug build. R8 drops it: the published apps (Whombat 3.417.0, Whombat Home 1.42.0) hold no trace of gson.",
+      "owner": "release (2026-12-24)"
     },
     {
       "match": { "package": "git", "id": ["CVE-2021-21684", "CVE-2022-30947", "CVE-2022-36882", "CVE-2022-36883", "CVE-2022-36884", "CVE-2022-38663"] },
@@ -286,7 +556,7 @@
     {
       "match": { "sbomPrefix": "nix-appliance-toplevel" },
       "status": "under-investigation",
-      "justification": "upstream package in the pinned nixpkgs (nixos-26.11, dd3cfca of 2026-12-03). Scanners match versions; a patch nixpkgs names for a CVE is recognised by itself, one that is not still has to be looked for. Action: move the nixos-26.11 pin (a host release), rescan, and decide what remains per CVE by whether a Whombat service exposes the code.",
+      "justification": "upstream package in the pinned nixpkgs (nixos-26.11). Scanners match versions; a patch nixpkgs names for a CVE is recognised by itself, one that is not still has to be looked for. Action: move the nixos-26.11 pin (a host release), rescan, and decide what remains per CVE by whether a Whombat service exposes the code.",
       "owner": "appliance"
     }
   ]
