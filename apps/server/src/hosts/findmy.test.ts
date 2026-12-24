@@ -490,6 +490,30 @@ describe('a location that comes in late', () => {
     });
   });
 
+  it('is never mistaken for one because a chosen row words things its own way', async () => {
+    const { mac, store, read } = setup();
+    // The list says the town, the chosen row a label and another way to say how long ago.
+    mac.people = ['Mara', 'Ruben', 'Noor'].map((name, i) => ({
+      name: `${name} Visser`,
+      row: ['5,5 km', 'Lelystad', '4 min ago'],
+      chosen: ['Office', '5,5 km', `Kade ${i + 1}, Lelystad`, '4 minutes ago'],
+    }));
+    const told: (string | null)[][] = [];
+    store.onRead((_, people) => told.push(people.map((p) => p.place)));
+    const seen = await read();
+    expect(seen.people.map((p) => [p.place, p.address])).toEqual([
+      ['Lelystad', 'Kade 1, Lelystad'],
+      ['Lelystad', 'Kade 2, Lelystad'],
+      ['Lelystad', 'Kade 3, Lelystad'],
+    ]);
+    // Automations compare places by the list's words, as they always did.
+    expect(told).toEqual([['Lelystad', 'Lelystad', 'Lelystad']]);
+    expect(store.facts()[0]?.read).toMatchObject({ waited: 3, late: 0 });
+    // Everyone was chosen once: nobody's row looked newer.
+    const rows = mac.steps.filter((s) => s.op === 'ui.press' && s.role === 'button');
+    expect(rows).toHaveLength(3);
+  });
+
   it('shows what is known while it waits, and stops waiting after ten seconds', async () => {
     const { mac, store, elapsed } = setup();
     const during: (string | null)[] = [];

@@ -432,27 +432,37 @@ export type ReadPerson = Omit<HostFindMyPerson, 'location' | 'spot' | 'rowAt' | 
 /** A person while Find My is read: their row as Find My lists it and as chosen, each with when it was read. */
 interface Reading {
   listed: { row: ListedRow; at: number };
-  chosen: { row: FindMyRow; at: number } | null;
+  chosen: {
+    row: FindMyRow;
+    at: number;
+    /**
+     * Their row in the list as it first was after someone else was chosen. A chosen row says things its own way, so what
+     * the list says later is compared with what the list said, never with a chosen row.
+     */
+    left: { row: ListedRow; at: number } | null;
+    /** They moved while they were chosen: the list's place is from before that. */
+    moved: boolean;
+  } | null;
   /** Their location got newer while the read waited for it. */
   late: boolean;
 }
 
-/** Whether the list has a newer location for someone than their chosen row had. */
-function listIsNewer(p: Reading): boolean {
-  return (
-    p.chosen !== null &&
-    p.listed.at > p.chosen.at &&
-    findMyIsNewer(p.chosen.row, { ...p.listed.row, address: null }, p.listed.at - p.chosen.at)
-  );
+/** Whether the list has a newer location for someone than when they were chosen. */
+function listIsNewer({ listed, chosen }: Reading): boolean {
+  const left = chosen?.left;
+  return !!left && findMyIsNewer(left.row, listed.row, listed.at - left.at);
 }
 
-/** What a read says about a person: one row of theirs, the newest that has a street unless they moved since. */
+/**
+ * What a read says about a person: their chosen row, which has the street, unless they moved since. The place is always
+ * in the list's words: what is kept of a place is compared by them.
+ */
 function personOf(p: Reading): ReadPerson {
   const { row, at } = p.chosen && !listIsNewer(p) ? p.chosen : p.listed;
   return {
     id: rowId(p.listed.row),
     name: p.listed.row.name,
-    place: row.place,
+    place: p.chosen?.moved && row === p.chosen.row ? row.place : p.listed.row.place,
     address: row.address,
     when: row.when,
     nearby: row.nearby || p.listed.row.nearby,
@@ -498,7 +508,9 @@ export async function readPeople(
     elements = await s.list();
     for (const row of findMyRows(elements)) {
       const p = people.get(rowId(row));
-      if (p && !row.twin && row.name !== chosen) p.listed = { row, at };
+      if (!p || row.twin || row.name === chosen) continue;
+      p.listed = { row, at };
+      if (p.chosen) p.chosen.left ??= p.listed;
     }
   };
   /** Chooses a person and reads their row once it has the street, or as it is after a few tries. */
@@ -510,7 +522,7 @@ export async function readPeople(
       await c.sleep(c.timing.settleMs);
       await listAgain(row.name);
       const now = readChosen(elements, row);
-      if (now) p.chosen = { row: now, at };
+      if (now) p.chosen = { row: now, at, left: null, moved: false };
       if (now?.address) return;
     }
   };
@@ -539,7 +551,7 @@ export async function readPeople(
           // Still chosen: its row has the street, so a newer one is read as it stands.
           const now = readChosen(elements, p.listed.row, true);
           if (now && p.chosen && findMyIsNewer(p.chosen.row, now, at - p.chosen.at)) {
-            p.chosen = { row: now, at };
+            p.chosen = { row: now, at, left: null, moved: true };
             p.late = true;
           }
         } else if (listIsNewer(p)) {
