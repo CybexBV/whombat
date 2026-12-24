@@ -47,11 +47,17 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   The Mac's own words about a step (a reason it failed, a note on one that worked) reach the person and the assistant.
   Find My is a connection of its own that names one Mac (catalog `findmy`, `things/kinds/findmy.ts`,
   `hosts/findmy-connection.ts`; its check is the hosts fleet's word that the Mac is there with a new enough helper):
-  Whombat reads the Mac's Find My app through Whombat Helper as a person reads it (`hosts.findMy*`, `hosts/findmy.ts`),
-  leaving a Mac someone used in the last minute alone and locking a locked one again afterwards; it reads the People tab
-  and each person's street, finds their places with the Mac's own geocoder (`map.geocode`) and has the Mac draw the map
-  (`map.snapshot`), and “Show exactly” cuts Find My's own map of one person from the screen. It reads while someone looks
-  at the connection's page, and in the background (`hosts/findmy-background.ts`) when the person picked an interval or a
+  Whombat reads the Mac's Find My app through Whombat Helper as a person reads it (`hosts.findMy*`; `hosts/findmy.ts`
+  keeps what was read and the jobs in line, `findmy-mac.ts` has the steps on the Mac, `findmy-rows.ts` reads a row),
+  leaving a Mac someone used in the last minute alone and seeing to it that a locked one is locked again afterwards; it
+  reads the People tab and each person's street, waits up to ten seconds for a location that comes in late, turns Find
+  My's words for its age into a time (core's `findMySeen`), finds their places with the Mac's own geocoder
+  (`map.geocode`) and has the Mac draw the map (`map.snapshot`), and “Show exactly” cuts Find My's own map of one person
+  from the screen. **Follow** (`hosts/findmy-follow.ts`, the connection's `follow` field, off at first) keeps Find My
+  open with one person chosen and looks every few seconds, for as long as an open view keeps asking
+  (`hosts.findMyFollowing`) and five minutes at a time; it lets the reads that are due in between its looks, compares
+  what it sees with nothing, keeps it in memory only, and ends the moment someone uses the Mac. It reads while someone
+  looks at the connection's page, and in the background (`hosts/findmy-background.ts`) when the person picked an interval or a
   `findmy` automation listens (listening and keeping places wait while the fallback release lacks `0017_findmy_places`,
   checked through `hosts/release-gate.ts` `findMyReady` and `managed/release-compatibility.ts`). What was read lives in the box's memory; only for a connection an automation listens to
   does the box keep each person's last place words (`findmy_places`) and sign one `findmy.place_changed` per change,
@@ -66,12 +72,13 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   in that thread (`findmy_watches`, `hosts/findmy-watch*.ts`) with a `findmy_watch` card and Cancel
   (`connections.findMyWatchCancel`); the connection then reads at least every 5 minutes, every read is compared with the
   watch by the box itself (a leave: another street and more than 250 m from where they were; an arrival: Find My names
-  the place), and the first that shows it ends the watch with the assistant's message in the thread. A day without it,
-  or the connection or its Mac gone, ends it with a message too; where they were is cleared when it ends.
+  the place), and the first that shows it ends the watch with the assistant's message in the thread. A day without it
+  (saying so when Find My doesn't know where they are), or the connection or its Mac gone, ends it with a message too; where they were is cleared when it ends.
   `mac_ui` also runs an element's own action by name (“Play”) and quits an
   app, and never runs one that removes, erases, signs out, stops sharing or marks something lost
   ([macos-servers.md](../decisions/macos-servers.md), [findmy-connection.md](../decisions/findmy-connection.md),
-  [findmy-timeline.md](../decisions/findmy-timeline.md), [findmy-watch.md](../decisions/findmy-watch.md)).
+  [findmy-follow.md](../decisions/findmy-follow.md), [findmy-timeline.md](../decisions/findmy-timeline.md),
+  [findmy-watch.md](../decisions/findmy-watch.md)).
   A Windows PC is a server too (platform and os family `windows`,
   [windows-servers.md](../decisions/windows-servers.md)): its agent is the Windows build, run as the `whombat-agent`
   service, which reads the PC's own facts with PowerShell (`hosts/internal/agent/winpc`) and adds them to the detail
