@@ -48,16 +48,13 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   Find My is a connection of its own that names one Mac (catalog `findmy`, `things/kinds/findmy.ts`,
   `hosts/findmy-connection.ts`; its check is the hosts fleet's word that the Mac is there with a new enough helper):
   Whombat reads the Mac's Find My app through Whombat Helper as a person reads it (`hosts.findMy*`; `hosts/findmy.ts`
-  keeps what was read and the jobs in line, `findmy-mac.ts` has the steps on the Mac, `findmy-rows.ts` reads a row),
-  leaving a Mac someone used in the last minute alone and seeing to it that a locked one is locked again afterwards; it
-  reads the People tab and each person's street, waits up to ten seconds for a location that comes in late, turns Find
+  keeps what was read, one read at a time per Mac, `findmy-mac.ts` has the steps on the Mac, `findmy-rows.ts` reads a
+  row), leaving a Mac someone used in the last minute alone and seeing to it that a locked one is locked again afterwards;
+  it reads the People tab and each person's street, waits up to ten seconds for a location that comes in late, turns Find
   My's words for its age into a time (core's `findMySeen`), finds their places with the Mac's own geocoder
-  (`map.geocode`) and has the Mac draw the map (`map.snapshot`), and “Show exactly” cuts Find My's own map of one person
-  from the screen. **Follow** (`hosts/findmy-follow.ts`, the connection's `follow` field, off at first) keeps Find My
-  open with one person chosen and looks every few seconds, for as long as an open view keeps asking
-  (`hosts.findMyFollowing`) and five minutes at a time; it lets the reads that are due in between its looks, compares
-  what it sees with nothing, keeps it in memory only, and ends the moment someone uses the Mac. It reads while someone
-  looks at the connection's page, and in the background (`hosts/findmy-background.ts`) when the person picked an interval or a
+  (`map.geocode`) and has the Mac draw the map (`map.snapshot`), of everyone or around the one person who was tapped. No
+  picture is taken of the Mac's screen. It reads while someone looks at the connection's page, and in the background
+  (`hosts/findmy-background.ts`) when the person picked an interval or a
   `findmy` automation listens (listening and keeping places wait while the fallback release lacks `0017_findmy_places`,
   checked through `hosts/release-gate.ts` `findMyReady` and `managed/release-compatibility.ts`). What was read lives in the box's memory; only for a connection an automation listens to
   does the box keep each person's last place words (`findmy_places`) and sign one `findmy.place_changed` per change,

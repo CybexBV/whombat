@@ -1,15 +1,14 @@
 /**
- * Find My on a Mac's page without Postgres (docs/archive/implementation/macos/findmy.md §4): the reads and exact pictures
+ * Find My on a Mac's page without Postgres (docs/archive/implementation/macos/findmy.md §4): the reads and the map
  * against a made-up Mac behind a stand-in hosts service, with the clock and the waits injected (nothing sleeps).
  */
-import { HostFindMy, HostFindMyMap, HostFindMyPicture } from '@whombat/core';
+import { HostFindMy, HostFindMyMap } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { Housekeeping } from '../lib/housekeeping';
 import type { HostsActor } from './client';
 import { FindMyStore, findMyFor } from './findmy';
-import { cropOf, FIND_MY_APP, helperTooOld, isCropOf, largestImage, stepProblem } from './findmy-mac';
+import { FIND_MY_APP, helperTooOld, stepProblem } from './findmy-mac';
 import { findMyPersonId } from './findmy-rows';
-import { toHostUiElement } from './map';
 import { FakeFindMyMac } from './testing/fake-findmy';
 
 const ACTOR: HostsActor = { id: 'pr_owner', name: 'Owner', role: 'admin' };
@@ -35,23 +34,6 @@ describe('the Mac’s side', () => {
       'no_find_my',
     );
     expect(stepProblem('look', {})).toEqual({ code: 'failed' });
-  });
-
-  it('cuts the largest picture, kept inside the screen, and knows a picture that wasn’t cut', () => {
-    const el = (desc: string, w: number, h: number) =>
-      toHostUiElement({ id: desc, role: 'AXImage', desc, x: 600, y: 120, w, h });
-    expect(largestImage([el('Avatar', 48, 48), el('Map', 1800, 1200)])?.description).toBe('Map');
-    expect(largestImage([])).toBeNull();
-    expect(cropOf({ x: -10, y: 120, w: 1810, h: 3000 }, { w: 3840, h: 2160 })).toEqual({
-      x: 0,
-      y: 120,
-      w: 1800,
-      h: 2040,
-    });
-    expect(isCropOf({ w: 1280, h: 853 }, { w: 1800, h: 1200 })).toBe(true);
-    // The whole 3840 × 2160 screen at 1280 px is not that crop.
-    expect(isCropOf({ w: 1280, h: 720 }, { w: 1800, h: 1200 })).toBe(false);
-    expect(isCropOf({ w: 3840, h: 2560 }, { w: 1800, h: 1200 })).toBe(false);
   });
 });
 
@@ -230,39 +212,28 @@ describe('a read', () => {
     expect(mac.steps.length).toBeGreaterThan(steps);
   });
 
-  it('runs one job at a time on a Mac: a read in line isn’t doubled, an exact picture is taken in the same go', async () => {
-    const { mac, store, read, later } = setup();
+  it('reads one at a time on a Mac: asking while a read is under way starts no other', async () => {
+    const { mac, store } = setup();
     allNew(mac);
     mac.locked = true;
-    await read();
-    later(3 * MIN);
-    const mara = findMyPersonId('Mara Visser');
     let open = () => {};
     mac.gate = new Promise((resolve) => {
       open = resolve;
     });
-    const before = mac.steps.length;
     expect(store.refresh(mac, 'studio', ACTOR, 'Studio').reading).toBe(true);
-    expect(store.refresh(mac, 'studio', ACTOR, 'Studio').reading).toBe(true);
-    expect(store.exact(mac, 'studio', mara, ACTOR, 'Studio').exact).toMatchObject({
-      person: mara,
-      state: 'taking',
-    });
-    expect(store.exact(mac, 'studio', mara, ACTOR, 'Studio').exact?.state).toBe('taking');
+    expect(store.refresh(mac, 'studio', ACTOR, 'Studio', { freshMs: 0 }).reading).toBe(true);
     open();
     mac.gate = null;
     await store.idle('studio');
     expect(mac.maxInFlight).toBe(1);
-    const ops = mac.steps.slice(before).map((s) => String(s.op));
-    // One read and then one picture, with the Mac unlocked once for both and locked after the last.
-    for (const once of ['unlock', 'ui.open', 'look', 'ui.quit', 'keys', 'map.geocode'])
+    for (const once of ['unlock', 'ui.open', 'ui.quit', 'keys', 'map.geocode'])
       expect(
-        ops.filter((o) => o === once),
+        mac.ops().filter((o) => o === once),
         once,
       ).toHaveLength(1);
-    expect(ops.indexOf('look')).toBeLessThan(ops.indexOf('ui.quit'));
     expect(mac.locked).toBe(true);
-    expect(store.view('studio')).toMatchObject({ reading: false, exact: { state: 'ready' } });
+    // Never a picture of the Mac's screen.
+    expect(mac.ops()).not.toContain('look');
   });
 
   it('forgets everything an hour after the last look, never while someone keeps looking', async () => {
@@ -311,111 +282,6 @@ describe('a Find My connection’s reads', () => {
     store.hold([]);
     store.sweep();
     expect(store.peek('studio')).toBeNull();
-  });
-});
-
-describe('the exact picture', () => {
-  it('cuts Find My’s map of the person from the screen, zoomed in, and keeps it ten minutes', async () => {
-    const { mac, store, read, later } = setup();
-    await read();
-    mac.locked = true;
-    const before = mac.steps.length;
-    const mara = findMyPersonId('Mara Visser');
-    store.exact(mac, 'studio', mara, ACTOR, 'Studio');
-    await store.idle('studio');
-    const steps = mac.steps.slice(before);
-    expect(steps.filter((s) => s.op === 'ui.press' && s.name === 'Zoom in')).toHaveLength(2);
-    expect(steps.find((s) => s.op === 'ui.press' && s.role === 'button')?.name).toBe('Mara Visser ·');
-    expect(steps.find((s) => s.op === 'look')).toEqual({
-      op: 'look',
-      crop: { x: 600, y: 120, w: 1800, h: 1200 },
-      format: 'jpeg',
-      max_w: 1280,
-    });
-    expect(steps.slice(-3).map((s) => s.op)).toEqual(['ui.quit', 'keys', 'status']);
-    expect(mac.locked).toBe(true);
-
-    const seen = store.view('studio');
-    expect(seen.exact).toEqual({
-      person: mara,
-      state: 'ready',
-      takenAt: expect.any(String),
-      problem: null,
-      when: 'Now',
-      seen: { at: expect.any(String), withinS: 60 },
-    });
-    const pic = HostFindMyPicture.parse(store.picture('studio', mara, 'Studio'));
-    expect(pic).toMatchObject({ person: mara, imageB64: 'ZmluZG15', format: 'jpeg', w: 1280, h: 853 });
-
-    later(11 * MIN);
-    expect(() => store.picture('studio', mara, 'Studio')).toThrow(/gone/);
-    expect(store.view('studio').exact).toBeNull();
-  });
-
-  it('never keeps a picture that wasn’t cut: an agent that sends the whole screen is too old', async () => {
-    const { mac, store, read } = setup();
-    await read();
-    mac.crops = false;
-    const mara = findMyPersonId('Mara Visser');
-    store.exact(mac, 'studio', mara, ACTOR, 'Studio');
-    await store.idle('studio');
-    expect(store.view('studio').exact).toMatchObject({ state: 'failed', problem: { code: 'helper_old' } });
-    expect(() => store.picture('studio', mara, 'Studio')).toThrow();
-  });
-
-  it('fails, not waits, when a read in between no longer has the person', async () => {
-    const { mac, store, read, later } = setup();
-    await read();
-    later(3 * MIN);
-    const noor = findMyPersonId('Noor Visser');
-    let open = () => {};
-    mac.gate = new Promise((resolve) => {
-      open = resolve;
-    });
-    store.refresh(mac, 'studio', ACTOR, 'Studio');
-    store.exact(mac, 'studio', noor, ACTOR, 'Studio');
-    mac.people = mac.people.filter((p) => p.name !== 'Noor Visser');
-    open();
-    mac.gate = null;
-    await store.idle('studio');
-    expect(store.view('studio').exact).toMatchObject({
-      person: noor,
-      state: 'failed',
-      problem: { code: 'not_found' },
-    });
-  });
-
-  it('waits no longer once someone is back at the Mac, and never moves their window aside', async () => {
-    const { mac, store, read, elapsed } = setup();
-    await read();
-    const ruben = findMyPersonId('Ruben Visser');
-    /** Takes Ruben's picture, whose location is old; someone uses the Mac from the wait's second look on. */
-    const take = async (theirs: string | null) => {
-      Object.assign(mac, { idle: 600, inFront: null });
-      let looks = 0;
-      mac.before = (step) => {
-        if (step.op === 'status' && ++looks === 3) Object.assign(mac, { idle: 0, inFront: theirs });
-      };
-      const [from, step] = [elapsed(), mac.steps.length];
-      store.exact(mac, 'studio', ruben, ACTOR, 'Studio');
-      await store.idle('studio');
-      expect(elapsed() - from).toBeLessThan(8000);
-      expect(mac.ops().slice(step)).not.toContain('ui.focus');
-      return store.view('studio').exact;
-    };
-    // Find My is still in front: the picture is what it showed.
-    expect(await take(null)).toMatchObject({ state: 'ready', when: '5 min ago' });
-    // They opened something: that stays where it is, and the picture says why there is none.
-    expect(await take('com.apple.finder')).toMatchObject({ state: 'failed', problem: { code: 'in_use' } });
-  });
-
-  it('is only for someone Whombat read', async () => {
-    const { mac, store, read } = setup();
-    expect(() => store.exact(mac, 'studio', findMyPersonId('Mara Visser'), ACTOR, 'Studio')).toThrow(
-      /Read it again/,
-    );
-    await read();
-    expect(() => store.exact(mac, 'studio', findMyPersonId('Somebody Else'), ACTOR, 'Studio')).toThrow();
   });
 });
 
@@ -560,19 +426,14 @@ describe('a location that comes in late', () => {
     expect(Date.parse(ruben?.rowAt ?? '') - Date.parse(ruben?.seen?.at ?? '')).toBe(5 * MIN);
   });
 
-  it('holds a busy Mac no longer than that either, for a read or a picture', async () => {
-    const { mac, store, read, later, elapsed } = setup();
+  it('holds a busy Mac no longer than that either', async () => {
+    const { mac, read, later, elapsed } = setup();
     // Each time it is asked how it is, it takes three seconds to say.
     mac.before = (step) => {
       if (step.op === 'status') later(3000);
     };
     expect((await read()).people[1]?.when).toBe('5 min ago');
     expect(elapsed()).toBeLessThan(20_000);
-    const from = elapsed();
-    store.exact(mac, 'studio', findMyPersonId('Ruben Visser'), ACTOR, 'Studio');
-    await store.idle('studio');
-    expect(store.view('studio').exact).toMatchObject({ state: 'ready', when: '5 min ago' });
-    expect(elapsed() - from).toBeLessThan(20_000);
   });
 
   it('is waited for less in the background once a phone didn’t answer three times: every fourth read', async () => {
@@ -628,7 +489,7 @@ describe('a location that comes in late', () => {
 });
 
 describe('who is who', () => {
-  it('two people of one name are listed and nothing more: no street, no picture, nobody told', async () => {
+  it('two people of one name are listed and nothing more: no street, no spot, nobody told', async () => {
     const { mac, store, read } = setup();
     mac.people = [
       { name: 'Sam Visser', row: ['5 km', 'Lelystad', 'Now'] },
@@ -652,9 +513,6 @@ describe('who is who', () => {
     // Whatever was kept for the one Sam there was before belongs to neither.
     expect(ids).not.toContain(findMyPersonId('Sam Visser'));
     expect(told).toEqual([['Mara Visser']]);
-    expect(() => store.exact(mac, 'studio', ids[0] ?? '', ACTOR, 'Studio')).toThrow(
-      /more than one Sam Visser/,
-    );
     expect(mac.steps.some((s) => s.op === 'ui.press' && String(s.name).startsWith('Sam'))).toBe(false);
   });
 
@@ -692,17 +550,11 @@ describe('who is who', () => {
       const rows = mac.steps.filter((s) => s.op === 'ui.press' && s.role === 'button');
       expect(rows.map((s) => s.name)).toEqual(['Mara Visser ·', 'Ruben Visser ·', 'Mara ·']);
       expect(store.facts()[0]?.read).toMatchObject({
-        wasInFront: false,
         people: 4,
         chosen: 3,
         aged: 3,
         streets: 3,
       });
-      // Find My open already, and the last thing anyone used.
-      mac.running = true;
-      store.refresh(mac, 'studio', ACTOR, 'Studio', { freshMs: 0 });
-      await store.idle('studio');
-      expect(store.facts()[0]?.read?.wasInFront).toBe(true);
     }
   });
 
@@ -796,7 +648,7 @@ describe('a location without an address', () => {
     expect(store.facts()[0]?.read).toMatchObject({ waited: 1, late: 1, streets: 1 });
   });
 
-  it('is said as Find My says it, compared with nothing, never looked up, and still has a picture', async () => {
+  it('is said as Find My says it, compared with nothing and never looked up', async () => {
     const { mac, store, read } = setup();
     mac.people = [{ name: 'Ruben Visser', ...unnamed('Now') }];
     const told: unknown[] = [];
@@ -809,9 +661,6 @@ describe('a location without an address', () => {
     });
     expect(told).toEqual([[null, null, null]]);
     expect(mac.steps.filter((s) => s.op === 'map.geocode')).toEqual([]);
-    store.exact(mac, 'studio', findMyPersonId('Ruben Visser'), ACTOR, 'Studio');
-    await store.idle('studio');
-    expect(store.view('studio').exact?.state).toBe('ready');
   });
 
   it('takes nothing away from the street of a moment ago', async () => {
@@ -852,7 +701,7 @@ describe('putting the Mac back', () => {
     mac.lockIgnored = 0;
     later(MIN);
     store.lockLeft();
-    await store.settled('studio');
+    await store.idle('studio');
     expect(mac.locked).toBe(true);
     expect(store.view('studio').leftUnlocked).toBeUndefined();
   });
@@ -868,7 +717,7 @@ describe('putting the Mac back', () => {
     mac.idle = 10;
     const keys = mac.ops().filter((o) => o === 'keys').length;
     store.lockLeft();
-    await store.settled('studio');
+    await store.idle('studio');
     expect(mac.ops().filter((o) => o === 'keys')).toHaveLength(keys);
     expect(store.view('studio').leftUnlocked).toBeUndefined();
   });
@@ -903,61 +752,5 @@ describe('putting the Mac back', () => {
     store.refresh(mac, 'studio', ACTOR, 'Studio');
     await store.idle('studio');
     expect(mac.steps).toHaveLength(steps);
-  });
-});
-
-describe('pictures of more than one person', () => {
-  it('are each their own: one asked for later never takes the place of the first', async () => {
-    const { mac, store, read } = setup();
-    allNew(mac);
-    await read();
-    const [mara, ruben] = [findMyPersonId('Mara Visser'), findMyPersonId('Ruben Visser')];
-    store.exact(mac, 'studio', mara, ACTOR, 'Studio');
-    const asked = HostFindMy.parse(store.exact(mac, 'studio', ruben, ACTOR, 'Studio'));
-    expect(asked.exact?.person).toBe(ruben);
-    expect(asked.exacts?.map((x) => [x.person, x.state])).toEqual([
-      [mara, 'taking'],
-      [ruben, 'taking'],
-    ]);
-    await store.idle('studio');
-    expect(store.view('studio').exacts?.map((x) => x.state)).toEqual(['ready', 'ready']);
-    expect(store.picture('studio', mara, 'Studio').person).toBe(mara);
-    expect(store.picture('studio', ruben, 'Studio').person).toBe(ruben);
-  });
-
-  it('go once Find My has no location for someone any more', async () => {
-    const { mac, store, read, later } = setup();
-    allNew(mac);
-    await read();
-    const mara = findMyPersonId('Mara Visser');
-    store.exact(mac, 'studio', mara, ACTOR, 'Studio');
-    await store.idle('studio');
-    expect(store.picture('studio', mara, 'Studio').person).toBe(mara);
-    later(3 * MIN);
-    if (mac.people[0]) mac.people[0] = { name: 'Mara Visser', row: ['No location found'] };
-    const seen = await read();
-    expect(seen.exact).toMatchObject({ person: mara, state: 'failed', problem: { code: 'not_found' } });
-    expect(() => store.picture('studio', mara, 'Studio')).toThrow(/gone/);
-  });
-
-  it('are never kept when another app stays in front of Find My', async () => {
-    const { mac, store, read } = setup();
-    allNew(mac);
-    await read();
-    const mara = findMyPersonId('Mara Visser');
-    // It opened behind another app: asked to come forward once, it does.
-    mac.before = (step) => {
-      if (step.op === 'ui.open') mac.inFront = 'com.apple.finder';
-    };
-    store.exact(mac, 'studio', mara, ACTOR, 'Studio');
-    await store.idle('studio');
-    expect(store.view('studio').exact?.state).toBe('ready');
-    expect(mac.ops().filter((o) => o === 'ui.focus')).toHaveLength(1);
-
-    mac.comesForward = false;
-    store.exact(mac, 'studio', mara, ACTOR, 'Studio');
-    await store.idle('studio');
-    expect(store.view('studio').exact).toMatchObject({ state: 'failed', problem: { code: 'failed' } });
-    expect(() => store.picture('studio', mara, 'Studio')).toThrow();
   });
 });

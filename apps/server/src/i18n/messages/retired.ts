@@ -21,6 +21,11 @@ export const RETIRED = splitPairs({
     'Checklists are gone: ask in Chat, and the assistant hands the work to T3 Code.',
     'Checklists zijn er niet meer: vraag het in Chat, dan geeft de assistent het werk aan T3 Code.',
   ],
+  // An older app's “Show exactly” in Find My: a picture of the Mac's screen.
+  'retired.findMyPicture': [
+    '“Show exactly” is gone. Update your app, then tap someone to see them on the map.',
+    '“Precies tonen” is er niet meer. Werk je app bij en tik op iemand om diegene op de kaart te zien.',
+  ],
   // The name an older app shows for a project it asks about by its id.
   'retired.projectName': ['Project', 'Project'],
   // Try again on a turn of that work, or on a `/code` prompt the release before sent as a project.

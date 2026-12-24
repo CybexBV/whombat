@@ -7,8 +7,8 @@
  * (`hosts.findMy*`, `fixtures-findmy.ts`) with made-up people around a made-up town. `withMac(handle, ctx)` puts
  * its page in the web's fixture world (built from the-falcon's on every read); the phone's demo world uses the same
  * fixture. Listed in the fleet only when `localStorage['whombat.fixtures.mac']` is set, as kvm-lab is, so the mock's five
- * servers stay as drawn; its value picks a scenario (`setup`, `sharing-off`, `locked`, `failed`, `no-helper`, and
- * `in-use`, `nobody` and `follow` for Find My; anything else: as above). Not imported by production code.
+ * servers stay as drawn; its value picks a scenario (`setup`, `sharing-off`, `locked`, `failed`, `no-helper`, `in-use`
+ * and `nobody` for Find My, anything else: as above). Not imported by production code.
  */
 import {
   type HostMacosDetail,
@@ -40,9 +40,7 @@ export type MacScenario =
   /** Find My: someone is at the Mac, so the read waits. */
   | 'in-use'
   /** Find My: nobody shares their location. */
-  | 'nobody'
-  /** Find My: Follow is on, for while the Mac is unlocked. */
-  | 'follow';
+  | 'nobody';
 
 const SCENARIOS: readonly MacScenario[] = [
   'ready',
@@ -53,7 +51,6 @@ const SCENARIOS: readonly MacScenario[] = [
   'no-helper',
   'in-use',
   'nobody',
-  'follow',
 ];
 
 /** A scenario from the stored setting (`1` or anything unknown: `ready`). */
@@ -125,7 +122,7 @@ export interface MacFixture {
   screen(body: Record<string, unknown>): HostsFixtureAnswer;
   /** `GET …/servers/studio/screen`: a look. */
   look(query: Record<string, string>): HostsFixtureAnswer;
-  /** `…/servers/studio/find-my…`: what Find My shows, its map and Find My's own map of one person. */
+  /** `…/servers/studio/find-my…`: what Find My shows, and its map. */
   findMy: FindMyFixture;
 }
 
@@ -214,7 +211,6 @@ export function createMacFixture(
     end: scenario === 'in-use' ? 'in_use' : scenario === 'nobody' ? 'nobody' : 'people',
     // Its Find My connection reads it every 15 minutes for an automation (`fixtures-findmy-connection.ts`).
     background: FIND_MY_FIXTURE_BACKGROUND,
-    follow: scenario === 'follow' ? 'unlocked' : 'off',
   });
 
   return {
@@ -500,13 +496,7 @@ export function withMac(next: Handle, ctx: MacFixtureContext): Handle {
       const what = `${req.method} ${seg.slice(3).join('/')}`;
       if (what === 'GET ') return fm.state();
       if (what === 'POST refresh') return fm.refresh();
-      if (what === 'POST exact') return fm.exact(req.body);
       if (what === 'GET map') return fm.map(req.query);
-      if (what === 'GET picture') return fm.picture(req.query);
-      if (what === 'POST follow') return fm.follow(req.body);
-      if (what === 'GET follow') return fm.following(req.query);
-      if (what === 'POST follow/stop') return fm.unfollow(req.body);
-      if (what === 'GET follow/map') return fm.followMap(req.query);
     }
     // Its page says how the screen is now (a step changed it, or Accessibility came on).
     world.details.set(MAC_SERVER, macDetail(template, mac, now));

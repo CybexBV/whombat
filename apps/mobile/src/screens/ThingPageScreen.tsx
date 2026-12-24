@@ -276,9 +276,10 @@ export function ThingPageScreen({
   const fallbackSettings = settingsOf(
     thingSettingsOpens(thingId, early?.catalogId, parsed?.id.startsWith('con_') ? parsed.id : null),
   );
+  const toTabs = () => scroller.current?.scrollTo({ y: Math.max(0, tabsAt.current - 8), animated: true });
   const showTab = (key: string) => {
     setTab(key);
-    scroller.current?.scrollTo({ y: Math.max(0, tabsAt.current - 8), animated: true });
+    toTabs();
   };
   const run = (r: LinkRun) => {
     switch (r.kind) {
@@ -485,7 +486,7 @@ export function ThingPageScreen({
               // Find My's tab names its Mac and is drawn from that Mac's Find My (findmy-connection.md §1.3); as the
               // first tab it ends with Ask, as every Summary.
               <>
-                <FindMyPart serverId={about} {...(openSettings ? { onSettings: openSettings } : {})} />
+                <FindMyPart serverId={about} onShowMap={toTabs} />
                 {shown === tabs[0]?.key && subject && !service ? (
                   <BigButton
                     label={thingPageCopyHere.ask(page.name)}

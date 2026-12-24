@@ -2,7 +2,7 @@
  * A Mac with Find My for `findmy.ts`'s tests, behind a stand-in for the hosts service's `call`: it answers the screen
  * steps (snake_case, as the hub does) the way Whombat Helper 1.1.0 and Find My do on a real Mac. The rows are Find My's
  * own shape: words joined by a middle dot between no-break spaces, a chosen row with its street; the People tab is
- * an `AXRadioButton`, the map the window's largest `AXImage`, the pins `AXGenericElement`s. What comes back went through
+ * an `AXRadioButton`, the pins `AXGenericElement`s. What comes back went through
  * the hosts service, so the no-break spaces are gone from it (`spaces`), while the helper finds an element by its words as
  * the Mac has them: a row pressed by all it said is never found. Made-up people only.
  */
@@ -63,21 +63,12 @@ export class FakeFindMyMac {
   slowLists = 1;
   /** `ui.open` doesn't find Find My. */
   noApp = false;
-  /** The agent cuts the cropped look (an older one sends the whole screen). */
-  crops = true;
   /** `unlock` unlocks but its answer never comes (the hosts service gives up waiting). */
   unlockTimesOut = false;
   /** `map.geocode` answers `unsupported` (an older helper). */
   geocodeUnsupported = false;
   /** This many times the lock keys do nothing. */
   lockIgnored = 0;
-  /** An app came in front of Find My (its bundle id), and whether Find My comes forward when it is asked to. */
-  inFront: string | null = null;
-  comesForward = true;
-  /** Pressing the chosen person's row again lets go of them. */
-  pressLetsGo = false;
-  /** Find My's map as the screen shows it (base64). */
-  mapPicture = 'ZmluZG15';
   /** What the hosts service makes of a no-break space in the answers: nothing, or a plain space (a newer one). */
   spaces = '';
   /** The clock `answers` goes by. */
@@ -99,11 +90,6 @@ export class FakeFindMyMac {
   #listsSinceOpen = 0;
   /** When each person was asked where they are. */
   readonly #askedAt = new Map<string, number>();
-
-  /** Who is chosen in Find My now. */
-  get chosen(): string | null {
-    return this.#chosen;
-  }
 
   /** The person's words now: their newer location once it came in. */
   #saying(p: FakePerson): Pick<FakePerson, 'row' | 'chosen'> {
@@ -175,7 +161,6 @@ export class FakeFindMyMac {
       el('AXImage', 'Map', { x: 600, y: 120, w: 1800, h: 1200 }),
       ...pins,
       el('AXButton', 'Zoom in'),
-      el('AXButton', 'Zoom out'),
     ];
   }
 
@@ -234,7 +219,7 @@ export class FakeFindMyMac {
             name: 'Finder',
             bundle_id: 'com.apple.finder',
             pid: 401,
-            active: !this.running || this.inFront === 'com.apple.finder',
+            active: !this.running,
             windows: [],
           },
           ...(this.running
@@ -243,7 +228,7 @@ export class FakeFindMyMac {
                   name: 'Find My',
                   bundle_id: 'com.apple.findmy',
                   pid: 900,
-                  active: this.inFront === null,
+                  active: true,
                   windows: ['Find My'],
                 },
               ]
@@ -264,10 +249,6 @@ export class FakeFindMyMac {
       return ok();
     }
     if (!this.running) return refuse('not_found', 'Find My isn’t running.');
-    if (op === 'ui.focus') {
-      if (this.comesForward) this.inFront = null;
-      return ok();
-    }
     if (op === 'ui.list') {
       if (this.#listsSinceOpen++ < this.slowLists) return ok({ elements: [] });
       return ok({ elements: this.#elements() });
@@ -287,25 +268,11 @@ export class FakeFindMyMac {
       } else {
         const person = this.people.find((p) => desc.split(DOT)[0] === p.name);
         if (person) {
-          this.#chosen = this.pressLetsGo && this.#chosen === person.name ? null : person.name;
+          this.#chosen = person.name;
           if (!this.#askedAt.has(person.name)) this.#askedAt.set(person.name, this.now());
         }
       }
       return ok({ element: hit });
-    }
-    if (op === 'look') {
-      const crop = b.crop as { x: number; y: number; w: number; h: number } | undefined;
-      const maxW = Number(b.max_w ?? 0);
-      const [w, h] = crop && this.crops ? [crop.w, crop.h] : [3840, 2160];
-      const outW = maxW > 0 ? Math.min(maxW, w) : w;
-      return ok({
-        image_b64: this.mapPicture,
-        format: 'jpeg',
-        w: outW,
-        h: Math.round((h * outW) / w),
-        screen_w: 3840,
-        screen_h: 2160,
-      });
     }
     return refuse('invalid_request', `Unknown op ${op}.`);
   }

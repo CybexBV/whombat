@@ -256,9 +256,7 @@ export const SECRET_OPS = [
   'hosts.createEnrollment',
   // Find My's answers say where people are, which no receipt keeps (Whombat findmy-follow.md).
   'hosts.findMyExact',
-  'hosts.findMyFollow',
   'hosts.findMyRefresh',
-  'hosts.findMyUnfollow',
   // A Mac's password for its screen, on its way to the Mac (Whombat macos-servers.md).
   'hosts.screen',
   'hosts.startInstall',

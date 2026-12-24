@@ -1,9 +1,9 @@
 /**
  * Find My on a Mac's page in React (docs/archive/implementation/macos/findmy.md §5), the same on the web and the phone: what
  * Whombat read last, asked again every half minute while the tab is in sight (the box may have read meanwhile) and every
- * couple of seconds while a read or a picture is under way; a read when the tab opens on an old read and every quarter
- * of an hour while someone looks; the exact picture of one person; and the map, drawn by the Mac at the card's size. The
- * map and the pictures are larger than one session message, so the session reads them through an export stream by itself.
+ * couple of seconds while a read is under way; a read when the tab opens on an old read and every quarter of an hour
+ * while someone looks; what the map shows; and the map itself, drawn by the Mac at the card's size. It is larger than one
+ * session message, so the session reads it through an export stream by itself.
  */
 import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
 import { api } from '@whombat/core/contracts';
@@ -13,7 +13,7 @@ import {
   type HostFindMy,
   type HostFindMyMap,
 } from '@whombat/core/domain';
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MacChoice } from '../connections/choices';
 import type { CommitResult } from '../http/types';
 import { useI18n } from '../i18n/react';
@@ -23,15 +23,18 @@ import { queryHook, useCatalogConnections, useConnectionsCatalog } from '../reac
 import { commitOutcomeText, hostErrorInfo } from './errors';
 import {
   type FindMyConnectionLink,
+  type FindMyMapFocus,
   type FindMyRegion,
   findMyAtHome,
   findMyConnectionOf,
   findMyDue,
-  findMyExactOf,
+  findMyFocusRegion,
   findMyMacs,
+  findMyMapAt,
   findMyMapQuery,
   findMyPolls,
   findMyStale,
+  findMyZoomed,
 } from './findmy';
 import { findMyOnMac, isMacServer } from './macos';
 
@@ -39,8 +42,6 @@ const useFindMyRead = queryHook(api.hosts.findMy);
 const useFleet = queryHook(api.hosts.fleet);
 /** The Mac's map picture (`hosts.findMyMap`), an export read. `useFindMyMap` keeps the last one on screen. */
 export const useHostFindMyMap = queryHook(api.hosts.findMyMap);
-/** Find My's own map of one person (`hosts.findMyPicture`), an export read. `useFindMyPicture` follows `exact`. */
-export const useHostFindMyPicture = queryHook(api.hosts.findMyPicture);
 
 let findMyPollMs = HOST_FIND_MY_POLL_MS;
 
@@ -53,7 +54,7 @@ export function setFindMyPollMsForTests(ms: number = HOST_FIND_MY_POLL_MS): void
 }
 
 /**
- * What Whombat read last from a Mac's Find My: asked again every 2 s while a read or a picture is under way, else every
+ * What Whombat read last from a Mac's Find My: asked again every 2 s while a read is under way, else every
  * half minute, in which a background read may have finished. Asking costs the Mac nothing: it is the box's memory.
  * TanStack Query asks only while the page is in sight, and once more when it comes back.
  */
@@ -66,22 +67,15 @@ export function useHostFindMy(burrow: string, serverId: string | null) {
   });
 }
 
-type Ask = { kind: 'refresh' } | { kind: 'exact'; person: string };
-
 /**
- * `hosts.findMyRefresh` and `hosts.findMyExact`: each answers the whole state, which replaces the cached read at once,
- * so the 2-second asking starts without waiting for the next read.
+ * `hosts.findMyRefresh`: it answers the whole state, which replaces the cached read at once, so the 2-second asking starts
+ * without waiting for the next read.
  */
-export function useHostFindMyAsk(burrow: string, serverId: string) {
+export function useHostFindMyRefresh(burrow: string, serverId: string) {
   const { client } = useWhombat();
   const qc = useQueryClient();
-  return useMutation<CommitResult<HostFindMy>, Error, Ask>({
-    mutationFn: (ask) => {
-      const params = { burrow, serverId };
-      return ask.kind === 'refresh'
-        ? client.request(api.hosts.findMyRefresh, { params, body: {} })
-        : client.request(api.hosts.findMyExact, { params, body: { person: ask.person } });
-    },
+  return useMutation<CommitResult<HostFindMy>, Error, void>({
+    mutationFn: () => client.request(api.hosts.findMyRefresh, { params: { burrow, serverId }, body: {} }),
     onSuccess: (result) => {
       if (result.status === 'ok')
         qc.setQueryData(queryKeys.endpoint(api.hosts.findMy, { params: { burrow, serverId } }), result.data);
@@ -98,8 +92,6 @@ export interface FindMyTabState {
   asking: boolean;
   /** Read again now; resolves to why it couldn't start, or null. */
   readNow: () => Promise<string | null>;
-  /** Take the exact picture of one person; resolves to why it couldn't start, or null. */
-  showExactly: (person: string) => Promise<string | null>;
 }
 
 /**
@@ -119,25 +111,19 @@ export function useFindMyTab({
   clock?: () => number;
 }): FindMyTabState {
   const read = useHostFindMy(burrow, serverId);
-  const ask = useHostFindMyAsk(burrow, serverId);
+  const ask = useHostFindMyRefresh(burrow, serverId);
   const { rawLocale: locale } = useI18n();
   const qc = useQueryClient();
   const mutate = useRef(ask.mutateAsync);
   mutate.current = ask.mutateAsync;
 
-  const run = useCallback(
-    async (a: Ask): Promise<string | null> => {
-      try {
-        const result = await mutate.current(a);
-        return commitOutcomeText(result, locale);
-      } catch (error) {
-        return hostErrorInfo(error, locale).message;
-      }
-    },
-    [locale],
-  );
-  const readNow = useCallback(() => run({ kind: 'refresh' }), [run]);
-  const showExactly = useCallback((person: string) => run({ kind: 'exact', person }), [run]);
+  const readNow = useCallback(async (): Promise<string | null> => {
+    try {
+      return commitOutcomeText(await mutate.current(), locale);
+    } catch (error) {
+      return hostErrorInfo(error, locale).message;
+    }
+  }, [locale]);
 
   // A read when the tab opens on an old one (the state known and the screen usable, which may come later), and again a
   // quarter of an hour after the last. Looked at whenever an answer comes in, which is only while someone can see it: a
@@ -165,8 +151,28 @@ export function useFindMyTab({
     void qc.invalidateQueries({ queryKey: queryKeys.scope(api.hosts.findMyMap, { burrow, serverId }) });
   }, [readAt, qc, burrow, serverId]);
 
-  return { state: data, error: read.error, asking: ask.isPending, readNow, showExactly };
+  return { state: data, error: read.error, asking: ask.isPending, readNow };
 }
+
+/**
+ * What the map shows and what changes it: everyone at first, one person (`show`), who stays in the middle when a later
+ * read has them somewhere else, or where ＋ and − took it; `fit` goes back to everyone.
+ */
+export function useFindMyMapFocus(state: HostFindMy | undefined) {
+  const [focus, setFocus] = useState<FindMyMapFocus>(null);
+  const last = useRef<FindMyRegion | null>(null);
+  const region = findMyFocusRegion(focus, state, last.current);
+  last.current = region;
+  return {
+    region,
+    /** Who the map is at, or null. */
+    person: focus && 'person' in focus ? focus.person : null,
+    show: (person: string) => setFocus(findMyMapAt(state, person)),
+    zoom: (drawn: FindMyRegion, dir: 'in' | 'out') => setFocus((f) => findMyZoomed(f, drawn, dir)),
+    fit: () => setFocus(null),
+  };
+}
+export type FindMyMapFocusState = ReturnType<typeof useFindMyMapFocus>;
 
 export interface FindMyMapState {
   /** The picture on screen with the size it was asked at (its points are in that size). */
@@ -204,29 +210,6 @@ export function useFindMyMap({
   if (q.data && ask && last.current?.map !== q.data) last.current = { map: q.data, ask };
   if (!enabled) last.current = null;
   return { shown: last.current, drawing: q.isFetching, error: q.error };
-}
-
-/**
- * The exact picture of `person` once `state.exact` says it is ready; nothing while it is taken. Not kept once nobody
- * looks (a new “Show exactly” fetches the new picture, never the one before).
- */
-export function useFindMyPicture({
-  burrow,
-  serverId,
-  state,
-  person,
-}: {
-  burrow: string;
-  serverId: string;
-  state: HostFindMy | undefined;
-  person: string | null;
-}) {
-  const ready = !!person && findMyExactOf(state, person)?.state === 'ready';
-  return useHostFindMyPicture(ready && person ? { params: { burrow, serverId }, query: { person } } : null, {
-    retry: false,
-    staleTime: Number.POSITIVE_INFINITY,
-    gcTime: 0,
-  });
 }
 
 /**

@@ -1336,9 +1336,19 @@ describe('a Mac (macos-servers.md)', () => {
     expect(seen.problem).toMatchObject({ code: 'helper_old' });
     expect(fake.macos.steps.at(-1)).toMatchObject({ body: { op: 'status' }, role: 'operator' });
     expect((await as('GET', '/servers/studio/find-my/map?w=600&h=400')).status).toBe(409);
-    expect((await as('GET', `/servers/studio/find-my/picture?person=${'0'.repeat(12)}`)).status).toBe(404);
 
+    // An older app still has “Show exactly”: it hears that it is gone, and nothing happens on the Mac.
     const steps = fake.macos.steps.length;
+    const person = '0'.repeat(12);
+    for (const gone of [
+      await as('POST', '/servers/studio/find-my/exact', { person }),
+      await as('GET', `/servers/studio/find-my/picture?person=${person}`),
+    ]) {
+      expect(gone.status).toBe(409);
+      expect(gone.body.error?.message).toContain('“Show exactly”');
+    }
+    expect(fake.macos.steps).toHaveLength(steps);
+
     const removed = await as('POST', '/servers/studio/screen', {
       op: 'ui.action',
       app: 'Find My',
@@ -1358,41 +1368,21 @@ describe('a Mac (macos-servers.md)', () => {
     expect(fake.macos.steps).toHaveLength(steps);
   });
 
-  it('follows someone only where the Find My connection lets it, and support reads counts and nothing else', async () => {
-    const viewer = 'viewer_owner';
-    const ask = () => as('POST', '/servers/studio/find-my/follow', { person: '0'.repeat(12), viewer });
-    // No connection reads this Mac.
-    expect((await as('GET', '/servers/studio/find-my')).body.follow).toBeNull();
-    expect(await ask()).toMatchObject({ status: 409, body: { error: { message: expect.any(String) } } });
+  it('tells support how reading Find My went, in counts and nothing else', async () => {
+    // `follow` was a choice of the connection for an evening: one that has it is as good as any.
     const id = await insertConnection(t.services, {
       catalogId: 'findmy',
       burrowId: t.burrowId,
       signIn: 'none',
-      fields: { mac: 'studio', background: 'off' },
+      fields: { mac: 'STUDIO', background: 'off', follow: 'locked' },
     });
     try {
-      expect((await as('GET', '/servers/studio/find-my')).body.follow).toBe('off');
-      expect((await ask()).status).toBe(409);
-      await t.services.db
-        .update(catalogConnections)
-        .set({ fields: { mac: 'STUDIO', background: 'off', follow: 'locked' } })
-        .where(eq(catalogConnections.id, id));
-      expect((await as('GET', '/servers/studio/find-my')).body.follow).toBe('locked');
-      // On now, but nobody was read by that id: nothing moves on the Mac.
-      const steps = fake.macos.steps.length;
-      expect((await ask()).status).toBe(404);
-      expect(fake.macos.steps).toHaveLength(steps);
-      expect((await as('GET', `/servers/studio/find-my/follow?viewer=${viewer}`)).body).toMatchObject({
-        state: 'none',
-        person: null,
-      });
-      expect((await as('POST', '/servers/studio/find-my/follow/stop', { viewer })).body.state).toBe('none');
-      expect((await as('GET', `/servers/studio/find-my/follow/map?viewer=${viewer}&n=1`)).status).toBe(404);
-
-      const root = await rootAnswer(t.services, 'GET', '/find-my', null);
-      expect(root).toMatchObject({
+      expect(await rootAnswer(t.services, 'GET', '/find-my', null)).toEqual({
         status: 200,
-        body: { connections: [{ server: 'STUDIO', follow: 'locked' }], macs: expect.any(Array) },
+        body: {
+          connections: [{ server: 'STUDIO', everyMinutes: null }],
+          macs: [{ server: 'studio', read: expect.any(Object), leftUnlocked: null }],
+        },
       });
       expect((await rootAnswer(t.services, 'POST', '/find-my', {})).status).toBe(405);
     } finally {

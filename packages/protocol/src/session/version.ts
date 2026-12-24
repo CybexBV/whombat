@@ -352,11 +352,10 @@ export const SECURITY_MINOR = 147;
 // and `things.updateSecurity`, which updates what the findings name at one press (`SECURITY_CARD_MINOR`). An older app
 // shows the message's words.
 export const SECURITY_CARD_MINOR = 148;
-// Minor 149 adds following one person in Find My (Whombat findmy-follow.md): `hosts.findMyFollow`, `hosts.findMyFollowing`,
-// `hosts.findMyUnfollow` and `hosts.findMyFollowMap`, and on `hosts.findMy` when each row was read, how old its location
-// was as a time and what Follow may do (`FIND_MY_FOLLOW_MINOR`). An app offers Follow by that last one, so it needs no
-// other check; an older app shows Find My's words as before.
-export const FIND_MY_FOLLOW_MINOR = 149;
+// Minor 149 adds to `hosts.findMy` when each row was read, how old its location was as a time, how exact its spot is and
+// whether someone else has the same name (Whombat findmy-follow.md). An older app shows Find My's words as before. For an
+// evening it also had operations for following one person on pictures of the Mac's screen; nothing offers those any more.
+export const FIND_MY_TIMES_MINOR = 149;
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
 export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 149 };
 
