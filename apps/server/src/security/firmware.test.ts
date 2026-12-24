@@ -63,7 +63,8 @@ describe('devices’ firmware', () => {
   it('knows a model however UniFi spells it', () => {
     const pro = firmwareKey('UDM-Pro');
     expect(pro).not.toBeNull();
-    for (const m of ['UDM Pro', 'UDMPRO', ' udm-pro ']) expect(firmwareKey(m)).toBe(pro);
+    for (const m of ['UDM Pro', 'UDMPRO', ' udm-pro ', 'Dream Machine Pro', 'UniFi Dream Machine Pro'])
+      expect(firmwareKey(m)).toBe(pro);
     expect(firmwareKey('UCG Ultra')).toBe(firmwareKey('UDRULT'));
     expect(softwareName(pro as string)).toContain('Dream Machine Pro');
   });

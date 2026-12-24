@@ -8,7 +8,9 @@ import { asc } from 'drizzle-orm';
 import { burrows } from '../db/schema/index';
 import type { Services } from '../services';
 import { lookUp } from './agent';
+import { firmwareKey } from './firmware';
 import { liveFindings } from './reads';
+import { looseVersion } from './versions';
 import { securityView } from './view';
 import { securityFor } from './watch';
 
@@ -46,10 +48,26 @@ export async function securityRootAnswer(
     securityView(services, burrow.id),
     liveFindings(services.db, burrow.id),
   ]);
+  // Report models separately from device identities, so missing firmware and unknown hardware can be told apart.
+  const inventory = securityFor(services).inventories.get(burrow.id);
+  const firmware = new Map<string, { model: string; known: boolean; devices: number; versions: number }>();
+  for (const service of inventory?.services ?? []) {
+    for (const device of service.devices ?? []) {
+      const model =
+        /^[a-z0-9+ .()-]{1,48}$/i.test(device.model) && !/[a-f0-9]{12}/i.test(device.model)
+          ? device.model
+          : '';
+      const group = firmware.get(model) ?? { model, known: !!firmwareKey(model), devices: 0, versions: 0 };
+      group.devices++;
+      if (looseVersion(device.version)) group.versions++;
+      firmware.set(model, group);
+    }
+  }
   return {
     status: 200,
     body: {
       view,
+      firmware: [...firmware.values()],
       history: securityFor(services).store.state.history ?? null,
       findings: rows.map((f) => ({
         id: f.id,

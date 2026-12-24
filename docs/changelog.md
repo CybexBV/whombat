@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 24 December 2026
 
+- Security and Chat keep the tilde in Debian package versions so you can check the exact update Dusty recommends.
+- Security shows how many Docker containers were stopped and how many running containers it couldn’t check.
+- Dusty also recognises supported UniFi devices when their controller gives the full model name.
 - Dusty checks older security reports, Ubuntu, Alpine, Red Hat Enterprise Linux, packages inside Docker containers
   and supported UniFi firmware. Security shows what couldn’t be checked, and Dusty checks which kernel is running
   before treating an installed update as a fix.

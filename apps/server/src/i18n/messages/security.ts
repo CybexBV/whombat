@@ -126,8 +126,20 @@ export const SECURITY = splitPairs({
   ],
   'security.place.images': ['Docker on {server}', 'Docker op {server}'],
   'security.place.contents': [
-    'Packages checked in {count} of {total} containers. Whombat couldn’t identify the app or its version in {tags}. A tag such as “latest” doesn’t tell you the version.',
-    'Pakketten gecontroleerd in {count} van de {total} containers. In {tags} kon Whombat de app of versie niet bepalen. Een tag zoals “latest” zegt niets over de versie.',
+    'Packages checked in {count} of {total} containers.',
+    'Pakketten gecontroleerd in {count} van de {total} containers.',
+  ],
+  'security.place.stopped': [
+    'Stopped or paused containers ({count}) can’t be read.',
+    'Gestopte of gepauzeerde containers ({count}) kan Whombat niet lezen.',
+  ],
+  'security.place.missing': [
+    'Whombat couldn’t verify the package list or check vendor fixes in {count} running containers.',
+    'Bij {count} actieve containers kon Whombat de pakketlijst of de updates van de maker niet controleren.',
+  ],
+  'security.place.tags': [
+    'App or version unknown in {count}. A tag like “latest” gives no version.',
+    'App of versie onbekend bij {count}. Een tag als “latest” geeft geen versie.',
   ],
   'security.place.firmware': [
     'Firmware checked on {count} of {total} devices. Whombat needs an exact model and version. Notices that name only a product family are left out.',

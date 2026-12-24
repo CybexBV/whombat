@@ -127,7 +127,8 @@ const names = new Map<string, string>();
 for (const d of DEVICES) {
   const key = `${PREFIX}${d.id}`;
   names.set(key, d.name);
-  for (const m of d.models) byModel.set(compact(m), key);
+  // The integration can give the complete model name instead of a short product code.
+  for (const m of [...d.models, d.name, d.name.replace(/^UniFi /, '')]) byModel.set(compact(m), key);
   for (const p of d.products) byProduct.set(compact(p), [...(byProduct.get(compact(p)) ?? []), key]);
 }
 
