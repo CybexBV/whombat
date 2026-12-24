@@ -61,6 +61,7 @@ type Hub struct {
 	actions         *actionTracker
 	tasks           *taskWatcher // platform tasks of manage requests
 	limits          *limiters
+	views           screenViews // people watching one thing on a Mac's screen (screenview.go)
 
 	rollupMu   sync.Mutex
 	rollupFrom int64
@@ -310,6 +311,7 @@ func (h *Hub) load(ctx context.Context) error {
 
 // Close releases resources (after Run returned).
 func (h *Hub) Close() error {
+	h.endViews()
 	err := h.store.Close()
 	if h.lock != nil {
 		h.lock.Close()

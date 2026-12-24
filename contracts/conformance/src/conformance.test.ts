@@ -294,7 +294,8 @@ describe('backup file vectors (CT-335)', () => {
           ),
         ).toBe(c.ikm);
     }
-  });
+    // The server's own parameters (128 MiB, three passes) in plain JavaScript: seconds of work, more on a busy computer.
+  }, 60_000);
 
   it('seal every file byte for byte, and open it again', async () => {
     const keys = await keysFor(p.password);

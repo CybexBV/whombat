@@ -59,7 +59,7 @@ export {
   createAgentUpdatesFixtureWorld,
   withAgentUpdatesFixtures,
 } from './fixtures-au';
-export { FIND_MY_FIXTURE_READ_MS } from './fixtures-findmy';
+export { createFindMyFixture, FIND_MY_FIXTURE_READ_MS } from './fixtures-findmy';
 export {
   FIND_MY_CONNECTION_FIELDS,
   FIND_MY_CONNECTION_ID,

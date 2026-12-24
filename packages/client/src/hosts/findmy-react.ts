@@ -1,15 +1,15 @@
 /**
  * Find My on a Mac's page in React (docs/archive/implementation/macos/findmy.md §5), the same on the web and the phone: what
- * Whombat read last, asked again every couple of seconds while a read or a picture is under way; a read when the tab
- * opens on an old read and every quarter of an hour while it stays open; the exact picture of one person; and the map,
- * drawn by the Mac at the card's size. The map and the pictures are larger than one session message, so the session
- * reads them through an export stream by itself.
+ * Whombat read last, asked again every half minute while the tab is in sight (the box may have read meanwhile) and every
+ * couple of seconds while a read or a picture is under way; a read when the tab opens on an old read and every quarter
+ * of an hour while someone looks; the exact picture of one person; and the map, drawn by the Mac at the card's size. The
+ * map and the pictures are larger than one session message, so the session reads them through an export stream by itself.
  */
 import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
 import { api } from '@whombat/core/contracts';
 import {
+  HOST_FIND_MY_LOOK_MS,
   HOST_FIND_MY_POLL_MS,
-  HOST_FIND_MY_REFRESH_MS,
   type HostFindMy,
   type HostFindMyMap,
 } from '@whombat/core/domain';
@@ -26,6 +26,8 @@ import {
   type FindMyRegion,
   findMyAtHome,
   findMyConnectionOf,
+  findMyDue,
+  findMyExactOf,
   findMyMacs,
   findMyMapQuery,
   findMyPolls,
@@ -50,11 +52,17 @@ export function setFindMyPollMsForTests(ms: number = HOST_FIND_MY_POLL_MS): void
   findMyPollMs = ms;
 }
 
-/** What Whombat read last from a Mac's Find My, asked again every 2 s while a read or a picture is under way. */
+/**
+ * What Whombat read last from a Mac's Find My: asked again every 2 s while a read or a picture is under way, else every
+ * half minute, in which a background read may have finished. Asking costs the Mac nothing: it is the box's memory.
+ * TanStack Query asks only while the page is in sight, and once more when it comes back.
+ */
 export function useHostFindMy(burrow: string, serverId: string | null) {
   return useFindMyRead(serverId ? { params: { burrow, serverId } } : null, {
     retry: false,
-    refetchInterval: (q) => (findMyPolls(q.state.data) ? findMyPollMs : false),
+    staleTime: 0,
+    refetchOnWindowFocus: 'always',
+    refetchInterval: (q) => (findMyPolls(q.state.data) ? findMyPollMs : HOST_FIND_MY_LOOK_MS),
   });
 }
 
@@ -96,7 +104,7 @@ export interface FindMyTabState {
 
 /**
  * The Find My tab's reads: the state, a read when the tab opens and the last read is older than two minutes (once the
- * Mac's screen can be used), again every 15 minutes while it stays open, and a new map once a read brought new places.
+ * Mac's screen can be used), again every 15 minutes while someone looks, and a new map once a read brought new places.
  * `clock` is the app's (the phone's demo world runs its own).
  */
 export function useFindMyTab({
@@ -131,22 +139,22 @@ export function useFindMyTab({
   const readNow = useCallback(() => run({ kind: 'refresh' }), [run]);
   const showExactly = useCallback((person: string) => run({ kind: 'exact', person }), [run]);
 
-  // Once a tab opening: when the state is known and the screen can be used (it may come to be while the tab is open).
-  const opened = useRef(false);
+  // A read when the tab opens on an old one (the state known and the screen usable, which may come later), and again a
+  // quarter of an hour after the last. Looked at whenever an answer comes in, which is only while someone can see it: a
+  // page left open in the background keeps no Mac's screen busy, and catches up when it is back.
+  const askedAt = useRef<number | null>(null);
   const data = read.data;
   const now = useRef(clock);
   now.current = clock;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each answer counts, also one that says the same
   useEffect(() => {
-    if (opened.current || !canRead || !data) return;
-    opened.current = true;
-    if (findMyStale(data, now.current())) void readNow();
-  }, [canRead, data, readNow]);
-
-  useEffect(() => {
-    if (!canRead) return;
-    const t = setInterval(() => void readNow(), HOST_FIND_MY_REFRESH_MS);
-    return () => clearInterval(t);
-  }, [canRead, readNow]);
+    if (!canRead || !data) return;
+    const at = now.current();
+    const due = askedAt.current === null ? findMyStale(data, at) : findMyDue(data, askedAt.current, at);
+    if (due) askedAt.current = at;
+    else askedAt.current ??= 0;
+    if (due) void readNow();
+  }, [canRead, data, read.dataUpdatedAt, readNow]);
 
   // New places draw a new map (the Mac keeps one for a minute, so an unchanged read costs nothing).
   const readAt = data?.readAt ?? null;
@@ -213,8 +221,7 @@ export function useFindMyPicture({
   state: HostFindMy | undefined;
   person: string | null;
 }) {
-  const e = state?.exact;
-  const ready = !!person && e?.person === person && e.state === 'ready';
+  const ready = !!person && findMyExactOf(state, person)?.state === 'ready';
   return useHostFindMyPicture(ready && person ? { params: { burrow, serverId }, query: { person } } : null, {
     retry: false,
     staleTime: Number.POSITIVE_INFINITY,

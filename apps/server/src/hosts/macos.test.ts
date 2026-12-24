@@ -334,6 +334,16 @@ describe('a screen step', () => {
     expect(screenChangeText(HostScreenBody.parse({ op: 'ui.press', name: 'Allow' }), 'Studio')).toContain(
       'Allow',
     );
+    // A row of Find My says where someone is: only who was pressed is ever signed.
+    const row = 'Mara Visser\u00a0· Home\u00a0· Damrak 1, Amsterdam\u00a0· Now';
+    for (const b of [
+      { op: 'ui.press', name: row },
+      { op: 'ui.action', name: row, action: 'Directions · 12 min' },
+    ]) {
+      const said = screenChangeText(HostScreenBody.parse(b), 'Studio');
+      expect(said).toContain('“Mara Visser”');
+      expect(said).not.toMatch(/Home|Damrak|Now|12 min/);
+    }
     expect(screenChangeText(HostScreenBody.parse({ op: 'look' }), 'Studio')).toBeNull();
     expect(screenChangeText(HostScreenBody.parse({ op: 'account.check' }), 'Studio')).toBeNull();
     const played = screenChangeText(

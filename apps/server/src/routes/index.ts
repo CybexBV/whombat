@@ -24,6 +24,7 @@ import { githubRoutes } from '../github/routes';
 import { guideRoutes } from '../guides/routes';
 import { hermesHomeRoutes } from '../hermes-home/routes';
 import { oneWhombatRoutes } from '../home/routes';
+import { findMyRoutes } from '../hosts/findmy-routes';
 import { findMyTimelineRoutes } from '../hosts/findmy-timeline-routes';
 import { hostsRoutes } from '../hosts/routes';
 import { isApplianceLocalPath } from '../lib/local-paths';
@@ -83,7 +84,8 @@ export const ROUTES: RouteDef[] = [
   ...connectorRoutes,
   // The connections catalog (docs/decisions/connections-catalog.md).
   ...connectionCatalogRoutes,
-  // A Find My connection's timeline (docs/decisions/findmy-timeline.md).
+  // Find My through a Mac, and its timeline (docs/decisions/findmy-follow.md, findmy-timeline.md).
+  ...findMyRoutes,
   ...findMyTimelineRoutes,
   // What the agent remembers about the person, and the person's notes for it (hermes-engine.md HE-39).
   ...memoryRoutes,

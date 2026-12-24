@@ -1,6 +1,6 @@
 import { FIND_MY_TIMELINE_DAYS, FindMyTimelineArgs } from '../findmy-timeline.js';
 import { FIND_MY_WATCH_EVERY_MIN, FIND_MY_WATCH_HOURS, FindMyWatchArgs } from '../findmy-watch.js';
-import { FIND_MY_BACKGROUND_CHOICES, FindMyPeopleArgs } from '../hosts-findmy.js';
+import { FIND_MY_BACKGROUND_CHOICES, FIND_MY_FOLLOW_CHOICES, FindMyPeopleArgs } from '../hosts-findmy.js';
 import { lazyToolDef } from './lazy-schema.js';
 import type { CatalogEntryInput, ConnectionToolDef } from './shared.js';
 
@@ -72,6 +72,17 @@ export const entry = {
       default: 'off',
       options: [...FIND_MY_BACKGROUND_CHOICES],
       help: 'How often Whombat reads Find My while nobody looks. Each read uses the Mac’s screen for a moment.',
+    },
+    {
+      id: 'follow',
+      label: 'Follow someone',
+      kind: 'select',
+      required: false,
+      default: 'off',
+      options: [...FIND_MY_FOLLOW_CHOICES],
+      // The protocol's `FIND_MY_FOLLOW_MINOR`.
+      later: { minor: 149 },
+      help: 'New, so off at first. Follow keeps Find My open on the Mac’s screen for five minutes and shows you its map as it moves. A locked Mac stays unlocked that long. It stops when someone uses the Mac.',
     },
   ],
   transport: 'rest',

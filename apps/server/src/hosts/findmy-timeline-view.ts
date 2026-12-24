@@ -26,8 +26,9 @@ import { ApiError } from '../lib/errors';
 import type { Services } from '../services';
 import type { HostsActor } from './client';
 import { hostsCall } from './errors';
-import { findMyFor, stepProblem } from './findmy';
+import { findMyFor } from './findmy';
 import { type FindMyPace, findMyPace, listenedFindMyConnections, macOf } from './findmy-connection';
+import { stepProblem } from './findmy-mac';
 import {
   FIND_MY_TIMELINE_EVERY_MIN,
   type KeptPerson,

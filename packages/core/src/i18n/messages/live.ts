@@ -171,6 +171,14 @@ export const LIVE_MESSAGES = splitPairs({
     '{name} didn’t arrive {where} within {hours} hours, so I’ve stopped watching.',
     '{name} is niet binnen {hours} uur {where} aangekomen, dus ik houd het niet meer in de gaten.',
   ],
+  'findMyWatch.end.unknownLeaves': [
+    'Find My doesn’t show where {name} is any more, so I can’t say if they left {place}. I’ve stopped watching.',
+    'Zoek mijn toont niet meer waar {name} is, dus ik weet niet of {name} {place} heeft verlaten. Ik houd het niet meer in de gaten.',
+  ],
+  'findMyWatch.end.unknownArrives': [
+    'Find My doesn’t show where {name} is any more, so I can’t say if they arrived {where}. I’ve stopped watching.',
+    'Zoek mijn toont niet meer waar {name} is, dus ik weet niet of {name} {where} is aangekomen. Ik houd het niet meer in de gaten.',
+  ],
   'findMyWatch.end.stopped': [
     'I’ve stopped watching {name} because Find My isn’t connected any more.',
     'Ik houd {name} niet meer in de gaten, omdat Find My niet meer gekoppeld is.',

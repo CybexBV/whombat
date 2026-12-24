@@ -30,6 +30,7 @@ const (
 	HeaderActor    = "X-Whombat-Actor"     // "<id>|<display name>"
 	HeaderRole     = "X-Whombat-Role"      // viewer | operator | admin (default admin)
 	HeaderClientIP = "X-Whombat-Client-IP" // the person's address, for the audit log
+	HeaderView     = "X-Whombat-View"      // the view a screen step that only looks belongs to (screenview.go)
 )
 
 // serviceToken holds the hash of the token in the file and notices when

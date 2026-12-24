@@ -64,6 +64,7 @@ Every request under `/api/v1` needs:
 | `X-Whombat-Actor: <id>\|<display name>` | Whom the request is for: a person, or Whombat acting for one. The id is 1 to 128 of `A–Z a–z 0–9 . _ : @ -` (400 `bad_actor` otherwise); the name is optional, printable, at most 128 bytes, whitespace collapsed. Absent: `whombat\|Whombat`. |
 | `X-Whombat-Role: viewer\|operator\|admin` | Optional; lowers the role for this request (default **admin**, never higher). Anything else is 400 `bad_role`. |
 | `X-Whombat-Client-IP: <ip>` | Optional; the person's address, recorded in the audit log and used for per-address limits. |
+| `X-Whombat-View: <id>` | Optional, on the screen steps that only look (`look`, `ui.apps`, `ui.list`): the view they belong to, 1 to 64 of `A–Z a–z 0–9 _ -`. The audit log then says once that the view began and once how it ended, instead of a row per look (“A Mac's screen”). Anything else is ignored, as is the header on other steps. |
 
 - The actor becomes the hub's user name everywhere it records one: the
   audit log (`user`), `acknowledged.by`, `created_by` of maintenance windows,
@@ -694,8 +695,16 @@ names, an action's name, menu path, the account's user, a typed text's
 length, the app of the prompt `password` answered; never the text or the
 password), `look`, `ui.apps` and `ui.list` with the op and the app only,
 never what they saw, and `map.geocode` and `map.snapshot` with the op
-alone, never an address or a place; refused with 503 `audit_unavailable`
-when the audit log is. Errors: 400 `invalid_value` (a field beyond the
+alone, never an address or a place. A row of Find My is a person with where
+they are and since when, so a step in Find My is audited without the name it
+pressed. In any other app (or none named) a name is kept up to its first “·”,
+and so is every action's name (“Directions · 12 min”). Looks that name a view
+(`X-Whombat-View`) and worked are audited
+together as `screen.view`: one row when the view begins (`view` `began`, the
+app), whose id every look of it answers as `audit_id`, and one when no look
+came for a minute, after ten minutes or when the hub stops (`view` `ended`,
+`duration_s`, `began_id` and how many of each op). A step is refused with
+503 `audit_unavailable` when the audit log is. Errors: 400 `invalid_value` (a field beyond the
 limits below, or the agent refused the step: `detail` says why), 403
 `insufficient_role`, 403 `host_shell_disabled`, 409 `agent_offline`, 501
 `unsupported` (not a Mac, an agent without a screen, or a Whombat Helper

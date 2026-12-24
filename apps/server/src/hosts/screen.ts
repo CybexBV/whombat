@@ -67,16 +67,21 @@ export function screenBody(b: HostScreenBody): Record<string, unknown> {
   return out;
 }
 
-/** One screen step on a Mac, as `actor` with the role the step needs; the Mac's refusals come back `ok: false`. */
+/**
+ * One screen step on a Mac, as `actor` with the role the step needs; the Mac's refusals come back `ok: false`. `view`
+ * names the view a look belongs to: the hosts service then writes the looks of one view down as one.
+ */
 export async function screenStep(
   hosts: Pick<HostsService, 'call'>,
   serverId: string,
   body: HostScreenBody,
   actor: HostsActor,
+  view?: string,
 ): Promise<HostScreenResult> {
   const raw = await hosts.call<unknown>({
     method: 'POST',
     path: `${HOSTS_API}/servers/${seg(serverId)}/screen`,
+    ...(view ? { headers: { 'X-Whombat-View': view } } : {}),
     body: screenBody(body),
     actor: { ...actor, role: screenRole(body.op) },
     timeoutMs: hostScreenTimeoutMs(body.op),
@@ -149,6 +154,13 @@ export function destructiveActionText(action: string, server: string): string | 
 const quoted = (s: string) => `“${s.length > 60 ? `${s.slice(0, 59)}…` : s}”`;
 
 /**
+ * What an element, or one of its actions, is called in a signed line: only what comes before the first middle dot. Find
+ * My joins its words with one, and the rest says where someone is (“Mara Visser · Home · Now”) or how far away
+ * (“Directions · 12 min”).
+ */
+const named = (name: string | undefined) => quoted((name ?? '').split('·')[0]?.trim() ?? '');
+
+/**
  * The signed line of a screen step that changes something (“Pressed “Allow” on Studio”), or null for one that only
  * reads. Never the typed text, which may be a password: only that something was typed.
  */
@@ -185,7 +197,7 @@ export function screenChangeText(b: HostScreenBody, server: string): string | nu
     case 'account.clear':
       return `Forgot the screen password for ${server}`;
     case 'ui.press':
-      return `Pressed ${quoted(b.name ?? '')} on ${server}`;
+      return `Pressed ${named(b.name)} on ${server}`;
     case 'ui.set':
       return b.name ? `Filled in ${quoted(b.name)} on ${server}` : `Typed on ${server}’s screen`;
     case 'ui.menu':
@@ -197,7 +209,7 @@ export function screenChangeText(b: HostScreenBody, server: string): string | nu
         ? `Opened the Accessibility settings on ${server}`
         : `Opened ${quoted(b.target ?? '')} on ${server}`;
     case 'ui.action':
-      return `Chose ${quoted(b.action ?? '')} for ${quoted(b.name ?? '')} on ${server}`;
+      return `Chose ${named(b.action)} for ${named(b.name)} on ${server}`;
     case 'ui.quit':
       return `Quit ${quoted(b.app ?? '')} on ${server}`;
   }

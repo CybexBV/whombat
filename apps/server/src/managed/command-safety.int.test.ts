@@ -901,6 +901,71 @@ describe('Postgres errors inside a transaction (CS-09)', () => {
   });
 });
 
+describe('answers that are kept nowhere', () => {
+  const here = {
+    server: 'studio',
+    reading: true,
+    readAt: '2026-12-24T14:00:00.000Z',
+    problem: null,
+    people: [
+      {
+        id: '0123456789ab',
+        name: 'Mara Visser',
+        place: 'Home',
+        address: 'Kerkpad 4, Wilgendam',
+        when: 'Now',
+        nearby: false,
+        location: null,
+      },
+    ],
+    exact: null,
+  };
+
+  it('where people are never reaches the database, and what older receipts held goes', async () => {
+    const receipts = new CommandReceipts(m.t.services.db, m.t.services.clock);
+    const d = new SessionDispatcher(m.t.services, m.runtime.trust, receipts, [
+      { endpoint: api.hosts.findMyRefresh, handler: async () => here },
+    ]);
+    const id = 'find_my_read_0000000001';
+    const out = await dispatch(
+      await principalOf(mara),
+      {
+        id,
+        op: 'hosts.findMyRefresh',
+        input: { params: { burrow: 'burrow-hq', serverId: 'studio' }, body: {} },
+      },
+      undefined,
+      d,
+    );
+    // The app has its answer; the receipt only says that it was done.
+    expect(out.answer).toMatchObject({ type: 'result', output: { people: [{ name: 'Mara Visser' }] } });
+    const kept = await receiptOf(id);
+    expect(kept?.state).toBe('completed');
+    expect(JSON.stringify(kept)).not.toMatch(/Mara|Kerkpad|Home/);
+
+    // As a Whombat from before kept them, beside one whose answer may stay.
+    const row = {
+      principalId: 'acc_before',
+      digest: 'd1',
+      state: 'completed' as const,
+      createdAt: new Date(),
+    };
+    const outcome = { kind: 'result', resultKind: 'ok', output: here };
+    await m.t.services.db.insert(commandReceipts).values([
+      { ...row, op: 'hosts.findMyExact', requestId: 'find_my_before_00000001', outcome },
+      { ...row, op: 'host.recheckAgents', requestId: 'other_before_0000000001', outcome },
+    ]);
+    expect(await receipts.forgetSecretResults()).toBe(1);
+    expect(await receipts.forgetSecretResults()).toBe(0);
+    expect((await receiptOf('find_my_before_00000001'))?.outcome).toEqual({
+      kind: 'result',
+      resultKind: 'ok',
+      redacted: true,
+    });
+    expect((await receiptOf('other_before_0000000001'))?.outcome).toEqual(outcome);
+  });
+});
+
 describe('receipt edge cases (CS-13)', () => {
   const key = (requestId: string) => ({ principalId: 'acc_cs13', op: 'host.recheckAgents', requestId });
   const done = {

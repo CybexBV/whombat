@@ -6,6 +6,7 @@ import { registerFileRoutes } from './files/routes';
 import { registerGatewayRelay } from './gateway/relay';
 import { helpdeskTriggersFor } from './helpdesk-triggers/service';
 import { homeJobsFor } from './home/jobs';
+import { closeFindMy } from './hosts/findmy';
 import { stopHosts } from './hosts/index';
 import { ApiError } from './lib/errors';
 import { isApplianceLocalPath } from './lib/local-paths';
@@ -163,6 +164,8 @@ export async function buildApp({ services, logger }: AppDeps) {
     await services.background.settle();
     // Open canvases are stored and their session streams closed (the collaboration service, collab/service.ts).
     await services.collab.close();
+    // Find My closes and a Mac Whombat unlocked is locked again, while the hosts service still answers.
+    await closeFindMy(services);
     services.runtime.close();
     closeSchedules(services);
     closeVoiceTyping(services);

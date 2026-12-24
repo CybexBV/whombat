@@ -370,12 +370,12 @@ export function catalogSignIn(entry: CatalogEntry, kind: SignInKind): CatalogSig
 
 /**
  * The fields the form asks with this sign-in method (CX-71). Never a field filled from the check (`fromCheck`, 0.111,
- * CT-737): nobody is asked for it.
+ * CT-737), which nobody is asked for, nor one that is only changed afterwards (`later`).
  */
 export function fieldsFor(entry: CatalogEntry, kind: SignInKind): z.output<typeof CatalogField>[] {
   return entry.fields
     .map((f) => CatalogField.parse(f))
-    .filter((f) => f.fromCheck === undefined && (!f.methods || f.methods.includes(kind)));
+    .filter((f) => f.fromCheck === undefined && !f.later && (!f.methods || f.methods.includes(kind)));
 }
 
 /**
@@ -643,7 +643,7 @@ export function fieldsProblems(
 ): Record<string, string> {
   const tr = coreTranslator(locale);
   const out: Record<string, string> = {};
-  for (const f of fieldsFor(entry, kind)) {
+  for (const f of [...fieldsFor(entry, kind), ...entry.fields.filter((x) => x.later)]) {
     const problem = fieldProblem(f, fields[f.id], locale);
     if (problem) out[f.id] = problem;
   }

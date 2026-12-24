@@ -469,4 +469,32 @@ DROP TABLE IF EXISTS users
 --;
 ALTER TABLE alerts DROP COLUMN notified_at
 `},
+	// Reading Find My on a Mac presses each person's row, and those presses
+	// were audited with the row's whole text: who, where they were and since
+	// when. The hub keeps such names out now (api_screen.go, auditName); this
+	// takes them out of the rows it already had, once. The log is append-only,
+	// so its guard steps aside for this and is put back as it was: every row
+	// stays, with who did which step on which Mac and when. secure_delete
+	// overwrites the old text in the file rather than leaving it in its free
+	// space.
+	{"audit_without_find_my_rows", `
+PRAGMA secure_delete = ON
+--;
+DROP TRIGGER audit_no_update
+--;
+UPDATE audit SET details = json_remove(details, '$.name')
+WHERE event LIKE 'screen.%' AND lower(CASE WHEN json_valid(details) THEN json_extract(details, '$.app') END)
+	IN ('com.apple.findmy', 'find my', 'findmy', 'zoek mijn', 'wo ist?', 'localiser', 'buscar', 'dov''è', 'dov’è')
+--;
+UPDATE audit SET details = json_set(details, '$.name', rtrim(substr(json_extract(details, '$.name'), 1,
+	instr(json_extract(details, '$.name'), '·') - 1), ' ' || char(160)))
+WHERE event LIKE 'screen.%' AND instr(CASE WHEN json_valid(details) THEN json_extract(details, '$.name') END, '·') > 0
+--;
+CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit
+BEGIN
+	SELECT RAISE(ABORT, 'audit log is append-only');
+END
+--;
+PRAGMA secure_delete = OFF
+`},
 }

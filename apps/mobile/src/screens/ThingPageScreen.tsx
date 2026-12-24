@@ -485,7 +485,7 @@ export function ThingPageScreen({
               // Find My's tab names its Mac and is drawn from that Mac's Find My (findmy-connection.md §1.3); as the
               // first tab it ends with Ask, as every Summary.
               <>
-                <FindMyPart serverId={about} />
+                <FindMyPart serverId={about} {...(openSettings ? { onSettings: openSettings } : {})} />
                 {shown === tabs[0]?.key && subject && !service ? (
                   <BigButton
                     label={thingPageCopyHere.ask(page.name)}

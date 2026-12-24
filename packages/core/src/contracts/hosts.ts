@@ -7,6 +7,14 @@
  */
 import { z } from 'zod';
 import {
+  HostFindMyFollow,
+  HostFindMyFollowBody,
+  HostFindMyFollowingQuery,
+  HostFindMyFollowMap,
+  HostFindMyFollowMapQuery,
+  HostFindMyUnfollowBody,
+} from '../domain/findmy-follow.js';
+import {
   HostAlert,
   HostFleet,
   HostGuestKind,
@@ -515,7 +523,7 @@ export const hostsEndpoints = {
     method: 'POST',
     path: '/burrows/:burrow/hosts/servers/:serverId/find-my/refresh',
     summary:
-      'Read a Mac’s Find My now, unless a read is under way or the last is under two minutes old: Whombat unlocks the screen when it is locked (and locks it again), opens Find My, reads its People and finds their places with the Mac’s geocoder. Someone using the Mac is left alone (`in_use`).',
+      'Read a Mac’s Find My now, unless a read is under way or the last is under half a minute old: Whombat unlocks the screen when it is locked (and locks it again), opens Find My, reads its People, waits a few seconds for locations still coming in and finds their places with the Mac’s geocoder. Someone using the Mac is left alone (`in_use`).',
     params: S,
     body: HostFindMyRefreshBody,
     response: HostFindMy,
@@ -549,6 +557,47 @@ export const hostsEndpoints = {
     params: S,
     query: HostFindMyPictureQuery,
     response: HostFindMyPicture,
+  }),
+  // Following one person (docs/decisions/findmy-follow.md), where the Find My connection's Follow allows it.
+  findMyFollow: endpoint({
+    id: 'hosts.findMyFollow',
+    method: 'POST',
+    path: '/burrows/:burrow/hosts/servers/:serverId/find-my/follow',
+    summary:
+      'Follow one person: Whombat keeps Find My open on the Mac with them chosen and looks at it every few seconds, for five minutes at a time. Asking again for the same person gives more time; asking for someone else moves everyone who watches this Mac to them. Off unless the Find My connection allows it.',
+    params: S,
+    body: HostFindMyFollowBody,
+    response: HostFindMyFollow,
+  }),
+  findMyFollowing: endpoint({
+    id: 'hosts.findMyFollowing',
+    method: 'GET',
+    path: '/burrows/:burrow/hosts/servers/:serverId/find-my/follow',
+    summary:
+      'What following shows now, for the view that asks: Find My’s words for the person, when they were read, which map picture is the newest, and why it ended. Asking says the view still looks; following ends half a minute after the last one stopped asking.',
+    params: S,
+    query: HostFindMyFollowingQuery,
+    response: HostFindMyFollow,
+  }),
+  findMyUnfollow: endpoint({
+    id: 'hosts.findMyUnfollow',
+    method: 'POST',
+    path: '/burrows/:burrow/hosts/servers/:serverId/find-my/follow/stop',
+    summary:
+      'Stop looking: following ends at once when nobody else looks, Find My closes and a Mac that was locked is locked again.',
+    params: S,
+    body: HostFindMyUnfollowBody,
+    response: HostFindMyFollow,
+  }),
+  findMyFollowMap: endpoint({
+    id: 'hosts.findMyFollowMap',
+    method: 'GET',
+    path: '/burrows/:burrow/hosts/servers/:serverId/find-my/follow/map',
+    summary:
+      'Find My’s own map of the person followed, as the Mac last showed it. Only while following runs, and only for a view that looks. Larger than one session message: clients read it through an export stream.',
+    params: S,
+    query: HostFindMyFollowMapQuery,
+    response: HostFindMyFollowMap,
   }),
   inspect: endpoint({
     id: 'hosts.inspect',

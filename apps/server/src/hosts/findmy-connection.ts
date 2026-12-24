@@ -4,13 +4,19 @@
  * check (`mac`: the Mac is one of Whombat's servers, runs macOS and has a new enough helper; nothing ever touches its
  * screen), the Find My connections there are and which of them a live automation listens to.
  */
-import { type FindMyTrigger, findMyBackgroundMinutes, findMyProblemText } from '@whombat/core';
+import {
+  type FindMyFollowMode,
+  type FindMyTrigger,
+  findMyBackgroundMinutes,
+  findMyFollowMode,
+  findMyProblemText,
+} from '@whombat/core';
 import { publishedAutomationsByTriggerKind } from '../automations/store';
 import { connectionByBurrowCatalog, connectionsByCatalog } from '../connections/store';
 import type { CatalogConnectionRow } from '../connections/types';
 import type { Db, Tx } from '../db/client';
 import { HOSTS_API, HostsError, HostsUnavailable, seg } from './client';
-import { helperTooOld } from './findmy';
+import { helperTooOld } from './findmy-mac';
 import { arr, obj, osFamily } from './map';
 import { serverLabel } from './self';
 import { HOSTS_TEXT, type HostsService, WHOMBAT_ACTOR } from './service';
@@ -129,6 +135,16 @@ export async function findMyConnections(
   });
   const mac = filter.mac?.toLowerCase();
   return mac ? rows.filter((r) => macOf(r)?.toLowerCase() === mac) : rows;
+}
+
+/** What the burrow's Find My connection on a Mac lets Follow do (its `follow` field); null: none reads this Mac. */
+export async function findMyFollowOn(
+  db: Db | Tx,
+  burrowId: string,
+  serverId: string,
+): Promise<FindMyFollowMode | null> {
+  const [row] = await findMyConnections(db, { burrowId, mac: serverId });
+  return row ? findMyFollowMode(row.fields.follow) : null;
 }
 
 /** A Find My connection of the burrow by id, or null. */

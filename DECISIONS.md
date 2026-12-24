@@ -583,6 +583,7 @@ decision gets a row in the section it belongs to.
 | MAC-01…MAC-47 | A Mac is a server like any other, through a macOS build of the agent. (`macos-servers.md`) |
 | MAC-52…MAC-71 | Whombat reads Find My on a Mac through Whombat Helper, as a person reads it. (`macos-servers.md`) |
 | FMC-01…FMC-32, FMA-01…FMA-08 | Find My is a connection of its own that names one Mac. (`findmy-connection.md`, `docs/app/decisions/findmy-connection.md`) |
+| FMF-01…FMF-30 | Find My says how old each location is, waits for late ones, and can follow one person on its own map, off until turned on. (`findmy-follow.md`) |
 | FMT-01…FMT-31, FMT-A01…FMT-A11 | A Find My timeline is kept only while the person keeps one, for the people they tick, 30 days. (`findmy-timeline.md`, `docs/app/decisions/findmy-timeline.md`) |
 | FMW-01…FMW-16 | A one-time Find My watch tells the person once when someone leaves or arrives. (`findmy-watch.md`) |
 | WIN-01…WIN-20 | A Windows PC is a server like any other, through a Windows build of the agent. (`windows-servers.md`) |

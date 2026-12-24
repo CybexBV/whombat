@@ -3,8 +3,8 @@
  * listened Find My connection keeps, and a change's words for its run. Made-up names only.
  */
 import { describe, expect, it } from 'vitest';
-import { findMyPersonId } from './findmy';
 import { type KeptPlace, placeChangeScope, placeChanges, placeChangeText } from './findmy-places';
+import { findMyPersonId } from './findmy-rows';
 
 const MARA = findMyPersonId('Mara Visser');
 const RUBEN = findMyPersonId('Ruben Visser');

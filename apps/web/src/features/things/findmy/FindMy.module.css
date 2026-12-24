@@ -1,5 +1,5 @@
 /* The Find My connection's tab: the one line under the card's head, the Mac's map with the people's avatars on it and
-   its zoom, how the box reads under it, the people's rows, and the exact picture's dialog. */
+   its zoom, how the box reads under it, the people's rows, and the dialogs of the exact picture and of following. */
 
 /* Read again waits while a read runs or the screen can't be used. Doubled to win over the card link's own colours. */
 .readAgain.readAgain:disabled {
@@ -192,6 +192,28 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-panel);
   background: var(--sf2);
+}
+
+/* Following: a map that is no longer of now, and what is said under it. */
+.old {
+  opacity: 0.5;
+}
+
+.followFoot {
+  display: grid;
+  gap: 6px;
+  color: var(--mut);
+  font: 400 13.5px / 1.45 var(--font-sans);
+}
+
+.followFoot > p {
+  margin: 0;
+}
+
+/* “Turn it on”, at the end of its line. */
+.hint > button {
+  margin-left: 6px;
+  white-space: nowrap;
 }
 
 .spinner {

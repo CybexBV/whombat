@@ -19,6 +19,11 @@ export interface FakePerson {
   chosen?: string[];
   /** A person's row also offers these own actions (Find My's custom actions). */
   actions?: string[];
+  /**
+   * Find My asks where they are when they are chosen, and this comes in `after` ms later (by the fake's clock): a
+   * newer location, as a phone answers a few seconds after it was asked.
+   */
+  answers?: { after: number; row: string[]; chosen?: string[] };
 }
 
 /** The people on Find My's People tab of this fake (names made up). */
@@ -26,7 +31,7 @@ export const FAKE_PEOPLE: FakePerson[] = [
   {
     name: 'Mara Visser',
     row: ['Nearby', 'Home', 'Now'],
-    chosen: ['Home', 'Nearby', 'Damrak 1, Amsterdam', '5 minutes ago'],
+    chosen: ['Home', 'Nearby', 'Damrak 1, Amsterdam', 'Now'],
   },
   {
     // Further away: Find My says how far, with a decimal comma in Dutch.
@@ -43,6 +48,8 @@ const norm = (s: string) => s.replace(/ /g, ' ').replace(/\s+/g, ' ').trim().to
 export class FakeFindMyMac {
   /** Every step's body, in order. */
   readonly steps: Json[] = [];
+  /** The view each step named (`X-Whombat-View`), or null. */
+  readonly views: (string | null)[] = [];
   locked = false;
   /** Seconds since someone used the Mac; undefined: the status doesn't say (an agent from before Find My). */
   idle: number | null | undefined = 600;
@@ -60,6 +67,19 @@ export class FakeFindMyMac {
   unlockTimesOut = false;
   /** `map.geocode` answers `unsupported` (an older helper). */
   geocodeUnsupported = false;
+  /** This many times the lock keys do nothing. */
+  lockIgnored = 0;
+  /** An app came in front of Find My (its bundle id), and whether Find My comes forward when it is asked to. */
+  inFront: string | null = null;
+  comesForward = true;
+  /** Pressing the chosen person's row again lets go of them. */
+  pressLetsGo = false;
+  /** Find My's map as the screen shows it (base64). */
+  mapPicture = 'ZmluZG15';
+  /** The clock `answers` goes by. */
+  now: () => number = () => 0;
+  /** Told before each step is answered: what happens on the Mac meanwhile. */
+  before: ((step: Json) => void) | null = null;
   people: FakePerson[] = FAKE_PEOPLE.map((p) => ({ ...p }));
   places: Record<string, { lat: number; lon: number; accuracy_m: number } | null> = {
     'Damrak 1, Amsterdam': { lat: 52.3765, lon: 4.8962, accuracy_m: 100 },
@@ -73,6 +93,19 @@ export class FakeFindMyMac {
   #tab = 'Devices';
   #chosen: string | null = null;
   #listsSinceOpen = 0;
+  /** When each person was asked where they are. */
+  readonly #askedAt = new Map<string, number>();
+
+  /** Who is chosen in Find My now. */
+  get chosen(): string | null {
+    return this.#chosen;
+  }
+
+  /** The person's words now: their newer location once it came in. */
+  #saying(p: FakePerson): Pick<FakePerson, 'row' | 'chosen'> {
+    const asked = this.#askedAt.get(p.name);
+    return p.answers && asked !== undefined && this.now() - asked >= p.answers.after ? p.answers : p;
+  }
 
   /** The ops of the steps, in order. */
   ops(): string[] {
@@ -83,6 +116,8 @@ export class FakeFindMyMac {
   async call<T>(req: HostsRequest): Promise<T> {
     const body = (req.body ?? {}) as Json;
     this.steps.push(body);
+    this.views.push(req.headers?.['X-Whombat-View'] ?? null);
+    this.before?.(body);
     this.inFlight++;
     this.maxInFlight = Math.max(this.maxInFlight, this.inFlight);
     try {
@@ -116,7 +151,8 @@ export class FakeFindMyMac {
     const rows =
       this.#tab === 'People'
         ? this.people.map((p) => {
-            const words = this.#chosen === p.name && p.chosen ? p.chosen : p.row;
+            const said = this.#saying(p);
+            const words = this.#chosen === p.name && said.chosen ? said.chosen : said.row;
             return el('AXButton', [p.name, ...words].join(DOT), {
               w: 300,
               h: 56,
@@ -161,7 +197,7 @@ export class FakeFindMyMac {
       return ok({ status: { locked: false } });
     }
     if (op === 'keys') {
-      if (b.keys === 'ctrl+cmd+q') this.locked = true;
+      if (b.keys === 'ctrl+cmd+q' && this.lockIgnored-- <= 0) this.locked = true;
       return ok();
     }
     if (op === 'map.geocode') {
@@ -190,9 +226,23 @@ export class FakeFindMyMac {
     if (op === 'ui.apps')
       return ok({
         apps: [
-          { name: 'Finder', bundle_id: 'com.apple.finder', pid: 401, windows: [] },
+          {
+            name: 'Finder',
+            bundle_id: 'com.apple.finder',
+            pid: 401,
+            active: !this.running || this.inFront === 'com.apple.finder',
+            windows: [],
+          },
           ...(this.running
-            ? [{ name: 'Find My', bundle_id: 'com.apple.findmy', pid: 900, windows: ['Find My'] }]
+            ? [
+                {
+                  name: 'Find My',
+                  bundle_id: 'com.apple.findmy',
+                  pid: 900,
+                  active: this.inFront === null,
+                  windows: ['Find My'],
+                },
+              ]
             : []),
         ],
       });
@@ -210,6 +260,10 @@ export class FakeFindMyMac {
       return ok();
     }
     if (!this.running) return refuse('not_found', 'Find My isn’t running.');
+    if (op === 'ui.focus') {
+      if (this.comesForward) this.inFront = null;
+      return ok();
+    }
     if (op === 'ui.list') {
       if (this.#listsSinceOpen++ < this.slowLists) return ok({ elements: [] });
       return ok({ elements: this.#elements() });
@@ -226,8 +280,11 @@ export class FakeFindMyMac {
         this.#tab = desc;
         this.#chosen = null;
       } else {
-        const person = this.people.find((p) => desc.startsWith(p.name));
-        if (person) this.#chosen = person.name;
+        const person = this.people.find((p) => desc.split(DOT)[0] === p.name);
+        if (person) {
+          this.#chosen = this.pressLetsGo && this.#chosen === person.name ? null : person.name;
+          if (!this.#askedAt.has(person.name)) this.#askedAt.set(person.name, this.now());
+        }
       }
       return ok({ element: hit });
     }
@@ -237,7 +294,7 @@ export class FakeFindMyMac {
       const [w, h] = crop && this.crops ? [crop.w, crop.h] : [3840, 2160];
       const outW = maxW > 0 ? Math.min(maxW, w) : w;
       return ok({
-        image_b64: 'ZmluZG15',
+        image_b64: this.mapPicture,
         format: 'jpeg',
         w: outW,
         h: Math.round((h * outW) / w),

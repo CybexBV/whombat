@@ -24,6 +24,8 @@ export const FIND_MY_WATCH_AWAY_M = 250;
 export const FIND_MY_WATCH_EVERY_MIN = 5;
 /** Watches a Whombat runs at once. */
 export const FIND_MY_WATCHES_MAX = 10;
+/** A location older than this says nothing any more about where someone is when their watch ends (ms). */
+export const FIND_MY_WATCH_KNOWN_MS = 2 * 3_600_000;
 
 /** `leaves`: where they are when the watch starts; `arrives`: a place in Find My's words (“Home”, a town). */
 export const FIND_MY_WATCH_CHANGES = ['leaves', 'arrives'] as const;
@@ -135,6 +137,21 @@ export function findMyWatchArrived(place: string, now: Pick<HostFindMyPerson, 'p
   return key(now.place) !== '' && key(now.place) === key(place);
 }
 
+/**
+ * Whether Whombat knows where someone is as their watch runs out (pure): Find My has a location for them that isn't
+ * hours old, in a read that isn't either. Someone who stopped sharing hasn't stayed anywhere.
+ */
+export function findMyWatchKnows(
+  person: Pick<HostFindMyPerson, 'place' | 'address' | 'seen' | 'rowAt'> | null | undefined,
+  readAt: DateInput | null,
+  now: DateInput,
+): boolean {
+  if (!person || !readAt || (!key(person.place) && !key(person.address))) return false;
+  const age = (at: DateInput) => toDate(now).getTime() - toDate(at).getTime();
+  if (age(person.rowAt ?? readAt) > FIND_MY_WATCH_KNOWN_MS) return false;
+  return !person.seen || age(person.seen.at) <= FIND_MY_WATCH_KNOWN_MS;
+}
+
 /* Words ---------------------------------------------------------------------------------------------------------- */
 
 /** Find My's own names for places where someone is “at” (Home, Work), else “in” a town; a street is “on”. */
@@ -165,12 +182,14 @@ export function findMyWatchStartText(
 
 /**
  * What the assistant posts in the thread when a watch ends by itself: it happened (“Noor Visser has left Keizersgracht
- * and is now in Amstelveen.”), nothing happened in a day, or its Find My went. Null when the person or the assistant
- * cancelled it: the card says so.
+ * and is now in Amstelveen.”), nothing happened in a day, or its Find My went. `unknown`: the day is over and Find My
+ * doesn't say where they are, so neither does Whombat. Null when the person or the assistant cancelled it: the card
+ * says so.
  */
 export function findMyWatchEndText(
   watch: Pick<FindMyWatchView, 'name' | 'change' | 'place' | 'status' | 'to'>,
   locale?: string | null,
+  unknown = false,
 ): string | null {
   const { name, place } = watch;
   const hours = FIND_MY_WATCH_HOURS;
@@ -182,6 +201,10 @@ export function findMyWatchEndText(
         ? tCore(locale, 'findMyWatch.end.leftTo', { name, place, where: findMyWhere(watch.to, locale) })
         : tCore(locale, 'findMyWatch.end.left', { name, place });
     case 'expired':
+      if (unknown)
+        return watch.change === 'leaves'
+          ? tCore(locale, 'findMyWatch.end.unknownLeaves', { name, place })
+          : tCore(locale, 'findMyWatch.end.unknownArrives', { name, where: findMyWhere(place, locale) });
       return watch.change === 'leaves'
         ? tCore(locale, 'findMyWatch.end.expiredLeaves', { name, place, hours })
         : tCore(locale, 'findMyWatch.end.expiredArrives', { name, where: findMyWhere(place, locale), hours });

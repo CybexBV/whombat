@@ -83,8 +83,8 @@ func TestScreenFindMySteps(t *testing.T) {
 	if got := lastReq(); got.Op != "ui.action" || got.Action != "Open Details" || got.Name != "Pat Example" || got.Role != "button" {
 		t.Fatalf("agent got %+v", got)
 	}
-	if recs := e.audit("screen.ui.action"); len(recs) != 1 || recs[0].Details["action"] != "Open Details" || recs[0].Details["name"] != "Pat Example" ||
-		recs[0].Details["app"] != "com.apple.findmy" {
+	if recs := e.audit("screen.ui.action"); len(recs) != 1 || recs[0].Details["action"] != "Open Details" || recs[0].Details["role"] != "button" ||
+		recs[0].Details["app"] != "com.apple.findmy" || recs[0].Details["name"] != "" {
 		t.Fatalf("ui.action audit %+v", recs)
 	}
 	svc.json(http.MethodPost, path, map[string]any{"op": "ui.quit", "app": "com.apple.findmy"}, 200, &out)
@@ -135,12 +135,33 @@ func TestScreenFindMySteps(t *testing.T) {
 			}
 		}
 	}
+	// Nor who someone is or where: a row of Find My says both, whichever app
+	// the step named (none is the app in front).
+	const row = "Pat Example\u00a0· Home\u00a0· Nearby\u00a0· Damrak 1, Amsterdam\u00a0· Now"
+	for _, app := range []string{"com.apple.findmy", "Find My", "Zoek mijn.app", ""} {
+		svc.json(http.MethodPost, path, map[string]any{"op": "ui.press", "app": app, "name": row, "role": "button"}, 200, &out)
+		if got := lastReq(); got.Name != row {
+			t.Fatalf("agent got %+v", got)
+		}
+	}
+	svc.json(http.MethodPost, path, map[string]any{"op": "ui.action", "app": "Find My", "name": row, "action": "Directions · 12 min"}, 200, &out)
+	svc.json(http.MethodPost, path, map[string]any{"op": "ui.press", "app": "Notes", "name": "Save", "role": "button"}, 200, &out)
+	saved := 0
 	for _, r := range e.audit("screen.") {
 		for _, v := range r.Details {
-			if strings.Contains(v, "Amsterdam") || strings.Contains(v, "52.37") || strings.Contains(v, "151.21") {
+			if strings.Contains(v, "Amsterdam") || strings.Contains(v, "52.37") || strings.Contains(v, "151.21") || strings.Contains(v, "Home") || strings.Contains(v, "12 min") {
 				t.Fatalf("the audit log keeps a place: %+v", r)
 			}
+			if strings.Contains(v, "Pat") && r.Details["app"] != "" {
+				t.Fatalf("the audit log keeps a person of Find My: %+v", r)
+			}
 		}
+		if r.Event == "screen.ui.press" && r.Details["app"] == "Notes" && r.Details["name"] == "Save" {
+			saved++
+		}
+	}
+	if saved != 1 {
+		t.Fatal("a press in another app lost its name in the audit log")
 	}
 
 	// A look of a part of the screen.

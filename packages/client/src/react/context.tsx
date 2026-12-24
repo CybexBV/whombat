@@ -1,5 +1,5 @@
 import { type QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
-import type { ProtocolVersion } from '@whombat/protocol/session';
+import { type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
 import {
   createContext,
   type ReactNode,
@@ -155,4 +155,13 @@ export function useSessionProtocol(): ProtocolVersion | null {
     return null;
   }
   return remembered.current.protocol;
+}
+
+/**
+ * Whether the Whombat is at a session minor, for what an older one would refuse. True without a session (a page its own
+ * box serves, the fixture worlds): that is never older than the box.
+ */
+export function useBoxSpeaks(): (minor: number) => boolean {
+  const protocol = useSessionProtocol();
+  return useCallback((minor) => protocol === null || protocolAtLeast(protocol, minor), [protocol]);
 }

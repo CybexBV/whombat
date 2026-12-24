@@ -427,6 +427,9 @@ export class ManagedRuntime {
     });
     await this.trust.refreshLinks();
     await this.events.start();
+    this.receipts
+      .forgetSecretResults()
+      .catch((err) => this.services.log.warn({ err: String(err) }, 'command receipts not cleaned'));
     // Receipts retention and pending control reports, every few minutes.
     this.timer = setInterval(() => {
       const hours = this.services.config.WHOMBAT_COMMAND_RECEIPT_HOURS;
