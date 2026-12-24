@@ -28,6 +28,14 @@ const sidebar = () => screen.findByRole('complementary', { name: 'Sidebar' });
 const room = () => screen.findByRole('region', { name: 'Chat' });
 
 describe('the Chat shell’s sidebar and routes (AP-2401, AP-2403)', () => {
+  it('opens a first message’s copied link at its thread, and leaves a reply’s link as it is', async () => {
+    const app = renderApp(`/chat?burrow=burrow-hq#${PVE_THREAD}`, chatShell());
+    await waitFor(() => expect(app.location()).toBe(`/chat?thread=${PVE_THREAD}`));
+    app.unmount();
+    const reply = renderApp(`/chat?thread=${PVE_THREAD}#msg_reply`, chatShell());
+    await waitFor(() => expect(reply.location()).toBe(`/chat?thread=${PVE_THREAD}`));
+  });
+
   it('opens Chat at /: Chat · Inbox · Connections · Automations, no conversations or Ask button, each question a row', async () => {
     const app = renderApp('/', chatShell());
     await waitFor(() => expect(app.location()).toBe('/chat'));

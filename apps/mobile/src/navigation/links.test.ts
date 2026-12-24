@@ -17,6 +17,7 @@ describe('web paths on the phone (AP-366)', () => {
     // The person's rooms with the agent (Whombat one-agent.md OA-04; AP-4962).
     ['/chat', 'whombat://chat'],
     ['/burrow-hq/chat', 'whombat://chat'],
+    ['/chat?burrow=home#msg_2', 'whombat://threads/msg_2'],
     ['/feedback', 'whombat://feedback'],
     // The message a link names comes along (MX-03).
     ['/chat?thread=msg_0#msg_2', 'whombat://threads/msg_0?anchor=msg_2'],

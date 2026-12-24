@@ -146,7 +146,9 @@ export function chatLinkTarget(input: {
   }
   if (member) return { place: 'channels' };
   const room: ChatRoom = id && rooms.feedback?.id === id ? 'feedback' : 'chat';
-  return { place: 'room', room, thread, message: thread ? message : null };
+  // A first message in one of the owner's own rooms is a thread too; one of an old chat's isn't in Chat to open.
+  const own = !!id && (rooms.chat?.id === id || rooms.feedback?.id === id);
+  return { place: 'room', room, thread: thread ?? (own ? message : null), message: thread ? message : null };
 }
 
 /**

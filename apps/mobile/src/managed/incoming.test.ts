@@ -4,7 +4,7 @@
  */
 import { addDeviceAppLink, addDeviceLink, phoneSignInLink } from '@whombat/client/managed';
 import { describe, expect, it } from 'vitest';
-import { appUrl, incomingLink, uiPathOf } from './incoming';
+import { appUrl, incomingLink, joinedLink, uiPathOf } from './incoming';
 
 const UI = ['https://app.whombat.com'];
 const PEER = '12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH';
@@ -41,6 +41,31 @@ describe('links that open the phone app', () => {
       incomingLink('https://app.whombat.com/appliances/dev_1/canvases/plan?burrow=burrow-hq#x', UI),
     ).toEqual({ kind: 'appliance', device: 'dev_1', path: '/canvases/plan?burrow=burrow-hq' });
     expect(uiPathOf('https://evil.example/claim', UI)).toBeNull();
+  });
+
+  it('keeps the message a link names, and the Whombat of a page that names it in the query', () => {
+    expect(
+      incomingLink(`https://app.whombat.com/appliances/${PEER}/chat?burrow=home#msg_SKlahqDmhmkR`, UI),
+    ).toEqual({ kind: 'appliance', device: PEER, path: '/chat?burrow=home#msg_SKlahqDmhmkR' });
+    expect(incomingLink(`https://app.whombat.com/runs/3?box=${PEER}`, UI)).toEqual({
+      kind: 'appliance',
+      device: PEER,
+      path: `/runs/3?box=${PEER}`,
+    });
+  });
+
+  it('finds the joined Whombat a link opens in', () => {
+    const joined = [
+      { device: PEER, peerId: PEER, enrolled: true },
+      { device: 'left', peerId: 'left', enrolled: false },
+    ] as unknown as Parameters<typeof joinedLink>[1];
+    const to = (device: string) => ({ kind: 'appliance', device, path: '/chat' }) as const;
+    expect(joinedLink(to(PEER), joined, null)).toEqual({ device: PEER, path: '/chat' });
+    expect(joinedLink(to('left'), joined, null)).toBeNull();
+    expect(joinedLink(to('dev_1'), joined, PEER)).toBeNull();
+    // A page that names no Whombat: the joined one showing, else the account's.
+    expect(joinedLink({ kind: 'path', path: '/runs/3' }, joined, PEER)?.device).toBe(PEER);
+    expect(joinedLink({ kind: 'path', path: '/runs/3' }, joined, null)).toBeNull();
   });
 
   it('opens burrow pages of the hosted UI in either form, and leaves its own pages alone (AP-366)', () => {

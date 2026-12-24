@@ -91,6 +91,7 @@ import {
   createRouter,
   notFound,
   Outlet,
+  type ParsedLocation,
   type RouterHistory,
   redirect,
   useLocation,
@@ -109,6 +110,7 @@ import {
   workPath,
 } from '@whombat/client';
 import type { FinanceView } from '@whombat/client/finance/views';
+import { MessageId } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { validateFeedbackIntegrationSearch, validateFeedbackNewSearch } from '../features/feedback/search';
 import { type FinanceSearch, guardFinanceTab, validateFinanceSearch } from '../features/finance/search';
@@ -169,6 +171,7 @@ import {
   currentSettingsPage,
   isUsageAddress,
   overviewGoneHref,
+  type RoomSearch,
   settingsRedirect,
   validateAutomationsSearch,
   validateBranchSearch,
@@ -473,6 +476,7 @@ const channelRoute = createRoute({
   getParentRoute: () => burrowRoute,
   path: 'channels/$id',
   validateSearch: validateRoomSearch,
+  beforeLoad: messageOpensThread,
   component: withScreens([ChannelRoomScreen], function ChannelRoute() {
     const burrow = useOpenBurrow();
     const { id } = channelRoute.useParams();
@@ -552,11 +556,24 @@ const dashboardRoute = createRoute({
   component: () => null,
 });
 
+/**
+ * A message's own link in a room of threads (`/chat#msg_…`, what Copy link makes for a first message, and older
+ * notifications): every first message there is a thread, so its thread opens. A reply's link names its thread already.
+ */
+function messageOpensThread({ location }: { location: ParsedLocation }): void {
+  const message = MessageId.safeParse(location.hash).data;
+  if (!message || (location.search as RoomSearch).thread) return;
+  const { pathname, searchStr } = location;
+  const query = `${searchStr ? `${searchStr}&` : '?'}thread=${encodeURIComponent(message)}`;
+  throw redirect({ href: `${pathname}${query}`, replace: true });
+}
+
 /** Chat (CHT-01, CHT-02; AP-2404): the person's room with their assistant, every question a thread beside it. */
 const chatRoomRoute = createRoute({
   getParentRoute: () => burrowRoute,
   path: 'chat',
   validateSearch: validateRoomSearch,
+  beforeLoad: messageOpensThread,
   component: withScreens([ChatRoomScreen], function ChatRoomRoute() {
     const burrow = useOpenBurrow();
     return <ChatRoomScreen key="chat" burrow={burrow} room="chat" />;
@@ -581,6 +598,7 @@ const feedbackRoomRoute = createRoute({
   getParentRoute: () => burrowRoute,
   path: 'feedback',
   validateSearch: validateRoomSearch,
+  beforeLoad: messageOpensThread,
   component: withScreens([ChatRoomScreen], function FeedbackRoomRoute() {
     const burrow = useOpenBurrow();
     return <ChatRoomScreen key="feedback" burrow={burrow} room="feedback" />;

@@ -968,7 +968,7 @@ export function appScreenUrlForPath(path: string): string | null {
   const hash = path.split('#')[1];
   const settingsTab = settingsTabScreenUrl(pathname, search, hash);
   if (settingsTab) return settingsTab;
-  const chat = chatShellScreenUrl(pathname, query);
+  const chat = chatShellScreenUrl(pathname, query, anchor);
   if (chat) return chat;
   const assistant = assistantScreenUrl(pathname, anchor, query);
   if (assistant) return assistant;
@@ -1139,11 +1139,17 @@ function oldWorkScreenUrl(pathname: string): string | null {
  * `parseChatShellLink`; the Dashboard opens Connections), burrow-less or after the burrow; a thread in a room
  * (`?thread=`) is read before this.
  */
-function chatShellScreenUrl(pathname: string, query: Map<string, string>): string | null {
+function chatShellScreenUrl(
+  pathname: string,
+  query: Map<string, string>,
+  anchor: string | null,
+): string | null {
   const split = splitBurrowPath(pathname);
   const link = split ? parseChatShellLink(split.path) : null;
   if (!link) return null;
-  if (link.place !== 'dashboard') return `${APP_SCHEME}://${link.room}`;
+  // A message in the room (`/chat#msg_…`, what Copy link makes) is a thread of its own: it opens there.
+  if (link.place !== 'dashboard')
+    return anchor ? `${APP_SCHEME}://threads/${anchor}` : `${APP_SCHEME}://${link.room}`;
   return overviewAddressUrl(query);
 }
 

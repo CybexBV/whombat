@@ -98,6 +98,44 @@ test('open from the list: a directory that names another identity is a hard stop
   expect(await connectsTo(page, c.device)).toEqual([]);
 });
 
+test('a copied message link that names the Whombat by its identity opens at the message', async ({
+  page,
+}) => {
+  const c = await setup(page);
+  const peer = await fake<string>(page, 'peerOf', c.device);
+  const link = `/appliances/${peer}/chat?burrow=burrow-hq#msg_chat-pve-memory`;
+  const opened = async (device: string) => {
+    await expect(page).toHaveURL(/\/chat\?.*thread=msg_chat-pve-memory$/, { timeout: 15_000 });
+    expect(new URL(page.url()).searchParams.get('box')).toBe(device);
+    await expect(
+      page
+        .getByRole('complementary', { name: 'Thread' })
+        .getByRole('heading', { name: 'Why is pve-02 using so much memory?' }),
+    ).toBeVisible({ timeout: 15_000 });
+  };
+  await page.goto('/whombats');
+  await expect(page.getByRole('heading', { name: 'Your Whombat' })).toBeVisible();
+  await page.goto(link);
+  await opened(c.device);
+  // The link's own address isn't left behind to open again.
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Your Whombat' })).toBeVisible();
+
+  // Let in without the organization: kept under its identity, and not in the organization's directory.
+  await fake(page, 'release', c.device);
+  await page.evaluate(
+    ([key, id]) => {
+      const kept = JSON.parse(localStorage.getItem(key as string) ?? '{}');
+      kept.appliances = kept.appliances.map((a: object) => ({ ...a, device: id, orgId: '' }));
+      kept.last = null;
+      localStorage.setItem(key as string, JSON.stringify(kept));
+    },
+    [REGISTRY, peer] as const,
+  );
+  await page.goto(link);
+  await opened(peer);
+});
+
 test('a pinned browser keeps connecting to the identity it pinned, whatever the directory says', async ({
   page,
 }) => {

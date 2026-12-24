@@ -24,7 +24,9 @@ import {
   goneNotice,
   isRetired,
   type KnownAppliance,
+  knownForLink,
   letInAlready,
+  linkOpening,
   type NearbyClaimStep,
   openDecision,
   type PasskeySignInOutcome,
@@ -100,7 +102,7 @@ import {
   replaceEndpointKey,
 } from './env';
 import { documentTextFile } from './expoStores';
-import { appUrl, type IncomingLink } from './incoming';
+import { appUrl, type IncomingLink, joinedLink } from './incoming';
 import type { KitPrinter } from './KitWays';
 import { storageScopeOf } from './leaving';
 import { AccountWhombats, type JoinedWays, JoinedWhombats } from './ManageWhombats';
@@ -361,6 +363,8 @@ export function ManagedApp() {
   });
   /** A link that sets this phone up, a claim link, or a link naming an appliance (MR-45). */
   const [linkIn, setLinkIn] = useState<IncomingLink | null>(null);
+  /** How many links opened a joined Whombat: each brings its screen up, over a join that was going on. */
+  const [linksOpened, setLinksOpened] = useState(0);
   const links = useMemo(() => createLinkBus(), []);
   /** A scanned (or opened) sign-in code while its token is exchanged, or what went wrong (AP-530). */
   const [phone, setPhone] = useState<{
@@ -654,6 +658,36 @@ export function ManagedApp() {
     fallback: runPasskey,
     onOpen: openCommunity,
   });
+  // A link into a Whombat this phone joined opens there, whether that one, another or the account's shows now. The
+  // account's Whombats take the other links (`SignedIn`), also while a joined one shows.
+  const joinedTarget = joinedLink(
+    linkIn,
+    linkIn ? communityRegistry.list() : [],
+    community ? communityRegistry.lastUsed() : null,
+  );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each link is used once, with what the phone knows then.
+  useEffect(() => {
+    if (!linkIn) return;
+    if (joinedTarget) {
+      setLinkIn(null);
+      sendLink(
+        links,
+        joinedTarget.path,
+        community ? communityRegistry.lastUsed() : null,
+        joinedTarget.device,
+      );
+      setManageJoined(false);
+      openCommunity(joinedTarget.device);
+      setLinksOpened((n) => n + 1);
+      return;
+    }
+    if (!community || linkIn.kind !== 'appliance' || !cloud || typeof cloud !== 'object') return;
+    const account = phoneRegistry(cloud.account.accountId, storage());
+    if (!knownForLink(account.list(), linkIn.device)) return;
+    void clearDepartingStatusWidget(WhombatLive, communityRegistry.lastUsed());
+    communityRegistry.setLastUsed(null);
+    setCommunity(null);
+  }, [linkIn, community, cloud]);
   const restartSignedIn = (route: Route) => {
     pendingRoute.set(route);
     setPasskeyStop(null);
@@ -739,6 +773,7 @@ export function ManagedApp() {
         rekey={rekey}
         visit={visit}
         links={links}
+        linksOpened={linksOpened}
         addSignOutTask={addSignOutTask}
       />,
     );
@@ -846,7 +881,7 @@ export function ManagedApp() {
         signOut={() => void signOut()}
         addSignOutTask={addSignOutTask}
         rekey={rekey}
-        linkIn={linkIn}
+        linkIn={joinedTarget ? null : linkIn}
         onLinkTaken={() => setLinkIn(null)}
         links={links}
         handoff={handoff}
@@ -1027,34 +1062,26 @@ function SignedIn({
     // A Whombat Home's link went on to Whombat Home before it got here (`forwardHomeLink`).
     if (linkIn.kind !== 'appliance') return;
     const { device, path } = linkIn;
-    const known = registry.get(device);
-    const openIt = (k: KnownAppliance) => {
+    const go = (directory: readonly ApplianceSummary[] | null) => {
+      // The directory is compared with this phone's pin, never copied into it (AP-64).
+      const opening = linkOpening(registry.list(), device, directory);
+      if (opening.kind === 'missing') return setRoute({ name: 'appliances' });
+      if (opening.kind === 'retired') return leave(opening.device, 'retired', opening.name);
+      if (opening.kind !== 'open') {
+        void clearDepartingStatusWidget(WhombatLive, registry.lastUsed(), opening.device);
+        return setRoute({
+          name: opening.kind === 'setup' ? 'setup' : 'identityChanged',
+          device: opening.device,
+        });
+      }
+      const k = opening.known;
       const showing = registry.lastUsed();
       switchActiveAppliance(registry, WhombatLive, k.device);
       if (!k.enrolled) return setRoute({ name: 'pair', device: k.device });
       sendLink(links, path, showing, k.device);
       setRoute({ name: 'open' });
     };
-    // The directory is compared with this phone's pin, never copied into it (AP-64).
-    env.control.appliances(orgId).then(
-      (list) => {
-        const a = list.find((x) => x.device === device);
-        if (!a) return setRoute({ name: 'appliances' });
-        if (isRetired(a)) return leave(device, 'retired', a.name ?? known?.name ?? null);
-        const decision = openDecision(known, a.contentPeerId);
-        if (decision.kind === 'unpinned') {
-          void clearDepartingStatusWidget(WhombatLive, registry.lastUsed(), device);
-          return setRoute({ name: 'setup', device });
-        }
-        if (decision.kind === 'changed') {
-          void clearDepartingStatusWidget(WhombatLive, registry.lastUsed(), device);
-          return setRoute({ name: 'identityChanged', device });
-        }
-        openIt(decision.known);
-      },
-      // Control is unreachable: a pinned Whombat still opens (its session checks the pin); nothing else does.
-      () => (known ? openIt(known) : setRoute({ name: 'appliances' })),
-    );
+    env.control.appliances(orgId).then(go, () => go(null));
   }, [linkIn, registry, env, orgId, links, leave, setRoute]);
 
   // Android back: out of claim and pairing to the list, out of the kit back to the Whombat.

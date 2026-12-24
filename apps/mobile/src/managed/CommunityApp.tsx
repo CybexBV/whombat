@@ -25,7 +25,7 @@ import {
 } from '@whombat/client/managed';
 import { type ApplianceSession, type ConnectionState, createSecureSession } from '@whombat/client/session';
 import { DIRECT_PATH, DirectIdentity } from '@whombat/protocol/direct';
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler } from 'react-native';
 import { WhombatLive } from '../../modules/whombat-live';
 import { AllWhombatsHost } from '../all/host';
@@ -88,6 +88,8 @@ export interface CommunityAppProps {
   rekey: () => Promise<void>;
   visit: PushVisit | null;
   links: ReturnType<typeof createLinkBus>;
+  /** Goes up with each link opened in one of these Whombats: the one last used shows, over a join going on. */
+  linksOpened?: number;
   addSignOutTask: (task: (session: ApplianceSession | null) => Promise<void>) => () => void;
 }
 
@@ -104,6 +106,13 @@ export function CommunityApp(props: CommunityAppProps) {
     },
     [closeVisit],
   );
+  const { linksOpened } = props;
+  const seenLinks = useRef(linksOpened);
+  useEffect(() => {
+    if (seenLinks.current === linksOpened) return;
+    seenLinks.current = linksOpened;
+    select({ name: 'open' });
+  }, [linksOpened]);
   const [, bump] = useState(0);
   const join = useCallback(
     (note?: string | null) => setRoute({ name: 'join', note: note ?? null }),

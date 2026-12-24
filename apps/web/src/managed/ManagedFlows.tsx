@@ -2,10 +2,11 @@
  * Deep-link and recovery-kit flows for the hosted managed web app (split from `ManagedRoot.tsx`).
  */
 import {
+  type ApplianceSummary,
   goneNotice,
   isRetired,
   type KnownAppliance,
-  openDecision,
+  linkOpening,
   recoverAppliance,
 } from '@whombat/client/managed';
 import { useDirectoryEntry } from '@whombat/client/managed/session-hooks';
@@ -13,6 +14,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '../components/Button';
 import { COPY } from '../i18n/managed';
 import type { ManagedEnvironment } from './connect';
+import { pageOnBox } from './hostedOpenIntent';
 import { browserLabel, type EndpointKey } from './keys';
 import {
   ConnectionGate,
@@ -21,6 +23,7 @@ import {
   type KitInput,
   RecoverScreen,
 } from './screens';
+import { ReplaceTo } from './UnifiedEntry';
 import { openEnrollSession } from './WebPersonalSignIn';
 
 const WHOMBATS = '/whombats';
@@ -42,35 +45,49 @@ export function DeepLinkFlow({
 }: {
   env: ManagedEnvironment;
   orgId: string;
+  /** What the link names: a directory id, or the Whombat's PeerId (copied where it was let in without one). */
   device: string;
   path: string;
-  known: KnownAppliance | null;
+  /** This browser's records, read when the directory answers. */
+  known: () => readonly KnownAppliance[];
   onOpen: (k: KnownAppliance) => void;
-  onRetired: (name: string | null) => void;
+  onRetired: (device: string, name: string | null) => void;
   navigate: (to: string) => void;
 }) {
-  const entry = useDirectoryEntry(env, orgId, device);
-  const opened = useRef(onOpen);
-  opened.current = onOpen;
-  const retired = useRef(onRetired);
-  retired.current = onRetired;
+  const [target, setTarget] = useState<string | null>(null);
+  const now = useRef({ known, onOpen, onRetired, navigate });
+  now.current = { known, onOpen, onRetired, navigate };
   useEffect(() => {
-    if (!entry) return;
-    const base = `/appliances/${encodeURIComponent(device)}`;
-    const go = (k: KnownAppliance) => {
-      opened.current(k);
-      navigate(k.enrolled ? `${path}${window.location.search}` : `${base}/pair`);
+    let live = true;
+    const go = (directory: readonly ApplianceSummary[] | null) => {
+      if (!live) return;
+      const { known, onOpen, onRetired, navigate } = now.current;
+      const at = (id: string, journey: string) => `/appliances/${encodeURIComponent(id)}/${journey}`;
+      const opening = linkOpening(known(), device, directory);
+      switch (opening.kind) {
+        case 'missing':
+          return navigate(WHOMBATS);
+        case 'retired':
+          return onRetired(opening.device, opening.name);
+        case 'setup':
+          return navigate(at(opening.device, 'setup'));
+        case 'changed':
+          return navigate(at(opening.device, 'identity-changed'));
+        case 'open': {
+          const k = opening.known;
+          onOpen(k);
+          if (!k.enrolled) return navigate(at(k.device, 'pair'));
+          // In place of the link's address: Back leaves the page instead of opening the link again.
+          return setTarget(pageOnBox(path, window.location.search, window.location.hash, k.device));
+        }
+      }
     };
-    if (entry === 'missing') return navigate(WHOMBATS);
-    // Control is unreachable: a pinned Whombat still opens (its session checks the pin); nothing else does.
-    if (entry === 'unreachable') return known ? go(known) : navigate(WHOMBATS);
-    if (isRetired(entry)) return retired.current(entry.name ?? known?.name ?? null);
-    const decision = openDecision(known, entry.contentPeerId);
-    if (decision.kind === 'unpinned') return navigate(`${base}/setup`);
-    if (decision.kind === 'changed') return navigate(`${base}/identity-changed`);
-    go(decision.known);
-  }, [entry, known, device, path, navigate]);
-  return null;
+    env.control.appliances(orgId).then(go, () => go(null));
+    return () => {
+      live = false;
+    };
+  }, [env, orgId, device, path]);
+  return target ? <ReplaceTo to={target} /> : null;
 }
 
 /**

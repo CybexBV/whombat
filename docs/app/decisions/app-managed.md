@@ -548,7 +548,9 @@ pass against runtime 52c3ff2).
 - **G-06.** Owners: This Whombat → OWNERS (list; remove, with `last_owner` in plain words) and “Make owner” on a
   person (web Members, phone This Whombat).
 - **G-08.** Organization keys have a remove action in RUNS ON (`providers.org.remove`).
-- **MR-45.** `/appliances/<device>/<path>` selects that Whombat (the registry, else the organization's directory),
+- **MR-45.** `/appliances/<device>/<path>` selects that Whombat (the registry, else the organization's directory;
+  `<device>` is the directory's id or the Whombat's PeerId, and a link copied with either opens on every device:
+  `linkOpening`; on the phone also in a Whombat it joined without the account, `joinedLink`, and `?box=` the same way),
   pairs first when this device isn't let in there, then opens the path (web: the router; phone: the navigator's
   link map through `appUrlForPath`). Canvas links are built the same way (`applianceLink`). The phone's Android app
   links now cover `/appliances/…` and `/invitations/accept`.
