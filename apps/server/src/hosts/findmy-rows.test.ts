@@ -130,21 +130,41 @@ describe('a row in any language and any country', () => {
     });
   });
 
-  it('takes a street without its number for a street, also in the list', () => {
-    expect(row('2 km', 'Kerkpad, Wilgendam', 'Now')).toMatchObject({
-      place: null,
+  it('takes a town with its country for a town, and a chosen row for the street in it', () => {
+    for (const town of ['Cologne, Germany', 'Keulen, Duitsland', 'Köln, Deutschland', 'Lyon, Rhône, France'])
+      expect(row('210 km', town, 'Now'), town).toMatchObject({ place: town, address: null });
+    // Mostly without a number; the country is the list's, since another one may have the same street and town.
+    expect(chosen('Cologne, Germany', '210 km', 'Domstraße, Cologne', 'Now')).toMatchObject({
+      place: 'Cologne, Germany',
+      address: 'Domstraße, Cologne, Germany',
+    });
+    expect(chosen('Cologne, Germany', '210 km', 'Domstraße 4, Cologne, Germany', 'Now')?.address).toBe(
+      'Domstraße 4, Cologne, Germany',
+    );
+    expect(chosen('Wilgendam', '2 km', 'Kerkpad, Wilgendam', 'Now')).toMatchObject({
+      place: 'Wilgendam',
       address: 'Kerkpad, Wilgendam',
     });
-    expect(row('Nearby', 'Home', 'Kerkpad, Wilgendam', 'Now')).toMatchObject({
+    // A town that is called as its country is.
+    expect(chosen('Luxembourg', '300 km', 'Rue Basse, Luxembourg', 'Now')?.address).toBe(
+      'Rue Basse, Luxembourg',
+    );
+  });
+
+  it('never takes a town for a street when Find My names no street', () => {
+    expect(chosen('Cologne, Germany', '210 km', 'Cologne, Germany', 'Now')).toMatchObject({
+      place: 'Cologne, Germany',
+      address: null,
+    });
+    expect(chosen('Cologne, Germany', '190 km', 'Bonn, Germany', 'Now')).toMatchObject({
+      place: 'Bonn, Germany',
+      address: null,
+    });
+    expect(chosen('Home', 'Home', 'Nearby', 'Cologne, Germany', 'Now')).toMatchObject({
       place: 'Home',
-      address: 'Kerkpad, Wilgendam',
+      address: null,
       nearby: true,
     });
-    expect(chosen(null, '2 km', 'Kerkpad, Wilgendam', 'Now')).toMatchObject({
-      place: null,
-      address: 'Kerkpad, Wilgendam',
-    });
-    expect(row('5 mi', 'Main St, San Jose, CA', 'Now')?.address).toBe('Main St, San Jose, CA');
   });
 
   it('takes a town with its state for a town, in the list and once chosen', () => {
