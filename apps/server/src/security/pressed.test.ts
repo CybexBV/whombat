@@ -54,11 +54,26 @@ describe('what a press on Update covers', () => {
 
 describe('how a container is updated', () => {
   it('goes by Compose or its Unraid template, and only to something newer', () => {
+    const image = 'ghcr.io/example/app:latest';
     const app = { blocked: null };
-    expect(containerUpdate({ app, updateAvailable: true }, false)).toEqual({ canUpdate: true });
-    expect(containerUpdate({ app: { blocked: 'pinned' } }, false)).toEqual({ canUpdate: false });
-    expect(containerUpdate({ template: true }, true)).toEqual({ canUpdate: true, via: 'unraid' });
-    expect(containerUpdate({ template: true }, false)).toEqual({ canUpdate: false });
-    expect(containerUpdate({ template: true, updateAvailable: false }, true)).toEqual({ waits: true });
+    expect(containerUpdate({ image, app, updateAvailable: true }, false)).toEqual({ canUpdate: true });
+    expect(containerUpdate({ image, app: { blocked: 'pinned' } }, false)).toEqual({ canUpdate: false });
+    expect(containerUpdate({ image, template: true }, true)).toEqual({ canUpdate: true, via: 'unraid' });
+    expect(containerUpdate({ image, template: true }, false)).toEqual({ canUpdate: false });
+    expect(containerUpdate({ image, template: true, updateAvailable: false }, true)).toEqual({ waits: true });
+  });
+
+  it('waits for its maker only when it follows the newest version', () => {
+    const waits = (image: string) =>
+      containerUpdate({ image, app: { blocked: null }, updateAvailable: false }, false).waits === true;
+    expect(
+      ['flaresolverr/flaresolverr', 'localhost:5000/app', 'app:latest', 'app:release'].map(waits),
+    ).toEqual([true, true, true, true]);
+    // Set to one version: its maker may well have a newer one.
+    expect(['immich-server:v3.3.3', 'redis:6.2-alpine', 'app@sha256:0a'].map(waits)).toEqual([
+      false,
+      false,
+      false,
+    ]);
   });
 });

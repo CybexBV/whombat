@@ -111,18 +111,30 @@ export async function lookForNewImages(services: Services, serverId: string): Pr
 }
 
 /**
+ * Whether an image follows its maker's newest version: no tag, or one that names no version (“latest”, “release”).
+ * `immich-server:v3.3.3` doesn't: nothing newer comes for that tag, though the maker may have a newer version.
+ */
+export function followsNewest(image: string): boolean {
+  if (image.includes('@')) return false;
+  const tag = /:([^/:]+)$/.exec(image)?.[1] ?? 'latest';
+  return !/\d/.test(tag);
+}
+
+/**
  * How a container is updated: as Docker Compose's app, else from its Unraid template, and only while the registry has a
- * newer image than the one it runs (not known counts as maybe).
+ * newer image than the one it runs (not known counts as maybe). Without one it waits for its maker, unless it is set to
+ * one version: then the person chooses a newer one where it was made.
  */
 export function containerUpdate(
   g: {
+    image: string;
     app?: { blocked: string | null } | null | undefined;
     template?: boolean | undefined;
     updateAvailable?: boolean | undefined;
   },
   unraid: boolean,
 ): Pick<InstalledContainer, 'canUpdate' | 'via' | 'waits'> {
-  if (g.updateAvailable === false) return { waits: true };
+  if (g.updateAvailable === false) return followsNewest(g.image) ? { waits: true } : { canUpdate: false };
   if (g.app && g.app.blocked === null) return { canUpdate: true };
   return unraid && g.template === true ? { canUpdate: true, via: 'unraid' } : { canUpdate: false };
 }

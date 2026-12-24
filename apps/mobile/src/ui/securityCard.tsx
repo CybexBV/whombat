@@ -219,7 +219,7 @@ function Track({ track, color, W }: { track: SecurityTrack; color: string; W: Wo
             </Text>
           </View>
         ) : null}
-        <View style={{ flex: 1, height: 4, borderRadius: 2, backgroundColor: ok }} />
+        {track.done ? null : <View style={{ flex: 1, height: 4, borderRadius: 2, backgroundColor: ok }} />}
         <View
           style={{
             width: 18,
