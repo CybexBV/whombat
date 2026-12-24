@@ -89,15 +89,15 @@ export interface FindMyNews {
   when: string | null;
 }
 
-/** A house number, in front of its street or behind it (“12 Main St, …”, “Kade 12a, …”). */
-const HOUSE_NUMBER = /^\d+\p{L}?\s+|\s+\d[\d\s/–-]*\p{L}?(?=,)/u;
+/** A street without its house number, wherever that stands: “Kade 12a, …”, “12 Main St, …”. */
+const withoutNumber = (street: string): string[] => [
+  street.replace(/\s+\d[\d\s/–-]*\p{L}?(?=,)/u, ''),
+  street.replace(/^\d+\p{L}?\s+/u, ''),
+];
 
 /** Whether two streets can be one: the same words, or one of them without the number, which Find My leaves out at times. */
-function sameStreet(a: string, b: string): boolean {
-  if (a === b) return true;
-  const bare = (s: string) => s.replace(HOUSE_NUMBER, '');
-  return HOUSE_NUMBER.test(a) !== HOUSE_NUMBER.test(b) && bare(a) === bare(b);
-}
+const sameStreet = (a: string, b: string): boolean =>
+  a === b || withoutNumber(a).includes(b) || withoutNumber(b).includes(a);
 
 /**
  * Whether Find My has a newer location in `next` than it had in `last`, `elapsedMs` later: other words for where, or an

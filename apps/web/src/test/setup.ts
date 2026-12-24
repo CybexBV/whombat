@@ -53,7 +53,7 @@ afterEach(() => {
   delete document.documentElement.dataset.theme;
 });
 
-afterAll(() => {
+afterAll(async () => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -61,6 +61,9 @@ afterAll(() => {
   resetLocaleForTests();
   resetServiceWorkerLanguageForTests();
   if (!dom) return;
+  // Closing a page sets timers of 0 ms: a dialog gives the focus back, a query tells its last news. They run before this
+  // one, while the page is still there; after the worker's last page went, one of them would fail the whole run.
+  await new Promise((done) => setTimeout(done, 0));
   document.documentElement.lang = '';
   document.title = '';
   window.history.replaceState(null, '', '/');
