@@ -266,7 +266,10 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   a finding goes; `security.record`, `security.ignore` and the look's own commands send it again when something moved. The
   updates are a plan: a `look_researches` row of its own, key `security:<id>`, which the look watcher leaves to this job.
   Update on the card or the page is `things.updateSecurity` (`update.ts`): `security.offer` takes the plan that waits for
-  exactly those findings, or makes one, and `looks.fix` is then the person's yes. The next comparison follows a plan that
+  exactly those findings, or makes one, and `looks.fix` is then the person's yes. In the turn it wakes, `coveredByPress`
+  (`pressed.ts`) lets the updates the findings name run without a second approval. A container goes by `app_update`
+  (Compose) or `container_update` (an Unraid template); one that already runs its maker's newest image waits
+  (`waits`), an Unraid server then looks for newer images once a day, and `sayReady` tells it when there is one. The next comparison follows a plan that
   was carried out. A turn that ends without a verdict is tried once more; then, or after a day without an AI, Whombat tells what is
   critical or used in attacks itself. `things.security` gives the Security page from the last pass and
   `things.ignoreSecurity` ignores a finding until a new serious problem in it; the assistant reads both that and one CVE by

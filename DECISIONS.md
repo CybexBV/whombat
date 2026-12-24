@@ -553,7 +553,7 @@ decision gets a row in the section it belongs to.
 | MON-01…MON-16 | Monitoring is calm and complete: own checks, keeping quiet, one push per outage, one cause. (`monitoring.md`) |
 | WRK-01…WRK-13 | Does it really work: six services get one read-only test that does what a person would. (`service-works.md`) |
 | EXP-01…EXP-14 | Open to the internet lists what the internet can reach through the person's proxies, tunnels and routers. (`internet-exposure.md`) |
-| SEC-01…SEC-28 | The box checks public advisories hourly and tells what matters in Chat as a live card, with Update at one press. (`security-watch.md`) |
+| SEC-01…SEC-31 | The box checks public advisories hourly and tells what matters in Chat as a live card, with Update at one press. (`security-watch.md`) |
 | CHG-01…CHG-37 | Whombat keeps what changed on a thing for 90 days, so a look can say what changed before it broke. (`outside-changes.md`) |
 | OPS-01…OPS-07 | Things set up so on purpose aren't fixed; an Ignore outlasts a blip. (`on-purpose.md`) |
 | QN-27, QN-28 | Worth a look opens on what needs the person; heads-ups and ignored lines fold away. (`quiet-notices.md`) |

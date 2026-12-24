@@ -367,6 +367,47 @@ describe('a known security problem', () => {
     ).toHaveLength(2);
   });
 
+  it('has an Unraid server look for newer images once a day while a fix waits for one', async () => {
+    const guest = fake.guest('blackbox', 'docker:sonarr') as Record<string, unknown>;
+    const image = guest.image;
+    guest.image = 'grafana/grafana:12.4.1';
+    publish({
+      cveMetadata: {
+        cveId: 'CVE-2026-157399',
+        state: 'PUBLISHED',
+        datePublished: '2026-12-22T14:07:03.513Z',
+      },
+      containers: {
+        cna: {
+          title: 'Grafana',
+          descriptions: [{ lang: 'en', value: 'Anyone can read every dashboard.' }],
+          affected: [
+            {
+              vendor: 'Grafana',
+              product: 'Grafana OSS',
+              versions: [{ version: '12.0.0', status: 'affected', lessThan: '12.4.14' }],
+            },
+          ],
+          metrics: [{ cvssV4_0: { baseScore: 8.1, vectorString: 'CVSS:4.0/AV:N/AC:L/PR:L' } }],
+        },
+      },
+    });
+    try {
+      const looks = () => fake.requests.filter((r) => r.path.endsWith('/unraid/containers/check')).length;
+      const before = looks();
+      await pass();
+      expect((await live()).find((f) => f.name === 'Grafana')?.targets).toMatchObject([
+        { thing: 'server:blackbox', waits: true },
+      ]);
+      await pass();
+      expect(looks()).toBe(before + 1);
+      await pass(24 * 60 * 60_000);
+      expect(looks()).toBe(before + 2);
+    } finally {
+      guest.image = image;
+    }
+  });
+
   it('counts the press on Update as the yes for that update, and no other', async () => {
     await pass();
     await inCheck((mcp) => mcp.call('security_report', REPORT));

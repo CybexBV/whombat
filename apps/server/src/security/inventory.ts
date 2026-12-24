@@ -98,6 +98,19 @@ export function containerContents(c: InstalledContainer, raw: unknown): Installe
 }
 
 /**
+ * Asks an Unraid server to look for newer container images, as its Docker page's own button does. Unraid only knows of
+ * one after someone asked it to look.
+ */
+export async function lookForNewImages(services: Services, serverId: string): Promise<void> {
+  await hostsFor(services).call<unknown>({
+    method: 'POST',
+    path: `${HOSTS_API}/servers/${seg(serverId)}/unraid/containers/check`,
+    body: {},
+    actor: { ...WHOMBAT_ACTOR, role: 'operator' },
+  });
+}
+
+/**
  * How a container is updated: as Docker Compose's app, else from its Unraid template, and only while the registry has a
  * newer image than the one it runs (not known counts as maybe).
  */
