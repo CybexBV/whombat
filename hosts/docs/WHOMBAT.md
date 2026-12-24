@@ -697,8 +697,9 @@ password), `look`, `ui.apps` and `ui.list` with the op and the app only,
 never what they saw, and `map.geocode` and `map.snapshot` with the op
 alone, never an address or a place. A row of Find My is a person with where
 they are and since when, so a step in Find My is audited without the name it
-pressed, and in any other app (or none named) a name is kept up to its first
-“·”. Looks that name a view (`X-Whombat-View`) and worked are audited
+pressed. In any other app (or none named) a name is kept up to its first “·”,
+and so is every action's name (“Directions · 12 min”). Looks that name a view
+(`X-Whombat-View`) and worked are audited
 together as `screen.view`: one row when the view begins (`view` `began`, the
 app), whose id every look of it answers as `audit_id`, and one when no look
 came for a minute, after ten minutes or when the hub stops (`view` `ended`,

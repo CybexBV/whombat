@@ -282,16 +282,21 @@ func isFindMy(app string) bool {
 }
 
 // auditName is the pressed element's name as the audit log keeps it. A row of
-// Find My is a person with where they are and since when ("Pat Example ·
-// Home · Now"), and the log keeps a year: in Find My no name is kept at all,
-// and in any app only what comes before the first middle dot, which is how
-// such a row joins its parts.
+// Find My is a person with where they are and since when, and the log keeps a
+// year: in Find My no name is kept at all.
 func auditName(app, name string) string {
 	if isFindMy(app) {
 		return ""
 	}
-	name, _, _ = strings.Cut(name, "·")
-	return name
+	return beforeDot(name)
+}
+
+// beforeDot is what an element says before its first middle dot, in any app:
+// Find My joins its words with one, and the rest says where someone is ("Pat
+// Example · Home · Now") or how far away ("Directions · 12 min").
+func beforeDot(s string) string {
+	s, _, _ = strings.Cut(s, "·")
+	return s
 }
 
 // auditDetails is what the audit log keeps of a step: where and what, typed
@@ -329,7 +334,7 @@ func (b screenBody) auditDetails() map[string]string {
 	}
 	set("app", b.App)
 	set("name", auditName(b.App, b.Name))
-	set("action", b.Action)
+	set("action", beforeDot(b.Action))
 	set("role", b.Role)
 	if b.Index > 0 {
 		d["index"] = strconv.Itoa(b.Index)

@@ -144,11 +144,12 @@ func TestScreenFindMySteps(t *testing.T) {
 			t.Fatalf("agent got %+v", got)
 		}
 	}
+	svc.json(http.MethodPost, path, map[string]any{"op": "ui.action", "app": "Find My", "name": row, "action": "Directions · 12 min"}, 200, &out)
 	svc.json(http.MethodPost, path, map[string]any{"op": "ui.press", "app": "Notes", "name": "Save", "role": "button"}, 200, &out)
 	saved := 0
 	for _, r := range e.audit("screen.") {
 		for _, v := range r.Details {
-			if strings.Contains(v, "Amsterdam") || strings.Contains(v, "52.37") || strings.Contains(v, "151.21") || strings.Contains(v, "Home") {
+			if strings.Contains(v, "Amsterdam") || strings.Contains(v, "52.37") || strings.Contains(v, "151.21") || strings.Contains(v, "Home") || strings.Contains(v, "12 min") {
 				t.Fatalf("the audit log keeps a place: %+v", r)
 			}
 			if strings.Contains(v, "Pat") && r.Details["app"] != "" {

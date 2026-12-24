@@ -154,10 +154,11 @@ export function destructiveActionText(action: string, server: string): string | 
 const quoted = (s: string) => `“${s.length > 60 ? `${s.slice(0, 59)}…` : s}”`;
 
 /**
- * What a pressed element is called in a signed line. A row of Find My is a person with where they are and since when
- * (“Mara Visser · Home · Now”): only what comes before the first middle dot is ever written down.
+ * What an element, or one of its actions, is called in a signed line: only what comes before the first middle dot. Find
+ * My joins its words with one, and the rest says where someone is (“Mara Visser · Home · Now”) or how far away
+ * (“Directions · 12 min”).
  */
-const pressed = (name: string | undefined) => quoted((name ?? '').split('·')[0]?.trim() ?? '');
+const named = (name: string | undefined) => quoted((name ?? '').split('·')[0]?.trim() ?? '');
 
 /**
  * The signed line of a screen step that changes something (“Pressed “Allow” on Studio”), or null for one that only
@@ -196,7 +197,7 @@ export function screenChangeText(b: HostScreenBody, server: string): string | nu
     case 'account.clear':
       return `Forgot the screen password for ${server}`;
     case 'ui.press':
-      return `Pressed ${pressed(b.name)} on ${server}`;
+      return `Pressed ${named(b.name)} on ${server}`;
     case 'ui.set':
       return b.name ? `Filled in ${quoted(b.name)} on ${server}` : `Typed on ${server}’s screen`;
     case 'ui.menu':
@@ -208,7 +209,7 @@ export function screenChangeText(b: HostScreenBody, server: string): string | nu
         ? `Opened the Accessibility settings on ${server}`
         : `Opened ${quoted(b.target ?? '')} on ${server}`;
     case 'ui.action':
-      return `Chose ${quoted(b.action ?? '')} for ${pressed(b.name)} on ${server}`;
+      return `Chose ${named(b.action)} for ${named(b.name)} on ${server}`;
     case 'ui.quit':
       return `Quit ${quoted(b.app ?? '')} on ${server}`;
   }
