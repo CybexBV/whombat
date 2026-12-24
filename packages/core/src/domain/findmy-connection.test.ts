@@ -42,20 +42,29 @@ describe('the Find My entry', () => {
     expect(resolveBaseUrl(e, {})).toBeNull();
   });
 
-  it('asks which Mac, how often to read in the background and what Follow may do, both Off by default', () => {
+  it('asks which Mac, and how often to read in the background, Off by default', () => {
     const e = findmy();
     expect(fieldsFor(e, 'none').map((f) => [f.id, f.kind])).toEqual([
       ['mac', 'select'],
       ['background', 'select'],
-      ['follow', 'select'],
     ]);
-    const [mac, background, follow] = fieldsFor(e, 'none');
+    const [mac, background] = fieldsFor(e, 'none');
     expect(mac).toMatchObject({ label: 'Mac', fromService: true, required: true });
     expect(mac?.options).toBeUndefined();
     expect(background?.default).toBe('off');
     expect(background?.options?.map((o) => o.value)).toEqual(['off', '5', '15', '30', '60']);
-    expect(follow?.default).toBe('off');
+  });
+
+  it('never asks about Follow when connecting: it is off, and changed later', () => {
+    const e = findmy();
+    const follow = e.fields.find((f) => f.id === 'follow');
+    expect(follow).toMatchObject({ default: 'off', later: { minor: expect.any(Number) } });
     expect(follow?.options?.map((o) => o.value)).toEqual([...FIND_MY_FOLLOW_MODES]);
+    const problems = (fields: Record<string, string>) =>
+      fieldsProblems(e, 'none', { mac: 'studio', background: 'off', ...fields });
+    expect(problems({})).toEqual({});
+    expect(problems({ follow: 'locked' })).toEqual({});
+    expect(Object.keys(problems({ follow: 'always' }))).toEqual(['follow']);
     expect([undefined, null, 'always', 'locked'].map(findMyFollowMode)).toEqual([
       'off',
       'off',

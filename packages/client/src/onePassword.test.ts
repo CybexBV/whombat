@@ -230,6 +230,6 @@ describe('1Password as a connection', () => {
       }).text,
     ).toBe('Needs you to sign in again');
     // Nothing to change later: the vault and the entries’ question are asked when linking.
-    expect(choiceSettings(onepassword(), { vault: 'abc', entries: 'put' }, null)).toEqual([]);
+    expect(choiceSettings(onepassword(), { vault: 'abc', entries: 'put' }, null, () => true)).toEqual([]);
   });
 });

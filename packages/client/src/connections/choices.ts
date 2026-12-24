@@ -33,12 +33,14 @@ export interface MacChoice {
 
 /**
  * The choices a connection of `entry` may change later, in the form's order: a select's own options, and the Mac field
- * of an entry checked through a Mac with `macs` as its choices (none while the servers aren't known).
+ * of an entry checked through a Mac with `macs` as its choices (none while the servers aren't known). `speaks` says
+ * whether the Whombat is at a session minor: a choice it doesn't know yet isn't offered.
  */
 export function choiceSettings(
   entry: Pick<CatalogEntry, 'fields' | 'check' | 'use'>,
   fields: Readonly<Record<string, string>>,
   macs: readonly MacChoice[] | null,
+  speaks: (minor: number) => boolean,
 ): ChoiceSetting[] {
   // The Vault's sync (1Password) is asked its vault and what happens to the entries already there once, when linking:
   // changing either later would mean linking again.
@@ -47,6 +49,7 @@ export function choiceSettings(
   return entry.fields.flatMap((f): ChoiceSetting[] => {
     // A choice that doesn't fit the others (how late a website may be) isn't offered.
     if (f.kind !== 'select' || !fieldShown(entry, f, fields)) return [];
+    if (f.later && !speaks(f.later.minor)) return [];
     const options: ChoiceOption[] = f.options
       ? f.options.map((o) => ({ value: o.value, label: o.label }))
       : f.fromService && throughMac && f.id === 'mac' && macs?.length

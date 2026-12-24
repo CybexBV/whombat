@@ -36,7 +36,7 @@ import {
 } from '@whombat/client/connections';
 import { useMacChoices } from '@whombat/client/hosts/react';
 import { holdGoogleConnect } from '@whombat/client/managed';
-import { useConnectionTools, useConnectionWrite, useTheAgent } from '@whombat/client/react';
+import { useBoxSpeaks, useConnectionTools, useConnectionWrite, useTheAgent } from '@whombat/client/react';
 import { isHelpdeskProduct } from '@whombat/core/automations';
 import { api, type StartNextcloudLoginResponse } from '@whombat/core/contracts';
 import {
@@ -499,7 +499,7 @@ function ChoiceBlocks({
   conn: ConnectionView;
 }) {
   const macs = useMacChoices(burrow, entry.check?.kind === 'mac');
-  const settings = choiceSettings(entry, conn.fields, macs);
+  const settings = choiceSettings(entry, conn.fields, macs, useBoxSpeaks());
   return (
     <>
       {settings.map((setting) => (

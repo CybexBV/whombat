@@ -80,6 +80,8 @@ export const entry = {
       required: false,
       default: 'off',
       options: [...FIND_MY_FOLLOW_CHOICES],
+      // The protocol's `FIND_MY_FOLLOW_MINOR`.
+      later: { minor: 149 },
       help: 'New, so off at first. Follow keeps Find My open on the Mac’s screen for five minutes and shows you its map as it moves. A locked Mac stays unlocked that long. It stops when someone uses the Mac.',
     },
   ],
