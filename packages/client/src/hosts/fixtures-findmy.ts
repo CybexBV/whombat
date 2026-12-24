@@ -1,14 +1,23 @@
 /**
  * Find My on the fixture Mac (docs/archive/implementation/macos/findmy.md §5): four made-up people around a made-up town,
  * Wilgendam, one of them without a place; a read that takes a couple of seconds (reading, then ready), a map drawn for
- * the fixtures in both themes with each located person's spot on it, and Find My's own close map for “Show exactly”.
+ * the fixtures in both themes with each located person's spot on it, Find My's own close map for “Show exactly”, and
+ * Follow, where the world allows it: the person walks a few made-up streets, a new one every so often.
  * The names, places and coordinates are invented (the town's middle is open water). Not imported by production code.
  */
 import {
-  HOST_FIND_MY_FRESH_MS,
+  FIND_MY_FOLLOW_MS,
+  type FindMyFollowMode,
+  findMySeen,
+  HOST_FIND_MY_AGAIN_MS,
   type HostFindMy,
   type HostFindMyCode,
   HostFindMyExactBody,
+  type HostFindMyFollow,
+  HostFindMyFollowBody,
+  HostFindMyFollowingQuery,
+  type HostFindMyFollowMap,
+  HostFindMyFollowMapQuery,
   type HostFindMyMap,
   HostFindMyMapQuery,
   type HostFindMyPerson,
@@ -98,7 +107,23 @@ export interface FindMyFixture {
   map(query: Record<string, string>): HostsFixtureAnswer;
   /** `GET …/find-my/picture`. */
   picture(query: Record<string, string>): HostsFixtureAnswer;
+  /** `POST …/find-my/follow`, `GET …/find-my/follow`, `POST …/find-my/follow/stop` and `GET …/find-my/follow/map`. */
+  follow(body: unknown): HostsFixtureAnswer;
+  following(query: Record<string, string>): HostsFixtureAnswer;
+  unfollow(body: unknown): HostsFixtureAnswer;
+  followMap(query: Record<string, string>): HostsFixtureAnswer;
 }
+
+/** Whoever is followed walks here, a new street every `FOLLOW_STREET_MS`. */
+const FOLLOW_WAY = [
+  { place: 'Wilgendam', address: 'Stationsweg 12, Wilgendam' },
+  { place: 'Wilgendam', address: 'Dorpsstraat 3, Wilgendam' },
+  { place: 'Wilgendam', address: 'Kerkpad 8, Wilgendam' },
+  { place: 'Oosterhaven', address: 'Havenkade 1, Oosterhaven' },
+] as const;
+const FOLLOW_STREET_MS = 20_000;
+/** The fixture Mac is looked at this often (ms). */
+const FOLLOW_LOOK_MS = 4000;
 
 const M_PER_DEG_LAT = 111_320;
 
@@ -135,6 +160,7 @@ export function createFindMyFixture({
   blocked,
   end = 'people',
   background = null,
+  follow: mode = 'off',
 }: {
   server: string;
   clock: () => number;
@@ -143,6 +169,8 @@ export function createFindMyFixture({
   end?: FindMyFixtureEnd;
   /** How a Find My connection reads this Mac while nobody looks (null: only while someone looks). */
   background?: HostFindMy['background'];
+  /** What Follow may do on this Mac. */
+  follow?: FindMyFollowMode;
 }): FindMyFixture {
   const st: {
     readingUntil: number | null;
@@ -150,7 +178,8 @@ export function createFindMyFixture({
     problem: HostFindMy['problem'];
     people: HostFindMyPerson[];
     exact: { person: string; until: number; takenAt: number | null; failed: HostFindMyCode | null } | null;
-  } = { readingUntil: null, readAt: null, problem: null, people: [], exact: null };
+    follow: { person: HostFindMyPerson; viewer: string; startedAt: number; until: number } | null;
+  } = { readingUntil: null, readAt: null, problem: null, people: [], exact: null, follow: null };
 
   const iso = (t: number) => new Date(t).toISOString();
   /** The read and the picture finish by the clock. */
@@ -159,8 +188,17 @@ export function createFindMyFixture({
     if (st.readingUntil !== null && now >= st.readingUntil) {
       if (end === 'in_use') st.problem = { code: 'in_use' };
       else {
-        st.readAt = st.readingUntil;
-        st.people = end === 'nobody' ? [] : FIND_MY_PEOPLE.map((p) => ({ ...p }));
+        const readAt = st.readingUntil;
+        st.readAt = readAt;
+        st.people =
+          end === 'nobody'
+            ? []
+            : FIND_MY_PEOPLE.map((p) => ({
+                ...p,
+                rowAt: iso(readAt),
+                seen: findMySeen(p.when, readAt),
+                spot: p.location ? 'street' : null,
+              }));
       }
       st.readingUntil = null;
     }
@@ -182,9 +220,55 @@ export function createFindMyFixture({
             state: e.failed ? 'failed' : e.takenAt === null ? 'taking' : 'ready',
             takenAt: e.takenAt === null ? null : iso(e.takenAt),
             problem: e.failed ? { code: e.failed } : null,
+            ...(e.takenAt === null ? {} : { when: 'Now', seen: findMySeen('Now', e.takenAt) }),
           }
         : null,
       background,
+      follow: mode,
+    };
+  };
+  /** Following as `viewer` sees it. */
+  const followed = (viewer: string): HostFindMyFollow => {
+    const now = clock();
+    const f = st.follow?.viewer === viewer ? st.follow : null;
+    const base = { server, asOf: iso(now), more: false, row: null, map: null, end: null };
+    if (!f)
+      return {
+        ...base,
+        state: 'none',
+        person: null,
+        startedAt: null,
+        until: null,
+        news: { count: 0, at: null, everyS: null },
+      };
+    const over = now >= f.until;
+    const looked = Math.min(now, f.until) - f.startedAt - FIND_MY_FIXTURE_READ_MS;
+    const count = Math.max(0, Math.floor(looked / FOLLOW_STREET_MS));
+    const newsAt = f.startedAt + FIND_MY_FIXTURE_READ_MS + count * FOLLOW_STREET_MS;
+    const at = now - (Math.max(0, looked) % FOLLOW_LOOK_MS);
+    const seeing = !over && looked >= 0;
+    return {
+      ...base,
+      state: over ? 'ended' : seeing ? 'following' : 'opening',
+      person: { id: f.person.id, name: f.person.name },
+      startedAt: iso(f.startedAt),
+      until: iso(f.until),
+      more: !over,
+      row: seeing
+        ? {
+            ...(FOLLOW_WAY[count % FOLLOW_WAY.length] as (typeof FOLLOW_WAY)[number]),
+            when: 'Now',
+            seen: findMySeen('Now', at),
+            at: iso(at),
+          }
+        : null,
+      map: seeing ? { n: 1, at: iso(at) } : null,
+      news: {
+        count,
+        at: count ? iso(newsAt) : null,
+        everyS: count > 1 ? FOLLOW_STREET_MS / 1000 : null,
+      },
+      end: over ? { code: 'time', at: iso(f.until), problem: null, again: null } : null,
     };
   };
   const ok = (body: unknown): HostsFixtureAnswer => ({ status: 200, body });
@@ -196,7 +280,7 @@ export function createFindMyFixture({
       const now = clock();
       // One read at a time, and none while the last is fresh.
       if (st.readingUntil !== null) return ok(view());
-      if (st.readAt !== null && !st.problem && now - st.readAt < HOST_FIND_MY_FRESH_MS) return ok(view());
+      if (st.readAt !== null && !st.problem && now - st.readAt < HOST_FIND_MY_AGAIN_MS) return ok(view());
       const no = blocked();
       if (no) {
         st.problem = { code: no };
@@ -274,6 +358,59 @@ export function createFindMyFixture({
         takenAt: iso(e.takenAt),
       };
       return ok(picture);
+    },
+    follow(body) {
+      const parsed = HostFindMyFollowBody.safeParse(body);
+      if (!parsed.success) return bad('Say whom to follow.');
+      settle();
+      const p = st.people.find((x) => x.id === parsed.data.person);
+      if (!p || mode === 'off')
+        return {
+          status: p ? 409 : 404,
+          body: {
+            error: { code: p ? 'conflict' : 'not_found', message: 'Whombat can’t follow them now.' },
+          },
+        };
+      const now = clock();
+      const running = st.follow && now < st.follow.until && st.follow.person.id === p.id ? st.follow : null;
+      st.follow = {
+        person: p,
+        viewer: parsed.data.viewer,
+        startedAt: running?.startedAt ?? now,
+        until: now + FIND_MY_FOLLOW_MS,
+      };
+      return ok(followed(parsed.data.viewer));
+    },
+    following(query) {
+      const parsed = HostFindMyFollowingQuery.safeParse(query);
+      return parsed.success ? ok(followed(parsed.data.viewer)) : bad('Say which view asks.');
+    },
+    unfollow(body) {
+      const parsed = HostFindMyFollowingQuery.safeParse(body);
+      if (!parsed.success) return bad('Say which view stops.');
+      if (st.follow?.viewer === parsed.data.viewer) st.follow = null;
+      return ok(followed(parsed.data.viewer));
+    },
+    followMap(query) {
+      const parsed = HostFindMyFollowMapQuery.safeParse(query);
+      if (!parsed.success) return bad('Say which view asks.');
+      const shown = followed(parsed.data.viewer);
+      if (!shown.map || !shown.person)
+        return {
+          status: 404,
+          body: { error: { code: 'not_found', message: 'Whombat isn’t following anyone now.' } },
+        };
+      const map: HostFindMyFollowMap = {
+        server,
+        person: shown.person.id,
+        n: shown.map.n,
+        imageB64: FIND_MY_EXACT_PNG_B64,
+        format: 'png',
+        w: EXACT_PX.w,
+        h: EXACT_PX.h,
+        at: shown.map.at,
+      };
+      return ok(map);
     },
   };
 }

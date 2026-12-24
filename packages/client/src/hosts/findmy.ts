@@ -9,10 +9,13 @@ import { thingHref } from '@whombat/core';
 import {
   type ConnectionView,
   findMyPlaceKey,
+  HOST_FIND_MY_AGAIN_MS,
   HOST_FIND_MY_FRESH_MS,
+  HOST_FIND_MY_REFRESH_MS,
   HOST_SCREEN_LIMITS,
   type HostFindMy,
   type HostFindMyCode,
+  type HostFindMyExact,
   type HostFindMyMap,
   type HostFindMyPerson,
   hostScreenProblemText,
@@ -33,7 +36,8 @@ export function findMyWords(locale?: string | null) {
     readAgain: w.readAgain,
     reading: (server: string) => interpolate(w.reading, { server }),
     read: (ago: string) => interpolate(w.read, { ago }),
-    note: w.note,
+    /** Where the map's spots are, and which button shows Find My's own map. */
+    note: (follow: boolean) => (follow ? w.noteFollow : w.note),
     showExactly: w.showExactly,
     /** The button's spoken name beside the others on the list. */
     showExactlyLabel: (name: string) => interpolate(w.showExactlyLabel, { name }),
@@ -55,6 +59,12 @@ export function findMyWords(locale?: string | null) {
     /** The Mac's page: its one link to the Find My connection that reads it. */
     linkTitle: w.linkTitle,
     linkHint: w.linkHint,
+    sameName: w.sameName,
+    follow: w.follow.button,
+    /** The button's spoken name beside the others on the list. */
+    followLabel: (name: string) => interpolate(w.follow.buttonLabel, { name }),
+    followHint: w.follow.hint,
+    followTurnOn: w.follow.turnOn,
   };
 }
 
@@ -159,9 +169,39 @@ export function findMyStale(state: Pick<HostFindMy, 'reading' | 'readAt'>, now: 
   return now - Date.parse(state.readAt) >= HOST_FIND_MY_FRESH_MS;
 }
 
+/**
+ * Whether the open tab reads again by itself: a quarter of an hour after the last read, or after this tab last asked for
+ * one (`askedAt`, ms), so a Mac that can't be read isn't asked more often for that.
+ */
+export function findMyDue(
+  state: Pick<HostFindMy, 'reading' | 'readAt'>,
+  askedAt: number | null,
+  now: number,
+): boolean {
+  if (state.reading) return false;
+  const last = Math.max(askedAt ?? 0, state.readAt ? Date.parse(state.readAt) : 0);
+  return now - last >= HOST_FIND_MY_REFRESH_MS;
+}
+
 /** A read or an exact picture is under way: the tab asks for the state again shortly. */
-export function findMyPolls(state: Pick<HostFindMy, 'reading' | 'exact'> | null | undefined): boolean {
-  return !!state && (state.reading || state.exact?.state === 'taking');
+export function findMyPolls(
+  state: Pick<HostFindMy, 'reading' | 'exact' | 'exacts'> | null | undefined,
+): boolean {
+  return (
+    !!state &&
+    (state.reading ||
+      state.exact?.state === 'taking' ||
+      (state.exacts ?? []).some((x) => x.state === 'taking'))
+  );
+}
+
+/** The exact picture of a person, whoever else's was asked for since. */
+export function findMyExactOf(
+  state: Pick<HostFindMy, 'exact' | 'exacts'> | null | undefined,
+  person: string,
+): HostFindMyExact | null {
+  const mine = state?.exacts?.find((x) => x.person === person);
+  return mine ?? (state?.exact?.person === person ? state.exact : null);
 }
 
 /* The tab in words ----------------------------------------------------------------------------------- */
@@ -171,10 +211,10 @@ export interface FindMyPersonRow {
   name: string;
   /** The name on the map: the first word (“Ilse” for “Ilse de Wit”). */
   firstName: string;
-  /** “Home · Now” in Find My's own words, or “No location found”. */
+  /** “Home · Kerkpad, Wilgendam · seen 5 min ago”, or “No location found”. */
   line: string;
   nearby: boolean;
-  /** Find My shows where they are, so its own map can be taken (Show exactly). */
+  /** Find My shows where they are and Whombat can tell who it is, so its own map can be taken (Show exactly, Follow). */
   placed: boolean;
   /** Whombat found a spot for them on the map. */
   located: boolean;
@@ -196,6 +236,12 @@ export interface FindMyView {
   empty: string | null;
   /** Someone has a spot: the map is worth drawing. */
   anyLocated: boolean;
+  /** Whombat couldn't lock the Mac again: said whatever else there is to say. */
+  leftUnlocked: string | null;
+  /** The people's button is Follow; else Show exactly. */
+  follow: boolean;
+  /** Follow is there and off: the tab says so once. */
+  followOff: boolean;
 }
 
 export interface FindMyViewInput {
@@ -231,13 +277,46 @@ export function findMyTones(ids: readonly string[]): number[] {
   });
 }
 
-/** A person's line: their place and when in Find My's own words, or that Find My has no place for them. */
+/** Where someone is in Find My's words: its place and street, once each (“Home · Kerkpad 4, Wilgendam”, “Havenkade, Oosterhaven”). */
+export function findMyWhereText(
+  p: Pick<HostFindMyPerson, 'place' | 'address'> & Pick<Partial<HostFindMyPerson>, 'spot'>,
+  locale?: string | null,
+): string | null {
+  if (!p.address)
+    return p.place && p.spot === 'place'
+      ? interpolate(clientTree(locale, HOSTS_FIND_MY_WORDS).noStreet, { place: p.place })
+      : p.place;
+  return !p.place || p.address.toLowerCase().includes(p.place.toLowerCase())
+    ? p.address
+    : `${p.place} · ${p.address}`;
+}
+
+/**
+ * How long ago Find My last had someone's location, counted to now (“seen 5 min ago”). Words that name no age are said
+ * as Find My said them, with when that was; an older box gives only the words.
+ */
+export function findMySeenText(
+  p: Pick<HostFindMyPerson, 'when' | 'seen' | 'rowAt'>,
+  now: number,
+  locale?: string | null,
+): string | null {
+  const w = clientTree(locale, HOSTS_FIND_MY_WORDS);
+  // A screen's clock ticks now and then, and a phone's may run behind: it is never earlier than when the row was read.
+  const at = Math.max(now, p.rowAt ? Date.parse(p.rowAt) : 0);
+  if (p.seen) return interpolate(w.seen, { ago: findMyAgo(p.seen.at, at, locale) });
+  if (!p.when || !p.rowAt) return p.when;
+  return interpolate(w.saidThen, { when: p.when, ago: findMyAgo(p.rowAt, at, locale) });
+}
+
+/** A person's line: where they are and how long ago Find My saw them there, or that it has no location for them. */
 export function findMyPersonLine(
-  p: Pick<HostFindMyPerson, 'place' | 'when'>,
+  p: Pick<HostFindMyPerson, 'place' | 'address' | 'when' | 'seen' | 'rowAt' | 'spot'>,
+  now: number,
   locale?: string | null,
 ): string {
-  if (!p.place) return clientTree(locale, HOSTS_FIND_MY_WORDS).noPlace;
-  return p.when ? `${p.place} · ${p.when}` : p.place;
+  const where = findMyWhereText(p, locale);
+  if (!where) return clientTree(locale, HOSTS_FIND_MY_WORDS).noPlace;
+  return [where, findMySeenText(p, now, locale)].filter(Boolean).join(' · ');
 }
 
 /**
@@ -252,9 +331,11 @@ export function findMyView(state: HostFindMy | undefined, input: FindMyViewInput
     id: p.id,
     name: p.name,
     firstName: findMyFirstName(p.name),
-    line: findMyPersonLine(p, locale),
+    line: p.ambiguous
+      ? `${findMyPersonLine(p, now, locale)}. ${words.sameName}`
+      : findMyPersonLine(p, now, locale),
     nearby: p.nearby,
-    placed: !!p.place,
+    placed: !p.ambiguous && !!(p.place || p.address),
     located: !!p.location,
     tone: tones[i] ?? 0,
   }));
@@ -269,14 +350,21 @@ export function findMyView(state: HostFindMy | undefined, input: FindMyViewInput
       : state?.problem
         ? { tone: 'warn', text: findMyProblem(state.problem.code, name, state.problem.message, locale) }
         : null;
+  const follow = state?.follow ?? null;
   return {
     status,
     reading,
-    canRead: screen.can && !state?.reading,
+    // A read of just now answers by itself, so asking again then does nothing.
+    canRead: screen.can && !state?.reading && !(readAt && now - Date.parse(readAt) < HOST_FIND_MY_AGAIN_MS),
     readLine: readAt ? words.read(findMyAgo(readAt, now, locale)) : null,
     people,
     empty: readAt && people.length === 0 && !state?.problem ? words.nobody(name) : null,
     anyLocated: people.some((p) => p.located),
+    leftUnlocked: state?.leftUnlocked
+      ? interpolate(clientTree(locale, HOSTS_FIND_MY_WORDS).leftUnlocked, { server: name })
+      : null,
+    follow: follow === 'unlocked' || follow === 'locked',
+    followOff: follow === 'off' && people.some((p) => p.placed),
   };
 }
 
@@ -289,27 +377,37 @@ export type FindMyExactView =
 
 /**
  * The exact picture of `person` as the dialog shows it: being taken (also before the server's answer names them),
- * failed with its reason, or ready with “Find My on studio · 12 s ago”.
+ * failed with its reason, or ready with when it was taken and how old the location on it was: a picture of just now may
+ * show where someone was an hour ago.
  */
 export function findMyExactView(
-  state: Pick<HostFindMy, 'exact'> | undefined,
-  person: string,
+  state: Pick<HostFindMy, 'exact' | 'exacts'> | undefined,
+  person: Pick<HostFindMyPerson, 'id' | 'name'>,
   server: string,
   now: number,
   locale?: string | null,
 ): FindMyExactView {
   const words = findMyWords(locale);
-  const e = state?.exact;
-  if (!e || e.person !== person || e.state === 'taking')
-    return { kind: 'taking', text: words.taking(server) };
+  const w = clientTree(locale, HOSTS_FIND_MY_WORDS);
+  const e = findMyExactOf(state, person.id);
+  if (!e || e.state === 'taking') return { kind: 'taking', text: words.taking(server) };
   if (e.state === 'failed' || !e.takenAt)
     return {
       kind: 'failed',
-      text: findMyProblem(e.problem?.code ?? 'failed', server, e.problem?.message, locale),
+      text:
+        e.problem?.code === 'not_found'
+          ? interpolate(w.exactGone, { name: person.name })
+          : findMyProblem(e.problem?.code ?? 'failed', server, e.problem?.message, locale),
     };
+  const when = findMyAgo(e.takenAt, now, locale);
+  const seen = findMySeenText(
+    { when: e.when ?? null, seen: e.seen ?? null, rowAt: e.when ? e.takenAt : undefined },
+    now,
+    locale,
+  );
   return {
     kind: 'ready',
-    text: words.exactLine(server, findMyAgo(e.takenAt, now, locale)),
+    text: seen ? interpolate(w.exactSeen, { server, when, seen }) : words.exactLine(server, when),
     takenAt: e.takenAt,
   };
 }

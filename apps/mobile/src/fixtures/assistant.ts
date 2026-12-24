@@ -1967,20 +1967,26 @@ export function createAssistantFixtures(options: AssistantFixtureOptions) {
       case 'hosts.findMyRefresh':
       case 'hosts.findMyExact':
       case 'hosts.findMyMap':
-      case 'hosts.findMyPicture': {
+      case 'hosts.findMyPicture':
+      case 'hosts.findMyFollow':
+      case 'hosts.findMyFollowing':
+      case 'hosts.findMyUnfollow':
+      case 'hosts.findMyFollowMap': {
         if (params.serverId !== MAC_SERVER) return notFound(`${params.serverId} isn’t a Mac`);
         const fm = macFx.findMy;
         const query = Object.fromEntries(url.searchParams);
-        const answer =
-          id === 'hosts.findMy'
-            ? fm.state()
-            : id === 'hosts.findMyRefresh'
-              ? fm.refresh()
-              : id === 'hosts.findMyExact'
-                ? fm.exact(await bodyOf<unknown>(init))
-                : id === 'hosts.findMyMap'
-                  ? fm.map(query)
-                  : fm.picture(query);
+        const answers = {
+          'hosts.findMy': () => fm.state(),
+          'hosts.findMyRefresh': () => fm.refresh(),
+          'hosts.findMyExact': async () => fm.exact(await bodyOf<unknown>(init)),
+          'hosts.findMyMap': () => fm.map(query),
+          'hosts.findMyPicture': () => fm.picture(query),
+          'hosts.findMyFollow': async () => fm.follow(await bodyOf<unknown>(init)),
+          'hosts.findMyFollowing': () => fm.following(query),
+          'hosts.findMyUnfollow': async () => fm.unfollow(await bodyOf<unknown>(init)),
+          'hosts.findMyFollowMap': () => fm.followMap(query),
+        };
+        const answer = await answers[id]();
         return json(answer.body, answer.status);
       }
       case 'hosts.getServer': {

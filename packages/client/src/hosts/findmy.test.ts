@@ -1,6 +1,7 @@
 /** Find My on a Mac's page: when the tab reads, its one line, the people's lines, the map's size, zoom and pins. */
 import {
   findMyProblemText,
+  findMySeen,
   HOST_FIND_MY_FRESH_MS,
   HOST_SCREEN_LIMITS,
   type HostFindMy,
@@ -13,6 +14,7 @@ import {
   findMyBackgroundLine,
   findMyCanZoom,
   findMyConnectionOf,
+  findMyDue,
   findMyEvery,
   findMyExactView,
   findMyFirstName,
@@ -33,6 +35,8 @@ import { FIND_MY_PEOPLE } from './fixtures-findmy';
 const NOW = Date.parse('2026-11-22T12:00:00Z');
 const iso = (msAgo: number) => new Date(NOW - msAgo).toISOString();
 const can = { can: true, why: null } as const;
+/** Numbers keep to their unit with a no-break space; a plain one reads easier here. */
+const plain = (s: string) => s.replaceAll('\u00a0', ' ');
 
 function state(more: Partial<HostFindMy> = {}): HostFindMy {
   return {
@@ -52,6 +56,16 @@ describe('when the Find My tab reads', () => {
     expect(findMyStale(state({ readAt: iso(HOST_FIND_MY_FRESH_MS) }), NOW)).toBe(true);
     expect(findMyStale(state({ readAt: iso(HOST_FIND_MY_FRESH_MS - 1000) }), NOW)).toBe(false);
     expect(findMyStale(state({ readAt: null, reading: true }), NOW)).toBe(false);
+  });
+
+  it('reads again a quarter of an hour after the last read or the last try, whichever is later', () => {
+    const old = state({ readAt: iso(16 * 60_000) });
+    expect(findMyDue(old, null, NOW)).toBe(true);
+    expect(findMyDue(state({ readAt: iso(14 * 60_000) }), null, NOW)).toBe(false);
+    // It asked five minutes ago and the Mac was in use: it doesn't ask at every look.
+    expect(findMyDue(old, NOW - 5 * 60_000, NOW)).toBe(false);
+    expect(findMyDue({ readAt: null, reading: false }, NOW - 16 * 60_000, NOW)).toBe(true);
+    expect(findMyDue({ ...old, reading: true }, null, NOW)).toBe(false);
   });
 
   it('asks again shortly while a read or a picture is under way', () => {
@@ -95,9 +109,9 @@ describe('the Find My tab in words', () => {
     expect(v.readLine).toBe('Read just now');
     expect(view(state({ readAt: iso(5 * 60_000) })).readLine).toContain('5');
     expect(v.people.map((p) => p.line)).toEqual([
-      'Home · Now',
-      'Wilgendam · 5 min ago',
-      'Oosterhaven · 18 min ago',
+      'Home · Kerkpad, Wilgendam · Now',
+      'Stationsweg, Wilgendam · 5 min ago',
+      'Havenkade, Oosterhaven · 18 min ago',
       findMyWords('en').noPlace,
     ]);
     expect(v.people.map((p) => p.firstName)).toEqual(['Noor', 'Ruben', 'Ilse', 'Sem']);
@@ -114,8 +128,59 @@ describe('the Find My tab in words', () => {
     expect(view(state({ people: [], readAt: null, problem: { code: 'no_find_my' } })).empty).toBeNull();
   });
 
+  it('counts how long ago Find My saw someone from their row, so “Now” doesn’t stay now', () => {
+    const row = { place: 'Home', address: null, when: 'Now', rowAt: iso(0), seen: findMySeen('Now', NOW) };
+    expect(findMyPersonLine(row, NOW)).toBe('Home · seen just now');
+    expect(plain(findMyPersonLine(row, NOW + 40 * 60_000))).toBe('Home · seen 40 min ago');
+    const old = { ...row, when: '5 minutes ago', seen: findMySeen('5 minutes ago', NOW) };
+    expect(plain(findMyPersonLine(old, NOW + 10 * 60_000))).toBe('Home · seen 15 min ago');
+    // A clock that is behind the row doesn't make it younger than Find My said.
+    expect(plain(findMyPersonLine(old, NOW - 14_000))).toBe('Home · seen 5 min ago');
+    // Words that name no age keep Find My's own, with when it said them.
+    expect(plain(findMyPersonLine({ ...row, when: 'Paused', seen: null }, NOW + 5 * 60_000))).toBe(
+      'Home · Paused, read 5 min ago',
+    );
+  });
+
+  it('says a street once, and that only the town is known', () => {
+    const at = (place: string | null, address: string | null, spot?: 'street' | 'place') =>
+      findMyPersonLine({ place, address, when: null, spot }, NOW);
+    expect(at('Home', null)).toBe('Home');
+    expect(at('San Jose, CA', '123 Main St, San Jose, CA', 'street')).toBe('123 Main St, San Jose, CA');
+    // In America Find My may give only the street: that is a location too.
+    expect(at(null, '123 Main St, San Jose, CA')).toBe('123 Main St, San Jose, CA');
+    expect(at('Wilgendam', null, 'place')).toBe('Wilgendam (no street)');
+  });
+
+  it('offers nothing for one of two people of the same name, and says why', () => {
+    const [noor] = FIND_MY_PEOPLE;
+    if (!noor) throw new Error('nobody');
+    const [row] = view(state({ people: [{ ...noor, ambiguous: true }] })).people;
+    expect(row?.placed).toBe(false);
+    expect(row?.line).toContain('same name');
+  });
+
+  it('offers Follow where the connection allows it, and says it is there when it is off', () => {
+    const which = (follow: HostFindMy['follow']) => {
+      const v = view(state({ follow }));
+      return [v.follow, v.followOff];
+    };
+    expect(which('locked')).toEqual([true, false]);
+    expect(which('unlocked')).toEqual([true, false]);
+    expect(which('off')).toEqual([false, true]);
+    // No connection reads this Mac, or the box doesn't know Follow yet.
+    expect(which(null)).toEqual([false, false]);
+    expect(which(undefined)).toEqual([false, false]);
+  });
+
+  it('waits a moment before it reads again, and says when the Mac stayed unlocked', () => {
+    expect(view(state({ readAt: iso(5000) })).canRead).toBe(false);
+    expect(view(state({ readAt: iso(31_000) })).canRead).toBe(true);
+    expect(view(state()).leftUnlocked).toBeNull();
+    expect(view(state({ leftUnlocked: iso(0) })).leftUnlocked).toContain('studio');
+  });
+
   it('keeps short words for a person', () => {
-    expect(findMyPersonLine({ place: 'Home', when: null })).toBe('Home');
     expect(findMyFirstName('  Ilse de Wit ')).toBe('Ilse');
     expect(findMyAgo(iso(59_000), NOW)).toBe('just now');
   });
@@ -139,23 +204,58 @@ describe('the Find My tab in words', () => {
 
 describe('the exact picture', () => {
   const person = 'b6b64347cde5';
+  const ilse = { id: person, name: 'Ilse de Wit' };
   it('is being taken until the server says it is ready, then names the Mac and when', () => {
-    expect(findMyExactView(state(), person, 'studio', NOW)).toEqual({
+    expect(findMyExactView(state(), ilse, 'studio', NOW)).toEqual({
       kind: 'taking',
       text: 'Taking the picture on studio…',
     });
     const exact = { person, state: 'ready' as const, takenAt: iso(12_000), problem: null };
-    expect(findMyExactView(state({ exact }), person, 'studio', NOW)).toMatchObject({
+    expect(findMyExactView(state({ exact }), ilse, 'studio', NOW)).toMatchObject({
       kind: 'ready',
       text: 'Find My on studio · just now',
     });
     // Another person's picture isn't this one's.
-    expect(findMyExactView(state({ exact }), 'db6613615969', 'studio', NOW).kind).toBe('taking');
+    expect(
+      findMyExactView(state({ exact }), { id: 'db6613615969', name: 'Noor Visser' }, 'studio', NOW).kind,
+    ).toBe('taking');
+  });
+
+  it('says how old the location on it is: a new picture isn’t a new location', () => {
+    const exact = {
+      person,
+      state: 'ready' as const,
+      takenAt: iso(0),
+      problem: null,
+      when: '1 hour ago',
+      seen: findMySeen('1 hour ago', NOW),
+    };
+    const { text } = findMyExactView(state({ exact }), ilse, 'studio', NOW);
+    expect(text).toContain('just now');
+    expect(plain(text)).toContain('seen 1 h ago');
+  });
+
+  it('is each person’s own when two were asked for', () => {
+    const mine = { person, state: 'ready' as const, takenAt: iso(0), problem: null };
+    const theirs = { person: 'db6613615969', state: 'taking' as const, takenAt: null, problem: null };
+    const both = state({ exact: theirs, exacts: [mine, theirs] });
+    expect(findMyExactView(both, ilse, 'studio', NOW).kind).toBe('ready');
+    expect(findMyPolls(both)).toBe(true);
+  });
+
+  it('says so when Find My has no location for them any more', () => {
+    const exact = {
+      person,
+      state: 'failed' as const,
+      takenAt: null,
+      problem: { code: 'not_found' as const },
+    };
+    expect(findMyExactView(state({ exact }), ilse, 'studio', NOW).text).toContain('Ilse de Wit');
   });
 
   it('says why it failed', () => {
     const exact = { person, state: 'failed' as const, takenAt: null, problem: { code: 'locked' as const } };
-    expect(findMyExactView(state({ exact }), person, 'studio', NOW)).toMatchObject({ kind: 'failed' });
+    expect(findMyExactView(state({ exact }), ilse, 'studio', NOW)).toMatchObject({ kind: 'failed' });
   });
 });
 
