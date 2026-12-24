@@ -746,6 +746,11 @@ const SIGNUP_CODES = [
 ];
 
 const STORAGE = 'whombat:fake-world';
+/**
+ * Who is signed in belongs to the browser, like control's cookie: an entry of its own that only a sign-in or a sign-out
+ * writes, so a tab that saves its older copy of the world never undoes what another tab did.
+ */
+const SIGNED_IN = 'whombat:fake-signed-in';
 // A tab with an older copy of the world must not restore a link spent in another tab when it saves.
 const PENDING_LINK = `${STORAGE}:magic:`;
 const linkKey = (token: string) => PENDING_LINK + sha256Hex(utf8ToBytes(token));
@@ -813,7 +818,8 @@ function initial(): WorldState {
 function load(): WorldState {
   try {
     const raw = localStorage.getItem(STORAGE);
-    if (raw) return JSON.parse(raw) as WorldState;
+    if (raw)
+      return { ...(JSON.parse(raw) as WorldState), signedIn: localStorage.getItem(SIGNED_IN) === 'true' };
   } catch {
     // start fresh
   }
@@ -1204,13 +1210,14 @@ export interface FakeWorld {
 
 export async function createFakeWorld(): Promise<FakeWorld> {
   let state = load();
-  // Who is signed in belongs to the browser, like control's cookie: a tab that saves its own copy of the world for
-  // something else keeps the sign-in or sign-out another tab wrote.
-  let signedInBefore = state.signedIn;
   const save = () => {
-    if (state.signedIn === signedInBefore && localStorage.getItem(STORAGE)) state.signedIn = load().signedIn;
-    signedInBefore = state.signedIn;
-    localStorage.setItem(STORAGE, JSON.stringify(state));
+    const { signedIn: _browsers, ...world } = state;
+    localStorage.setItem(STORAGE, JSON.stringify(world));
+  };
+  const setSignedIn = (on: boolean) => {
+    state.signedIn = on;
+    localStorage.setItem(SIGNED_IN, String(on));
+    save();
   };
   save();
   const peers: Record<string, string> = {};
@@ -4086,8 +4093,7 @@ export async function createFakeWorld(): Promise<FakeWorld> {
       if (!challenge || !data || data.type !== 'webauthn.get' || data.challenge !== challenge || !passkey)
         throw new ControlError('passkey_invalid', 'This passkey isn’t known here.');
       passkey.lastUsedAt = new Date().toISOString();
-      state.signedIn = true;
-      save();
+      setSignedIn(true);
       return later(cloudSession());
     },
     // Your passkey's sign-in (one-passkey.md): a challenge bound to this device's key, then the list
@@ -4340,13 +4346,11 @@ export async function createFakeWorld(): Promise<FakeWorld> {
       if (localStorage.getItem(key) !== appProductOf(options?.app))
         throw new ControlError('invalid_link', 'That sign-in link doesn’t work any more.');
       localStorage.removeItem(key);
-      state.signedIn = true;
-      save();
+      setSignedIn(true);
       return later(cloudSession());
     },
     async signOut() {
-      state.signedIn = false;
-      save();
+      setSignedIn(false);
     },
     async deleteAccount(email) {
       guard();
@@ -4357,10 +4361,9 @@ export async function createFakeWorld(): Promise<FakeWorld> {
       // The org is the account's (CT-1560): one that still holds a Whombat can't go with it.
       if (Object.values(state.appliances).some((a) => a.claimedBy === LOCAL.id && a.edition !== 'community'))
         throw new ControlError('org_has_devices', 'The organization still has a Whombat.');
-      state.signedIn = false;
       state.org = null;
       state.deleted = true;
-      save();
+      setSignedIn(false);
       await later(null);
     },
     async createOrg({ name, terms, code }) {
@@ -4923,8 +4926,7 @@ export async function createFakeWorld(): Promise<FakeWorld> {
         home.reset();
         homeAsk.reset();
         state = initial();
-        localStorage.removeItem(STORAGE);
-        save();
+        setSignedIn(false);
         offline.clear();
         controlDown = false;
         relayDown = false;

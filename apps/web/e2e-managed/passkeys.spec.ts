@@ -49,9 +49,7 @@ async function forgetThisDevice(page: Page) {
   await page.evaluate(() => {
     for (const k of Object.keys(localStorage))
       if (k.startsWith('whombat:appliances:') || k === 'whombat:cloud-token') localStorage.removeItem(k);
-    const raw = localStorage.getItem('whombat:fake-world');
-    if (raw)
-      localStorage.setItem('whombat:fake-world', JSON.stringify({ ...JSON.parse(raw), signedIn: false }));
+    localStorage.removeItem('whombat:fake-signed-in');
     indexedDB.deleteDatabase('whombat-keys');
   });
   await page.goto('/');

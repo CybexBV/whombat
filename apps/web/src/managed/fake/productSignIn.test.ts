@@ -42,6 +42,17 @@ describe('the fake Control keeps sign-in links and downloads with their app', ()
     expect(await (await createFakeWorld()).control.session()).toBeNull();
   });
 
+  it('keeps a sign-in in a tab that still thought it was signed in', async () => {
+    const tab = await createFakeWorld();
+    const held = await requestFakeLink(tab, whombat);
+    await tab.control.verifySignIn(await requestFakeLink(tab, home), home);
+    const other = await createFakeWorld();
+    await tab.control.signOut();
+    await other.control.verifySignIn(held);
+    expect(await other.control.session()).not.toBeNull();
+    expect(await (await createFakeWorld()).control.session()).not.toBeNull();
+  });
+
   it('leaves a QR code waiting after a wrong-app exchange and refuses a replay', async () => {
     const world = await createFakeWorld();
     const { control } = world;
