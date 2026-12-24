@@ -3,11 +3,14 @@
  * and installed packages from the hosts service, and every connected service that says its version (what its health
  * pass keeps, `changes/connections.ts`). Read-only. A server that can't be read keeps what was known of it.
  */
-import { HostContainerPackages, isTemporaryServer, thingHref, thingId } from '@whombat/core';
+import { catalogEntry, HostContainerPackages, isTemporaryServer, thingHref, thingId } from '@whombat/core';
+import { eq } from 'drizzle-orm';
 import type { ServiceState } from '../changes/diff';
 import { readBaseline } from '../changes/store';
 import { visibleConnections } from '../connections/store';
-import type { SecurityPlaceRow } from '../db/schema/index';
+import { connectionsOfAccount } from '../connectors/store';
+import { githubConnections, type SecurityPlaceRow } from '../db/schema/index';
+import { thePersonAccountId } from '../domain/the-person';
 import type { ConnectionGlance } from '../home/types';
 import { HOSTS_API, HostsError, seg } from '../hosts/client';
 import { arr, guestsOfDetail, obj, toHostServerDetail } from '../hosts/map';
@@ -25,6 +28,7 @@ import {
   type ServerInventory,
   targetId,
 } from './match';
+import { comparedHow } from './skipped';
 import { softwareOfImage, softwareOfKind } from './software';
 import { looseVersion } from './versions';
 
@@ -230,6 +234,19 @@ async function readServer(services: Services, id: string, now: Date, budget: Bud
   return { server, place: place('read', 'packages', server.packages?.length ?? 0), whole: true };
 }
 
+/** The accounts the person signed in to Whombat with their maker: Google, Microsoft, a mail provider, GitHub. */
+async function signedIn(services: Services, burrowId: string): Promise<string[]> {
+  const [accountId, github] = await Promise.all([
+    thePersonAccountId(services.db, burrowId),
+    services.db
+      .select({ id: githubConnections.burrowId })
+      .from(githubConnections)
+      .where(eq(githubConnections.burrowId, burrowId)),
+  ]);
+  const accounts = accountId ? await connectionsOfAccount(services, accountId) : [];
+  return [...accounts.map((a) => a.provider), ...(github.length ? ['github'] : [])];
+}
+
 /** Everything Whombat can compare for a burrow now. */
 export async function readInventory(services: Services, burrowId: string, now: Date): Promise<InventoryRead> {
   const budget = { calls: 160, rows: 100_000, until: Date.now() + 60_000 };
@@ -256,11 +273,27 @@ export async function readInventory(services: Services, burrowId: string, now: D
       out.places.push(read.place);
     }
   }
+  // What isn't compared is named on the page: who keeps it up to date depends on who runs it.
+  const left = { makers: new Set<string>(), skipped: new Set<string>() };
+  for (const kind of await signedIn(services, burrowId)) {
+    const how = comparedHow(kind, '');
+    if (how === 'makers' || how === 'skipped') left[how].add(catalogEntry(kind)?.name ?? kind);
+  }
   for (const row of await visibleConnections(services.db, { burrowId })) {
+    const how = comparedHow(row.catalogId, row.baseUrl);
+    const serverId = (row.glance as ConnectionGlance | null)?.machine?.serverId ?? null;
+    if (how !== 'compared') {
+      // An Unraid server with Whombat's helper is compared as a server.
+      const asServer =
+        row.catalogId === 'unraid' && out.servers.some((s) => s.id === serverId && s.platform === 'unraid');
+      if (how !== 'own' && !asServer) left[how].add(row.label.slice(0, 120));
+      continue;
+    }
     const thing = thingId('connection', row.id);
     const kept = await readBaseline<ServiceState>(services.db, burrowId, thing, SERVICE_SOURCE);
     const version = kept?.state.version ?? '';
-    if (!softwareOfKind(row.catalogId, version)) continue;
+    const product = kept?.state.product;
+    if (!softwareOfKind(row.catalogId, version, product)) continue;
     if (!looseVersion(version)) {
       out.unread.push(thing + '|version');
       out.places.push({ thing, name: row.label, state: 'partly', why: 'version' });
@@ -281,18 +314,27 @@ export async function readInventory(services: Services, burrowId: string, now: D
         if (!firmwareKey(d.model) || !looseVersion(d.version))
           out.unread.push(targetId({ thing, device: d.id }));
     }
-    const machine = (row.glance as ConnectionGlance | null)?.machine;
     out.services.push({
       id: row.id,
       name: row.label.slice(0, 120),
       catalogId: row.catalogId,
       ...(devices ? { devices } : {}),
       version,
-      serverId: machine?.serverId ?? null,
+      ...(product ? { product } : {}),
+      serverId,
     });
   }
   const count = out.services.filter((c) => looseVersion(c.version)).length;
   if (count) out.places.push({ thing: 'connections', name: '', state: 'read', why: 'services', count });
+  for (const why of ['makers', 'skipped'] as const)
+    if (left[why].size)
+      out.places.push({
+        thing: `connections:${why}`,
+        name: '',
+        state: 'unsupported',
+        why,
+        names: [...left[why]].sort((a, b) => a.localeCompare(b)),
+      });
   return out;
 }
 

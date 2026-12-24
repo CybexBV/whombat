@@ -41,6 +41,9 @@ time, and asks you to look into problems before they have to.
   the Security page: Update now, For later, Doesn’t affect you, Ignored; what Whombat can update has the button there too.
   Recent reports are checked while older CVEs load. The page shows incomplete lists, missing service versions,
   stopped containers, unreadable packages in running containers and UniFi firmware checks. Only exact models and versions count. A family name alone is inconclusive.
+  It also names the connections it doesn’t compare: cloud services (Google, Notion, GitLab on gitlab.com) are kept up to
+  date by their makers, so there is nothing for the person to update; for the others, like a custom API, Whombat has no
+  version to compare. Their own GitLab, Forgejo or Gitea is compared by the version it reports.
   An installed package does not prove a feature is in use. Internet routes apply only to their destination.
   The comparison uses the vendor’s fixed versions for Debian, Ubuntu, Alpine and Red Hat Enterprise Linux.
   Other Linux systems can report security updates without a confirmed CVE.

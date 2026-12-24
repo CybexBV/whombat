@@ -79,6 +79,8 @@ export interface ServiceInventory {
   devices?: { id: string; name: string; model: string; version: string }[];
   catalogId: string;
   version: string;
+  /** Which product answers, when its kind covers more than one. */
+  product?: string;
   /** The server it runs on, when Whombat knows it. */
   serverId?: string | null;
 }
@@ -361,7 +363,7 @@ export function matchInventory(inventory: Inventory, lists: Lists, onMiss?: NonM
           laterLoose,
         );
     }
-    const sw = softwareOfKind(c.catalogId, c.version);
+    const sw = softwareOfKind(c.catalogId, c.version, c.product);
     if (!sw || (c.serverId && seen.has(`${c.serverId}|${sw.key}`))) continue;
     loose(sw, c.version, {
       thing: `connection:${c.id}`,

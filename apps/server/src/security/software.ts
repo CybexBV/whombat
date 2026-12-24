@@ -28,6 +28,8 @@ export interface Software {
   packager?: RegExp;
   /** A server's own system, by the hosts service's platform. */
   platform?: HostServerPlatform;
+  /** Which product it is when a connection's kind covers more than one, as the connection says it. */
+  product?: string;
   /** Only versions written like this are this product (QNAP has two systems under one kind). */
   version?: RegExp;
 }
@@ -294,6 +296,7 @@ export const SOFTWARE: readonly Software[] = [
     name: 'GitLab',
     vendors: ['gitlab'],
     products: ['gitlab'],
+    catalog: ['gitlab'],
     images: ['gitlab/gitlab-ce', 'gitlab/gitlab-ee'],
     packages: ['gitlab-ce', 'gitlab-ee'],
   },
@@ -302,6 +305,8 @@ export const SOFTWARE: readonly Software[] = [
     name: 'Forgejo',
     vendors: ['forgejo'],
     products: ['forgejo'],
+    catalog: ['forgejo'],
+    product: 'Forgejo',
     images: ['forgejo/forgejo'],
   },
   // What people run beside it.
@@ -310,6 +315,8 @@ export const SOFTWARE: readonly Software[] = [
     name: 'Gitea',
     vendors: ['gitea'],
     products: ['gitea', 'gitea open source git server'],
+    catalog: ['forgejo'],
+    product: 'Gitea',
     images: ['gitea/gitea'],
   },
   {
@@ -574,10 +581,15 @@ export function softwareName(key: string): string {
   return byKey.get(key)?.name ?? firmwareName(key) ?? key.replace(/^[a-z]+:/, '');
 }
 
-/** What a connection of this kind runs, by the version it says. */
-export function softwareOfKind(catalogId: string, version: string): Software | null {
+/** What a connection of this kind runs, by the version and the product it says. */
+export function softwareOfKind(catalogId: string, version: string, product?: string): Software | null {
   return (
-    SOFTWARE.find((s) => s.catalog?.includes(catalogId) && (!s.version || s.version.test(version))) ?? null
+    SOFTWARE.find(
+      (s) =>
+        s.catalog?.includes(catalogId) &&
+        (!s.version || s.version.test(version)) &&
+        (!s.product || !product || s.product === product),
+    ) ?? null
   );
 }
 

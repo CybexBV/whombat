@@ -93,7 +93,8 @@ export type SecurityFinding = z.infer<typeof SecurityFinding>;
 
 /**
  * A place Whombat compares: `read` everything it can see there, `partly` some of it (the words say what is missing),
- * `unread` it couldn't read it now, `unsupported` it can't compare this kind of system (a Mac, a Windows PC).
+ * `unread` it couldn't read it now, `unsupported` it can't compare this kind of system (a Mac, a Windows PC, a cloud
+ * service).
  */
 export const SecurityPlaceState = z.enum(['read', 'partly', 'unread', 'unsupported']);
 export type SecurityPlaceState = z.infer<typeof SecurityPlaceState>;

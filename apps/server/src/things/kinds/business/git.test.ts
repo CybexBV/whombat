@@ -24,6 +24,7 @@ import {
   gitlabRunners,
   gitlabSnapshot,
   gitSkipped,
+  gitTracked,
   gitView,
   lastRun,
   runOutcome,
@@ -224,6 +225,15 @@ describe('Gitea (real answers)', () => {
       { id: '1', name: 'build-01', online: true, busy: true, paused: false, version: null },
     ]);
     expect(gitCardView(input(s)).kpis?.find((k) => k.key === 'runners')?.value).toBe('1 of 1');
+  });
+});
+
+describe('the version a forge is known by', () => {
+  it('is kept with its product, unless someone else runs the forge', () => {
+    expect(gitTracked(forge('forgejo')).tracked).toEqual({ version: '17.0.0', product: 'Forgejo' });
+    expect(gitTracked(forge('gitea')).tracked).toEqual({ version: '28.2.0', product: 'Gitea' });
+    expect(gitTracked(gitlab()).tracked).toMatchObject({ product: 'GitLab' });
+    expect(gitTracked({ ...gitlab(), home: 'https://gitlab.com' })).toEqual({});
   });
 });
 
