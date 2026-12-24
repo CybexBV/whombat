@@ -435,6 +435,27 @@ describe('plain sockets to the box itself (AP-5377)', () => {
   });
 });
 
+describe('libraries that others bring along', () => {
+  it('get a lowest version in the app’s Gradle file, once, and is wired into both apps', async () => {
+    const plugin = require('../../plugins/with-secure-libraries.cjs') as (config: object) => {
+      mods: { android: { appBuildGradle: (c: object) => Promise<{ modResults: { contents: string } }> } };
+    };
+    const { mods } = plugin({ name: 'x', slug: 'x' });
+    const run = async (contents: string) =>
+      (
+        await mods.android.appBuildGradle({
+          modResults: { contents, language: 'groovy' },
+          modRequest: { nextMod: (c: object) => c },
+        })
+      ).modResults.contents;
+    const once = await run('android {}\n');
+    expect(once).toMatch(/constraints \{\s+implementation\("com\.google\.guava:guava:33\.7\.2-android"\)/);
+    expect(await run(once)).toBe(once);
+    for (const product of ['whombat', 'home'])
+      expect(readConfig(product).plugins).toContain('./plugins/with-secure-libraries.cjs');
+  });
+});
+
 describe('the iPhone App Group flag for the Share Extension and home-screen widget', () => {
   it('keeps both gated off together until Apple has group.com.whombat.mobile registered', () => {
     const plugins: unknown[] = config.plugins;
