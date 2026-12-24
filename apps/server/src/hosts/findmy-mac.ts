@@ -439,18 +439,14 @@ export async function choosePerson(s: Steps, name: string): Promise<boolean> {
 
 /**
  * A person's row in a list, read as chosen (`listed`: as it was before); of several buttons with their name, the one that
- * has the street. `later`: they may have moved since they were listed, so a place the row itself doesn't say, and its street
+ * has the street. They may have moved since they were listed, so a place the row itself doesn't say, and its street
  * doesn't name, is left out rather than kept from before.
  */
-export function readChosen(
-  elements: readonly HostUiElement[],
-  listed: FindMyRow,
-  later = false,
-): FindMyRow | null {
+export function readChosen(elements: readonly HostUiElement[], listed: FindMyRow): FindMyRow | null {
   const rows = buttonsOf(elements, listed.name).flatMap((e) => {
     const row = parseFindMyRow(e.description ?? '', listed);
     if (!row) return [];
-    const kept = later && row.address !== null && row.place !== null && row.place === listed.place;
+    const kept = row.address !== null && row.place !== null && row.place === listed.place;
     const said =
       rowParts(e.description ?? '').includes(row.place ?? '') ||
       row.address?.toLowerCase().includes(row.place?.toLowerCase() ?? '');
@@ -494,17 +490,16 @@ function lateLooks(c: MacClock): () => boolean {
 }
 
 /**
- * What a read says about a person: their chosen row, which has the street, unless they moved since. What the list says
- * itself stays in the list's words, a street too: what is kept of where someone is, is compared by them.
+ * What a read says about a person: their chosen row, which has the street, unless they moved since. The place is always
+ * in the list's words: what is kept of a place is compared by them.
  */
 function personOf(p: Reading): ReadPerson {
   const { row, at } = p.chosen && !listIsNewer(p) ? p.chosen : p.listed;
-  const moved = p.chosen?.moved === true && row === p.chosen.row;
   return {
     id: rowId(p.listed.row),
     name: p.listed.row.name,
-    place: moved ? row.place : p.listed.row.place,
-    address: moved ? row.address : (p.listed.row.address ?? row.address),
+    place: p.chosen?.moved && row === p.chosen.row ? row.place : p.listed.row.place,
+    address: row.address,
     when: row.when,
     nearby: row.nearby || p.listed.row.nearby,
     rowAt: at,
@@ -567,8 +562,7 @@ export async function readPeople(
       const now = readChosen(elements, row);
       if (!now || !hasLocation(now)) continue;
       p.chosen = { row: now, at, left: null, moved: false };
-      // Where the list has the street already, the row may still be the list's: it changes a moment after the press.
-      if (now.address && (now.address !== row.address || i > 0)) return;
+      if (now.address) return;
     }
   };
 
@@ -592,7 +586,7 @@ export async function readPeople(
         const { name } = p.listed.row;
         if (name === last) {
           // Still chosen: its row has the street, so a newer one is read as it stands.
-          const now = readChosen(elements, p.listed.row, true);
+          const now = readChosen(elements, p.listed.row);
           if (now && p.chosen && findMyIsNewer(p.chosen.row, now, at - p.chosen.at)) {
             p.chosen = { row: now, at, left: null, moved: true };
             p.late = true;

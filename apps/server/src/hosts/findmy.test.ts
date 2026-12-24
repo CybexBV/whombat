@@ -84,16 +84,6 @@ function setup(mac = new FakeFindMyMac()) {
   };
 }
 
-/** The Mac's answers, with no person's row found by any press. */
-function refusingRows(mac: FakeFindMyMac): FakeFindMyMac['call'] {
-  const answer = mac.call.bind(mac);
-  return async (req) => {
-    const { op, role } = (req.body ?? {}) as { op?: string; role?: string };
-    if (op !== 'ui.press' || role !== 'button') return answer(req);
-    return { ok: false, op, code: 'not_found', message: '' } as never;
-  };
-}
-
 /** Everyone's phone answered just now, so a read has nobody to wait for. */
 function allNew(mac: FakeFindMyMac) {
   for (const p of mac.people) {
@@ -729,52 +719,60 @@ describe('who is who', () => {
   });
 });
 
-describe('a street that is in the list already', () => {
-  const ruben = (when = '5 min ago') => ({
+describe('someone abroad', () => {
+  /** Ruben in another country: the list has the town and the country, the chosen row what `street` says. */
+  const abroad = (street: string, when = '5 min ago') => ({
     name: 'Ruben Visser',
-    row: ['2 km', 'Kerkpad, Wilgendam', when],
-    // Once chosen it may have the number too.
-    chosen: ['2 km', 'Kerkpad 4, Wilgendam', when],
+    row: ['210 km', 'Cologne, Germany', when],
+    chosen: ['210 km', street, when],
   });
 
-  it('is their street in the list’s words, and still they are chosen, so that Find My asks where they are', async () => {
+  it('is shown at the street they were chosen for, looked up in that country', async () => {
+    const { mac, store, read, later } = setup();
+    // The last one chosen stays chosen while the read waits, and says the same all the time: no other location.
+    for (const [street, address] of [
+      ['Domstraße, Cologne', 'Domstraße, Cologne, Germany'],
+      ['Dorfstraße, Hürth', 'Dorfstraße, Hürth, Germany'],
+    ] as const) {
+      mac.people = [abroad(street)];
+      mac.places = { [address]: { lat: 50.94, lon: 6.96, accuracy_m: 100 } };
+      later(3 * MIN);
+      expect((await read()).people[0]).toMatchObject({
+        place: 'Cologne, Germany',
+        address,
+        when: '5 min ago',
+        location: { lat: 50.94, lon: 6.96 },
+        spot: 'street',
+      });
+      expect(store.facts()[0]?.read).toMatchObject({ chosen: 1, streets: 1, waited: 1, late: 0 });
+    }
+  });
+
+  it('has no street when Find My names only the town, and says so', async () => {
     const { mac, store, read } = setup();
-    mac.people = [ruben()];
-    const told: unknown[] = [];
-    store.onRead((_, people) => told.push(...people.map((p) => [p.place, p.address])));
-    const [seen] = (await read()).people;
-    expect(seen).toMatchObject({ place: null, address: 'Kerkpad, Wilgendam', when: '5 min ago' });
-    // The number that came with choosing them is no other location.
-    expect(store.facts()[0]?.read).toMatchObject({ chosen: 1, waited: 1, late: 0, streets: 1 });
-    // The same words when the Mac couldn't choose them, so nobody seems to move between two reads.
-    mac.call = refusingRows(mac);
-    await store.settled('studio');
-    store.refresh(mac, 'studio', ACTOR, 'Studio', { freshMs: 0 });
-    await store.idle('studio');
-    expect(store.facts()[0]?.read).toMatchObject({ chosen: 0, streets: 1 });
-    expect(told).toEqual([
-      [null, 'Kerkpad, Wilgendam'],
-      [null, 'Kerkpad, Wilgendam'],
-    ]);
+    mac.people = [abroad('Cologne, Germany')];
+    mac.places = { 'Cologne, Germany': { lat: 50.94, lon: 6.96, accuracy_m: 100 } };
+    expect((await read()).people[0]).toMatchObject({
+      place: 'Cologne, Germany',
+      address: null,
+      spot: 'place',
+    });
+    expect(store.facts()[0]?.read).toMatchObject({ chosen: 1, streets: 0, spots: 1 });
   });
 
-  it('is the new one once they moved', async () => {
+  it('is where they went when a newer location comes in', async () => {
     const { mac, store, read } = setup();
     mac.people = [
       {
-        ...ruben(),
+        ...abroad('Domstraße, Cologne'),
         answers: {
           after: 5000,
-          row: ['3 km', 'Havenkade, Oosterhaven', 'Now'],
-          chosen: ['3 km', 'Havenkade 9, Oosterhaven', 'Now'],
+          row: ['190 km', 'Bonn, Germany', 'Now'],
+          chosen: ['190 km', 'Rheinweg, Bonn', 'Now'],
         },
       },
     ];
-    expect((await read()).people[0]).toMatchObject({
-      place: null,
-      address: 'Havenkade 9, Oosterhaven',
-      when: 'Now',
-    });
+    expect((await read()).people[0]).toMatchObject({ address: 'Rheinweg, Bonn, Germany', when: 'Now' });
     expect(store.facts()[0]?.read).toMatchObject({ waited: 1, late: 1 });
   });
 });

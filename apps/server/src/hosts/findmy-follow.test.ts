@@ -208,11 +208,11 @@ describe('following someone', () => {
     expect(new Set(rows)).toEqual(new Set(['Damrak 1, Amsterdam']));
   });
 
-  it('reads someone whose street is in the list too, and calls its number no news', async () => {
+  it('calls a house number that comes and goes no news', async () => {
     const t = await setup();
     const ruben = t.mac.people[1];
     if (!ruben) throw new Error('no Ruben');
-    ruben.row = ['2 km', 'Kerkpad, Wilgendam', 'Now'];
+    ruben.row = ['2 km', 'Wilgendam', 'Now'];
     ruben.chosen = ['2 km', 'Kerkpad, Wilgendam', 'Now'];
     const shown: (string | null | undefined)[] = [];
     t.each((second) => {
