@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"sort"
 	"strconv"
+	"strings"
 
 	"golang.org/x/sys/unix"
 
@@ -41,11 +42,10 @@ var containerIDRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 // The container is not trusted. The open /proc/<pid> directory pins the
 // process, so a pid reused later can't be read by mistake, and its cgroup must
 // name the container. A process that joined the host's mount namespace or
-// changed root to the host's / is refused. Each file is opened with openat2
-// below the container's root without following any symlink or crossing any
-// mount, so neither a link nor a bind mount leads to a file of the host, and
-// only regular files are opened for reading. A kernel without openat2 (before
-// 5.6) isn't supported.
+// changed root to the host's / is refused. Each file is opened one folder at a
+// time below the container's root, without following any symlink or crossing
+// any mount (openBeneath), so neither a link nor a bind mount leads to a file
+// of the host, and only regular files are opened for reading.
 //
 // The caller asks Docker again afterwards whether the container still runs
 // with the same pid.
@@ -179,13 +179,10 @@ func readFirst(ctx context.Context, root int, files []string, limit int64) ([]by
 		fd, err := openBeneath(root, name)
 		switch {
 		case err == nil:
-		case errors.Is(err, unix.ENOENT), errors.Is(err, unix.ENOTDIR),
-			errors.Is(err, unix.ELOOP), // a symlink
+		case errors.Is(err, unix.ENOENT), errors.Is(err, unix.ENOTDIR), // also a folder that is a symlink
 			errors.Is(err, unix.EXDEV), // a mount: not the container's own file
 			errors.Is(err, errNotRegular):
 			continue
-		case errors.Is(err, unix.ENOSYS):
-			return nil, ErrNoContainerPackages
 		default:
 			return nil, fmt.Errorf("open the container's /%s: %w", name, err)
 		}
@@ -202,21 +199,26 @@ var errNotRegular = errors.New("not a regular file")
 
 // openBeneath opens a regular file below root for reading. It is looked at
 // through O_PATH first: opening a device or a pipe can do something.
+//
+// It walks the name itself. openat2 can do this in one call, but the agent's
+// service has RestrictSUIDSGID=yes, and systemd then answers every openat2 with
+// ENOSYS: its filter can't read that call's flags. name is one of the agent's
+// own, so no part of it is "..".
 func openBeneath(root int, name string) (int, error) {
-	how := unix.OpenHow{
-		Flags:   unix.O_PATH | unix.O_CLOEXEC,
-		Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_MAGICLINKS | unix.RESOLVE_NO_XDEV,
-	}
-	var path int
-	var err error
-	for range 5 {
-		path, err = unix.Openat2(root, name, &how)
-		if err != unix.EINTR && err != unix.EAGAIN {
-			break
-		}
-	}
+	mount, err := mountID(root)
 	if err != nil {
 		return -1, err
+	}
+	path := root
+	for _, part := range strings.Split(name, "/") {
+		next, err := openPart(path, part, mount)
+		if path != root {
+			unix.Close(path)
+		}
+		if err != nil {
+			return -1, err
+		}
+		path = next
 	}
 	defer unix.Close(path)
 	var st unix.Stat_t
@@ -228,6 +230,43 @@ func openBeneath(root int, name string) (int, error) {
 	}
 	// The same file again, now to read: this link is the agent's own.
 	return unix.Open("/proc/self/fd/"+strconv.Itoa(path), unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NONBLOCK|unix.O_NOCTTY, 0)
+}
+
+// openPart pins one name in dir, if it is on the same mount. A symlink is pinned
+// itself: as a folder it gives ENOTDIR for the next part, and it is no regular
+// file. Without O_DIRECTORY the kernel doesn't mount what is mounted on demand.
+func openPart(dir int, name string, mount uint64) (int, error) {
+	fd, err := unix.Openat(dir, name, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	for err == unix.EINTR {
+		fd, err = unix.Openat(dir, name, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	}
+	if err != nil {
+		return -1, err
+	}
+	id, err := mountID(fd)
+	if err == nil && id != mount {
+		err = unix.EXDEV
+	}
+	if err != nil {
+		unix.Close(fd)
+		return -1, err
+	}
+	return fd, nil
+}
+
+// mountID is the mount an open file is on, as the kernel says it. The caller
+// keeps root open, so its mount's number isn't given to another one meanwhile.
+func mountID(fd int) (uint64, error) {
+	b, err := os.ReadFile("/proc/self/fdinfo/" + strconv.Itoa(fd))
+	if err != nil {
+		return 0, fmt.Errorf("which mount it is on: %w", err)
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if v, ok := strings.CutPrefix(line, "mnt_id:"); ok {
+			return strconv.ParseUint(strings.TrimSpace(v), 10, 64)
+		}
+	}
+	return 0, errors.New("the kernel doesn't say which mount it is on")
 }
 
 // readAll reads and closes fd; more than limit bytes is an error.

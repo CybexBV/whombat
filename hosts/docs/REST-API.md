@@ -1030,8 +1030,8 @@ container's own word. `truncated`: rows are missing (more than 10000 or
 `invalid_value` (`field_errors.guest`), 404 `guest_not_found` or
 `unknown_guest`, 409 `guest_not_running` (also paused) or `busy` (the
 container changed meanwhile: ask again), 501 `unsupported` (no dpkg or apk
-database, e.g. an RPM, distroless or scratch image; a host that isn't Linux
-5.6 or newer; an agent that doesn't know the view), 502 `agent_error`. An
+database, e.g. an RPM, distroless or scratch image; a host that isn't
+Linux; an agent that doesn't know the view), 502 `agent_error`. An
 older agent with only its diagnose switch on answers 403
 `remote_control_disabled`.
 
