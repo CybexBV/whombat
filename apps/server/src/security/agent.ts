@@ -3,7 +3,7 @@
  * (“does this affect us?”): what the public record says and whether an affected version runs anywhere Whombat can
  * see. Read-only, and only in a turn for the person. Only a CVE the person named is asked for by its id.
  */
-import { type McpToolInput, type McpToolOutput, severityOfScore } from '@whombat/core';
+import { compareSeverity, type McpToolInput, type McpToolOutput, severityOfScore } from '@whombat/core';
 import { burrowLocale } from '../i18n/locale';
 import { badRequest, forbidden } from '../lib/errors';
 import type { ToolContext } from '../mcp/tools';
@@ -11,7 +11,7 @@ import { outsidersTurn } from '../runtime/person';
 import type { Services } from '../services';
 import { advisoryUrl, importanceOf } from './advice';
 import { exploitedIds, fetchCve } from './feeds';
-import { matchInventory } from './match';
+import { matchInventory, releasesOf } from './match';
 import { liveFindings } from './reads';
 import { type Advisory, readCveRecord } from './records';
 import { softwareName } from './software';
@@ -74,10 +74,11 @@ export async function lookUp(services: Services, burrowId: string, id: string): 
     );
   const cna = (raw as { containers?: { cna?: Record<string, unknown> } } | null)?.containers?.cna;
   const description = String(arr(cna?.descriptions)[0]?.value ?? advisory?.text ?? '').slice(0, 1500);
-  const exploited = advisory?.active === true || (await exploitedIds(watcher.store)).has(id);
+  const exploited =
+    read?.active === true || advisory?.active === true || (await exploitedIds(watcher.store)).has(id);
   const inventory = await watcher.inventory(burrowId);
-  // Records name upstream software; Debian's own advisories name the packages it ships.
-  const releases = new Set(['trixie', 'bookworm', 'bullseye', 'forky']);
+  // Public records name upstream software. Distribution advisories identify their own builds.
+  const releases = releasesOf(inventory);
   const lists = await watcher.lists(releases);
   const safe = new Set<string>();
   const unverified = new Set<string>();
@@ -86,7 +87,10 @@ export async function lookUp(services: Services, burrowId: string, id: string): 
     {
       ...lists,
       known: advisory ? [advisory] : [],
-      debian: lists.debian.filter((f) => f.cves.includes(id)),
+      distros: (lists.distros ?? []).filter((f) => f.cves.includes(id)).map((f) => ({ ...f, cves: [id] })),
+      scoreOf: () => read?.score?.score ?? lists.scoreOf(id),
+      exploited: exploited ? new Set([id]) : new Set(),
+      debian: lists.debian.filter((f) => f.cves.includes(id)).map((f) => ({ ...f, cves: [id] })),
     },
     (description, unknown) => (unknown ? unverified : safe).add(description),
   ).filter((m) => m.advisories.some((a) => a.id === id));
@@ -98,14 +102,18 @@ export async function lookUp(services: Services, burrowId: string, id: string): 
       ),
     ),
   );
-  const score = advisory?.score ?? read?.score?.score ?? null;
+  const score = advisory?.score ?? read?.score?.score ?? watcher.store.scoreOf(id)?.score ?? null;
+  const severity =
+    score === null
+      ? (matches.map((m) => m.severity).sort(compareSeverity)[0] ?? 'unknown')
+      : severityOfScore(score);
   return {
     id,
     url: advisoryUrl(id),
-    ...(hits.length ? { importance: importanceOf({ severity: severityOfScore(score), exploited }) } : {}),
+    ...(hits.length ? { importance: importanceOf({ severity, exploited }) } : {}),
     title: String(cna?.title ?? advisory?.title ?? id).slice(0, 300),
     description,
-    severity: severityOfScore(score),
+    severity,
     score,
     exploited,
     ...(advisory?.published ? { published: advisory.published } : {}),

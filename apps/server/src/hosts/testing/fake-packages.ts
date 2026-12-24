@@ -63,6 +63,7 @@ export class FakePackages {
   /** What waits per server (`inspect/updates` and the counts). */
   readonly waiting = new Map<string, FakeUpdate[]>();
   /** What is installed per server (`inspect/packages`); a server without a list has an older helper. */
+  readonly containers = new Map<string, Json>();
   readonly installed = new Map<string, Json[]>();
   /** What the next Check of a server finds besides. */
   readonly found = new Map<string, FakeUpdate[]>();
@@ -102,6 +103,15 @@ export class FakePackages {
     const s = (p: string[]) => p[0] as string;
     return [
       { method: 'GET', path: `${S}/inspect/updates`, handler: (r, p) => this.#list(r, s(p)) },
+      {
+        method: 'GET',
+        path: `${S}/inspect/container-packages`,
+        handler: (r, p) => {
+          if (r.role === 'viewer') return problem(403, 'insufficient_role', 'Operator only.');
+          const contents = this.containers.get(s(p) + '|' + r.query.get('guest'));
+          return contents ? ok(contents) : problem(501, 'unsupported', 'No package list');
+        },
+      },
       { method: 'GET', path: `${S}/inspect/packages`, handler: (r, p) => this.#installed(r, s(p)) },
       { method: 'POST', path: `${S}/packages/check`, handler: (r, p) => this.#start(r, s(p), 'check') },
       { method: 'POST', path: `${S}/packages/install`, handler: (r, p) => this.#start(r, s(p), 'install') },

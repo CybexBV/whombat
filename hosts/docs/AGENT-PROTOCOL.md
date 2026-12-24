@@ -343,8 +343,28 @@ belongs to), `ports` (listening sockets with their process), `services`
 flagged), `packages` (what is installed: name, version, the source package
 and who makes it, read from the package manager's own database; a Mac, a
 Windows PC, Unraid and NixOS answer `unsupported`) or, for a guest,
-`snapshots`. Nothing of it is stored by the hub. `updates` and `packages`
-need the diagnose permission or the console one.
+`snapshots` or `container-packages`. Nothing of it is stored by the hub.
+`updates`, `packages` and `container-packages` need the diagnose permission
+or the console one.
+
+**Inspect `container-packages`** (`Platform: "docker"`, `GuestID` the
+container's name): the packages of one running container in `packages`, and
+in `container` what they were read from: `{guest, id, image, os_id, os_name,
+os_version}`. The agent takes the main process's pid from Docker and reads
+fixed files below `/proc/<pid>/root`: `/etc/os-release` or
+`/usr/lib/os-release`, `/var/lib/dpkg/status`, and `/lib/apk/db/installed` or
+`/usr/lib/apk/db/installed`. Nothing runs in the container, and the request
+carries no path. It opens each with `openat2` (Linux 5.6), without following
+a symlink or crossing a mount, and only regular files up to 16 MiB (os-release
+64 KiB). The process's cgroup must name the container, a process in the host's
+mount namespace or root is refused, and Docker must name the same container,
+image, pid and start afterwards. At most 10000 rows and 4 MiB; rows with a
+field over 256 bytes or that isn't UTF-8 are left out; `truncated` says so for
+each. One container is read at a time. Codes: `guest_not_running` (also
+paused), `busy` (it changed meanwhile), `unsupported` (no dpkg or apk database
+at those paths, an older kernel, not Linux), `unknown_guest`.
+An agent that doesn't know the view answers `unsupported`, or
+`remote_control_disabled` when its console switch is off.
 
 **Self-update** (`update` stream, hub → agent): `UpdateRequest` (version,
 arch, size, SHA-256, Ed25519 signature of the digest) followed by

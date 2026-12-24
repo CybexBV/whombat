@@ -421,3 +421,88 @@ describe('a known security problem', () => {
     expect((await checks()).map((d) => d.state).sort()).toEqual(['cancelled', 'failed']);
   });
 });
+
+it('uses a container’s own release, keeps an unread finding and verifies the library after an image change', async () => {
+  const guest = fake.guest('basalt', 'docker:prometheus');
+  if (!guest) throw new Error('Missing fixture');
+  const before = guest.image_id;
+  const key = 'basalt|docker:prometheus';
+  const image = 'sha256:' + '1'.repeat(64);
+  try {
+    fake.packages.installed.set('basalt', []);
+    fake.packages.installed.set(PVE, []);
+    guest.image_id = image;
+    const data = {
+      kind: 'container-packages',
+      as_of: now.toISOString(),
+      truncated: false,
+      guest: 'docker:prometheus',
+      image_id: image,
+      container_id: 'a'.repeat(64),
+      os_id: 'alpine',
+      os_name: 'Alpine Linux',
+      os_version: '3.22.1',
+      items: [{ name: 'libssl3', source: 'openssl', version: '3.5.4-r0' }],
+    };
+    fake.packages.containers.set(key, data);
+    const release = 'alpine:3.22';
+    const id = 'CVE-2021-5555';
+    await watcher.store.saveDistribution(
+      release,
+      JSON.stringify({
+        at: now.getTime(),
+        list: { release, cursor: {}, fixes: [{ release, source: 'openssl', fixed: '3.5.4-r1', cves: [id] }] },
+      }),
+    );
+    publish({
+      cveMetadata: { cveId: id, state: 'PUBLISHED' },
+      containers: {
+        cna: {
+          descriptions: [{ lang: 'en', value: 'A visitor could read data.' }],
+          metrics: [{ cvssV3_1: { baseScore: 8, vectorString: 'CVSS:3.1/AV:N' } }],
+        },
+      },
+    });
+    await pass();
+    expect(await live()).toMatchObject([
+      {
+        key: 'container:alpine:3.22:openssl',
+        targets: [{ how: 'container', container: 'docker:prometheus', packages: ['libssl3'] }],
+      },
+    ]);
+    await inCheck(async (mcp, turn) => {
+      expect(told[turn]?.items[0]?.advisories[0]).toMatchObject({
+        id,
+        vector: 'CVSS:3.1/AV:N',
+        text: expect.stringContaining('visitor'),
+      });
+      const answer = await mcp.call('security_report', {
+        ...REPORT,
+        title: 'An update for Prometheus',
+        summary: 'A visitor could read data.',
+        items: [{ ...REPORT.items[0], why: 'A visitor could read data.' }],
+      });
+      expect(answer.isError).toBe(false);
+    });
+    const [f] = await live();
+    const [message] = await t.services.db
+      .select()
+      .from(messages)
+      .where(eq(messages.id, f?.threadRootId ?? ''));
+    expect(message?.text).toContain(id);
+    expect(message?.text).toContain('image');
+    expect(message?.text).toContain('3.5.4-r1');
+    data.truncated = true;
+    await pass();
+    expect(await live()).toHaveLength(1);
+    data.truncated = false;
+    data.items = [{ name: 'libssl3', source: 'openssl', version: '3.5.4-r1' }];
+    await pass();
+    expect(await live()).toHaveLength(0);
+  } finally {
+    if (before === undefined) delete guest.image_id;
+    else guest.image_id = before;
+    fake.packages.containers.delete(key);
+    fake.packages.installed.delete('basalt');
+  }
+});

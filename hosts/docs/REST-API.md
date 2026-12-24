@@ -966,6 +966,7 @@ audited as `console.screenshot`. Errors: as for thumbnails (without
 | Route | Role | Success |
 |---|---|---|
 | `GET /servers/{id}/inspect/{kind}` | viewer, operator and console permission inside (`updates`, `packages`: diagnose or console) | 200 |
+| `GET /servers/{id}/inspect/container-packages?guest=docker:<name>` | viewer, operator and diagnose or console permission inside | 200 |
 | `GET /servers/{id}/guests/{guestId}/snapshots` | viewer, operator and power or manage permission inside | 200 |
 | `POST /servers/{id}/actions` | viewer, admin and host power inside | 202 |
 
@@ -1008,6 +1009,31 @@ read-only check's answer); otherwise 403 `diagnose_disabled` (the hub's
 reason when neither of its switches is on, else the agent's). Agents
 older than this check the console switch themselves (403
 `remote_control_disabled`).
+
+**`GET /servers/{id}/inspect/container-packages?guest=docker:<name>`**: the
+packages installed in one running Docker container, from its own dpkg or apk
+database; nothing runs in the container. `guest` is the guest's id, exactly
+once. Same switches as `packages`, and not audited either.
+
+```json
+{"kind": "container-packages", "as_of": "…", "truncated": false,
+ "guest": "docker:web", "container_id": "<64 hex>", "image_id": "sha256:…",
+ "os_id": "debian", "os_name": "Debian GNU/Linux", "os_version": "12",
+ "items": [{"name": "libssl3", "version": "3.0.15-1~deb12u1", "source": "openssl", "vendor": "alioth-lists.debian.net"}]}
+```
+
+`container_id` and `image_id` are Docker's, the same before and after the
+read. `os_id`, `os_name` and `os_version` are os-release's `ID`, `NAME` and
+`VERSION_ID`, `""` where it doesn't say; they and the items are the
+container's own word. `truncated`: rows are missing (more than 10000 or
+4 MiB, or unusable ones left out). Errors besides the ones above: 400
+`invalid_value` (`field_errors.guest`), 404 `guest_not_found` or
+`unknown_guest`, 409 `guest_not_running` (also paused) or `busy` (the
+container changed meanwhile: ask again), 501 `unsupported` (no dpkg or apk
+database, e.g. an RPM, distroless or scratch image; a host that isn't Linux
+5.6 or newer; an agent that doesn't know the view), 502 `agent_error`. An
+older agent with only its diagnose switch on answers 403
+`remote_control_disabled`.
 
 **`GET /servers/{id}/guests/{guestId}/snapshots`**: the guest's snapshots,
 same shape with `"kind": "snapshots"`. It needs the power switch **or**

@@ -453,6 +453,9 @@ func TestUpdatesNeedDiagnoseOrConsole(t *testing.T) {
 	if r := inspect(proto.InspectPackages); r.Code != "" {
 		t.Fatalf("packages with diagnose: %+v", r)
 	}
+	if r := inspect(proto.InspectContainerPackages); r.Code != "" {
+		t.Fatalf("container packages with diagnose: %+v", r)
+	}
 	if r := inspect(proto.InspectProcesses); r.Code != CodeRemoteControlDisabled {
 		t.Fatalf("processes with diagnose: %+v", r)
 	}
@@ -466,6 +469,9 @@ func TestUpdatesNeedDiagnoseOrConsole(t *testing.T) {
 	}
 	if r := inspect(proto.InspectPackages); r.Code != CodeRemoteControlDisabled {
 		t.Fatalf("packages with neither: %+v", r)
+	}
+	if r := inspect(proto.InspectContainerPackages); r.Code != CodeRemoteControlDisabled {
+		t.Fatalf("container packages with neither: %+v", r)
 	}
 }
 

@@ -15,7 +15,7 @@ import type {
   ThingPageRow,
   ThingPageTab,
 } from '@whombat/core';
-import type { TrackedFacts } from '../../changes/diff';
+import type { TrackedDevice, TrackedFacts } from '../../changes/diff';
 import type { CatalogConnectionRow } from '../../connections/types';
 import { EXPOSURE_NEW } from '../../exposure/check';
 import type { ConnectionGlance } from '../../home/types';
@@ -72,6 +72,8 @@ export interface UnifiDevice {
   switching: boolean;
   gateway: boolean;
   firmware: string | null;
+  /** Its details weren't read, so no firmware doesn't mean it says none. */
+  firmwareUnread?: boolean;
   updatable: boolean;
 }
 
@@ -95,6 +97,8 @@ export interface UnifiSnapshot {
   devicesCapped?: boolean;
   /** Some devices' details weren't read, so their firmware updates may be missing. */
   firmwareUnread?: boolean;
+  /** The list of devices wasn't read: an empty one doesn't mean there are none. */
+  devicesUnread?: boolean;
 }
 
 const GATEWAY_MODEL = /^(UDM|UCG|UXG|UDR|UDW|USG|EFG|UX\b|UCK-G2)/i;
@@ -110,6 +114,7 @@ export function unifiDevice(raw: unknown, details: unknown = null): UnifiDevice 
   const x = rec(details);
   const features = [...featureList(d.features), ...featureList(x.features)];
   const model = str(d.model) ?? str(x.model) ?? '';
+  const firmware = str(d.firmwareVersion) ?? str(x.firmwareVersion);
   return {
     id: str(d.id) ?? '',
     name: str(d.name) ?? str(x.name) ?? (model || 'Device'),
@@ -119,7 +124,8 @@ export function unifiDevice(raw: unknown, details: unknown = null): UnifiDevice 
     accessPoint: features.includes('accessPoint'),
     switching: features.includes('switching'),
     gateway: features.includes('gateway') || GATEWAY_MODEL.test(model),
-    firmware: str(d.firmwareVersion) ?? str(x.firmwareVersion),
+    firmware,
+    ...(!firmware && details === null ? { firmwareUnread: true } : {}),
     updatable: d.firmwareUpdatable === true || x.firmwareUpdatable === true,
   };
 }
@@ -156,6 +162,7 @@ export async function readUnifi(
       devices: [],
       clients: null,
       gateway: null,
+      devicesUnread: true,
     };
   const S = `/v1/sites/${encodeURIComponent(site)}`;
   const [devicesDoc, clientsDoc] = await Promise.all([
@@ -163,6 +170,7 @@ export async function readUnifi(
     get(`${S}/clients`, { limit: '1' }).catch(() => null),
   ]);
   const raw = list(rec(devicesDoc).data);
+  const devicesUnread = !Array.isArray(rec(devicesDoc).data);
   // Firmware: the list may lack it; a device's details have it (kept 10 minutes).
   let budget = DETAILS_MAX;
   const devices = await Promise.all(
@@ -191,6 +199,7 @@ export async function readUnifi(
     gateway: gw ? unifiGateway(gw, stats) : null,
     ...(raw.length >= DEVICES_MAX ? { devicesCapped: true } : {}),
     ...(budget < 0 ? { firmwareUnread: true } : {}),
+    ...(devicesUnread ? { devicesUnread: true } : {}),
   };
 }
 
@@ -488,12 +497,32 @@ export async function unifiSeen(services: Services, row: CatalogConnectionRow, n
 
 /**
  * What the change log compares (docs/decisions/outside-changes.md): UniFi Network's version and each device's firmware
- * by its name; the firmware is left as it was when this read couldn't see it.
+ * by its name; the firmware is left as it was when this read couldn't see it. And the devices by their model, for known
+ * security problems (docs/decisions/security-watch.md).
  */
 export function unifiTracked(s: UnifiSnapshot): TrackedFacts {
   const firmware: Record<string, string> = {};
   for (const d of s.devices) if (d.firmware) firmware[d.name] = d.firmware;
-  return { version: s.version ?? null, firmware: s.firmwareUnread ? null : firmware };
+  return {
+    version: s.version ?? null,
+    firmware: s.firmwareUnread || s.devicesUnread ? null : firmware,
+    devices: s.devicesUnread ? null : s.devices.flatMap(trackedDevice),
+  };
+}
+
+const MAC_ADDRESS = /(?:[0-9a-f]{2}[:-]?){5}[0-9a-f]{2}/i;
+
+/** A device to keep, under a hash of UniFi's id for it; a name that is its MAC address becomes its model. */
+function trackedDevice(d: UnifiDevice): TrackedDevice[] {
+  if (!d.id) return [];
+  return [
+    {
+      id: shortHash([d.id]),
+      name: MAC_ADDRESS.test(d.name) ? d.model || 'Device' : d.name,
+      model: d.model,
+      version: d.firmware ?? (d.firmwareUnread ? null : ''),
+    },
+  ];
 }
 
 const STATE_WORDS: Record<string, string> = {

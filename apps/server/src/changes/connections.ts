@@ -22,7 +22,12 @@ export async function trackConnection(
   serverId: string | null,
   now: Date,
 ): Promise<number> {
-  if (tracked.version === undefined && tracked.firmware === undefined && tracked.routes === undefined)
+  if (
+    tracked.version === undefined &&
+    tracked.firmware === undefined &&
+    tracked.devices === undefined &&
+    tracked.routes === undefined
+  )
     return 0;
   const thing = thingId('connection', row.id);
   const before = await readBaseline<ServiceState>(services.db, row.burrowId, thing, SOURCE);

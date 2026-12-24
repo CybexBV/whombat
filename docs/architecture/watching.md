@@ -253,8 +253,7 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   pushes, holds and causes treat it as any line. The assistant reads or runs it with `service_test` (`tool.ts`).
 - **Known security problems** (`apps/server/src/security/`, [security-watch.md](../decisions/security-watch.md)): a home
   job every five minutes (`home.security`, `watch.ts`) reads the public lists once an hour (`feeds.ts`: the CVE list's own
-  hourly releases, 30 days back the first time; CISA's list of problems attackers use; Debian's DSA and DLA lists; ETags,
-  each list on its own) into files under `$WHOMBAT_HOME/security` (`store.ts`), then what runs here (`inventory.ts`: every
+  hourly changes, CISA's list of active attacks and Debian's DSA and DLA lists) into files under `$WHOMBAT_HOME/security` (`store.ts`), then what runs here (`inventory.ts`: every
   online server's system, containers and installed packages from the hosts service's `inspect/packages`, and the versions
   the health pass keeps of the connections) and compares them by rule (`match.ts`, with the makers' names in
   `software.ts` and the version orders in `versions.ts`). `security.record` keeps one `security_findings` row per piece of
@@ -268,8 +267,15 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   critical or used in attacks itself. `things.security` gives the Security page from the last pass and
   `things.ignoreSecurity` ignores a finding until a new serious problem in it; the assistant reads both that and one CVE by
   its id with `security_check` (`agent.ts`). A named check separates affected, unaffected and unverified versions.
-  The box reads missing days oldest first and applies the current snapshot last. Each Debian binary is compared with
-  the fix for its source, using the newest installed image for the kernel. A CVE that becomes high or actively exploited
+  The box starts with 30 days of changes. `history.ts` streams the complete CVE archive in the background, checks
+  the release digest, applies missing days in order and the latest snapshot last. A failed import retries after six hours.
+  `distros/` reads public lists per release for Ubuntu 16.04 through 26.04 LTS and 26.10, Alpine 3.22–3.25 and RHEL
+  8–10 (main streams). Ubuntu and RHEL 8–9 use OVAL, RHEL 10 uses the advisory list by date, and Alpine uses secdb.
+  Ubuntu Pro fixes are marked separately. The box compares packages using dpkg, apk or RPM ordering. It identifies
+  the running image by kernel release where possible, otherwise checks the newest installed image and reports uncertainty.
+  Docker packages use the container's release. A separate firmware comparison uses exact UniFi models and versions.
+  The reviewer sees up to eight advisories per finding, with active attacks first and network vectors first within
+  a severity. Exposure settings apply to the specific service or machine they name. A CVE that becomes high or actively exploited
   triggers another review even when the same ID was judged or ignored. In Chat, `advice.ts` adds importance, affected
   versions, the risk of waiting and official links to the message. Server and app update approvals in the owner’s Chat
   highlight the most important relevant finding or say that there is no confirmed CVE.

@@ -560,6 +560,7 @@ noVNC's encodings with ZRLE.
 | Whombat op / tool | Route | Role and switches |
 |---|---|---|
 | `hosts.inspect` | `GET /servers/{id}/inspect/{processes\|ports\|services\|updates\|packages}` | operator, console switch; `updates` and `packages` the diagnose or the console switch (SWU-11; REST-API "Inspect") |
+| a container's packages (security watch) | `GET /servers/{id}/inspect/container-packages?guest=docker:<name>` | operator, the diagnose or the console switch |
 | `server_diagnose` (catalog) | `GET /servers/{id}/diagnose` | operator, diagnose switch (on by default, both sides) |
 | `server_diagnose` (run) | `POST /servers/{id}/diagnose {check, args?}` | operator, diagnose switch |
 | `server_disk_usage`, `hosts.diskUsage` | `POST /servers/{id}/disk-usage {mount?, max_depth?, timeout_s?}` | operator, diagnose switch (cached recent list: `GET /servers/{id}/disk-usage`, viewer) |

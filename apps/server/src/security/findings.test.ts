@@ -191,3 +191,32 @@ describe('the update plan', () => {
     expect(planPlace([{ targets: [target('pve-01'), target('pve-02')] }], 'en')).not.toContain('pve');
   });
 });
+
+it('reconsiders an uncertain verdict once when the impact becomes known', () => {
+  const first = row({ state: 'judged', verdict: 'unsure', judged: coverOf(row()) });
+  const next = match({ advisories: first.advisories.map((a) => ({ ...a, detail: true })) });
+  expect(passChange([first], [next], NONE).update[0]?.reopen).toBe(true);
+  expect(passChange([{ ...first, ...next }], [next], NONE).update).toEqual([]);
+});
+
+it('offers a single image update for two libraries and never uses their fixes as a tag', () => {
+  const c = target('test', {
+    how: 'container',
+    container: 'docker:dash',
+    packages: ['libssl3'],
+    fixed: '3.5.4-r1',
+  });
+  const steps = planSteps(
+    [
+      { name: 'openssl', targets: [c] },
+      { name: 'curl', targets: [{ ...c, packages: ['curl'], fixed: '8.1-1' }] },
+    ],
+    'en',
+  );
+  expect(steps).toHaveLength(1);
+  expect(steps[0]?.step).toContain('app_update');
+  expect(steps[0]?.step).not.toMatch(/3\.5\.4|8\.1|server_update/);
+  const old = row({ targets: [c] });
+  expect(passChange([old], [], new Set(['server:test|docker:dash|libraries'])).gone).toEqual([]);
+  expect(passChange([old], [], new Set(['server:test|docker:dash|tag'])).gone).toEqual([old.id]);
+});

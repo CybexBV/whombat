@@ -3,7 +3,7 @@
  * and installed packages from the hosts service, and every connected service that says its version (what its health
  * pass keeps, `changes/connections.ts`). Read-only. A server that can't be read keeps what was known of it.
  */
-import { isTemporaryServer, thingHref, thingId } from '@whombat/core';
+import { HostContainerPackages, isTemporaryServer, thingHref, thingId } from '@whombat/core';
 import type { ServiceState } from '../changes/diff';
 import { readBaseline } from '../changes/store';
 import { visibleConnections } from '../connections/store';
@@ -13,8 +13,20 @@ import { HOSTS_API, HostsError, seg } from '../hosts/client';
 import { arr, guestsOfDetail, obj, toHostServerDetail } from '../hosts/map';
 import { hostsFor, WHOMBAT_ACTOR } from '../hosts/service';
 import type { Services } from '../services';
-import { debianRelease, type InstalledPackage, type Inventory, type ServerInventory } from './match';
-import { softwareOfKind } from './software';
+import { firmwareKey } from './firmware';
+import {
+  containerVersion,
+  debianRelease,
+  type InstalledContainer,
+  type InstalledPackage,
+  type Inventory,
+  releaseOf,
+  runsKernel,
+  type ServerInventory,
+  targetId,
+} from './match';
+import { softwareOfImage, softwareOfKind } from './software';
+import { looseVersion } from './versions';
 
 /** The most servers one pass reads. */
 const SERVERS_MAX = 60;
@@ -74,7 +86,18 @@ function whyNot(err: unknown): 'off' | 'helper' | 'containers' | null {
 
 type ServerRead = { server: ServerInventory | null; place: SecurityPlaceRow; whole: boolean };
 
-async function readServer(services: Services, id: string, now: Date): Promise<ServerRead> {
+/** Bounded across the whole fleet, sequential per agent. A skipped read remains unknown. */
+type Budget = { calls: number; rows: number; until: number };
+export function containerContents(c: InstalledContainer, raw: unknown): InstalledContainer['contents'] {
+  const result = HostContainerPackages.safeParse(raw);
+  if (!result.success) return;
+  const data = result.data;
+  if (data.truncated || data.guest !== c.id || data.image_id !== c.imageId) return;
+  const release = releaseOf({ platform: 'standard', osName: data.os_id, osVersion: data.os_version });
+  if (release) return { release, packages: packagesOf(data) };
+}
+
+async function readServer(services: Services, id: string, now: Date, budget: Budget): Promise<ServerRead> {
   const hosts = hostsFor(services);
   const thing = thingId('server', id);
   // What is installed is an operator's to read, as every view the hub asks a server's helper for.
@@ -107,12 +130,15 @@ async function readServer(services: Services, id: string, now: Date): Promise<Se
     platform: detail.server.platform,
     osName: detail.server.os?.name ?? '',
     osVersion: detail.server.os?.version ?? '',
+    kernel: detail.server.os?.kernel ?? '',
     containers: guestsOfDetail(detail)
       .filter((g) => g.platform === 'docker' && g.labels?.['whombat.service'] !== '1')
       .map((g) => ({
         id: g.id,
         name: g.name,
         image: g.image,
+        imageId: g.imageId ?? '',
+        running: g.state === 'running' || g.state === 'unhealthy',
         version: g.app?.version ?? null,
         canUpdate: !!g.app && g.app.blocked === null,
       })),
@@ -121,7 +147,9 @@ async function readServer(services: Services, id: string, now: Date): Promise<Se
   };
   let why: ReturnType<typeof whyNot> | 'failed' = null;
   try {
-    server.packages = packagesOf(await at('/inspect/packages'));
+    const raw = await at('/inspect/packages');
+    if (obj(raw).truncated || !Array.isArray(obj(raw).items)) why = 'failed';
+    else server.packages = packagesOf(raw);
   } catch (err) {
     why = whyNot(err) ?? 'failed';
     if (why === 'failed')
@@ -129,6 +157,26 @@ async function readServer(services: Services, id: string, now: Date): Promise<Se
         { err: String(err).slice(0, 200), serverId: id },
         'security: what is installed on a server was not read',
       );
+  }
+  if (why !== 'off' && why !== 'helper') {
+    for (const c of server.containers) {
+      if (budget.calls <= 0 || budget.rows <= 0 || Date.now() > budget.until) break;
+      if (!c.running || !c.imageId || !/^docker:[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(c.id)) continue;
+      budget.calls--;
+      try {
+        const contents = containerContents(c, await at('/inspect/container-packages?guest=' + seg(c.id)));
+        if (contents && contents.packages.length <= budget.rows) {
+          budget.rows -= contents.packages.length;
+          c.contents = contents;
+        }
+      } catch (err) {
+        if (
+          err instanceof HostsError &&
+          ([401, 403].includes(err.status) || err.code === 'agent_offline' || err.code === 'timeout')
+        )
+          break;
+      }
+    }
   }
   // A system without advisories Whombat can compare: what its own package manager calls a security update.
   if (!debianRelease(server) && why !== 'containers' && why !== 'off')
@@ -142,6 +190,7 @@ async function readServer(services: Services, id: string, now: Date): Promise<Se
 
 /** Everything Whombat can compare for a burrow now. */
 export async function readInventory(services: Services, burrowId: string, now: Date): Promise<InventoryRead> {
+  const budget = { calls: 160, rows: 100_000, until: Date.now() + 60_000 };
   const out: InventoryRead = { servers: [], services: [], places: [], unread: [] };
   const hosts = hostsFor(services);
   if (hosts.present && (await hosts.serves(burrowId).catch(() => false))) {
@@ -158,27 +207,105 @@ export async function readInventory(services: Services, burrowId: string, now: D
           out.places.push({ thing, name: text(s.name) ?? id, state: 'unread', why: 'offline' });
         continue;
       }
-      const read = await readServer(services, id, now);
+      const read = await readServer(services, id, now, budget);
       if (read.server) out.servers.push(read.server);
-      if (!read.whole) out.unread.push(thing);
+      if (!read.whole && !(read.server?.packages && releaseOf(read.server)))
+        out.unread.push(read.server ? thing + '|host' : thing);
       out.places.push(read.place);
     }
   }
   for (const row of await visibleConnections(services.db, { burrowId })) {
     const thing = thingId('connection', row.id);
     const kept = await readBaseline<ServiceState>(services.db, burrowId, thing, SERVICE_SOURCE);
-    const version = kept?.state.version;
-    if (!version || !softwareOfKind(row.catalogId, version)) continue;
+    const version = kept?.state.version ?? '';
+    if (!softwareOfKind(row.catalogId, version)) continue;
+    if (!looseVersion(version)) {
+      out.unread.push(thing + '|version');
+      out.places.push({ thing, name: row.label, state: 'partly', why: 'version' });
+    }
+    const devices = kept?.state.devices;
+    if (row.catalogId === 'unifi_network') {
+      const count = devices?.filter((d) => firmwareKey(d.model) && looseVersion(d.version)).length ?? 0;
+      out.places.push({
+        thing: 'firmware:' + row.id,
+        name: row.label,
+        state: 'partly',
+        why: 'firmware',
+        count,
+        total: devices?.length ?? 0,
+      });
+      if (!devices) out.unread.push(thing + '|firmware');
+      for (const d of devices ?? [])
+        if (!firmwareKey(d.model) || !looseVersion(d.version))
+          out.unread.push(targetId({ thing, device: d.id }));
+    }
     const machine = (row.glance as ConnectionGlance | null)?.machine;
     out.services.push({
       id: row.id,
       name: row.label.slice(0, 120),
       catalogId: row.catalogId,
+      ...(devices ? { devices } : {}),
       version,
       serverId: machine?.serverId ?? null,
     });
   }
+  const count = out.services.filter((c) => looseVersion(c.version)).length;
+  if (count) out.places.push({ thing: 'connections', name: '', state: 'read', why: 'services', count });
   return out;
+}
+
+/** Never resolve a library finding from a tag alone, or a tag finding from a package list. */
+export function coverage(
+  inventory: InventoryRead,
+  available: ReadonlySet<string>,
+  stale: ReadonlySet<string>,
+) {
+  for (const s of inventory.servers) {
+    const thing = 'server:' + s.id;
+    const release = releaseOf(s);
+    const place = inventory.places.find((p) => p.thing === thing);
+    if (place && s.packages && release) {
+      if (!available.has(release) || stale.has(release)) {
+        place.state = 'partly';
+        place.why = 'lists';
+        if (!available.has(release)) inventory.unread.push(thing + '|packages');
+      } else {
+        place.state = 'read';
+        place.why = 'packages';
+        place.count = s.packages.length;
+        if (
+          s.platform === 'standard' &&
+          /^(debian|ubuntu|rhel):/.test(release) &&
+          !s.packages.some((p) => runsKernel(p, s.kernel ?? ''))
+        ) {
+          place.state = 'partly';
+          place.why = 'kernel';
+          inventory.unread.push(thing + '|kernel');
+        }
+      }
+    }
+    if (!s.containers.length) continue;
+    let count = 0,
+      tags = 0;
+    for (const c of s.containers) {
+      const id = targetId({ thing, container: c.id });
+      if (!containerVersion(c) || !softwareOfImage(c.image)) {
+        tags++;
+        inventory.unread.push(id + '|tag');
+      }
+      if (!c.contents || !available.has(c.contents.release)) inventory.unread.push(id + '|libraries');
+      else if (!stale.has(c.contents.release)) count++;
+    }
+    inventory.places.push({
+      thing: 'docker:' + s.id,
+      name: s.name,
+      state: tags || count < s.containers.length ? 'partly' : 'read',
+      why: 'images',
+      count,
+      total: s.containers.length,
+      tags,
+    });
+  }
 }
 
 /** Where a thing's page is. */

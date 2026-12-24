@@ -99,7 +99,7 @@ export const recordSecurity = defineCommand({
   schema: z.object({
     matches: z.custom<Match[]>((v) => Array.isArray(v)),
     /** Things that couldn't be read this time. */
-    unread: z.array(z.string().max(220)).max(500),
+    unread: z.array(z.string().max(500)).max(100_000),
     places: z.custom<SecurityPlaceRow[]>((v) => Array.isArray(v)),
     /** When the lists were last read whole. */
     readAt: z.date().nullable(),

@@ -182,11 +182,13 @@ type fakeAgent struct {
 	consoleIn chan string           // data received on console streams
 	actions   []proto.ActionRequest
 	inspects  []proto.InspectRequest
-	updates   []proto.UpdateRequest
-	checks    []proto.CheckSpecs // MsgChecks received
-	hubAddrs  [][]string         // MsgHubAddrs received
-	hubMoves  []string           // MsgHubMove URLs received
-	manages   []proto.ManageRequest
+	// containerPackages answers InspectContainerPackages.
+	containerPackages proto.InspectResponse
+	updates           []proto.UpdateRequest
+	checks            []proto.CheckSpecs // MsgChecks received
+	hubAddrs          [][]string         // MsgHubAddrs received
+	hubMoves          []string           // MsgHubMove URLs received
+	manages           []proto.ManageRequest
 	// manage answers manage requests (nil: fakeManage).
 	manage     func(proto.ManageRequest) proto.ManageResponse
 	diagnoses  []proto.DiagnoseRequest
@@ -416,6 +418,11 @@ func (a *fakeAgent) handle(st *yamux.Stream) {
 			wire.WriteMsg(st, proto.InspectResponse{Updates: []proto.PackageUpdate{{Name: "openssl", Current: "3.0.20-1~deb12u2", New: "3.0.22-1~deb12u1", Security: true}}})
 		case proto.InspectPackages:
 			wire.WriteMsg(st, proto.InspectResponse{Packages: []proto.InstalledPackage{{Name: "libssl3", Version: "3.0.20-1~deb12u2", Source: "openssl"}}})
+		case proto.InspectContainerPackages:
+			a.mu.Lock()
+			resp := a.containerPackages
+			a.mu.Unlock()
+			wire.WriteMsg(st, resp)
 		default:
 			wire.WriteMsg(st, proto.InspectResponse{Code: "unsupported", Message: "not here"})
 		}

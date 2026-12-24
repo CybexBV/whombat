@@ -45,6 +45,34 @@ describe('a service’s changes', () => {
     expect(burst[0]?.fact).toMatchObject({ k: 'firmwares', count: 5, to: '2' });
   });
 
+  it('keeps the devices by id: what a read couldn’t see stands, one that left goes, and none is a change', () => {
+    const ap = { id: 'a1', name: 'AP', model: 'U6+' };
+    const gw = { id: 'g1', name: 'Gateway', model: 'UDM-Pro' };
+    const first = nextServiceState(null, {
+      devices: [
+        { ...ap, version: '6.6.65' },
+        { ...gw, version: null },
+        { ...ap, version: '1' },
+      ],
+    });
+    expect(first.devices).toEqual([
+      { ...ap, version: '6.6.65' },
+      { ...gw, version: '' },
+    ]);
+    expect(nextServiceState(first, { devices: null }).devices).toEqual(first.devices);
+    const renamed = { ...ap, name: 'Hall AP' };
+    const unread = nextServiceState(first, { devices: [{ ...renamed, version: null }] });
+    expect(unread.devices).toEqual([{ ...renamed, version: '6.6.65' }]);
+    expect(diffService('UniFi', first, unread)).toEqual([]);
+    // Another model under the same id has firmware of its own; a read that says none is believed.
+    for (const now of [
+      { ...ap, model: 'U7-Pro', version: null },
+      { ...ap, version: '' },
+    ])
+      expect(nextServiceState(first, { devices: [now] }).devices?.[0]?.version).toBe('');
+    expect(nextServiceState(first, { devices: [] }).devices).toEqual([]);
+  });
+
   it('tells routes added, removed, changed and switched off', () => {
     const before = nextServiceState(null, {
       routes: {

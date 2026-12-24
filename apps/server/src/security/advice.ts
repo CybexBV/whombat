@@ -11,6 +11,8 @@ import { tServer } from '../i18n/catalog';
 
 /** An advisory's public page. */
 export function advisoryUrl(id: string): string {
+  if (/^USN-\d+-\d+$/.test(id)) return 'https://ubuntu.com/security/notices/' + id;
+  if (/^GHSA-[a-z0-9-]+$/.test(id)) return 'https://github.com/advisories/' + id;
   return id.startsWith('CVE-')
     ? `https://www.cve.org/CVERecord?id=${id}`
     : `https://security-tracker.debian.org/tracker/${encodeURIComponent(id)}`;
@@ -59,12 +61,25 @@ function sources(f: Advice, locale: string): string {
   const all = f.advisories.map((a) => a.id);
   const ids = [
     ...all.filter((id) => CveId.safeParse(id).success),
-    ...all.filter((id) => /^D[SL]A-\d+(?:-\d+)?$/.test(id)),
+    ...all.filter((id) => /^(?:D[SL]A-\d+(?:-\d+)?|USN-\d+-\d+|GHSA-[a-z0-9-]+)$/.test(id)),
   ];
   const shown = ids.slice(0, 3).map((id) => `[${id}](${advisoryUrl(id)})`);
   if (ids.length > shown.length)
     shown.push(tServer(locale, 'security.advice.more', { count: ids.length - shown.length }));
   return shown.join(' · ') || tServer(locale, 'security.advice.noCve');
+}
+
+export function fixWords(f: Pick<Advice, 'targets' | 'fixed'>, locale: string) {
+  if (f.targets.length && f.targets.every((t) => t.kernel === 'restart'))
+    return tServer(locale, 'security.fix.restart');
+  const version = plainSentence(f.fixed ?? '', 100);
+  if (!version) return '';
+  const key = f.targets.some((t) => t.how === 'container' && t.packages?.length)
+    ? 'security.fix.image'
+    : f.targets.some((t) => t.pro)
+      ? 'security.fix.pro'
+      : 'security.fix';
+  return tServer(locale, key, { version }).slice(0, 160);
 }
 
 function detail(f: Advice, urgent: boolean, explanation: string, locale: string): string {
@@ -86,8 +101,7 @@ function detail(f: Advice, urgent: boolean, explanation: string, locale: string)
     ? tServer(locale, 'security.advice.version', { version })
     : tServer(locale, 'security.advice.affected');
   const used = f.exploited ? tServer(locale, 'security.advice.used') : '';
-  const fixed = plainSentence(f.fixed ?? '', 60);
-  const action = fixed ? tServer(locale, 'security.fix', { version: fixed }) : '';
+  const action = fixWords(f, locale);
   return [
     [`**${importance} · ${name}**`, where].filter(Boolean).join(' · '),
     [reason, used, explanation].filter(Boolean).join(' '),

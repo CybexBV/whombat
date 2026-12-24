@@ -232,6 +232,78 @@ func TestPackagesRoutes(t *testing.T) {
 	}
 }
 
+// One container's packages: which container was asked for and read, the
+// host's packages' switches, and no audit line for a routine read.
+func TestInspectContainerPackages(t *testing.T) {
+	e, admin := adminEnv(t, nil)
+	fa := e.enroll(admin, "basalt", "Lab")
+	fa.policy = proto.Policy{Diagnose: true}
+	if _, err := fa.dial(proto.Hello{}); err != nil {
+		t.Fatal(err)
+	}
+	rep := fa.report("basalt")
+	rep.Docker = &proto.Platform{Guests: []proto.Guest{{ID: "web", Name: "web", Kind: "container", State: proto.StateRunning}}}
+	fa.send(proto.MsgReport, rep)
+	waitFor(t, "report", 3*time.Second, func() bool { st, _ := e.h.snapshotOne("basalt"); return st != nil && st.Report != nil })
+	answer := func(r proto.InspectResponse) {
+		fa.mu.Lock()
+		fa.containerPackages = r
+		fa.mu.Unlock()
+	}
+	good := proto.InspectResponse{
+		Packages: []proto.InstalledPackage{{Name: "libssl3", Version: "3.0.20-1", Source: "openssl"}},
+		Container: &proto.InspectedContainer{GuestID: "web", ContainerID: strings.Repeat("a", 64), ImageID: "sha256:" + strings.Repeat("b", 64),
+			OSID: "debian", OSName: "Debian GNU/Linux", OSVersion: "12"},
+	}
+	answer(good)
+	const base = "/api/v1/servers/basalt/inspect/container-packages"
+	var out map[string]any
+	admin.json(http.MethodGet, base+"?guest=docker:web", nil, 200, &out)
+	for k, want := range map[string]any{"kind": "container-packages", "truncated": false, "guest": "docker:web",
+		"container_id": good.Container.ContainerID, "image_id": good.Container.ImageID,
+		"os_id": "debian", "os_name": "Debian GNU/Linux", "os_version": "12"} {
+		if out[k] != want {
+			t.Errorf("%s = %v, want %v", k, out[k], want)
+		}
+	}
+	if items, _ := out["items"].([]any); len(items) != 1 || items[0].(map[string]any)["source"] != "openssl" {
+		t.Errorf("items: %v", out["items"])
+	}
+	fa.mu.Lock()
+	asked := fa.inspects
+	fa.mu.Unlock()
+	if len(asked) != 1 || asked[0].Platform != proto.PlatformDocker || asked[0].GuestID != "web" {
+		t.Errorf("asked the agent: %+v", asked)
+	}
+	if n := len(e.audit("inspect.viewed")); n != 0 {
+		t.Errorf("wrote %d audit lines", n)
+	}
+	for _, q := range []string{"", "?guest=", "?guest=web", "?guest=host", "?guest=incus:web", "?guest=docker:web&guest=docker:db"} {
+		if p := admin.problem(http.MethodGet, base+q, nil, 400); p.Code != "invalid_value" {
+			t.Errorf("%q: %+v", q, p)
+		}
+	}
+	admin.problem(http.MethodGet, base+"?guest=docker:gone", nil, 404)
+
+	// An answer about another container is no answer.
+	other := *good.Container
+	other.GuestID = "db"
+	answer(proto.InspectResponse{Packages: good.Packages, Container: &other})
+	admin.problem(http.MethodGet, base+"?guest=docker:web", nil, 502)
+	answer(proto.InspectResponse{Packages: good.Packages})
+	admin.problem(http.MethodGet, base+"?guest=docker:web", nil, 502)
+	for code, status := range map[string]int{"guest_not_running": 409, "busy": 409, "unsupported": 501, "unknown_guest": 404} {
+		answer(proto.InspectResponse{Code: code, Message: "no"})
+		if p := admin.problem(http.MethodGet, base+"?guest=docker:web", nil, status); p.Code != code {
+			t.Errorf("%s: %+v", code, p)
+		}
+	}
+	admin.json(http.MethodPatch, "/api/v1/servers/basalt", map[string]any{"remote_control": map[string]bool{"diagnose": false}}, 200, nil)
+	if p := admin.problem(http.MethodGet, base+"?guest=docker:web", nil, 403); p.Code != "diagnose_disabled" {
+		t.Errorf("neither switch: %+v", p)
+	}
+}
+
 // The waiting updates need diagnose or console (SWU-11), on the hub and
 // the agent.
 func TestInspectUpdatesGate(t *testing.T) {

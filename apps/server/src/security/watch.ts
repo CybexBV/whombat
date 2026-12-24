@@ -32,11 +32,13 @@ import { providerReadiness } from '../runtime/readiness';
 import type { Services } from '../services';
 import { checkStartsOn, registerChecks } from '../things/quiet/defaults';
 import { CHECKING_MAX_MS, recordSecurity, startSecurityCheck, tidySecurity } from './commands';
-import { debianFixes, exploitedIds, readFeeds } from './feeds';
+import { debianFixes, exploitedIds, finishHistory, readFeeds } from './feeds';
 import { toJudge } from './findings';
-import { type InventoryRead, readInventory } from './inventory';
-import { debianRelease, type Lists, matchInventory } from './match';
+import { readHistory } from './history';
+import { coverage, type InventoryRead, readInventory } from './inventory';
+import { type Lists, matchInventory, releasesOf } from './match';
 import { liveFindings } from './reads';
+import { releasesFor } from './releases';
 import { FeedStore } from './store';
 
 /** How often the job looks whether something is due. */
@@ -82,10 +84,71 @@ export class SecurityWatcher {
     );
   }
 
-  async pass(): Promise<void> {
+  #running: Promise<void> | null = null;
+  #archive: AbortController | null = null;
+  #staged: Awaited<ReturnType<typeof readHistory>> | null = null;
+
+  close() {
+    this.#archive?.abort();
+  }
+
+  pass(): Promise<void> {
+    this.#running ??= this.#pass().finally(() => {
+      this.#running = null;
+    });
+    return this.#running;
+  }
+
+  /** Import in the background. Only a normal pass can install the result, after applying any newer changes. */
+  async #startHistory(now: Date) {
+    const { tag, history, historyAttempt, revision } = this.store.state;
+    if (
+      this.options.offline ||
+      this.#archive ||
+      this.#staged ||
+      history?.revision === revision ||
+      !tag ||
+      !/\d{4}Z$/.test(tag) ||
+      (historyAttempt && now.getTime() - Date.parse(historyAttempt) < 6 * COMPARE_EVERY_MS)
+    )
+      return;
+    this.store.state.historyAttempt = now.toISOString();
+    await this.store.save(now);
+    const needed = new Set(await exploitedIds(this.store));
+    const debian = await debianFixes(this.store, new Set(['trixie', 'bookworm', 'bullseye', 'forky']));
+    for (const f of debian) for (const id of f.cves) needed.add(id);
+    for (const inventory of this.inventories.values()) {
+      const { fixes } = await releasesFor(this.services, this.store, releasesOf(inventory), false);
+      for (const f of fixes) for (const id of f.cves) needed.add(id);
+    }
+    this.#archive = new AbortController();
+    const signal = AbortSignal.any([this.#archive.signal, AbortSignal.timeout(30 * 60_000)]);
+    void readHistory(this.services, tag, needed, signal)
+      .then((result) => {
+        if (result.count < 400_000) throw new Error('incomplete CVE release');
+        this.#staged = result;
+        this.#listsAt = Number.NEGATIVE_INFINITY;
+      })
+      .catch(() => {
+        if (!signal.aborted) this.services.log.warn('security: could not load older CVE records');
+      })
+      .finally(() => {
+        this.#archive = null;
+      });
+  }
+
+  async #pass(): Promise<void> {
     if (!checkStartsOn(SECURITY_CHECK)) return;
     const now = this.services.clock();
     await this.store.load();
+    if (this.#staged) {
+      const staged = this.#staged;
+      this.#staged = null;
+      await finishHistory(this.services, this.store, staged, now).catch(() => {
+        this.services.log.warn('security: could not bring CVE history up to date');
+      });
+      this.#listsAt = Number.NEGATIVE_INFINITY;
+    }
     const listsDue = this.#more || now.getTime() - this.#listsAt >= COMPARE_EVERY_MS;
     if (listsDue && !this.options.offline) {
       const read = await readFeeds(this.services, this.store, now);
@@ -100,10 +163,12 @@ export class SecurityWatcher {
       await this.#burrow(id, now, listsDue).catch((err) =>
         this.services.log.warn({ err: String(err).slice(0, 200), burrowId: id }, 'security: the pass failed'),
       );
+    if (listsDue) await this.#startHistory(now);
   }
 
   /** Reads the lists and compares now, instead of at the hour (support; the first read takes a few passes). */
   async compareNow(): Promise<void> {
+    await this.#running;
     this.#listsAt = Number.NEGATIVE_INFINITY;
     this.#comparedAt.clear();
     await this.pass();
@@ -111,12 +176,22 @@ export class SecurityWatcher {
   }
 
   /** What to compare with now. */
-  async lists(releases: ReadonlySet<string>): Promise<Lists> {
-    const [exploited, debian] = await Promise.all([
+  async lists(
+    releases: ReadonlySet<string>,
+    refresh = false,
+  ): Promise<Lists & { available: Set<string>; stale: Set<string> }> {
+    const names = new Set([...releases].filter((r) => r.startsWith('debian:')).map((r) => r.slice(7)));
+    const [exploited, debian, other] = await Promise.all([
       exploitedIds(this.store),
-      debianFixes(this.store, releases),
+      debianFixes(this.store, names),
+      releasesFor(this.services, this.store, releases, refresh && !this.options.offline),
     ]);
+    for (const f of debian) other.available.add('debian:' + f.release);
     return {
+      available: other.available,
+      stale: other.stale,
+      distros: other.fixes,
+      detailOf: (id) => this.store.known.get(id) ?? this.store.scoreOf(id),
       known: this.store.known.values(),
       exploited,
       debian,
@@ -149,28 +224,19 @@ export class SecurityWatcher {
     ) {
       const inventory = await readInventory(services, burrowId, now);
       this.inventories.set(burrowId, inventory);
-      const releases = new Set(inventory.servers.flatMap((s) => debianRelease(s) ?? []));
-      const matches = matchInventory(inventory, await this.lists(releases));
+      const lists = await this.lists(releasesOf(inventory), true);
+      coverage(inventory, lists.available, lists.stale);
+      if (!this.options.offline && this.store.state.history?.revision !== this.store.state.revision)
+        inventory.places.unshift({ thing: 'history', name: '', state: 'partly', why: 'history' });
+      const matches = matchInventory(inventory, lists);
       const out = await services.pipeline.commit(
         recordSecurity,
         {
           matches,
-          unread: inventory.unread.slice(0, 500),
-          places: inventory.places.slice(0, 199).concat(
-            inventory.services.length
-              ? [
-                  {
-                    thing: 'connections',
-                    name: '',
-                    state: 'read' as const,
-                    why: 'services',
-                    count: inventory.services.length,
-                  },
-                ]
-              : [],
-          ),
+          unread: inventory.unread,
+          places: inventory.places.slice(0, 200),
           readAt: this.store.state.readAt ? new Date(this.store.state.readAt) : null,
-          failed: this.#failed,
+          failed: this.#failed || lists.stale.size > 0,
         },
         as,
       );

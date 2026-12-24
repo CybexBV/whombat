@@ -166,3 +166,32 @@ describe('the hourly read', () => {
     expect(daysToRead('2026-12-23', ['2026-12-22', '2026-12-20'], 4)).toEqual(['2026-12-21', '2026-12-19']);
   });
 });
+
+it('keeps active attacks on distribution-only records even without a score and drops withdrawals', async () => {
+  const store = new FeedStore(null);
+  const id = 'CVE-2026-1234';
+  const raw = {
+    cveMetadata: { cveId: id, state: 'PUBLISHED' },
+    containers: {
+      adp: [
+        {
+          metrics: [
+            {
+              other: {
+                type: 'ssvc',
+                content: { options: [{ Exploitation: 'poc' }, { Exploitation: 'active' }] },
+              },
+            },
+          ],
+        },
+      ],
+    },
+  };
+  const { readCveRecord } = await import('./records');
+  const r = readCveRecord(raw);
+  if (!r) throw new Error('invalid fixture');
+  store.putHistorical(r, NOW, false);
+  expect(await exploitedIds(store)).toContain(id);
+  store.put({ id, rejected: true, advisory: null, score: null }, NOW);
+  expect(await exploitedIds(store)).not.toContain(id);
+});

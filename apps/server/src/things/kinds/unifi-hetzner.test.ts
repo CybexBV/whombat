@@ -41,6 +41,7 @@ import {
   unifiGlanceOf,
   unifiNotices,
   unifiSkipped,
+  unifiTracked,
   unifiView,
 } from './unifi';
 
@@ -153,6 +154,32 @@ describe('UniFi Network', () => {
     expect(s.devices[0]).toMatchObject({ gateway: true, firmware: '4.1.13' });
     expect(s.devices[1]).toMatchObject({ accessPoint: true, updatable: true });
     expect(s.gateway).toMatchObject({ cpuPct: 12.4, rxMbps: 312.4, txMbps: 40.2, uptimeS: 1_036_800 });
+  });
+
+  it('keeps each device’s model and firmware, without its id or MAC address', () => {
+    const devices = unifiTracked(unifiSnap()).devices ?? [];
+    expect(devices.map(({ name, model, version }) => [name, model, version])).toEqual([
+      ['Gateway', 'UCG-Ultra', '4.1.13'],
+      ['Kitchen AP', 'U7-Pro', '7.0.66'],
+      ['Garden AP', 'U6-Mesh', '6.6.77'],
+      ['Office switch', 'USW-Lite-8-PoE', '7.1.26'],
+    ]);
+    expect(new Set(devices.map((d) => d.id)).size).toBe(4);
+    expect(unifiTracked(unifiSnap()).devices?.[0]?.id).toBe(devices[0]?.id);
+    expect(devices.map((d) => d.id)).not.toContain('gw');
+    const raw = { id: 'x', name: '02:00:5e:10:00:01', model: 'U6+', macAddress: '02:00:5e:10:00:01' };
+    const one = (details: unknown) =>
+      unifiTracked({ ...unifiSnap(), devices: [unifiDevice(raw, details)] }).devices?.[0];
+    expect(JSON.stringify(one({ firmwareVersion: '6.6.74' }))).not.toContain('02:00');
+    // Its details weren't read, or they say no firmware.
+    expect(one(null)?.version).toBeNull();
+    expect(one({})?.version).toBe('');
+  });
+
+  it('leaves the devices as they were when the list wasn’t read', () => {
+    const s = { ...unifiSnap(), devices: [], devicesUnread: true };
+    expect(unifiTracked(s)).toMatchObject({ firmware: null, devices: null });
+    expect(unifiTracked({ ...unifiSnap(), devices: [] }).devices).toEqual([]);
   });
 
   it('the tile: the internet line, access points online, clients; the dot from the lines', () => {

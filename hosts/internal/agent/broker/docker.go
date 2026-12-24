@@ -140,8 +140,12 @@ func (d *dockerDriver) call(ctx context.Context, method, path string, in, out an
 
 type dockerContainer struct {
 	ID    string `json:"Id"`
+	Name  string `json:"Name"`  // "/web"
+	Image string `json:"Image"` // the image's id: "sha256:..."
 	State struct {
 		Status     string `json:"Status"`
+		Pid        int    `json:"Pid"`
+		StartedAt  string `json:"StartedAt"`
 		Running    bool   `json:"Running"`
 		Paused     bool   `json:"Paused"`
 		Restarting bool   `json:"Restarting"`

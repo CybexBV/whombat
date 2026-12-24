@@ -39,7 +39,7 @@ export const SECURITY_WHY_MAX = 240;
 /** At most this many findings in one turn. */
 export const SECURITY_ITEMS_MAX = 8;
 /** At most this many advisories told per finding. */
-export const SECURITY_ADVISORIES_MAX = 4;
+export const SECURITY_ADVISORIES_MAX = 8;
 
 /** A CVE's id as people write it. */
 export const CveId = z.string().regex(/^CVE-\d{4}-\d{4,7}$/);

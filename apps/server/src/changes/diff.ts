@@ -31,13 +31,26 @@ export interface TrackedRoutes {
   map: Record<string, string>;
 }
 
+/** A device a service manages, with the model its maker gave it and its firmware ('' when it doesn't say one). */
+export interface ServiceDevice {
+  /** The same on every read. */
+  id: string;
+  name: string;
+  model: string;
+  version: string;
+}
+
+/** A device as a read tells it; a null `version` wasn't read this time (the last one stands). */
+export type TrackedDevice = Omit<ServiceDevice, 'version'> & { version: string | null };
+
 /**
  * What a kind's read tells about what can change (the health pass's `KindSeen.tracked`): its version, its devices'
- * firmware by name and its routes by host. Absent: not tracked; null: not read this time (the last read stands).
+ * firmware by name, the devices themselves (for known security problems, not a change) and its routes by host. Absent: not tracked; null: not read this time (the last read stands).
  */
 export interface TrackedFacts {
   version?: string | null;
   firmware?: Record<string, string> | null;
+  devices?: TrackedDevice[] | null;
   routes?: TrackedRoutes | null;
 }
 
@@ -45,6 +58,7 @@ export interface TrackedFacts {
 export interface ServiceState {
   version?: string;
   firmware?: Record<string, string>;
+  devices?: ServiceDevice[];
   routes?: TrackedRoutes;
 }
 
@@ -53,8 +67,24 @@ export function nextServiceState(before: ServiceState | null, read: TrackedFacts
   const out: ServiceState = { ...(before ?? {}) };
   if (typeof read.version === 'string' && read.version.trim()) out.version = clip(read.version.trim(), 60);
   if (read.firmware) out.firmware = cleanMap(read.firmware);
+  if (read.devices) out.devices = cleanDevices(before?.devices ?? [], read.devices);
   if (read.routes) out.routes = { via: read.routes.via, map: cleanMap(read.routes.map) };
   return out;
+}
+
+/** The devices of a read, each once; one whose firmware wasn't read keeps what was known while it is the same model. */
+function cleanDevices(before: readonly ServiceDevice[], read: readonly TrackedDevice[]): ServiceDevice[] {
+  const known = new Map(before.map((d) => [d.id, d]));
+  const out = new Map<string, ServiceDevice>();
+  for (const d of read.slice(0, 500)) {
+    const id = d.id.trim();
+    if (!id || out.has(id)) continue;
+    const model = clip(d.model.trim(), 120);
+    const was = known.get(id);
+    const version = d.version ?? (was?.model === model ? was.version : '');
+    out.set(id, { id, name: clip(d.name.trim() || model, 160), model, version: clip(version.trim(), 60) });
+  }
+  return [...out.values()];
 }
 
 function cleanMap(map: Record<string, string>): Record<string, string> {

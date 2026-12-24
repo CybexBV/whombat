@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"math/rand/v2"
 	"slices"
@@ -115,6 +116,27 @@ func simInstalled(ps fakefleet.PackageState) []proto.InstalledPackage {
 		out = append(out, p)
 	}
 	return out
+}
+
+// simContainerPackages is what is installed in a Docker container (inspect
+// container-packages): a small Debian 12, its ids made from the names.
+func simContainerPackages(g fakefleet.GuestSpec) proto.InspectResponse {
+	if g.State != proto.StateRunning {
+		return proto.InspectResponse{Code: "guest_not_running", Message: "the container is not running"}
+	}
+	return proto.InspectResponse{
+		Packages: []proto.InstalledPackage{
+			{Name: "libc6", Version: "2.36-9+deb12u10", Source: "glibc", Vendor: "lists.debian.org"},
+			{Name: "libssl3", Version: "3.0.15-1~deb12u1", Source: "openssl", Vendor: "alioth-lists.debian.net"},
+			{Name: "zlib1g", Version: "1:1.2.13.dfsg-1", Source: "zlib", Vendor: "debian.org"},
+		},
+		Container: &proto.InspectedContainer{
+			GuestID:     g.ID,
+			ContainerID: fmt.Sprintf("%x", sha256.Sum256([]byte("container "+g.ID))),
+			ImageID:     fmt.Sprintf("sha256:%x", sha256.Sum256([]byte("image "+g.Image))),
+			OSID:        "debian", OSName: "Debian GNU/Linux", OSVersion: "12",
+		},
+	}
 }
 
 // managePackages answers the package operations and their tasks; ok is

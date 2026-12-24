@@ -59,7 +59,7 @@ func (a *simAgent) inspect(req proto.InspectRequest) proto.InspectResponse {
 	case req.Kind == proto.InspectSnapshots && !a.host.Policy.Power && !a.o.manage:
 		// Like the agent: snapshots are taken under power.
 		return proto.InspectResponse{Code: "remote_control_disabled", Message: "Power and manage are disabled in agent.toml."}
-	case req.Kind == proto.InspectUpdates, req.Kind == proto.InspectPackages:
+	case req.Kind == proto.InspectUpdates, req.Kind == proto.InspectPackages, req.Kind == proto.InspectContainerPackages:
 		// Diagnose (always on here) or console, like the agent (SWU-11).
 	case req.Kind != proto.InspectSnapshots && !a.host.Policy.Console:
 		return proto.InspectResponse{Code: "remote_control_disabled", Message: "Console is disabled in agent.toml."}
@@ -126,6 +126,12 @@ func (a *simAgent) inspect(req proto.InspectRequest) proto.InspectResponse {
 		}}
 	case proto.InspectPackages:
 		return proto.InspectResponse{Packages: simInstalled(a.host.Packages())}
+	case proto.InspectContainerPackages:
+		g, ok := a.host.FindGuest(req.Platform, req.GuestID)
+		if !ok || req.Platform != proto.PlatformDocker {
+			return proto.InspectResponse{Code: "unknown_guest", Message: "No such guest on this host."}
+		}
+		return simContainerPackages(g)
 	case proto.InspectUpdates:
 		// The report's counts (packages.go).
 		return proto.InspectResponse{Updates: simWaiting(a.host.Packages())}
