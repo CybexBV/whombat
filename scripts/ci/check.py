@@ -27,9 +27,9 @@ def worker_count(value):
     return workers
 
 
-# Packages typechecked at once. The local `pnpm typecheck` checks every package together (about 17 GB at its peak); the
-# 12 GB guest was killed in it, while four at a time peak at about 9 GB.
-TYPECHECK_CONCURRENCY = 4
+# Packages typechecked at once, as the local `pnpm typecheck` does. The biggest ones (server, web, client) take about 9 GB
+# each, so two fit the 24 GB guest; four at once ran a 12 GB guest out of memory.
+TYPECHECK_CONCURRENCY = 2
 
 
 def phases():
