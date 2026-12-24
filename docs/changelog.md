@@ -5,6 +5,11 @@ them once they have been tried on Beta.
 
 ## 24 December 2026
 
+- Security now looks inside the Docker containers on all your Linux servers. On most of them it couldn’t read any before,
+  so you may see new findings there.
+- Security names the connections it doesn’t compare: cloud services their makers keep up to date, and software Whombat
+  can’t check.
+- Your own GitLab, Forgejo or Gitea is checked for known security problems too.
 - A security card says when the old part is built into an app that is already up to date, so “4 versions behind” no longer
   looks like an update you are missing.
 - A security problem in Chat is now a live card: how urgent it is, the version you have next to the one with the fix,
