@@ -3,7 +3,8 @@
 name: CI
 # Shared Buildbot uses ci-platform/config/projects.json for triggers and timeouts; this YAML supplies job commands.
 
-# On request only (John, 2026-09-30; appliance IN-132): pull requests and `gh workflow run ci.yml`, not every push.
+# On request only (John, 2026-09-30; appliance IN-132), not for a push. ci-platform runs `package` for pull requests and
+# `app` every night on main; `check` runs only when asked for, because public-ci runs the same tests.
 on:
   pull_request:
   workflow_dispatch:
@@ -68,7 +69,7 @@ jobs:
           fi
 
   # The apps' builds and browser journeys, as whombat-app's own check ran them before it moved here.
-  # ci-platform runs it for pull requests and every night on main: fast-test and public-ci don't run the journeys.
+  # ci-platform runs it every night on main: fast-test and public-ci don't run the journeys.
   app:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, whombat, whombat-runtime]

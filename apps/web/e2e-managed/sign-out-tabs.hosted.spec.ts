@@ -13,6 +13,16 @@ const mark = (page: Page) => page.evaluate(() => Object.assign(window, { __befor
 const kept = (page: Page) =>
   page.evaluate(() => '__beforeSignOut' in window).catch(() => 'starting again' as const);
 
+/** The tab shows Home's icon and none of Whombat's; Home's open pages add their drawn one beside the picture. */
+const expectHomeIcon = (page: Page) =>
+  expect
+    .poll(() =>
+      page
+        .locator('link[rel="icon"]')
+        .evaluateAll((links) => [...new Set(links.map((l) => l.getAttribute('href')))].join(' ')),
+    )
+    .toMatch(/^\/home-icon-192\.png( \/home-favicon\.svg)?$/);
+
 /** The stand-in list of homes this browser joined itself (`whombat:home-boxes`): account-free, so a sign-out keeps it. */
 const OWN_HOMES = 'whombat:home-boxes';
 
@@ -42,7 +52,7 @@ test('signing out in one tab starts the other tabs of both products again, signe
   const home = await context.newPage();
   // A home's own page (a dashboard or wall link): the start page `/homebox` comes with Home's entry.
   await home.goto('/homebox/k1');
-  await expect(home.locator('link[rel="icon"]')).toHaveAttribute('href', '/home-icon-192.png');
+  await expectHomeIcon(home);
   for (const tab of [page, whombat, home]) await mark(tab);
 
   await page.getByTestId('account-menu').click();
@@ -55,7 +65,7 @@ test('signing out in one tab starts the other tabs of both products again, signe
   await expect(whombat).toHaveURL(/\/whombats$/);
   await expect(whombat.getByRole('heading', { name: 'Sign in to Whombat' })).toBeVisible();
   await expect(home).toHaveURL(/\/homebox\/k1$/);
-  await expect(home.locator('link[rel="icon"]')).toHaveAttribute('href', '/home-icon-192.png');
+  await expectHomeIcon(home);
   await expect(home.locator('link[rel="manifest"]')).toHaveAttribute('href', '/home.webmanifest');
   // The tab that signed out didn't start again, and nothing set the tabs off each other.
   expect(await kept(page)).toBe(true);

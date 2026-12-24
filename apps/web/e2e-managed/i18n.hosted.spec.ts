@@ -74,7 +74,7 @@ test('Dutch with ?lang=nl, then English ↔ Dutch in Settings without springing 
   await expect(
     page
       .getByRole('navigation', { name: 'Pagina’s van Instellingen' })
-      .getByRole('link', { name: /^Koppelingen/ }),
+      .getByRole('link', { name: /^Meldingen/ }),
   ).toBeVisible();
   expect(await w.problems()).toEqual([]);
 

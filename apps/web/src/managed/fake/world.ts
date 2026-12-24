@@ -1204,7 +1204,14 @@ export interface FakeWorld {
 
 export async function createFakeWorld(): Promise<FakeWorld> {
   let state = load();
-  const save = () => localStorage.setItem(STORAGE, JSON.stringify(state));
+  // Who is signed in belongs to the browser, like control's cookie: a tab that saves its own copy of the world for
+  // something else keeps the sign-in or sign-out another tab wrote.
+  let signedInBefore = state.signedIn;
+  const save = () => {
+    if (state.signedIn === signedInBefore && localStorage.getItem(STORAGE)) state.signedIn = load().signedIn;
+    signedInBefore = state.signedIn;
+    localStorage.setItem(STORAGE, JSON.stringify(state));
+  };
   save();
   const peers: Record<string, string> = {};
   for (const d of Object.values(DEVICES)) peers[d] = await peerIdFor(d);
@@ -4916,6 +4923,7 @@ export async function createFakeWorld(): Promise<FakeWorld> {
         home.reset();
         homeAsk.reset();
         state = initial();
+        localStorage.removeItem(STORAGE);
         save();
         offline.clear();
         controlDown = false;
