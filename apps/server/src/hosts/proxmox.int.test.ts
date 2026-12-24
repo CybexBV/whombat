@@ -356,6 +356,10 @@ describe('a server’s updates (server-updates.md SWU-07, SWU-08, SWU-10)', () =
     expect(asked.status).toBe('pending_approval');
     const approval = await approveLast();
     expect(approval?.title).toContain('3 updates');
+    const ask = (await saidRows()).find((r) => r.id === approval?.messageId);
+    expect(ask?.text).toContain('Medium');
+    expect(ask?.text).toContain('security fix');
+    expect(ask?.text).toContain('No confirmed CVE');
     const card = await cardDoing('Installing 3 updates on shale');
     const sent = fake.calls('POST', '/api/v1/servers/shale/packages/install').at(-1);
     expect(sent?.role).toBe('admin');

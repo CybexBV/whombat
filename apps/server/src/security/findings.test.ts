@@ -81,7 +81,7 @@ describe('a pass against what is kept', () => {
     expect(reopened(match({ targets: [target('pve-01'), target('pve-02')] }))).toEqual([true]);
   });
 
-  it('an Ignore outlasts a new place, not a new serious problem or a known one that is now used', () => {
+  it('an Ignore outlasts a new place, not a new serious problem', () => {
     const cover = coverOf(row());
     expect(ignoreHolds(cover, match({ targets: [target('pve-09')] }))).toBe(true);
     expect(verdictHolds(cover, match({ targets: [target('pve-09')] }))).toBe(false);
@@ -89,6 +89,33 @@ describe('a pass against what is kept', () => {
       ignoreHolds(cover, match({ advisories: [{ id: 'CVE-2026-9', score: null, exploited: true }] })),
     ).toBe(false);
   });
+
+  it.each([
+    [7.5, false, 7.5, true],
+    [null, false, 8, false],
+  ] as const)(
+    'rechecks the same id when its risk rises (%s, %s → %s, %s)',
+    (score, used, next, exploited) => {
+      const id = 'CVE-2026-1234';
+      const other = { id: 'CVE-2026-5678', score: 9.5, exploited: true };
+      const before = match({ exploited: true, advisories: [other, { id, score, exploited: used }] });
+      const after = match({ exploited: true, advisories: [other, { id, score: next, exploited }] });
+      const cover = coverOf(before);
+      const judged = row({
+        ...before,
+        state: 'judged',
+        judged: cover,
+        ignored: cover,
+        ignoredAt: new Date(),
+      });
+      expect(passChange([judged], [after], NONE).update).toMatchObject([{ reopen: true, unignore: true }]);
+      expect(passChange([row({ ...before, state: 'checking' })], [after], NONE).update[0]?.reopen).toBe(true);
+      const again = coverOf(after);
+      expect(
+        passChange([{ ...judged, ...after, judged: again, ignored: again }], [after], NONE).update,
+      ).toEqual([]);
+    },
+  );
 });
 
 it('judges what attackers use first, then the worst, and leaves out the rest', () => {

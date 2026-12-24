@@ -104,8 +104,16 @@ export function passChange(
         ADVISORIES_KEEP,
       );
     }
-    const reopen = row.state === 'judged' && isSerious(facts) && !verdictHolds(row.judged, facts);
-    const unignore = row.ignoredAt !== null && !ignoreHolds(row.ignored, facts);
+    // The same id can acquire a score or appear on the list of attacks later.
+    // Compare each id with the previous pass, even when another id was already just as serious.
+    const previous = new Map(row.advisories.map((a) => [a.id, a]));
+    const escalated = facts.advisories.some((a) => {
+      const before = previous.get(a.id);
+      return before && ((a.exploited && !before.exploited) || (counts(a) && !counts(before)));
+    });
+    const cover = row.state === 'checking' ? coverOf(row) : row.judged;
+    const reopen = row.state !== 'open' && isSerious(facts) && (escalated || !verdictHolds(cover, facts));
+    const unignore = row.ignoredAt !== null && (escalated || !ignoreHolds(row.ignored, facts));
     if (reopen || unignore || !same(row, facts)) out.update.push({ id: row.id, facts, reopen, unignore });
   }
   out.add.push(...byKey.values());

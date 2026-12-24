@@ -41,6 +41,10 @@ function itemLines(i: SecurityCheckItem): string[] {
   ];
 }
 
+// A recommendation can come up in an ordinary chat without a security review.
+export const UPDATE_ADVICE =
+  'When reporting a vulnerability or recommending a software update, check security_check locally if available (no cve argument unless the person supplied the ID). Give the importance here in their language (Low, Medium, High or Extra high), what needs updating and why, and what could happen if they wait. Use the matching finding’s importance and link the relevant CVE by ID using its verified URL. Without a confirmed CVE, say so and link verified advisory or release notes if available. Routine improvements are Low, a security fix with unknown impact is Medium. Never guess a risk, link or fix.';
+
 /** The turn's whole request. */
 export function securityTurnLines(ctx: DispatchContext): string[] {
   if (ctx.dispatch.trigger !== 'security') return [];
@@ -56,8 +60,8 @@ export function securityTurnLines(ctx: DispatchContext): string[] {
     'Per item, by its ref:',
     '- verdict: affects (it could be used against them), not_affected (the facts above show it can’t: say which), or unsure (you’d need to know something that isn’t here: say what).',
     '- urgent: true only when it affects them and shouldn’t wait for the next regular update: attackers already use it, someone could take over a server or read their data without a sign-in, or a low-privilege sign-in or a single machine is enough to take over the server that runs all the others. Most items aren’t urgent; when in doubt between urgent and not for something critical on a server that runs other machines, choose urgent.',
-    `- why: one or two plain sentences for ${person}, who isn’t technical, in the language you two talk in: what someone could do and who could do it, or why it doesn’t matter here. No CVE numbers, no scores, no jargon like “heap overflow” or “RCE”.`,
-    `With at least one urgent item also title (3 to 10 words, what is wrong and where) and summary (one to three short sentences, like a colleague’s chat message: what could happen, how likely it is here, and what ${person} does themselves for a place Whombat can’t update). Whombat adds the updates as steps with a Go ahead button under it, so don’t list them or ask whether to install them. Never make it sound worse than it is.`,
+    `- why: one or two plain sentences for ${person}, who isn’t technical, in the language you two talk in: why the update matters here, who could do what if they wait, or why it doesn’t affect them. If unclear, say what you can’t confirm. Whombat adds the importance, versions and advisory links. No CVE numbers, no scores, no jargon like “heap overflow” or “RCE”.`,
+    `With at least one urgent item also title (3 to 10 words, what is wrong and where) and summary (one to three short sentences, like a colleague’s chat message: for one urgent item, who could do what if they wait and how likely that is here. For several, give the common reason to act now. Include what ${person} does themselves for a place Whombat can’t update. Leave out links, scores, versions and CVE numbers). Whombat adds the updates as steps with a Go ahead button under it, so don’t list them or ask whether to install them. Never make it sound worse than it is.`,
     'Call security_report once, with a verdict for every item.',
   ];
 }

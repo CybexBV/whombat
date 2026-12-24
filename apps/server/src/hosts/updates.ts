@@ -52,18 +52,37 @@ export function packagesArg(raw: unknown): string[] | null {
 /** How long a read count names an Install's question (an agent reads the list just before it asks). */
 export const WAITING_TTL_MS = 60 * 60 * 1000;
 
-const waiting = new Map<string, { count: number; at: number }>();
+const waiting = new Map<
+  string,
+  { count: number; at: number; security: boolean; packages: Map<string, boolean> }
+>();
 
 /** Notes how many updates wait on a server, from a report Whombat read (`server_updates`, `server_detail`). */
 export function noteWaitingUpdates(
   serverId: string,
   count: number | null | undefined,
   now = Date.now(),
+  securityCount?: number | null,
+  packages: readonly { name: string; security?: boolean }[] = [],
 ): void {
   const key = serverId.trim().toLowerCase();
   if (typeof count === 'number' && Number.isInteger(count) && count >= 0)
-    waiting.set(key, { count, at: now });
+    waiting.set(key, {
+      count,
+      at: now,
+      security: (securityCount ?? 0) > 0 || packages.some((p) => p.security),
+      packages: new Map(packages.map((p) => [p.name, p.security === true])),
+    });
   else waiting.delete(key);
+}
+
+/** “Install all” covers the waiting packages. Never attribute a CVE to it from the server name alone. */
+export function updateSelection(serverId: string, names: string[], now = Date.now()) {
+  const w = waiting.get(serverId.trim().toLowerCase());
+  if (!w || now - w.at > WAITING_TTL_MS) return { names, security: false };
+  return names.length
+    ? { names, security: names.some((p) => w.packages.get(p)) }
+    : { names: [...w.packages.keys()], security: w.security };
 }
 
 /** How many updates wait on a server as Whombat last read it within the hour, or null. */

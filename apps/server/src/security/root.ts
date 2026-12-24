@@ -8,7 +8,7 @@ import { asc } from 'drizzle-orm';
 import { burrows } from '../db/schema/index';
 import type { Services } from '../services';
 import { lookUp } from './agent';
-import { liveFindings } from './commands';
+import { liveFindings } from './reads';
 import { securityView } from './view';
 import { securityFor } from './watch';
 

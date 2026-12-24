@@ -115,5 +115,7 @@ describe('what a record calls affected', () => {
     expect(affectedIn(v({ version: '< 08d33cfd8', status: 'affected' }), '1.0')).toBeNull();
     expect(affectedIn(v({ version: '0', status: 'affected', lessThan: '2.0' }), 'latest')).toBeNull();
     expect(affectedIn([], '1.0')).toBeNull();
+    expect(affectedIn(v({ version: '1.0', status: 'unknown' }), '1.0')).toBeNull();
+    expect(affectedIn(v({ version: '2.0', status: 'affected' }), '1.0', compareLoose, 'unknown')).toBeNull();
   });
 });

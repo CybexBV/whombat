@@ -111,6 +111,7 @@ export class FeedStore {
     if (r.advisory) this.known.set(r.id, r.advisory);
     else this.known.delete(r.id);
     if (r.score) this.#scores.set(r.id, [r.score.score, r.score.title ?? null, now.getTime()]);
+    else this.#scores.delete(r.id);
   }
 
   /** How bad a problem is and what it is called, when it was read lately. */

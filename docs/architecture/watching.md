@@ -267,7 +267,12 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   out. A turn that ends without a verdict is tried once more; then, or after a day without an AI, Whombat tells what is
   critical or used in attacks itself. `things.security` gives the Security page from the last pass and
   `things.ignoreSecurity` ignores a finding until a new serious problem in it; the assistant reads both that and one CVE by
-  its id with `security_check` (`agent.ts`).
+  its id with `security_check` (`agent.ts`). A named check separates affected, unaffected and unverified versions.
+  The box reads missing days oldest first and applies the current snapshot last. Each Debian binary is compared with
+  the fix for its source, using the newest installed image for the kernel. A CVE that becomes high or actively exploited
+  triggers another review even when the same ID was judged or ignored. In Chat, `advice.ts` adds importance, affected
+  versions, the risk of waiting and official links to the message. Server and app update approvals in the owner’s Chat
+  highlight the most important relevant finding or say that there is no confirmed CVE.
 - **What changed** (`apps/server/src/changes/`, [outside-changes.md](../decisions/outside-changes.md)): Whombat
   compares what it already reads. The connection health pass hands each kind's `KindSeen.tracked` (its version, its
   devices' firmware, its proxy hosts or tunnel routes) to `trackConnection`; a 10-minute home job

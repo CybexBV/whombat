@@ -14,9 +14,10 @@ import type { SecurityFindingRow, SecurityPlaceRow } from '../db/schema/index';
 import { type ServerMessageKey, tpServer, tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
 import type { Services } from '../services';
-import { liveFindings } from './commands';
+import { advisoryUrl } from './advice';
 import { hrefOf } from './inventory';
 import { isSerious } from './match';
+import { liveFindings } from './reads';
 import { lastPass } from './watch';
 
 /** A list that fails this long is said on the page. */
@@ -37,13 +38,6 @@ const isUpdates = (f: Pick<SecurityFindingRow, 'key'>) => f.key.startsWith('upda
 
 /** Everything a finding's advisories come to, without the stand-in for “waiting updates”. */
 const real = (f: Pick<SecurityFindingRow, 'advisories'>) => f.advisories.filter((a) => a.id !== 'updates');
-
-/** An advisory's public page. */
-export function advisoryUrl(id: string): string {
-  return id.startsWith('CVE-')
-    ? `https://www.cve.org/CVERecord?id=${id}`
-    : `https://security-tracker.debian.org/tracker/${encodeURIComponent(id)}`;
-}
 
 export function findingTitle(f: Pick<SecurityFindingRow, 'key' | 'name'>, locale: string): string {
   return (isUpdates(f) ? tServer(locale, 'security.title.updates', { server: f.name }) : f.name).slice(
@@ -167,7 +161,8 @@ export async function securityView(services: Services, burrowId: string): Promis
     ...(later ? [tpServer(locale, 'security.summary.later', later, { count: later })] : []),
   ];
   const failing =
-    !!pass?.failedSince && services.clock().getTime() - pass.failedSince.getTime() >= PROBLEM_AFTER_MS;
+    (pass?.failedSince && services.clock().getTime() - pass.failedSince.getTime() >= PROBLEM_AFTER_MS) ||
+    (pass?.readAt && services.clock().getTime() - pass.readAt.getTime() >= PROBLEM_AFTER_MS);
   return {
     findings,
     places: places.slice(0, 200).map((p) => toPlace(p, locale)),

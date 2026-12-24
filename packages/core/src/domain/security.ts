@@ -16,6 +16,10 @@ export const SECURITY_SEVERITIES = ['critical', 'high', 'medium', 'low', 'unknow
 export const SecuritySeverity = z.enum(SECURITY_SEVERITIES);
 export type SecuritySeverity = z.infer<typeof SecuritySeverity>;
 
+/** How important an update is here, distinct from the advisory’s score. */
+export const SecurityImportance = z.enum(['low', 'medium', 'high', 'extra high']);
+export type SecurityImportance = z.infer<typeof SecurityImportance>;
+
 /**
  * Where a finding is on the page: `now` it affects the person and is worth doing soon, `later` an update for a
  * convenient moment (or one the assistant couldn't tell about), `fine` looked at and it doesn't affect them, `ignored`

@@ -63,7 +63,7 @@ interface Waiting {
 
 /** The waiting packages for an agent: security first, then by name, at most `UPDATES_LIST_MAX`. */
 export function waitingList(items: readonly Waiting[]): {
-  packages: Record<string, unknown>[];
+  packages: { name: string; now?: string; new: string; security?: boolean; source?: string }[];
   more: number;
 } {
   const sorted = [...items].sort(
@@ -154,7 +154,6 @@ export const UPDATE_TOOLS: Adapter = {
         const { id } = srv;
         const [raw, agent] = await Promise.all([serverDetailRaw(s, id), s.hosts.agentOf(id)]);
         const report = obj(camel(obj(raw).system)) as UpdatesReport;
-        noteWaitingUpdates(id, report.updates);
         // The detail's effective switches, else the agents row's (SWU-07: Full control installs).
         const switches = obj(obj(raw).server).remote_control;
         const rc = switches ? remoteControl(switches) : agent ? remoteControlFromAgent(agent) : null;
@@ -176,6 +175,7 @@ export const UPDATE_TOOLS: Adapter = {
             listError = hostsErrorText(err, { server: id });
           }
         }
+        noteWaitingUpdates(id, report.updates, Date.now(), report.securityUpdates, list?.packages);
         return output({
           ...updatesSummary(id, report, canInstall, srv.kind === 'windows'),
           ...(srv.kind === 'windows' ? { note: WINDOWS_UPDATES_NOTE } : {}),

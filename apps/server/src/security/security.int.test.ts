@@ -227,6 +227,11 @@ describe('a known security problem', () => {
       .from(messages)
       .where(eq(messages.id, plan?.threadRootId ?? ''));
     expect(message).toMatchObject({ card: { kind: 'look_plan', researchId: plan?.id } });
+    expect(message?.text).toContain('Extra high');
+    expect(message?.text).toContain('3.4.2');
+    expect(message?.text).toContain('3.4.3');
+    expect(message?.text).toContain('console access');
+    expect(message?.text).toContain('https://www.cve.org/CVERecord?id=CVE-2026-157312');
     const pushes = await t.services.db
       .select()
       .from(notifications)
@@ -290,6 +295,44 @@ describe('a known security problem', () => {
     await pass();
     expect((await checks()).filter((d) => d.state === 'queued')).toHaveLength(1);
     expect(await live()).toMatchObject([{ state: 'checking', fixed: '3.4.4' }]);
+  });
+
+  it('reopens an ignored verdict when attackers start using the same CVE and tells it once', async () => {
+    await pass();
+    await inCheck((mcp) =>
+      mcp.call('security_report', {
+        items: [{ ref: 's1', verdict: 'unsure', urgent: false, why: 'Who has console access?' }],
+      }),
+    );
+    const [before] = await live();
+    const ignore = await t.api.inject({
+      method: 'POST',
+      url: `/api/v1/burrows/burrow-hq/security/${before?.id}/ignore`,
+      headers: { cookie },
+      payload: { ignored: true },
+    });
+    expect(ignore.statusCode).toBe(200);
+    await watcher.store.setText(
+      'exploited',
+      JSON.stringify({ vulnerabilities: [{ cveID: 'CVE-2026-157312' }] }),
+    );
+    await pass();
+    expect(await live()).toMatchObject([
+      { state: 'checking', ignoredAt: null, verdict: null, why: null, exploited: true },
+    ]);
+    await inCheck((mcp) => mcp.call('security_report', REPORT));
+    await pass();
+    expect(await checks()).toHaveLength(2);
+    const [row] = await live();
+    const [message] = await t.services.db
+      .select()
+      .from(messages)
+      .where(eq(messages.id, row?.threadRootId ?? ''));
+    expect(message?.text).toContain('Attackers');
+    expect(message?.text).toContain('CVE-2026-157312');
+    expect(
+      await t.services.db.select().from(notifications).where(eq(notifications.kind, 'needs_you')),
+    ).toHaveLength(1);
   });
 
   it('support reads the page and asks for a comparison now', async () => {
@@ -356,6 +399,13 @@ describe('a known security problem', () => {
     });
     expect(rows.find((r) => r.name === 'vncterm')).toMatchObject({ state: 'open', toldAt: null });
     expect(await t.services.db.select().from(lookResearches)).toHaveLength(1);
+    const [message] = await t.services.db
+      .select()
+      .from(messages)
+      .where(eq(messages.id, rows.find((r) => r.urgent)?.threadRootId ?? ''));
+    expect(message?.text).toContain('Extra high');
+    expect(message?.text).toContain('Waiting');
+    expect(message?.text).toContain('CVE-2026-157312');
   });
 
   it('tries a check that ended without a verdict once more', async () => {

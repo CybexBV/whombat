@@ -138,6 +138,15 @@ describe('Debian’s packages', () => {
     expect(m && isSerious(m)).toBe(false);
   });
 
+  it('keeps an older binary in view when another from the same source is fixed', () => {
+    const packages = openssl('3.5.4-1~deb13u3').map((p) =>
+      p.name === 'openssl' ? { ...p, version: '3.5.4-1~deb13u2' } : p,
+    );
+    const [m] = matchInventory(only(server({ packages })), lists([], { debian }));
+    expect(m?.targets).toMatchObject([{ installed: '3.5.4-1~deb13u2', packages: ['openssl'] }]);
+    expect(m?.advisories.map((a) => a.id).sort()).toEqual(['CVE-2026-1111', 'CVE-2026-2222']);
+  });
+
   it('counts the newest kernel, and not the headers alone', () => {
     const kernel = (name: string, version: string) => ({
       name,
@@ -154,6 +163,9 @@ describe('Debian’s packages', () => {
       at(kernel('linux-image-6.12.57-amd64', '6.12.57-1'), kernel('linux-image-6.12.60-amd64', '6.12.60-1')),
     ).toEqual([]);
     expect(at(kernel('linux-libc-dev', '6.12.57-1'))).toEqual([]);
+    expect(
+      at(kernel('linux-image-6.12.57-amd64', '6.12.57-1'), kernel('linux-headers-6.12.60', '6.12.60-1')),
+    ).toHaveLength(1);
     expect(at(kernel('linux-image-6.12.57-amd64', '6.12.57-1'))).toHaveLength(1);
   });
 
