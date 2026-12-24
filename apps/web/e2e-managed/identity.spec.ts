@@ -124,13 +124,17 @@ test('a copied message link that names the Whombat by its identity opens at the 
   // Let in without the organization: kept under its identity, and not in the organization's directory.
   await fake(page, 'release', c.device);
   await page.evaluate(
-    ([key, id]) => {
-      const kept = JSON.parse(localStorage.getItem(key as string) ?? '{}');
-      kept.appliances = kept.appliances.map((a: object) => ({ ...a, device: id, orgId: '' }));
-      kept.last = null;
-      localStorage.setItem(key as string, JSON.stringify(kept));
+    ([key, id, device]) => {
+      const host = 'linden.whombat.app';
+      const kept = JSON.parse(localStorage.getItem(key) ?? '{}');
+      const own = { device: id, orgId: '', ownAddress: `https://${host}/` };
+      kept.appliances = kept.appliances.map((a: object) => ({ ...a, ...own }));
+      localStorage.setItem(key, JSON.stringify({ ...kept, last: null }));
+      const world = JSON.parse(localStorage.getItem('whombat:fake-world') ?? '{}');
+      world.appliances[device].own = { host, state: 'ready', reachable: true };
+      localStorage.setItem('whombat:fake-world', JSON.stringify(world));
     },
-    [REGISTRY, peer] as const,
+    [REGISTRY, peer, c.device] as const,
   );
   await page.goto(link);
   await opened(peer);

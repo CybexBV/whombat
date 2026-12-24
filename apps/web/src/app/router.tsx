@@ -91,7 +91,6 @@ import {
   createRouter,
   notFound,
   Outlet,
-  type ParsedLocation,
   type RouterHistory,
   redirect,
   useLocation,
@@ -110,7 +109,6 @@ import {
   workPath,
 } from '@whombat/client';
 import type { FinanceView } from '@whombat/client/finance/views';
-import { MessageId } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { validateFeedbackIntegrationSearch, validateFeedbackNewSearch } from '../features/feedback/search';
 import { type FinanceSearch, guardFinanceTab, validateFinanceSearch } from '../features/finance/search';
@@ -164,6 +162,7 @@ import {
   WhatsNewScreen,
   withScreens,
 } from './routing/lazyScreens';
+import { messageOpensThread } from './routing/messageThread';
 import { useSearchUpdate } from './routing/navigation';
 import { useOpenBurrow } from './routing/openBurrow';
 import { resumeReading } from './routing/readingPosition';
@@ -171,7 +170,6 @@ import {
   currentSettingsPage,
   isUsageAddress,
   overviewGoneHref,
-  type RoomSearch,
   settingsRedirect,
   validateAutomationsSearch,
   validateBranchSearch,
@@ -555,18 +553,6 @@ const dashboardRoute = createRoute({
   },
   component: () => null,
 });
-
-/**
- * A message's own link in a room of threads (`/chat#msg_…`, what Copy link makes for a first message, and older
- * notifications): every first message there is a thread, so its thread opens. A reply's link names its thread already.
- */
-function messageOpensThread({ location }: { location: ParsedLocation }): void {
-  const message = MessageId.safeParse(location.hash).data;
-  if (!message || (location.search as RoomSearch).thread) return;
-  const { pathname, searchStr } = location;
-  const query = `${searchStr ? `${searchStr}&` : '?'}thread=${encodeURIComponent(message)}`;
-  throw redirect({ href: `${pathname}${query}`, replace: true });
-}
 
 /** Chat (CHT-01, CHT-02; AP-2404): the person's room with their assistant, every question a thread beside it. */
 const chatRoomRoute = createRoute({

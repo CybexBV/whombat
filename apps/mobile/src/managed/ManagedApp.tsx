@@ -24,7 +24,6 @@ import {
   goneNotice,
   isRetired,
   type KnownAppliance,
-  knownForLink,
   letInAlready,
   linkOpening,
   type NearbyClaimStep,
@@ -101,8 +100,7 @@ import {
   phoneLabel,
   replaceEndpointKey,
 } from './env';
-import { documentTextFile } from './expoStores';
-import { appUrl, type IncomingLink, joinedLink } from './incoming';
+import { appUrl, type IncomingLink } from './incoming';
 import type { KitPrinter } from './KitWays';
 import { storageScopeOf } from './leaving';
 import { AccountWhombats, type JoinedWays, JoinedWhombats } from './ManageWhombats';
@@ -123,6 +121,7 @@ import {
   runPhoneHandoff,
 } from './phoneSignIn';
 import { documentKitPicker, RecoverFlow } from './RecoverFlow';
+import { storage } from './registryStorage';
 import { ScreenSignInSteps } from './ScreenSignInScreens';
 import {
   CreateOrgScreen,
@@ -140,7 +139,7 @@ import {
 } from './screens';
 import { secureStore } from './secureStore';
 import type { SetupLinkWays } from './setupLinkStep';
-import { preloadedStorage } from './stores';
+import { useJoinedLink } from './useJoinedLink';
 import { phoneRegistry, usePhoneNotifications } from './usePhoneNotifications';
 import { pushStore } from './usePush';
 import { watchAppUpdates } from './watchAppUpdates';
@@ -196,13 +195,6 @@ const pendingRoute = (() => {
     },
   };
 })();
-
-let registryStorage: ReturnType<typeof preloadedStorage> | null = null;
-/** The registry's file, read once per app run. */
-function storage() {
-  registryStorage ??= preloadedStorage(documentTextFile('whombat-appliances.json'));
-  return registryStorage;
-}
 
 /** The recovery kit's text through the share sheet (Files, a drive, print); the temporary copy goes afterwards. */
 function shareSheetSaver(dialogTitle: string): KitSaver {
@@ -363,8 +355,6 @@ export function ManagedApp() {
   });
   /** A link that sets this phone up, a claim link, or a link naming an appliance (MR-45). */
   const [linkIn, setLinkIn] = useState<IncomingLink | null>(null);
-  /** How many links opened a joined Whombat: each brings its screen up, over a join that was going on. */
-  const [linksOpened, setLinksOpened] = useState(0);
   const links = useMemo(() => createLinkBus(), []);
   /** A scanned (or opened) sign-in code while its token is exchanged, or what went wrong (AP-530). */
   const [phone, setPhone] = useState<{
@@ -658,36 +648,20 @@ export function ManagedApp() {
     fallback: runPasskey,
     onOpen: openCommunity,
   });
-  // A link into a Whombat this phone joined opens there, whether that one, another or the account's shows now. The
-  // account's Whombats take the other links (`SignedIn`), also while a joined one shows.
-  const joinedTarget = joinedLink(
-    linkIn,
-    linkIn ? communityRegistry.list() : [],
-    community ? communityRegistry.lastUsed() : null,
-  );
-  // biome-ignore lint/correctness/useExhaustiveDependencies: each link is used once, with what the phone knows then.
-  useEffect(() => {
-    if (!linkIn) return;
-    if (joinedTarget) {
-      setLinkIn(null);
-      sendLink(
-        links,
-        joinedTarget.path,
-        community ? communityRegistry.lastUsed() : null,
-        joinedTarget.device,
-      );
+  const { accountLink, linksOpened } = useJoinedLink({
+    link: linkIn,
+    links,
+    joined: communityRegistry,
+    joinedShows: !!community,
+    account: () => (account ? phoneRegistry(account.accountId, storage()) : null),
+    accountId: account?.accountId ?? null,
+    onTaken: () => setLinkIn(null),
+    onOpen: (device) => {
       setManageJoined(false);
-      openCommunity(joinedTarget.device);
-      setLinksOpened((n) => n + 1);
-      return;
-    }
-    if (!community || linkIn.kind !== 'appliance' || !cloud || typeof cloud !== 'object') return;
-    const account = phoneRegistry(cloud.account.accountId, storage());
-    if (!knownForLink(account.list(), linkIn.device)) return;
-    void clearDepartingStatusWidget(WhombatLive, communityRegistry.lastUsed());
-    communityRegistry.setLastUsed(null);
-    setCommunity(null);
-  }, [linkIn, community, cloud]);
+      openCommunity(device);
+    },
+    onAccount: () => setCommunity(null),
+  });
   const restartSignedIn = (route: Route) => {
     pendingRoute.set(route);
     setPasskeyStop(null);
@@ -881,7 +855,7 @@ export function ManagedApp() {
         signOut={() => void signOut()}
         addSignOutTask={addSignOutTask}
         rekey={rekey}
-        linkIn={joinedTarget ? null : linkIn}
+        linkIn={accountLink}
         onLinkTaken={() => setLinkIn(null)}
         links={links}
         handoff={handoff}
