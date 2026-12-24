@@ -11,6 +11,8 @@
 //
 // WHOMBAT_ANDROID_KEYSTORE and WHOMBAT_ANDROID_KEYSTORE_PASS_FILE sign a release APK with the release key (AP-291).
 //
+// WHOMBAT_ANDROID_RUNTIME names the native part (android-runtime.mjs) and turns small updates on (publish:apk sets it).
+//
 // A debug APK loads its JavaScript from Metro on the emulator's host (http://10.0.2.2:<metro port>; start
 // Metro with `pnpm --filter @whombat/mobile start --port <metro port>`); a release APK runs on its own.
 import { spawnSync } from 'node:child_process';
@@ -66,7 +68,10 @@ const android = join(mobile, 'android');
 const configEnv = JSON.stringify({
   env: Object.fromEntries(
     Object.entries(env)
-      .filter(([k]) => k.startsWith('EXPO_PUBLIC_') || k === 'GOOGLE_SERVICES_JSON')
+      .filter(
+        ([k]) =>
+          k.startsWith('EXPO_PUBLIC_') || k === 'GOOGLE_SERVICES_JSON' || k === 'WHOMBAT_ANDROID_RUNTIME',
+      )
       .sort(([a], [b]) => a.localeCompare(b)),
   ),
   appConfig: createHash('sha256')
@@ -108,6 +113,9 @@ try {
     [
       task,
       '--no-daemon',
+      // expo-updates generates its database code while it builds, which doesn't fit in the template's 512 MB for classes:
+      // the build stopped halfway without an answer.
+      '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1536m -Dfile.encoding=UTF-8',
       '--max-workers=12',
       `-PreactNativeArchitectures=${architectures}`,
       `-PreactNativeDevServerPort=${metroPort}`,

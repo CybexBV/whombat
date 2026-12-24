@@ -7,7 +7,6 @@
  * Asked while `open`: as a screen shows it, when the app comes back to the front, and every five minutes while it
  * stays there, each time only once the last answer is five minutes old (AP-2971).
  */
-import type { AndroidDownload } from '@whombat/client/managed';
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import {
@@ -22,13 +21,15 @@ import {
 } from './appUpdate';
 import { APP_BUILD } from './config';
 import { PHONE_PLATFORM, phoneClient } from './env';
+import type { AppUpdate } from './smallUpdate';
+import { smallUpdates } from './smallUpdates';
 
 const noSubscription = () => () => {};
 const unasked = () => UPDATE_UNASKED;
 
 export interface AppUpdateCheck {
-  /** The published APK when it is newer than this build. */
-  update: AndroidDownload | null;
+  /** The published update when it is newer than this build. */
+  update: AppUpdate | null;
   status: AppUpdateStatus;
   /** Asks control now (“Check for updates”, pulling Settings down). */
   checkNow(): Promise<void>;
@@ -42,7 +43,8 @@ export function useUpdateCheck(
   control: AppUpdateSource | null | undefined,
   open = true,
 ): AppUpdateCheck | null {
-  const check: UpdateCheck | null = control && PHONE_PLATFORM === 'android' ? updateCheckFor(control) : null;
+  const check: UpdateCheck | null =
+    control && PHONE_PLATFORM === 'android' ? updateCheckFor(control, smallUpdates) : null;
   const state = useSyncExternalStore(check ? check.subscribe : noSubscription, check ? check.state : unasked);
   useEffect(() => {
     if (!check || !open) return;
@@ -94,9 +96,6 @@ export function useUpdateCheck(
  * The published APK when it is newer than this build (SS-71), for “Update available”: null on the iPhone, without a
  * control client (self-hosted, the demo world) and while nothing newer is out.
  */
-export function useAppUpdate(
-  control: AppUpdateSource | null | undefined,
-  open = true,
-): AndroidDownload | null {
+export function useAppUpdate(control: AppUpdateSource | null | undefined, open = true): AppUpdate | null {
   return useUpdateCheck(control, open)?.update ?? null;
 }

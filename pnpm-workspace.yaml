@@ -49,3 +49,7 @@ patchedDependencies:
   # and the count drifted until the settled-props sync stopped and dropped final values unsynced. The patch counts by
   # the map, as upstream does now (`[whombat patch]`); drop it on the next Reanimated upgrade.
   react-native-reanimated@4.5.1: patches/react-native-reanimated@4.5.1.patch
+  # A small update of the Android app starts in a new process, so one that throws at its start goes back to the version
+  # before; restarted in place it didn't, and going back left an empty screen. And no log line per picture at every start
+  # (docs/app/decisions/small-updates.md SMU-13, `[whombat patch]`). Try both again in the emulator before dropping it.
+  expo-updates@57.0.29: patches/expo-updates@57.0.29.patch

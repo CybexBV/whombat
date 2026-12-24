@@ -251,6 +251,9 @@ export function managedCopy(locale?: string, product: AppProduct = PRODUCT) {
       /** “0.37.0 · 58 MB · Download and install it over this app.” */
       availableMeta: (version: string, size: number) =>
         t('managed2.copy.availableMeta', { version, mb: Math.max(1, Math.round(size / 1_000_000)) }),
+      /** The same for a small update: nothing to install. */
+      smallMeta: (version: string, size: number) =>
+        t('managed2.copy.smallMeta', { version, mb: Math.max(1, Math.round(size / 1_000_000)) }),
       /** The row's button: downloads the APK. */
       install: t('copy.copy.update.install'),
       /** The pop-up when a newer build is out, once per version (update-check.md), naming this app. */
@@ -258,6 +261,8 @@ export function managedCopy(locale?: string, product: AppProduct = PRODUCT) {
       /** “Version 3.155.0 (37 MB) is ready. It takes a minute, and you stay signed in.” */
       newLead: (version: string, size: number) =>
         t('managed2.copy.newLead', { version, mb: Math.max(1, Math.round(size / 1_000_000)) }),
+      newLeadSmall: (version: string, size: number) =>
+        t('managed2.copy.newLeadSmall', { version, mb: Math.max(1, Math.round(size / 1_000_000)) }),
       later: t('copy.copy.update.later'),
       /** The app updates itself (AP-813): the button while the APK downloads into the app. */
       downloading: (percent: number) => t('copy.copy.update.downloading', { percent }),
@@ -279,12 +284,16 @@ export function managedCopy(locale?: string, product: AppProduct = PRODUCT) {
       /** Downloaded; Android's installer opens on it. */
       ready: t('copy.copy.update.ready'),
       readyMeta: (version: string) => t('copy.copy.update.readyMeta', { version }),
+      /** A small update is in: the app starts again with it. */
+      restart: t('copy.copy.update.restart'),
+      restartMeta: (version: string) => t('copy.copy.update.restartMeta', { version }),
       retry: t('copy.copy.update.retry'),
       failed: {
         network: t('copy.copy.update.failed.network'),
         verify: t('copy.copy.update.failed.verify'),
         signature: t('copy.copy.update.failed.signature'),
         failed: t('copy.copy.update.failed.failed'),
+        restart: t('copy.copy.update.failed.restart'),
       },
     },
     notifications: {

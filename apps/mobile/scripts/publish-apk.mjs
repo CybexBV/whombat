@@ -14,7 +14,8 @@
 //
 // Use a separate --dir per app. Home (EXPO_PUBLIC_WHOMBAT_PRODUCT=home) uses whombat-home in place of whombat.
 // Layout: <dir>/android/whombat-<version>.apk and <dir>/android/latest.json
-// {version, versionCode, file, size, sha256, publishedAt}. Files are written under a temporary name and renamed, so
+// {version, versionCode, file, size, sha256, publishedAt, runtime}. `runtime` names the native part (android-runtime.mjs):
+// publish:small makes small updates for the apps published with the same one. Files are written under a temporary name and renamed, so
 // control never serves half an APK; the previous APK stays (a download that started keeps working), older ones go.
 // Beside them, <dir>/sourcemaps/<versionCode>-<rev>.map and .mapping.txt keep the build's bundle source map and R8's
 // mapping (the newest 30 builds): outside android/, and control serves only the one APK latest.json names. Only a
@@ -36,9 +37,11 @@ import {
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { androidRuntime, CERTIFICATE } from './android-runtime.mjs';
 import { androidTool } from './android-tools.mjs';
 import { product, versionCodeOf } from './product.mjs';
-import { verifyAndroidManifest, verifyAppLoader } from './verify-android-manifest.mjs';
+import { configFolder, releaseEnv, releaseTarget } from './release-env.mjs';
+import { verifyAndroidManifest, verifyAppLoader, verifySmallUpdates } from './verify-android-manifest.mjs';
 
 const mobile = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -47,31 +50,19 @@ const flag = (name, fallback) => {
   return i >= 0 && args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : fallback;
 };
 
-const ENVIRONMENTS = {
-  prod: { control: 'https://api.whombat.com', ui: 'https://app.whombat.com' },
-};
 const envName = flag('env', 'prod');
-const target = ENVIRONMENTS[envName];
-if (!target) throw new Error('--env must be prod (the default)');
+const { control } = releaseTarget(envName);
 const dirArg = flag('dir');
 if (!dirArg) throw new Error('--dir <control DOWNLOADS_DIR> is required');
 const downloads = resolve(dirArg.replace(/^~(?=\/|$)/, homedir()));
 const arch = flag('arch', 'arm64-v8a');
 
-const home = join(homedir(), '.config/whombat/android');
-const keystore = process.env.WHOMBAT_ANDROID_KEYSTORE || join(home, 'whombat-release.p12');
-const passFile = process.env.WHOMBAT_ANDROID_KEYSTORE_PASS_FILE || join(home, 'whombat-release.pass');
+const keystore = process.env.WHOMBAT_ANDROID_KEYSTORE || join(configFolder, 'whombat-release.p12');
+const passFile = process.env.WHOMBAT_ANDROID_KEYSTORE_PASS_FILE || join(configFolder, 'whombat-release.pass');
 if (!existsSync(keystore) || !existsSync(passFile))
   throw new Error(`no release key (${keystore}, ${passFile}): links and the QR code wouldn't open the app`);
-// Firebase (AP-754): without it the published app can't receive pushes (“Not available”).
-const googleServices =
-  process.env.GOOGLE_SERVICES_JSON || join(homedir(), '.config/whombat/firebase/google-services.json');
-if (!existsSync(googleServices))
-  throw new Error(`no Firebase config (${googleServices}): the published app couldn't receive notifications`);
-
-const firebase = JSON.parse(readFileSync(googleServices, 'utf8'));
-if (!firebase.client?.some((c) => c.client_info?.android_client_info?.package_name === product.bundle))
-  throw new Error(`Firebase config has no client for ${product.bundle}`);
+const buildEnv = releaseEnv(envName);
+const { name: runtime } = await androidRuntime(buildEnv);
 
 const repo = resolve(mobile, '../..');
 const version = JSON.parse(readFileSync(join(repo, product.versionFile), 'utf8')).version;
@@ -83,6 +74,8 @@ const previous = existsSync(latest) ? JSON.parse(readFileSync(latest, 'utf8')).f
 const belongs = (name) => new RegExp(`^${product.slug}-[0-9]+[.][0-9]+[.][0-9]+[.]apk$`).test(name);
 if (previous && !belongs(previous))
   throw new Error(`${out} belongs to another app. Use a separate --dir for ${product.name}`);
+
+const AAPT = { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024 };
 
 // Check the binary even for --skip-build. The two apps share a signer, so its signature
 // alone cannot tell us whether this is the right app or the advertised version.
@@ -113,6 +106,12 @@ function verifyApk(apk) {
   verifyAndroidManifest(tree, product.id);
   const dex = execFileSync('unzip', ['-p', apk, 'classes*.dex'], { maxBuffer: 512 * 1024 * 1024 });
   verifyAppLoader(tree, dex);
+  // What this app takes small updates from, and whose.
+  verifySmallUpdates(tree, execFileSync(androidTool('aapt'), ['dump', '--values', 'resources', apk], AAPT), {
+    runtime,
+    url: `${control}/v1/downloads/android-small?app=${product.id}`,
+    certificate: readFileSync(join(mobile, CERTIFICATE), 'utf8'),
+  });
 }
 
 /** How many builds' maps stay: a few weeks of them, each some megabytes. */
@@ -182,12 +181,10 @@ if (!skipBuild) {
       stdio: 'inherit',
       env: {
         ...process.env,
-        EXPO_PUBLIC_WHOMBAT_PRODUCT: product.id,
-        EXPO_PUBLIC_WHOMBAT_CONTROL_URL: target.control,
-        EXPO_PUBLIC_WHOMBAT_UI_URL: target.ui,
+        ...buildEnv,
+        WHOMBAT_ANDROID_RUNTIME: runtime,
         WHOMBAT_ANDROID_KEYSTORE: keystore,
         WHOMBAT_ANDROID_KEYSTORE_PASS_FILE: passFile,
-        GOOGLE_SERVICES_JSON: googleServices,
       },
     },
   );
@@ -218,6 +215,7 @@ const record = {
   size: statSync(join(out, file)).size,
   sha256,
   publishedAt: new Date().toISOString(),
+  runtime,
 };
 writeFileSync(`${latest}.partial`, `${JSON.stringify(record, null, 2)}\n`);
 renameSync(`${latest}.partial`, latest);
