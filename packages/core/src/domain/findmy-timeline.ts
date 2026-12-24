@@ -94,16 +94,16 @@ export type FindMyTimelineRow = FindMyStop extends infer S
 
 /**
  * What makes two reads of a person the same for the timeline: the kind and, for a place, its street when Find My gave
- * one, else its place words, without case or spaces (`findMyPlaceKey`). A read with the same key as the person's last
- * row, within the tolerance, extends that row; the day's stays with the same key join up across gaps.
+ * one, else its place words, without case or spaces (`findMyPlaceKey`). The same words are the same place whichever of
+ * the two they were kept as. A read with the same key as the person's last row, within the tolerance, extends that row;
+ * the day's stays with the same key join up across gaps.
  */
 export function findMyStopKey(row: {
   kind: FindMyStopKind;
   place?: string | null;
   address?: string | null;
 }): string {
-  if (row.kind !== 'place') return row.kind;
-  return row.address ? `street:${findMyPlaceKey(row.address)}` : `place:${findMyPlaceKey(row.place ?? '')}`;
+  return row.kind === 'place' ? `at:${findMyPlaceKey(row.address || row.place || '')}` : row.kind;
 }
 
 /* A day of segments ------------------------------------------------------------------------------ */

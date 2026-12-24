@@ -85,6 +85,8 @@ describe('the rows the box keeps', () => {
     expect(key('Wilgendam', 'Kade 14, Wilgendam')).not.toBe(key('Wilgendam', 'Stationsplein 2, Wilgendam'));
     expect(key('Home', 'Lindenlaan 8')).toBe(key('Thuis', 'lindenlaan  8'));
     expect(key('Home', null)).toBe(key(' home', null));
+    // A street that was once kept as a place.
+    expect(key('Kade, Wilgendam', null)).toBe(key('Kade, Wilgendam', 'Kade, Wilgendam'));
     expect(key('Home', null)).not.toBe(findMyStopKey({ kind: 'none' }));
     expect(findMyStopKey({ kind: 'unread' })).toBe('unread');
   });
@@ -95,6 +97,22 @@ describe('a day of segments', () => {
     expect(day([])).toEqual([]);
     expect(brief(day([place(at('10:00'), at('12:00'), 'Home')])).length).toBe(2);
     expect(day([place(at('10:00'), at('12:00'), 'Home')], at('23:00', '2026-11-22'))).toEqual([]);
+  });
+
+  it('is one stay where the same street was kept as a place for a while', () => {
+    const street = 'Kade, Wilgendam';
+    const kept = (first: string, last: string, address: string | null) => ({
+      ...place(at(first), at(last), street),
+      address,
+    });
+    const rows = [
+      kept('14:03', '18:57', street),
+      kept('19:00', '19:22', null),
+      kept('19:26', '19:31', street),
+    ];
+    expect(brief(day(rows, at('19:33'))).filter((s) => !s.startsWith('gap'))).toEqual([
+      'stay 14:03–19:33 Kade, Wilgendam ongoing',
+    ]);
   });
 
   it('goes on the way between two places read within the tolerance', () => {
