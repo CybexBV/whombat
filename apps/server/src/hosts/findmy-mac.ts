@@ -68,9 +68,11 @@ export const FIND_MY_MAC_TIMING = {
   settleTries: 3,
   /** Find My's map moves to the person and draws its tiles. */
   mapSettleMs: 1500,
-  /** Tries, `lateMs` apart, for a location Find My asked for when a person was chosen to come in (10 s). */
+  /** Tries, `lateMs` apart, for a location Find My asked for when a person was chosen to come in … */
   lateTries: 10,
   lateMs: 1000,
+  /** … and how long at most: a busy Mac may take seconds to answer each. */
+  lateForMs: 10_000,
   /** Tries to lock a Mac again, each looked at a few times, `pollMs` apart. */
   lockTries: 3,
 } as const;
@@ -484,6 +486,13 @@ function listIsNewer({ listed, chosen }: Reading): boolean {
   return !!left && findMyIsNewer(left.row, listed.row, listed.at - left.at);
 }
 
+/** Counts a wait for late locations: answers whether there is another try in it, and time. */
+function lateLooks(c: MacClock): () => boolean {
+  const until = c.now() + c.timing.lateForMs;
+  let left = c.timing.lateTries;
+  return () => left-- > 0 && c.now() < until;
+}
+
 /**
  * What a read says about a person: their chosen row, which has the street, unless they moved since. What the list says
  * itself stays in the list's words, a street too: what is kept of where someone is, is compared by them.
@@ -597,7 +606,8 @@ export async function readPeople(
       return waiting.some(old);
     };
     // Everyone was read by now: a step that fails here ends the wait, not the read.
-    for (let i = 0; i < c.timing.lateTries; i++) if (!(await lookOn().catch(() => false))) break;
+    const more = lateLooks(c);
+    while (more()) if (!(await lookOn().catch(() => false))) break;
   }
   return {
     people: [...people.values()].map(personOf),
@@ -716,7 +726,8 @@ export async function exactPicture(
   await c.sleep(c.timing.mapSettleMs);
   let now = await read();
   const first = now;
-  for (let i = 0; i < c.timing.lateTries && (findMyAge(now.row.when)?.minS ?? 1) > 0; i++) {
+  const more = lateLooks(c);
+  while ((findMyAge(now.row.when)?.minS ?? 1) > 0 && more()) {
     await c.sleep(c.timing.lateMs);
     if (await takenBack(s, c, open)) break;
     now = await read();
