@@ -1,12 +1,16 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -503,6 +507,77 @@ func TestMigrationKeepsSnapshot(t *testing.T) {
 	m, _ := filepath.Glob(path + ".pre-v*.bak")
 	if len(m) != 3 {
 		t.Fatalf("snapshots: %v", m)
+	}
+}
+
+// Reading Find My used to leave where people were in the audit log: opening the
+// database takes that out once, keeps every row, and the log is append-only
+// again after it.
+func TestAuditForgetsFindMyRows(t *testing.T) {
+	const id = "audit_without_find_my_rows"
+	at := slices.IndexFunc(additiveMigrations, func(m additiveMigration) bool { return m.id == id })
+	if at < 0 {
+		t.Fatalf("no migration %s", id)
+	}
+	path := filepath.Join(t.TempDir(), "hub.db")
+	s, err := open(path, migrations, additiveMigrations[:at])
+	if err != nil {
+		t.Fatal(err)
+	}
+	const row = "Mara Visser\u00a0· Home\u00a0· Nearby\u00a0· Kerkpad 4, Wilgendam\u00a0· Now"
+	details := []map[string]string{
+		{"op": "ui.press", "app": "com.apple.findmy", "name": row, "role": "button"},
+		{"op": "ui.action", "app": "Find My", "name": "Mara Visser", "action": "Open Details"},
+		{"op": "ui.press", "name": row, "role": "button"}, // the app in front
+		{"op": "ui.press", "app": "com.apple.Safari", "name": "Save", "role": "button"},
+		nil,
+	}
+	for i, d := range details {
+		rec := AuditRecord{ID: fmt.Sprintf("au_%d", i), At: time.Now(), User: "pe_1", Server: "basalt", Event: "screen.ui.press",
+			Outcome: "ok", Details: d}
+		if err := s.AppendAudit(ctx, rec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Another event may hold a middle dot of its own.
+	if err := s.AppendAudit(ctx, AuditRecord{ID: "au_name", At: time.Now(), Event: "server.renamed", Outcome: "ok",
+		Details: map[string]string{"name": "Lab · basalt"}}); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+
+	if s, err = Open(path); err != nil {
+		t.Fatal(err)
+	}
+	recs, _, err := s.ListAudit(ctx, 100, 0, AuditFilter{})
+	if err != nil || len(recs) != len(details)+1 {
+		t.Fatalf("%d rows (%v), want every one of %d", len(recs), err, len(details)+1)
+	}
+	got := map[string]map[string]string{}
+	for _, r := range recs {
+		got[r.ID] = r.Details
+	}
+	for id, want := range map[string]map[string]string{
+		"au_0":    {"op": "ui.press", "app": "com.apple.findmy", "role": "button"},
+		"au_1":    {"op": "ui.action", "app": "Find My", "action": "Open Details"},
+		"au_2":    {"op": "ui.press", "name": "Mara Visser", "role": "button"},
+		"au_3":    {"op": "ui.press", "app": "com.apple.Safari", "name": "Save", "role": "button"},
+		"au_4":    nil,
+		"au_name": {"name": "Lab · basalt"},
+	} {
+		if !maps.Equal(got[id], want) {
+			t.Errorf("%s keeps %v, want %v", id, got[id], want)
+		}
+	}
+	if _, err := s.w.ExecContext(ctx, `UPDATE audit SET details = '' WHERE id = 'au_0'`); err == nil {
+		t.Error("the audit log can be changed after the migration")
+	}
+	// Closing writes the log back into the file, where the old text is gone too.
+	s.Close()
+	for _, f := range []string{path, path + "-wal"} {
+		if b, err := os.ReadFile(f); err == nil && bytes.Contains(b, []byte("Kerkpad")) {
+			t.Errorf("%s still holds a street", filepath.Base(f))
+		}
 	}
 }
 

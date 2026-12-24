@@ -271,8 +271,31 @@ func (b screenBody) request() proto.ScreenRequest {
 	return r
 }
 
+// findMyApps are the names a step may call Find My by: its bundle id, and its
+// name in the languages a Mac is likely to show it in.
+var findMyApps = []string{"com.apple.findmy", "find my", "findmy", "zoek mijn", "wo ist?", "localiser", "buscar", "dov'è"}
+
+// isFindMy reports whether app is Find My, however the step names it.
+func isFindMy(app string) bool {
+	app = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(app), ".app"))
+	return slices.Contains(findMyApps, strings.ReplaceAll(app, "’", "'"))
+}
+
+// auditName is the pressed element's name as the audit log keeps it. A row of
+// Find My is a person with where they are and since when ("Pat Example ·
+// Home · Now"), and the log keeps a year: in Find My no name is kept at all,
+// and in any app only what comes before the first middle dot, which is how
+// such a row joins its parts.
+func auditName(app, name string) string {
+	if isFindMy(app) {
+		return ""
+	}
+	name, _, _ = strings.Cut(name, "·")
+	return name
+}
+
 // auditDetails is what the audit log keeps of a step: where and what, typed
-// text only as its length, never the password.
+// text only as its length, never the password or where a person is.
 func (b screenBody) auditDetails() map[string]string {
 	d := map[string]string{}
 	set := func(k, v string) {
@@ -305,7 +328,7 @@ func (b screenBody) auditDetails() map[string]string {
 		return d // the prompt's app is added from the answer; nothing typed is kept
 	}
 	set("app", b.App)
-	set("name", b.Name)
+	set("name", auditName(b.App, b.Name))
 	set("action", b.Action)
 	set("role", b.Role)
 	if b.Index > 0 {
@@ -380,9 +403,14 @@ func (h *Hub) apiScreen(w http.ResponseWriter, r *http.Request, p *principal) er
 	resp, err := t.conn.Screen(ctx, body.request())
 	cancel()
 	auditID := ""
-	if !operatorOp {
+	if view := screenViewOf(r, body.Op); view != "" && err == nil && resp.OK {
+		auditID = h.auditView(r, p, serverID, view, body)
+	} else if !operatorOp {
 		if body.Op == proto.ScreenPassword && err == nil && resp.Element != nil && resp.Element.App != "" {
 			details["app"] = cleanText(resp.Element.App, 200) // whose prompt took it
+		}
+		if resp.Element != nil && isFindMy(resp.Element.App) {
+			delete(details, "name") // Find My was the app in front, which the step didn't name
 		}
 		dur := float64(int64(time.Since(start).Seconds()*10)) / 10
 		rec := store.AuditRecord{Event: "screen." + body.Op, Outcome: "ok", Server: serverID, Guest: model.HostGuestID,
