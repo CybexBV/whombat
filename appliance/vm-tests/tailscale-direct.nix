@@ -12,6 +12,8 @@
 #     the runner none of them
 #   - the direct port answers the LAN host from private addresses (IPv4, ULA); not from a public address or CGNAT's
 #     100.64.0.0/10 on the LAN, and no other port is open; the firewall opens it on tailscale0 too
+#   - the box's Tailscale addresses answer nothing that arrives from the LAN (NX-548); a LAN in the same range
+#     keeps the address it gave the box
 #   - egress: UDP from tailscaled's port leaves for root only (WireGuard, STUN); root from another port doesn't
 #   - the box's own networks come before Tailscale's routes (NX-487): a table-52 route for the LAN leaves the LAN on its
 #     link, and networkd starting again keeps the rule; Whombat's own names go to the LAN's resolvers (NX-488); on
@@ -33,6 +35,9 @@ let
   machinePubV6 = "2a01:4f8:0:1::2";
   cgnatV4 = "100.64.7.1";
   machineCgnatV4 = "100.64.7.2";
+  # What a signed-in box has on tailscale0.
+  tailnetV4 = "100.101.102.103";
+  tailnetV6 = "fd7a:115c:a1e0::7";
 
   # An echo server on a port, dual-stack.
   echo = pkgs.writeText "echo.py" ''
@@ -150,6 +155,7 @@ in
     { nodes, ... }:
     ''
     import json
+    import re
 
     PY = "${pkgs.python3}/bin/python3"
 
@@ -272,6 +278,29 @@ in
         assert not reaches("${cgnatV4}", "${machineCgnatV4}", 4480)
         rules = machine.succeed("nft list ruleset")
         assert 'iifname "tailscale0" tcp dport 4480 accept' in rules, rules
+
+    with subtest("the Tailscale address is tailscale0's alone (NX-548)"):
+        # A LAN host that sends to it straight over the box's own link, from a private address the direct port takes.
+        machine.succeed(
+            "ip link set tailscale0 up",
+            "ip addr add ${tailnetV4}/32 dev tailscale0 && ip addr add ${tailnetV6}/128 dev tailscale0 nodad",
+        )
+        lan.succeed("ip route add ${tailnetV4} via 192.168.1.2 && ip -6 route add ${tailnetV6} via ${machineV6}")
+        def dropped():
+            rules = machine.succeed("nft list table inet whombat-vpn-address")
+            return sum(int(n) for n in re.findall(r"counter packets (\d+)", rules))
+        assert not reaches("${lanV4}", "${tailnetV4}", 4480)
+        assert not reaches("${lanV6}", "${tailnetV6}", 4480)
+        before = dropped()
+        assert before > 0, before
+        # The box reaches its own address, and the LAN the box's own ones, one of them in Tailscale's range.
+        machine.succeed(f"{PY} ${probe} ${tailnetV4} ${tailnetV4} 4480")
+        assert reaches("${lanV4}", "192.168.1.2", 4480)
+        assert reaches("${lanV6}", "${machineV6}", 4480)
+        # The direct port stays closed to that one (NX-22), but by the firewall, not by this rule.
+        assert not reaches("${cgnatV4}", "${machineCgnatV4}", 4480)
+        assert dropped() == before, (before, dropped())
+        machine.succeed("ip addr del ${tailnetV4}/32 dev tailscale0 && ip addr del ${tailnetV6}/128 dev tailscale0")
 
     with subtest("the box's own networks before the tailnet's routes (NX-487)"):
         for family in ["-4", "-6"]:

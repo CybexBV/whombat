@@ -15,6 +15,7 @@
 # - Network (network.nix): its WireGuard and STUN traffic leaves from `port` (UDP, root), its control and DERP over TCP
 #   443 like everything else; nothing of it inbound (NAT traversal answers come back as established traffic). On
 #   `tailscale0` the firewall opens only the direct port (NX-440).
+#   The box's Tailscale address is taken on `tailscale0` alone, never from the local network's links (NX-548).
 # - Routes (NX-487): the box's own networks come before the tailnet's. Tailscale keeps its routes in table 52, which
 #   Linux asks before the main table; a device advertising the box's own LAN (a subnet router at home) would otherwise
 #   take its local traffic, and the answers to the LAN's devices, into the tailnet.

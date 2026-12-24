@@ -136,7 +136,7 @@
     {
       "match": { "package": "guava", "id": "CVE-2026-102554", "sbom": "whombat-app-android" },
       "status": "fix-planned",
-      "justification": "the app reads serialized objects in one place, its own notification store (expo-notifications), which other apps can't write. Fix: constrain guava to >= 33.7.2-android in the next change to the Android build.",
+      "justification": "the app reads serialized objects in one place, its own notification store (expo-notifications), which other apps can't write. Both apps take guava >= 33.7.2-android since the version after 3.417.0 (apps/mobile/plugins/with-secure-libraries.cjs).",
       "owner": "app"
     },
     {
@@ -345,8 +345,8 @@
     },
     {
       "match": { "package": "linux", "id": "CVE-2019-14899" },
-      "status": "affected",
-      "justification": "how Linux answers for an address of another of its links, not a bug with a fix: the answer is a firewall rule for the VPN's address. What Whombat's own apps and services send is encrypted by itself, inside the VPN too. Fix: that rule in appliance/nix/modules/network.nix.",
+      "status": "fix-planned",
+      "justification": "how Linux answers for an address of another of its links, not a bug with a fix. The box drops what arrives for its Tailscale address on the local network (appliance/nix/modules/network.nix, NX-548), in host releases after whombat-20261223.16.",
       "owner": "appliance"
     },
     {
