@@ -14,12 +14,10 @@ import {
   resolveBaseUrl,
 } from './connections-catalog.js';
 import {
-  FIND_MY_FOLLOW_MODES,
   FIND_MY_LISTENED_MS,
   FindMyPeopleArgs,
   FindMyPlaceChanged,
   findMyBackgroundMinutes,
-  findMyFollowMode,
   HOST_FIND_MY_FRESH_MS,
 } from './hosts-findmy.js';
 
@@ -53,24 +51,6 @@ describe('the Find My entry', () => {
     expect(mac?.options).toBeUndefined();
     expect(background?.default).toBe('off');
     expect(background?.options?.map((o) => o.value)).toEqual(['off', '5', '15', '30', '60']);
-  });
-
-  it('never asks about Follow when connecting: it is off, and changed later', () => {
-    const e = findmy();
-    const follow = e.fields.find((f) => f.id === 'follow');
-    expect(follow).toMatchObject({ default: 'off', later: { minor: expect.any(Number) } });
-    expect(follow?.options?.map((o) => o.value)).toEqual([...FIND_MY_FOLLOW_MODES]);
-    const problems = (fields: Record<string, string>) =>
-      fieldsProblems(e, 'none', { mac: 'studio', background: 'off', ...fields });
-    expect(problems({})).toEqual({});
-    expect(problems({ follow: 'locked' })).toEqual({});
-    expect(Object.keys(problems({ follow: 'always' }))).toEqual(['follow']);
-    expect([undefined, null, 'always', 'locked'].map(findMyFollowMode)).toEqual([
-      'off',
-      'off',
-      'off',
-      'locked',
-    ]);
   });
 
   it('has three tools that read: where people are, where they were on a day, and a one-time watch', () => {

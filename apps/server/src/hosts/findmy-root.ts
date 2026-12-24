@@ -1,9 +1,8 @@
 /**
- * The root socket's path about Find My (docs/decisions/remote-help.md RH-19): how the last read and the last following
- * of each Mac went, for support to see on a real Mac whether a change works. Counts and times only: never a person, a
- * place, a street or a picture, so there is nothing in it that says where anyone is.
+ * The root socket's path about Find My (docs/decisions/remote-help.md RH-19): how the last read of each Mac went, for
+ * support to see on a real Mac whether a change works. Counts and times only: never a person, a place or a street, so
+ * there is nothing in it that says where anyone is.
  */
-import { findMyFollowMode } from '@whombat/core';
 import type { Services } from '../services';
 import { findMyFor } from './findmy';
 import { findMyBackgroundFor } from './findmy-background';
@@ -22,7 +21,6 @@ export async function findMyRootAnswer(
     const server = macOf(c);
     return {
       server,
-      follow: findMyFollowMode(c.fields.follow),
       everyMinutes: server ? (findMyBackgroundFor(services).about(server)?.everyMinutes ?? null) : null,
     };
   });

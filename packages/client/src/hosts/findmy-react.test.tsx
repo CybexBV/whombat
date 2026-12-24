@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
  * The Find My tab's reads from the apps: a read when the tab opens on an old read (not while the Mac's screen can't be
- * used, not on a fresh one), the answer in the cache at once so the asking-again starts, what the box read meanwhile, no
- * read for a page nobody sees, and the exact picture.
+ * used, not on a fresh one), the answer in the cache at once so the asking-again starts, what the box read meanwhile, and
+ * no read for a page nobody sees.
  */
 import { focusManager, QueryClient } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
@@ -82,7 +82,7 @@ describe('useFindMyTab', () => {
     expect(posts).toEqual([]);
   });
 
-  it('doesn’t read again on a fresh read, and takes an exact picture when asked', async () => {
+  it('doesn’t read again on a fresh read', async () => {
     const { tab, posts, later } = setup();
     const first = tab();
     await waitFor(() => expect(first.result.current.state?.reading).toBe(true));
@@ -92,16 +92,6 @@ describe('useFindMyTab', () => {
     const again = tab();
     await waitFor(() => expect(again.result.current.state?.readAt).not.toBeNull());
     expect(posts).toHaveLength(1);
-    let problem: string | null = 'unset';
-    await act(async () => {
-      problem = await again.result.current.showExactly('b6b64347cde5');
-    });
-    expect(problem).toBeNull();
-    // The answer goes into the cache as it comes.
-    await waitFor(() =>
-      expect(again.result.current.state?.exact).toMatchObject({ person: 'b6b64347cde5', state: 'taking' }),
-    );
-    expect(posts.at(-1)).toBe(`/servers/${MAC_SERVER}/find-my/exact`);
   });
 
   it('shows what the box read meanwhile, and keeps no Mac busy for a page nobody sees', async () => {

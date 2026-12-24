@@ -1,6 +1,7 @@
 /**
  * Session ops of parts Whombat no longer has: Projects and the Projects place, Software development, Whombat's own
- * council and the checklist cards that handed tasks to T3 Code. Older apps still call them, so each keeps its name:
+ * council, the checklist cards that handed tasks to T3 Code, and Find My's pictures of the Mac's screen. Older apps still
+ * call them, so each keeps its name:
  * a read answers an empty or switched-off page its contract accepts, a change refuses in plain words in the person's
  * language, and a change that only switches something off (or forgets it) changes nothing, since it is off already.
  */
@@ -156,4 +157,8 @@ export const retiredRoutes: RouteDef[] = [
   route(api.delegations.setAi, refuse('retired.checklist')),
   route(api.delegations.stopTask, refuse('retired.checklist')),
   route(api.delegations.stop, refuse('retired.checklist')),
+
+  // “Show exactly” in Find My (docs/decisions/findmy-follow.md).
+  route(api.hosts.findMyExact, refuse('retired.findMyPicture')),
+  route(api.hosts.findMyPicture, refuse('retired.findMyPicture')),
 ];

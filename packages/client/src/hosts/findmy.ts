@@ -1,8 +1,8 @@
 /**
  * Find My through a Mac, in words and numbers both apps share (docs/archive/implementation/macos/findmy.md §5): when the tab
  * reads again, what its one line says (the screen's own reason first, then a read under way, then why the last read
- * didn't work), each person's line, the map's size and zoom, where each person's avatar sits on the picture, the
- * exact picture's words, and how the box reads it while nobody looks. The tab is the Find My connection's
+ * didn't work), each person's line, the map's size, what it shows and its zoom, where each person's avatar sits on the
+ * picture, and how the box reads it while nobody looks. The tab is the Find My connection's
  * (docs/archive/implementation/macos/findmy-connection.md); the Mac's page links to it. Pure; the hooks are `findmy-react.ts`.
  */
 import { thingHref } from '@whombat/core';
@@ -15,7 +15,6 @@ import {
   HOST_SCREEN_LIMITS,
   type HostFindMy,
   type HostFindMyCode,
-  type HostFindMyExact,
   type HostFindMyMap,
   type HostFindMyPerson,
   hostScreenProblemText,
@@ -36,15 +35,10 @@ export function findMyWords(locale?: string | null) {
     readAgain: w.readAgain,
     reading: (server: string) => interpolate(w.reading, { server }),
     read: (ago: string) => interpolate(w.read, { ago }),
-    /** Where the map's spots are, and which button shows Find My's own map. */
-    note: (follow: boolean) => (follow ? w.noteFollow : w.note),
-    showExactly: w.showExactly,
-    /** The button's spoken name beside the others on the list. */
-    showExactlyLabel: (name: string) => interpolate(w.showExactlyLabel, { name }),
-    taking: (server: string) => interpolate(w.taking, { server }),
-    exactTitle: (name: string) => interpolate(w.exactTitle, { name }),
-    exactLine: (server: string, when: string) => interpolate(w.exactLine, { server, when }),
-    exactAlt: (name: string, server: string) => interpolate(w.exactAlt, { name, server }),
+    /** Where the map's spots are, and how to see one person up close. */
+    note: w.note,
+    /** What choosing a person on the list does, for a screen reader. */
+    showOnMap: (name: string) => interpolate(w.showOnMap, { name }),
     noPlace: w.noPlace,
     nearby: w.nearby,
     nobody: (server: string) => interpolate(w.nobody, { server }),
@@ -53,18 +47,12 @@ export function findMyWords(locale?: string | null) {
     fit: w.fit,
     mapAlt: (server: string) => interpolate(w.mapAlt, { server }),
     drawing: w.drawing,
-    close: w.close,
     /** Under the map, when the box reads only for whoever has the page open. */
     readsWhileLooking: w.readsWhileLooking,
     /** The Mac's page: its one link to the Find My connection that reads it. */
     linkTitle: w.linkTitle,
     linkHint: w.linkHint,
     sameName: w.sameName,
-    follow: w.follow.button,
-    /** The button's spoken name beside the others on the list. */
-    followLabel: (name: string) => interpolate(w.follow.buttonLabel, { name }),
-    followHint: w.follow.hint,
-    followTurnOn: w.follow.turnOn,
   };
 }
 
@@ -183,25 +171,9 @@ export function findMyDue(
   return now - last >= HOST_FIND_MY_REFRESH_MS;
 }
 
-/** A read or an exact picture is under way: the tab asks for the state again shortly. */
-export function findMyPolls(
-  state: Pick<HostFindMy, 'reading' | 'exact' | 'exacts'> | null | undefined,
-): boolean {
-  return (
-    !!state &&
-    (state.reading ||
-      state.exact?.state === 'taking' ||
-      (state.exacts ?? []).some((x) => x.state === 'taking'))
-  );
-}
-
-/** The exact picture of a person, whoever else's was asked for since. */
-export function findMyExactOf(
-  state: Pick<HostFindMy, 'exact' | 'exacts'> | null | undefined,
-  person: string,
-): HostFindMyExact | null {
-  const mine = state?.exacts?.find((x) => x.person === person);
-  return mine ?? (state?.exact?.person === person ? state.exact : null);
+/** A read is under way: the tab asks for the state again shortly. */
+export function findMyPolls(state: Pick<HostFindMy, 'reading'> | null | undefined): boolean {
+  return !!state?.reading;
 }
 
 /* The tab in words ----------------------------------------------------------------------------------- */
@@ -214,9 +186,7 @@ export interface FindMyPersonRow {
   /** “Home · Kerkpad, Wilgendam · seen 5 min ago”, or “No location found”. */
   line: string;
   nearby: boolean;
-  /** Find My shows where they are and Whombat can tell who it is, so its own map can be taken (Show exactly, Follow). */
-  placed: boolean;
-  /** Whombat found a spot for them on the map. */
+  /** Whombat found a spot for them: the map can go to them. */
   located: boolean;
   /** Their avatar's tone: an index into the five human tones (`HUMAN_TONES`). */
   tone: number;
@@ -238,10 +208,6 @@ export interface FindMyView {
   anyLocated: boolean;
   /** Whombat couldn't lock the Mac again: said whatever else there is to say. */
   leftUnlocked: string | null;
-  /** The people's button is Follow; else Show exactly. */
-  follow: boolean;
-  /** Follow is there and off: the tab says so once. */
-  followOff: boolean;
 }
 
 export interface FindMyViewInput {
@@ -335,7 +301,6 @@ export function findMyView(state: HostFindMy | undefined, input: FindMyViewInput
       ? `${findMyPersonLine(p, now, locale)}. ${words.sameName}`
       : findMyPersonLine(p, now, locale),
     nearby: p.nearby,
-    placed: !p.ambiguous && !!(p.place || p.address),
     located: !!p.location,
     tone: tones[i] ?? 0,
   }));
@@ -350,7 +315,6 @@ export function findMyView(state: HostFindMy | undefined, input: FindMyViewInput
       : state?.problem
         ? { tone: 'warn', text: findMyProblem(state.problem.code, name, state.problem.message, locale) }
         : null;
-  const follow = state?.follow ?? null;
   return {
     status,
     reading,
@@ -363,52 +327,6 @@ export function findMyView(state: HostFindMy | undefined, input: FindMyViewInput
     leftUnlocked: state?.leftUnlocked
       ? interpolate(clientTree(locale, HOSTS_FIND_MY_WORDS).leftUnlocked, { server: name })
       : null,
-    follow: follow === 'unlocked' || follow === 'locked',
-    followOff: follow === 'off' && people.some((p) => p.placed),
-  };
-}
-
-/* The exact picture ---------------------------------------------------------------------------------- */
-
-export type FindMyExactView =
-  | { kind: 'taking'; text: string }
-  | { kind: 'failed'; text: string }
-  | { kind: 'ready'; text: string; takenAt: string };
-
-/**
- * The exact picture of `person` as the dialog shows it: being taken (also before the server's answer names them),
- * failed with its reason, or ready with when it was taken and how old the location on it was: a picture of just now may
- * show where someone was an hour ago.
- */
-export function findMyExactView(
-  state: Pick<HostFindMy, 'exact' | 'exacts'> | undefined,
-  person: Pick<HostFindMyPerson, 'id' | 'name'>,
-  server: string,
-  now: number,
-  locale?: string | null,
-): FindMyExactView {
-  const words = findMyWords(locale);
-  const w = clientTree(locale, HOSTS_FIND_MY_WORDS);
-  const e = findMyExactOf(state, person.id);
-  if (!e || e.state === 'taking') return { kind: 'taking', text: words.taking(server) };
-  if (e.state === 'failed' || !e.takenAt)
-    return {
-      kind: 'failed',
-      text:
-        e.problem?.code === 'not_found'
-          ? interpolate(w.exactGone, { name: person.name })
-          : findMyProblem(e.problem?.code ?? 'failed', server, e.problem?.message, locale),
-    };
-  const when = findMyAgo(e.takenAt, now, locale);
-  const seen = findMySeenText(
-    { when: e.when ?? null, seen: e.seen ?? null, rowAt: e.when ? e.takenAt : undefined },
-    now,
-    locale,
-  );
-  return {
-    kind: 'ready',
-    text: seen ? interpolate(w.exactSeen, { server, when, seen }) : words.exactLine(server, when),
-    takenAt: e.takenAt,
   };
 }
 
@@ -438,6 +356,38 @@ export function findMyZoom(region: FindMyRegion, dir: 'in' | 'out'): FindMyRegio
 export function findMyCanZoom(region: Pick<FindMyRegion, 'spanM'> | null, dir: 'in' | 'out'): boolean {
   if (!region) return true;
   return dir === 'in' ? region.spanM > FIND_MY_SPAN.min : region.spanM < FIND_MY_SPAN.max;
+}
+
+/** What the map shows: everyone (null), where ＋ and − took it, or one person, wherever the last read has them. */
+export type FindMyMapFocus = FindMyRegion | { person: string; spanM: number } | null;
+
+/** How much is around one person when the map goes to them (m): a few streets, or the town when that is all there is. */
+export const FIND_MY_PERSON_SPAN = { street: 1200, place: 8000 } as const;
+
+/** The map at one person of the last read; null, everyone, when they have no spot. */
+export function findMyMapAt(state: Pick<HostFindMy, 'people'> | undefined, person: string): FindMyMapFocus {
+  const p = state?.people.find((x) => x.id === person);
+  return p?.location ? { person, spanM: FIND_MY_PERSON_SPAN[p.address ? 'street' : 'place'] } : null;
+}
+
+/**
+ * The region the map is asked for (null: everyone). One person is where the last read has them, so the map goes along when
+ * they moved; while a read has no spot for them it stays where it was (`last`).
+ */
+export function findMyFocusRegion(
+  focus: FindMyMapFocus,
+  state: Pick<HostFindMy, 'people'> | undefined,
+  last: FindMyRegion | null = null,
+): FindMyRegion | null {
+  if (!focus || !('person' in focus)) return focus;
+  const at = state?.people.find((p) => p.id === focus.person)?.location;
+  return at ? { lat: at.lat, lon: at.lon, spanM: focus.spanM } : last;
+}
+
+/** ＋ or − from the region drawn last: one person stays in the middle. */
+export function findMyZoomed(focus: FindMyMapFocus, drawn: FindMyRegion, dir: 'in' | 'out'): FindMyMapFocus {
+  const next = findMyZoom(drawn, dir);
+  return focus && 'person' in focus ? { person: focus.person, spanM: next.spanM } : next;
 }
 
 /** Points are asked in steps of this many, so a card that grows a little reuses the picture it has. */

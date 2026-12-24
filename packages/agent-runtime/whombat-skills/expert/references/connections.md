@@ -27,8 +27,8 @@ it in their chats, and Whombat watches it and gives it a page.
   router’s or printer’s admin page) comes into your browser while the Vault may reach that address: the home network
   list in the Vault, or “Agents may reach your local network”.
 - Find My is a connection that reads the Find My app on one of their Macs, which must be one of Whombat’s servers. It
-  shows where people are and how long ago Find My saw them there. Follow, off until they turn it on under Follow
-  someone in its settings, shows one person on Find My’s own map for five minutes at a time, as Find My moves it.
+  shows where people are and how long ago Find My saw them there. Tapping someone takes the map to them, and along
+  when a later read has them somewhere else.
 - Link Gateway connects a dedicated Pixel plugged into the box by USB. On the Pixel, turn on Use root
   and Start by itself in Link Gateway. In Gateway 0.21.0 or later, open Recovery → Whombat over USB,
   turn it on and tap Pair over USB only while plugged directly into the intended Whombat. Leave the phone
@@ -161,7 +161,7 @@ it in their chats, and Whombat watches it and gives it a page.
   `vault.takeKey`); you never see what it holds.
 - More than 50 connections, or a second Find My on the same Mac, is refused.
 - Find My needs a Mac that is one of Whombat’s servers, with Whombat Helper. It never gives coordinates, and it isn’t
-  live: Find My decides when it has a newer location. You can’t follow someone yourself; they press Follow on its page.
+  live: Find My decides when it has a newer location, and Whombat reads it every few minutes at most.
 - A device skill changes nothing until the person switches it on and picks Off, Ask me or Allowed for each action.
 - On Picnic, you cannot place or pay for an order: tell the person their cart or delivery slot is ready to confirm in
   the Picnic app.

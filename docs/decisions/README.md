@@ -312,7 +312,7 @@ them. How the split was made: `docs.md`.
 - `macos-servers.md` — Macs as servers: the macOS agent, the screen through Screen Sharing, Whombat Helper.
 - `windows-servers.md` — Windows PCs as servers: the Windows agent and service, the PowerShell line, what a PC reports and what Whombat leaves to the person.
 - `findmy-connection.md`, `../app/decisions/findmy-connection.md` — Find My as a connection through a Mac: its check, background reads, arriving and leaving automations, the assistant's tool.
-- `findmy-follow.md` — how old a Find My location is, waiting for late ones, locking the Mac again, and Follow: one person on Find My’s own map as it moves.
+- `findmy-follow.md` — how old a Find My location is, waiting for late ones, locking the Mac again, and one person on the map; why pictures of the Mac’s screen went.
 - `findmy-timeline.md` — a Find My connection's timeline: what the box keeps of whom and for how long, reading for it, its routes and map, the assistant's `findmy_timeline`.
 - `freshworks.md` — Freshdesk and Freshservice: two connections with shared code, the key as basic auth username, their pages and calm checks, and automations started by a new ticket or a customer's answer.
 - `victron.md` — Victron Energy over Modbus TCP: a GX and its devices, an EV Charging Station alone, the pinned register list, typed controls that are read back and ask first, never external control.

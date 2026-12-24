@@ -2,30 +2,32 @@
  * The Find My connection's Find My tab on the phone (docs/archive/implementation/macos/findmy.md §5, findmy-connection.md §1.3):
  * the people Find My shows on the Mac the connection reads, read when the tab opens on an old read, every 15 minutes
  * while someone looks and on “Read again”; the Mac's map in the app's theme with each person's avatar and first name on
- * it, ＋ and − to zoom and “Fit everyone”; under it how the box reads while nobody looks; and for one person “Follow”,
- * where the connection allows it, or “Show exactly”: Find My's own map cut from the Mac's screen, as it moves or once, in
- * a sheet. The words are the web's (`findMyView`,
- * `FIND_MY_WORDS`); the screen's own reason comes first, as on the Mac's Screen segment. The tab names the Mac
+ * it, ＋ and − to zoom and “Fit everyone”; under it how the box reads while nobody looks; and the people, each a button
+ * that takes the map to them. The words are the web's (`findMyView`, `FIND_MY_WORDS`); the screen's own reason comes
+ * first, as on the Mac's Screen segment. The tab names the Mac
  * (`ThingPageTab.server`); its page is read here.
  */
 
 import { HUMAN_TONES, initialsFor } from '@whombat/avatars';
 import {
   type FindMyPersonRow,
-  type FindMyRegion,
   findMyBackgroundLine,
   findMyCanZoom,
-  findMyExactView,
   findMyMapAsk,
   findMyMapRegion,
   findMyPins,
   findMyView,
   findMyWords,
-  findMyZoom,
   hostErrorInfo,
   macScreenView,
 } from '@whombat/client/hosts';
-import { useFindMyMap, useFindMyPicture, useFindMyTab, useHostServer } from '@whombat/client/hosts/react';
+import {
+  type FindMyMapFocusState,
+  useFindMyMap,
+  useFindMyMapFocus,
+  useFindMyTab,
+  useHostServer,
+} from '@whombat/client/hosts/react';
 import type { HostFindMy, HostServerDetail } from '@whombat/core';
 import { useState } from 'react';
 import { ActivityIndicator, Image, View } from 'react-native';
@@ -37,12 +39,10 @@ import { useTheme } from '../../theme/theme';
 import { Dot, OneCard } from '../../ui/assistant';
 import { Minus, Plus } from '../../ui/icons';
 import { Button, ErrorState } from '../../ui/primitives';
-import { Sheet } from '../../ui/sheet';
 import { Touchable } from '../../ui/Touchable';
 import { showFailure } from '../feedback';
 import { CardQuiet } from '../guest/parts';
 import { CardSkeletons } from '../home/OverviewParts';
-import { FollowPart } from './FollowPart';
 
 /** The map's height: room for a town without pushing the people off the screen. */
 const MAP_HEIGHT = 232;
@@ -51,9 +51,9 @@ const toneOf = (p: Pick<FindMyPersonRow, 'tone'>) => HUMAN_TONES[p.tone] ?? HUMA
 
 /**
  * The tab of the Find My connection whose Mac is `serverId`: the Mac's page first, for its screen's switches.
- * `onSettings` opens the connection's settings, where Follow is turned on.
+ * `onShowMap` brings the map into sight, once someone on the list was chosen.
  */
-export function FindMyPart({ serverId, onSettings }: { serverId: string; onSettings?: () => void }) {
+export function FindMyPart({ serverId, onShowMap }: { serverId: string; onShowMap?: () => void }) {
   const { rawLocale } = useI18n();
   const findMyWordsHere = findMyWords(rawLocale);
 
@@ -68,7 +68,7 @@ export function FindMyPart({ serverId, onSettings }: { serverId: string; onSetti
         serverName={d.server.name ?? serverId}
         detail={d}
         now={now}
-        onSettings={onSettings}
+        onShowMap={onShowMap}
       />
     );
   return q.error ? (
@@ -83,13 +83,13 @@ function FindMyRead({
   serverName,
   detail,
   now,
-  onSettings,
+  onShowMap,
 }: {
   serverId: string;
   serverName: string;
   detail: HostServerDetail;
   now: number;
-  onSettings: (() => void) | undefined;
+  onShowMap: (() => void) | undefined;
 }) {
   const { rawLocale } = useI18n();
   const findMyWordsHere = findMyWords(rawLocale);
@@ -107,18 +107,8 @@ function FindMyRead({
     canRead: !!screen?.can,
     clock: () => clock.get().getTime(),
   });
-  const [exactFor, setExactFor] = useState<FindMyPersonRow | null>(null);
-  const [following, setFollowing] = useState<FindMyPersonRow | null>(null);
+  const focus = useFindMyMapFocus(tab.state);
   if (!screen) return null;
-  const showExactly = (p: FindMyPersonRow) => {
-    setExactFor(p);
-    void tab.showExactly(p.id).then((problem) => {
-      if (problem) {
-        setExactFor(null);
-        showFailure(problem, rawLocale);
-      }
-    });
-  };
   const view = findMyView(tab.state, { name: serverName, now, screen, locale: rawLocale });
   const status =
     tab.error && !tab.state
@@ -175,11 +165,12 @@ function FindMyRead({
             name={serverName}
             state={tab.state}
             people={view.people}
+            focus={focus}
           />
         ) : null}
         {/* How the box reads while nobody looks: only then, every few minutes, or for an automation. */}
         {tab.state ? <CardQuiet>{findMyBackgroundLine(tab.state.background, rawLocale)}</CardQuiet> : null}
-        {view.anyLocated ? <CardQuiet>{findMyWordsHere.note(view.follow)}</CardQuiet> : null}
+        {view.anyLocated ? <CardQuiet>{findMyWordsHere.note}</CardQuiet> : null}
         <View style={{ flexDirection: 'row', padding: 14, paddingTop: view.anyLocated ? 0 : 4 }}>
           <Button
             label={findMyWordsHere.readAgain}
@@ -206,149 +197,90 @@ function FindMyRead({
                 key={p.id}
                 person={p}
                 first={i === 0}
-                canShow={screen.can}
-                follow={view.follow}
-                onShow={() => (view.follow ? setFollowing(p) : showExactly(p))}
+                shown={focus.person === p.id}
+                onShow={() => {
+                  focus.show(p.id);
+                  onShowMap?.();
+                }}
               />
             ))
           )}
-          {view.followOff && onSettings ? (
-            <View style={{ gap: 10, paddingBottom: 14 }}>
-              <CardQuiet>{findMyWordsHere.followHint}</CardQuiet>
-              <View style={{ flexDirection: 'row', paddingHorizontal: 14 }}>
-                <Button
-                  label={findMyWordsHere.followTurnOn}
-                  variant="secondary"
-                  onPress={onSettings}
-                  style={{ flexGrow: 1 }}
-                />
-              </View>
-            </View>
-          ) : null}
         </OneCard>
       ) : null}
-
-      <Sheet
-        visible={!!following}
-        onClose={() => setFollowing(null)}
-        label={following ? findMyWordsHere.followLabel(following.name) : findMyWordsHere.follow}
-        surface="sf"
-      >
-        {following ? (
-          <FollowPart
-            key={following.id}
-            serverId={serverId}
-            server={serverName}
-            person={following}
-            mode={tab.state?.follow}
-            onShowExactly={() => {
-              setFollowing(null);
-              showExactly(following);
-            }}
-            onClose={(problem) => {
-              setFollowing(null);
-              if (problem) showFailure(problem, rawLocale);
-            }}
-          />
-        ) : null}
-      </Sheet>
-      <Sheet
-        visible={!!exactFor}
-        onClose={() => setExactFor(null)}
-        label={exactFor ? findMyWordsHere.exactTitle(exactFor.name) : findMyWordsHere.showExactly}
-        surface="sf"
-      >
-        {exactFor ? (
-          <ExactPicture
-            slug={slug}
-            serverId={serverId}
-            server={serverName}
-            person={exactFor}
-            state={tab.state}
-            now={now}
-            onClose={() => setExactFor(null)}
-          />
-        ) : null}
-      </Sheet>
     </>
   );
 }
 
-/** One person: their avatar, name, where they are and since when, “Nearby” when Find My says so, and Follow or Show exactly. */
+/** One person: who, where they are and since when. With a spot on the map the row is a button that takes the map to them. */
 function PersonRow({
   person: p,
   first,
-  canShow,
-  follow,
+  shown,
   onShow,
 }: {
   person: FindMyPersonRow;
   first: boolean;
-  canShow: boolean;
-  /** The button follows them; else it shows them once. */
-  follow: boolean;
+  shown: boolean;
   onShow: () => void;
 }) {
   const { rawLocale } = useI18n();
   const findMyWordsHere = findMyWords(rawLocale);
   const theme = useTheme();
-  return (
-    <View
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-        paddingVertical: 11,
-        paddingHorizontal: 14,
-        minHeight: 52,
-        borderTopWidth: first ? 0 : 1,
-        borderTopColor: theme.colors.line,
-      }}
-    >
-      <View
-        accessible
-        accessibilityLabel={[p.name, p.line, p.nearby ? findMyWordsHere.nearby : null]
-          .filter(Boolean)
-          .join(', ')}
-        style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12 }}
-      >
-        <HumanAvatar initials={initialsFor(p.name)} tone={toneOf(p)} size={36} />
-        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Text size={15} weight={600} numberOfLines={1} style={{ flexShrink: 1 }}>
-              {p.name}
-            </Text>
-            {p.nearby ? (
-              <View
-                style={{
-                  paddingHorizontal: 8,
-                  paddingVertical: 1,
-                  borderRadius: 999,
-                  backgroundColor: theme.colors.sf2,
-                }}
-              >
-                <Text size={11.5} weight={500} color={theme.colors.okText}>
-                  {findMyWordsHere.nearby}
-                </Text>
-              </View>
-            ) : null}
-          </View>
-          <Text size={13} color={theme.colors.mut} numberOfLines={3}>
-            {p.line}
+  const label = [p.name, p.line, p.nearby ? findMyWordsHere.nearby : null].filter(Boolean).join(', ');
+  const row = {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: 12,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    minHeight: 52,
+    borderTopWidth: first ? 0 : 1,
+    borderTopColor: theme.colors.line,
+    backgroundColor: shown ? theme.colors.sf2 : undefined,
+  };
+  const inside = (
+    <>
+      <HumanAvatar initials={initialsFor(p.name)} tone={toneOf(p)} size={36} />
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Text size={15} weight={600} numberOfLines={1} style={{ flexShrink: 1 }}>
+            {p.name}
           </Text>
+          {p.nearby ? (
+            <View
+              style={{
+                paddingHorizontal: 8,
+                paddingVertical: 1,
+                borderRadius: 999,
+                backgroundColor: theme.colors.sf2,
+              }}
+            >
+              <Text size={11.5} weight={500} color={theme.colors.okText}>
+                {findMyWordsHere.nearby}
+              </Text>
+            </View>
+          ) : null}
         </View>
+        <Text size={13} color={theme.colors.mut} numberOfLines={3}>
+          {p.line}
+        </Text>
       </View>
-      {p.placed ? (
-        <Button
-          label={follow ? findMyWordsHere.follow : findMyWordsHere.showExactly}
-          variant="secondary"
-          disabled={!canShow}
-          onPress={onShow}
-          accessibilityLabel={
-            follow ? findMyWordsHere.followLabel(p.name) : findMyWordsHere.showExactlyLabel(p.name)
-          }
-        />
-      ) : null}
+    </>
+  );
+  return p.located ? (
+    <Touchable
+      feedback="wash"
+      accessibilityLabel={label}
+      accessibilityHint={findMyWordsHere.showOnMap(p.name)}
+      accessibilityState={{ selected: shown }}
+      onPress={onShow}
+      style={row}
+    >
+      {inside}
+    </Touchable>
+  ) : (
+    <View accessible accessibilityLabel={label} style={row}>
+      {inside}
     </View>
   );
 }
@@ -360,12 +292,14 @@ function FindMyMap({
   name,
   state,
   people,
+  focus,
 }: {
   slug: string;
   serverId: string;
   name: string;
   state: HostFindMy | undefined;
   people: readonly FindMyPersonRow[];
+  focus: FindMyMapFocusState;
 }) {
   const { rawLocale } = useI18n();
   const findMyWordsHere = findMyWords(rawLocale);
@@ -373,7 +307,7 @@ function FindMyMap({
   const theme = useTheme();
   const [width, setWidth] = useState(0);
   const box = { w: width, h: MAP_HEIGHT };
-  const [region, setRegion] = useState<FindMyRegion | null>(null);
+  const { region } = focus;
   const ask = findMyMapAsk(box);
   const map = useFindMyMap({
     burrow: slug,
@@ -386,7 +320,7 @@ function FindMyMap({
   const shown = map.shown;
   const drawn = shown ? findMyMapRegion(shown.map) : null;
   // From the region drawn last, so a zoom while one is drawn goes on from what the person sees.
-  const zoom = (dir: 'in' | 'out') => drawn && setRegion(findMyZoom(drawn, dir));
+  const zoom = (dir: 'in' | 'out') => drawn && focus.zoom(drawn, dir);
   const byId = new Map(people.map((p) => [p.id, p]));
   const pins = shown ? findMyPins(shown.map.points, shown.ask, box) : [];
   const control = {
@@ -473,7 +407,7 @@ function FindMyMap({
           feedback="wash"
           ringRadius={999}
           accessibilityLabel={findMyWordsHere.fit}
-          onPress={() => setRegion(null)}
+          onPress={focus.fit}
           hitSlop={6}
           style={{
             position: 'absolute',
@@ -535,77 +469,6 @@ function FindMyMap({
           </View>
         );
       })}
-    </View>
-  );
-}
-
-/** “Exactly where Ilse de Wit is”: Find My's own map of one person, taken when asked and shown once it is ready. */
-function ExactPicture({
-  slug,
-  serverId,
-  server,
-  person,
-  state,
-  now,
-  onClose,
-}: {
-  slug: string;
-  serverId: string;
-  server: string;
-  person: FindMyPersonRow;
-  state: HostFindMy | undefined;
-  now: number;
-  onClose: () => void;
-}) {
-  const { rawLocale } = useI18n();
-  const findMyWordsHere = findMyWords(rawLocale);
-
-  const theme = useTheme();
-  const view = findMyExactView(state, person, server, now, rawLocale);
-  const picture = useFindMyPicture({ burrow: slug, serverId, state, person: person.id });
-  const shot = view.kind === 'ready' ? picture.data : undefined;
-  const problem =
-    view.kind === 'failed'
-      ? view.text
-      : view.kind === 'ready' && picture.error
-        ? hostErrorInfo(picture.error, rawLocale).message
-        : null;
-  return (
-    <View style={{ paddingHorizontal: 22, paddingBottom: 8, gap: 14 }}>
-      <View style={{ gap: 4 }}>
-        <Text size={19} weight={700} tracking={-0.01} accessibilityRole="header">
-          {findMyWordsHere.exactTitle(person.name)}
-        </Text>
-        <Text size={13.5} lh={1.4} color={theme.colors.mut} accessibilityLiveRegion="polite">
-          {problem ?? view.text}
-        </Text>
-      </View>
-      <View
-        style={{
-          width: '100%',
-          aspectRatio: shot && shot.w > 0 && shot.h > 0 ? shot.w / shot.h : 16 / 10,
-          borderRadius: 12,
-          borderWidth: 1,
-          borderColor: theme.colors.line,
-          backgroundColor: theme.colors.sf2,
-          overflow: 'hidden',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        {shot ? (
-          <Image
-            source={{ uri: `data:image/${shot.format};base64,${shot.imageB64}` }}
-            resizeMode="cover"
-            accessible
-            accessibilityLabel={findMyWordsHere.exactAlt(person.name, server)}
-            style={{ width: '100%', height: '100%' }}
-          />
-        ) : problem ? null : (
-          <ActivityIndicator color={theme.colors.mut} />
-        )}
-      </View>
-      <Button label={findMyWordsHere.close} variant="secondary" onPress={onClose} />
     </View>
   );
 }

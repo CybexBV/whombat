@@ -8,6 +8,7 @@ import {
 } from '@whombat/core/domain';
 import { describe, expect, it } from 'vitest';
 import {
+  FIND_MY_PERSON_SPAN,
   FIND_MY_SPAN,
   findMyAgo,
   findMyAtHome,
@@ -16,10 +17,11 @@ import {
   findMyConnectionOf,
   findMyDue,
   findMyEvery,
-  findMyExactView,
   findMyFirstName,
+  findMyFocusRegion,
   findMyMacs,
   findMyMapAsk,
+  findMyMapAt,
   findMyMapQuery,
   findMyPersonLine,
   findMyPins,
@@ -29,6 +31,7 @@ import {
   findMyView,
   findMyWords,
   findMyZoom,
+  findMyZoomed,
 } from './findmy';
 import { FIND_MY_PEOPLE } from './fixtures-findmy';
 
@@ -68,13 +71,10 @@ describe('when the Find My tab reads', () => {
     expect(findMyDue({ ...old, reading: true }, null, NOW)).toBe(false);
   });
 
-  it('asks again shortly while a read or a picture is under way', () => {
+  it('asks again shortly while a read is under way', () => {
     expect(findMyPolls(undefined)).toBe(false);
     expect(findMyPolls(state())).toBe(false);
     expect(findMyPolls(state({ reading: true }))).toBe(true);
-    const taking = { person: 'db6613615969', state: 'taking' as const, takenAt: null, problem: null };
-    expect(findMyPolls(state({ exact: taking }))).toBe(true);
-    expect(findMyPolls(state({ exact: { ...taking, state: 'ready', takenAt: iso(0) } }))).toBe(false);
   });
 });
 
@@ -115,7 +115,7 @@ describe('the Find My tab in words', () => {
       findMyWords('en').noPlace,
     ]);
     expect(v.people.map((p) => p.firstName)).toEqual(['Noor', 'Ruben', 'Ilse', 'Sem']);
-    expect(v.people.map((p) => p.placed)).toEqual([true, true, true, false]);
+    expect(v.people.map((p) => p.located)).toEqual([true, true, true, false]);
     expect(v.people[0]?.nearby).toBe(true);
     expect(v.anyLocated).toBe(true);
     expect(v.empty).toBeNull();
@@ -152,25 +152,11 @@ describe('the Find My tab in words', () => {
     expect(at('Wilgendam', null, 'place')).toBe('Wilgendam (no street)');
   });
 
-  it('offers nothing for one of two people of the same name, and says why', () => {
+  it('says so when two people have the same name', () => {
     const [noor] = FIND_MY_PEOPLE;
     if (!noor) throw new Error('nobody');
-    const [row] = view(state({ people: [{ ...noor, ambiguous: true }] })).people;
-    expect(row?.placed).toBe(false);
+    const [row] = view(state({ people: [{ ...noor, location: null, ambiguous: true }] })).people;
     expect(row?.line).toContain('same name');
-  });
-
-  it('offers Follow where the connection allows it, and says it is there when it is off', () => {
-    const which = (follow: HostFindMy['follow']) => {
-      const v = view(state({ follow }));
-      return [v.follow, v.followOff];
-    };
-    expect(which('locked')).toEqual([true, false]);
-    expect(which('unlocked')).toEqual([true, false]);
-    expect(which('off')).toEqual([false, true]);
-    // No connection reads this Mac, or the box doesn't know Follow yet.
-    expect(which(null)).toEqual([false, false]);
-    expect(which(undefined)).toEqual([false, false]);
   });
 
   it('waits a moment before it reads again, and says when the Mac stayed unlocked', () => {
@@ -202,63 +188,6 @@ describe('the Find My tab in words', () => {
   });
 });
 
-describe('the exact picture', () => {
-  const person = 'b6b64347cde5';
-  const ilse = { id: person, name: 'Ilse de Wit' };
-  it('is being taken until the server says it is ready, then names the Mac and when', () => {
-    expect(findMyExactView(state(), ilse, 'studio', NOW)).toEqual({
-      kind: 'taking',
-      text: 'Taking the picture on studio…',
-    });
-    const exact = { person, state: 'ready' as const, takenAt: iso(12_000), problem: null };
-    expect(findMyExactView(state({ exact }), ilse, 'studio', NOW)).toMatchObject({
-      kind: 'ready',
-      text: 'Find My on studio · just now',
-    });
-    // Another person's picture isn't this one's.
-    expect(
-      findMyExactView(state({ exact }), { id: 'db6613615969', name: 'Noor Visser' }, 'studio', NOW).kind,
-    ).toBe('taking');
-  });
-
-  it('says how old the location on it is: a new picture isn’t a new location', () => {
-    const exact = {
-      person,
-      state: 'ready' as const,
-      takenAt: iso(0),
-      problem: null,
-      when: '1 hour ago',
-      seen: findMySeen('1 hour ago', NOW),
-    };
-    const { text } = findMyExactView(state({ exact }), ilse, 'studio', NOW);
-    expect(text).toContain('just now');
-    expect(plain(text)).toContain('seen 1 h ago');
-  });
-
-  it('is each person’s own when two were asked for', () => {
-    const mine = { person, state: 'ready' as const, takenAt: iso(0), problem: null };
-    const theirs = { person: 'db6613615969', state: 'taking' as const, takenAt: null, problem: null };
-    const both = state({ exact: theirs, exacts: [mine, theirs] });
-    expect(findMyExactView(both, ilse, 'studio', NOW).kind).toBe('ready');
-    expect(findMyPolls(both)).toBe(true);
-  });
-
-  it('says so when Find My has no location for them any more', () => {
-    const exact = {
-      person,
-      state: 'failed' as const,
-      takenAt: null,
-      problem: { code: 'not_found' as const },
-    };
-    expect(findMyExactView(state({ exact }), ilse, 'studio', NOW).text).toContain('Ilse de Wit');
-  });
-
-  it('says why it failed', () => {
-    const exact = { person, state: 'failed' as const, takenAt: null, problem: { code: 'locked' as const } };
-    expect(findMyExactView(state({ exact }), ilse, 'studio', NOW)).toMatchObject({ kind: 'failed' });
-  });
-});
-
 describe('the map', () => {
   it('zooms by halves and doubles within the spans the Mac draws', () => {
     const r = { lat: 52.7, lon: 5.4, spanM: 1500 };
@@ -269,6 +198,32 @@ describe('the map', () => {
     expect(findMyCanZoom({ spanM: FIND_MY_SPAN.min }, 'in')).toBe(false);
     expect(findMyCanZoom({ spanM: FIND_MY_SPAN.min }, 'out')).toBe(true);
     expect(findMyCanZoom(null, 'in')).toBe(true);
+  });
+
+  it('goes to one person, closer when their street is known, and along with them when they moved', () => {
+    const [noor, , ilse, sem] = FIND_MY_PEOPLE;
+    if (!noor?.location || !ilse?.location || !sem) throw new Error('nobody');
+    const people = [noor, { ...ilse, address: null }, sem];
+    const at = findMyMapAt({ people }, noor.id);
+    expect(findMyFocusRegion(at, { people })).toEqual({
+      lat: 52.7004,
+      lon: 5.3978,
+      spanM: FIND_MY_PERSON_SPAN.street,
+    });
+    expect(findMyFocusRegion(findMyMapAt({ people }, ilse.id), { people })?.spanM).toBe(
+      FIND_MY_PERSON_SPAN.place,
+    );
+    expect(findMyMapAt({ people }, sem.id)).toBeNull();
+    // The next read has her elsewhere, and the one after that without a spot: the map stays where it was.
+    const moved = [{ ...noor, location: { ...noor.location, lat: 52.71 } }];
+    const there = findMyFocusRegion(at, { people: moved });
+    expect(there?.lat).toBe(52.71);
+    expect(findMyFocusRegion(at, { people: [{ ...noor, location: null }] }, there)).toEqual(there);
+    // Closer still, with her in the middle; without anyone chosen ＋ goes in on what was drawn.
+    const drawn = { lat: 52.7004, lon: 5.3978, spanM: 1200 };
+    expect(findMyZoomed(at, drawn, 'in')).toEqual({ person: noor.id, spanM: 600 });
+    expect(findMyZoomed(null, drawn, 'out')).toEqual({ ...drawn, spanM: 2400 });
+    expect(findMyFocusRegion(null, { people })).toBeNull();
   });
 
   it('asks for the box’s size in steps, within the sides the Mac draws', () => {

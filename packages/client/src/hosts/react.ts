@@ -39,7 +39,6 @@ import { macStepText } from './macos';
 import { type RepointView, repointView } from './repoint';
 import type { Verdict } from './verdict';
 
-export * from './findmy-follow-react';
 export * from './findmy-react';
 export * from './findmy-timeline-react';
 export { useHostsStatus } from './status';

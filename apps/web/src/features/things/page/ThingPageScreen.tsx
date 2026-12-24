@@ -365,11 +365,7 @@ export function ThingPageScreen({ burrow, thing }: ThingPageScreenProps) {
           ) : tab === ONEPASSWORD_TAB && page.connectionId && isVaultSyncConnection(page.catalogId ?? '') ? (
             <OnePasswordTab burrow={burrow} connectionId={page.connectionId} />
           ) : about && tab === FIND_MY_TAB ? (
-            <FindMyTab
-              burrow={burrow}
-              serverId={about}
-              {...(page.settings ? { onSettings: () => set({ tab: 'settings' }) } : {})}
-            />
+            <FindMyTab burrow={burrow} serverId={about} />
           ) : about && tab === FIND_MY_TIMELINE_TAB && page.connectionId ? (
             <FindMyTimelineTab burrow={burrow} connectionId={page.connectionId} serverId={about} />
           ) : (

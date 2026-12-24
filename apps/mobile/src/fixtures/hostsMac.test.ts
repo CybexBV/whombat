@@ -82,13 +82,5 @@ describe('studio’s Find My in the demo world', () => {
     if (map.status !== 'ok') throw new Error(map.status);
     expect(map.data.points.length).toBe(view.people.filter((p) => p.located).length);
     expect(map.data.imageB64.length).toBeGreaterThan(100);
-
-    const person = view.people.find((p) => p.placed)?.id ?? '';
-    const exact = await client.request(api.hosts.findMyExact, { params, body: { person } });
-    expect(exact.status === 'ok' && exact.data.exact?.state).toBe('taking');
-    later();
-    const picture = await client.request(api.hosts.findMyPicture, { params, query: { person } });
-    if (picture.status !== 'ok') throw new Error(picture.status);
-    expect(picture.data).toMatchObject({ person, format: 'png' });
   });
 });

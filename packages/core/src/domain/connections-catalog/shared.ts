@@ -698,12 +698,6 @@ export const CatalogField = z.object({
    * like any field; a value a client sends is kept until the next check replaces it. Not `required`.
    */
   fromCheck: JsonPathText.optional(),
-  /**
-   * A choice that came to an entry later, and isn't asked when connecting: its default counts until the person changes it
-   * among the connection's settings (Find My's Follow someone). `minor`: the first session minor (major 5) of a Whombat
-   * that knows it. An older one refuses a field it doesn't know, so the apps, which are often newer, don't offer it there.
-   */
-  later: z.object({ minor: z.number().int().positive() }).optional(),
 });
 
 export type CatalogField = z.input<typeof CatalogField>;
