@@ -40,7 +40,7 @@ import {
   takeMap,
   usedSince,
 } from './findmy-mac';
-import { type FindMyRow, findMyRows, hasLocation, rowId } from './findmy-rows';
+import { type FindMyRow, findMyRows, hasLocation, isUnnamed, rowId } from './findmy-rows';
 
 /** How long following waits (ms); tests inject the clock and the waits. */
 export const FIND_MY_FOLLOW_TIMING = {
@@ -130,6 +130,11 @@ export class FindMyFollow {
   /** Views that followed someone else before another view moved it on. */
   readonly #movedOn = new Map<string, number>();
   #row: { row: FindMyRow; at: number } | null = null;
+  /**
+   * What Find My said last with the place and street it named last: what news is compared with. `awaits`: that was news
+   * without an address, so the address that follows isn't news again.
+   */
+  #told: { row: FindMyRow; at: number; awaits: boolean } | null = null;
   #map: (MapPicture & { n: number; at: number }) | null = null;
   #pictures = 0;
   /** When each look had something newer than the one before. */
@@ -214,6 +219,7 @@ export class FindMyFollow {
 
   #forget(): void {
     this.#row = null;
+    this.#told = null;
     this.#map = null;
   }
 
@@ -346,7 +352,11 @@ export class FindMyFollow {
         const at = this.deps.now();
         const elements: readonly HostUiElement[] = chosen ? await s.list() : [];
         const row = chosen ? readChosen(elements, chosen.listed) : null;
-        const undone = chosen?.again === true && !row?.address && Boolean(this.#row?.row.address);
+        const undone =
+          chosen?.again === true &&
+          !row?.address &&
+          !(row && isUnnamed(row)) &&
+          Boolean(this.#told?.row.address);
         if (chosen) chosen.again = false;
         if (undone) {
           // Pressing them again let go of them instead: choose them once more and leave it at that.
@@ -408,8 +418,15 @@ export class FindMyFollow {
 
   #show(row: FindMyRow, at: number, picture: MapPicture, mapAt: number): void {
     this.#looks.push(at);
-    const last = this.#row;
-    if (last && findMyIsNewer(last.row, row, at - last.at)) this.#news.push(at);
+    const last = this.#told;
+    const unnamed = isUnnamed(row);
+    const wordsOf = ({ place, address }: FindMyRow) => ({ place, address });
+    // Without an address only the age says whether a location is newer.
+    const told = last && unnamed ? { ...row, ...wordsOf(last.row) } : row;
+    const before = last?.awaits && !unnamed ? { ...last.row, ...wordsOf(row) } : last?.row;
+    const news = !!last && !!before && findMyIsNewer(before, told, at - last.at);
+    if (news) this.#news.push(at);
+    this.#told = { row: told, at, awaits: unnamed && (news || last?.awaits === true) };
     this.#row = { row, at };
     if (this.#map?.imageB64 === picture.imageB64) this.#map.at = mapAt;
     else this.#map = { ...picture, n: ++this.#pictures, at: mapAt };

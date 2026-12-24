@@ -777,6 +777,60 @@ describe('someone abroad', () => {
   });
 });
 
+describe('a location without an address', () => {
+  const NONE = 'Address unavailable';
+  const lelystad = (when: string) => ({
+    row: ['5 km', 'Lelystad', when],
+    chosen: ['5 km', 'Stationsplein 2, Lelystad', when],
+  });
+  const unnamed = (when: string) => ({ row: ['5 km', NONE, when], chosen: ['5 km', NONE, when] });
+
+  it('is waited for, and is where they are once Find My found it', async () => {
+    const { mac, store, read } = setup();
+    mac.people = [{ name: 'Ruben Visser', ...unnamed('Now'), answers: { after: 4000, ...lelystad('Now') } }];
+    expect((await read()).people[0]).toMatchObject({
+      address: 'Stationsplein 2, Lelystad',
+      when: 'Now',
+      spot: 'street',
+    });
+    expect(store.facts()[0]?.read).toMatchObject({ waited: 1, late: 1, streets: 1 });
+  });
+
+  it('is said as Find My says it, compared with nothing, never looked up, and still has a picture', async () => {
+    const { mac, store, read } = setup();
+    mac.people = [{ name: 'Ruben Visser', ...unnamed('Now') }];
+    const told: unknown[] = [];
+    store.onRead((_, people) => told.push(...people.map((p) => [p.place, p.address, p.location])));
+    expect((await read()).people[0]).toMatchObject({
+      place: NONE,
+      address: null,
+      location: null,
+      when: 'Now',
+    });
+    expect(told).toEqual([[null, null, null]]);
+    expect(mac.steps.filter((s) => s.op === 'map.geocode')).toEqual([]);
+    store.exact(mac, 'studio', findMyPersonId('Ruben Visser'), ACTOR, 'Studio');
+    await store.idle('studio');
+    expect(store.view('studio').exact?.state).toBe('ready');
+  });
+
+  it('takes nothing away from the street of a moment ago', async () => {
+    const { mac, store, read } = setup();
+    mac.people = [
+      { name: 'Mara Visser', row: ['Home', 'Now'], chosen: ['Home', 'Damrak 1, Amsterdam', 'Now'] },
+      { name: 'Ruben Visser', ...lelystad('5 min ago'), answers: { after: 3000, ...unnamed('Now') } },
+      { name: 'Noor Visser', ...lelystad('9 min ago'), answers: { after: 3000, ...unnamed('Now') } },
+    ];
+    const seen = await read();
+    expect(seen.people.map((p) => [p.address, p.when])).toEqual([
+      ['Damrak 1, Amsterdam', 'Now'],
+      ['Stationsplein 2, Lelystad', '5 min ago'],
+      ['Stationsplein 2, Lelystad', '9 min ago'],
+    ]);
+    expect(store.facts()[0]?.read).toMatchObject({ late: 0 });
+  });
+});
+
 describe('putting the Mac back', () => {
   it('looks whether the Mac locked, tries again, and says so when it didn’t', async () => {
     const { mac, store, read, warned, later } = setup();

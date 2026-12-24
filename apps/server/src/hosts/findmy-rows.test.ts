@@ -8,6 +8,8 @@ import {
   findMyPersonId,
   findMyRows,
   geocodeQuery,
+  hasLocation,
+  isUnnamed,
   parseFindMyRow,
   rowId,
   rowParts,
@@ -165,6 +167,23 @@ describe('a row in any language and any country', () => {
       address: null,
       nearby: true,
     });
+  });
+
+  it('never takes “Address unavailable” for a place or a street', () => {
+    expect(chosen('Home', 'Home', 'Nearby', 'Address unavailable', 'Now')).toMatchObject({
+      place: 'Home',
+      address: null,
+      nearby: true,
+    });
+    for (const none of [
+      row('5 km', 'Address unavailable', 'Now'),
+      chosen('Lelystad', 'Address unavailable', 'Now'),
+    ]) {
+      expect(none).toMatchObject({ place: 'Address unavailable', address: null });
+      expect(none && isUnnamed(none) && hasLocation(none)).toBe(true);
+      expect(none && geocodeQuery(none)).toBeNull();
+    }
+    expect(isUnnamed({ place: 'Lelystad', address: null })).toBe(false);
   });
 
   it('takes a town with its state for a town, in the list and once chosen', () => {

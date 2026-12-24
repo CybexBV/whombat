@@ -4,7 +4,12 @@
  * read from where it stands, and only then from the words Whombat knows. Pure.
  */
 import { createHash } from 'node:crypto';
-import { HOST_FIND_MY_PEOPLE_MAX, type HostFindMyPerson, type HostUiElement } from '@whombat/core';
+import {
+  findMyNoAddress,
+  HOST_FIND_MY_PEOPLE_MAX,
+  type HostFindMyPerson,
+  type HostUiElement,
+} from '@whombat/core';
 
 /** Find My's word for a person near the Mac, in the languages it is likely to speak. */
 const NEARBY: ReadonlySet<string> = new Set([
@@ -137,7 +142,8 @@ export function parseFindMyRow(
   if (first !== null && last !== null && words.length >= 2) {
     address = streetIn(last, listed?.place ?? null);
     // A street without a comma, in a row that was chosen.
-    if (!address && listed && (/\d/.test(last) || first === listed.place) && !isTown(last)) address = last;
+    if (!address && listed && (/\d/.test(last) || first === listed.place))
+      address = isTown(last) || findMyNoAddress(last) ? null : last;
     if (address || first === listed?.place) {
       place = first;
       nearby ||= words.length > 2;
@@ -163,6 +169,9 @@ export function parseFindMyRow(
 /** Whether Find My has a location for them at all. */
 export const hasLocation = (r: Pick<FindMyRow, 'place' | 'address'>) =>
   r.place !== null || r.address !== null;
+
+/** Whether it has one without words for it (“Address unavailable”): only their dot on its map says where. */
+export const isUnnamed = (r: Pick<FindMyRow, 'place' | 'address'>) => !r.address && findMyNoAddress(r.place);
 
 /** A person's id: the same for the same name on every read (12 hex characters of its SHA-256). */
 export function findMyPersonId(name: string): string {
@@ -245,6 +254,6 @@ export function rowId(row: Pick<ListedRow, 'name' | 'twin'>): string {
 /** What the geocoder is asked for a person: the street, else a place that is somewhere (not “Home”). */
 export function geocodeQuery(p: Pick<HostFindMyPerson, 'address' | 'place'>): string | null {
   if (p.address) return p.address;
-  if (p.place && !OWN_PLACE_LABELS.has(p.place.toLowerCase())) return p.place;
+  if (p.place && !findMyNoAddress(p.place) && !OWN_PLACE_LABELS.has(p.place.toLowerCase())) return p.place;
   return null;
 }

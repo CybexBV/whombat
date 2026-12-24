@@ -63,8 +63,12 @@ describe('findMyWatchLeft', () => {
     expect(findMyWatchLeft(wordsOnly, { place: 'Lelystad', address: null, location: null })).toBe(true);
   });
 
-  it('never fires on a read with no location', () => {
+  it('never fires on a read with no location, or with one that has no address', () => {
     expect(findMyWatchLeft(origin, { place: null, address: null, location: null })).toBe(false);
+    const none = { place: 'Address unavailable', address: null };
+    expect(findMyWatchLeft(origin, { ...none, location: null })).toBe(false);
+    const at = '2026-11-23T13:05:00.000Z';
+    expect(findMyWatchKnows({ ...none, seen: null, rowAt: at }, at, at)).toBe(false);
   });
 });
 

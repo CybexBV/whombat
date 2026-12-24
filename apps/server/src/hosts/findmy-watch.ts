@@ -18,6 +18,7 @@ import {
   FindMyWatchId,
   type FindMyWatchStatus,
   type FindMyWatchView,
+  findMyNoAddress,
   findMyWatchArrived,
   findMyWatchEndText,
   findMyWatchKnows,
@@ -52,7 +53,7 @@ const words = (s: string | null | undefined, max = WORDS_MAX): string | null => 
 
 /** The card's place words for a `leaves` watch: the street they are on, else Find My's words. */
 export function leavesPlace(p: Pick<HostFindMyPerson, 'place' | 'address'>): string | null {
-  return words(p.address) ?? words(p.place);
+  return words(p.address) ?? (findMyNoAddress(p.place) ? null : words(p.place));
 }
 
 /** Whether a read shows a watch's change happened (pure). */

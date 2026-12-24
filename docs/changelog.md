@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 24 December 2026
 
+- A Find My timeline no longer lists “Address unavailable” as a place someone went to, nor shows them on their way when
+  Find My only left out the street. Days you already have are right again too.
 - Find My now shows how long ago it saw someone, and keeps counting: a “Now” from this morning no longer says “Now”
   tonight. The list also shows the street.
 - Find My waits a few seconds for locations that come in late, so you see where someone is and not where they were.

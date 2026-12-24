@@ -113,6 +113,28 @@ export const FindMyPlaceChanged = z.strictObject({
 });
 export type FindMyPlaceChanged = z.infer<typeof FindMyPlaceChanged>;
 
+/**
+ * What Find My says in the place of an address while it has someone's location but no address for it: the English words
+ * as a real Mac has them, the others as it is likely to say it.
+ */
+const NO_ADDRESS: ReadonlySet<string> = new Set([
+  'address unavailable',
+  'adres niet beschikbaar',
+  'adresse nicht verfügbar',
+  'adresse non disponible',
+  'adresse indisponible',
+  'dirección no disponible',
+  'indirizzo non disponibile',
+  'endereço não disponível',
+  'endereço indisponível',
+  'morada indisponível',
+]);
+
+/** Whether place words only say that Find My has no address for where someone is: no place is meant by them. */
+export function findMyNoAddress(place: string | null | undefined): boolean {
+  return !!place && NO_ADDRESS.has(place.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase());
+}
+
 /** Place words as automations compare them: case and spaces don't count (“home ” is “Home”). */
 export function findMyPlaceKey(place: string): string {
   return place.normalize('NFC').toLowerCase().replace(/\s+/g, '');
