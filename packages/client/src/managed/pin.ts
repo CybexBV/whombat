@@ -55,6 +55,18 @@ export function openDecision(
 }
 
 /**
+ * This device's record of the Whombat a link names (`/appliances/<id>/…`, `?box=<id>`): by the id it keeps it under,
+ * else by its pinned identity. The same Whombat has the directory's id on one device and its PeerId on another (one let
+ * in without the directory), and a link copied on either must open on both.
+ */
+export function knownForLink<T extends Pick<KnownAppliance, 'device' | 'peerId'>>(
+  known: readonly T[],
+  id: string,
+): T | null {
+  return known.find((k) => k.device === id) ?? known.find((k) => k.peerId === id) ?? null;
+}
+
+/**
  * A link or a kit that may name the identity (`named`), checked against this device's pin and the directory:
  *
  * - `changed`: this device's pin differs from the directory — the same hard stop as opening it;

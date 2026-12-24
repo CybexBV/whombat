@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 24 December 2026
 
+- A copied link to a message in Chat opens that conversation, on the web and in the phone app, instead of your list of
+  Whombats or a new chat.
 - Security now looks inside the Docker containers on all your Linux servers. On most of them it couldn’t read any before,
   so you may see new findings there.
 - Security names the connections it doesn’t compare: cloud services their makers keep up to date, and software Whombat

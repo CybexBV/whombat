@@ -1181,9 +1181,9 @@ function SignedIn({
         orgId={orgId}
         device={deepLink.device}
         path={deepLink.path}
-        known={registry.get(deepLink.device) ?? null}
+        known={() => registry.list()}
         onOpen={(k) => registry.setLastUsed(k.device)}
-        onRetired={(name) => leave(deepLink.device, 'retired', name)}
+        onRetired={(device, name) => leave(device, 'retired', name)}
         navigate={navigate}
       />
     );

@@ -162,6 +162,7 @@ import {
   WhatsNewScreen,
   withScreens,
 } from './routing/lazyScreens';
+import { messageOpensThread } from './routing/messageThread';
 import { useSearchUpdate } from './routing/navigation';
 import { useOpenBurrow } from './routing/openBurrow';
 import { resumeReading } from './routing/readingPosition';
@@ -473,6 +474,7 @@ const channelRoute = createRoute({
   getParentRoute: () => burrowRoute,
   path: 'channels/$id',
   validateSearch: validateRoomSearch,
+  beforeLoad: messageOpensThread,
   component: withScreens([ChannelRoomScreen], function ChannelRoute() {
     const burrow = useOpenBurrow();
     const { id } = channelRoute.useParams();
@@ -557,6 +559,7 @@ const chatRoomRoute = createRoute({
   getParentRoute: () => burrowRoute,
   path: 'chat',
   validateSearch: validateRoomSearch,
+  beforeLoad: messageOpensThread,
   component: withScreens([ChatRoomScreen], function ChatRoomRoute() {
     const burrow = useOpenBurrow();
     return <ChatRoomScreen key="chat" burrow={burrow} room="chat" />;
@@ -581,6 +584,7 @@ const feedbackRoomRoute = createRoute({
   getParentRoute: () => burrowRoute,
   path: 'feedback',
   validateSearch: validateRoomSearch,
+  beforeLoad: messageOpensThread,
   component: withScreens([ChatRoomScreen], function FeedbackRoomRoute() {
     const burrow = useOpenBurrow();
     return <ChatRoomScreen key="feedback" burrow={burrow} room="feedback" />;

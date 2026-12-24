@@ -5,6 +5,7 @@
  */
 import {
   type KnownAppliance,
+  knownForLink,
   linkAddresses,
   ownAddressRoute,
   parseApplianceLinkPath,
@@ -114,10 +115,9 @@ export function findEnrolledByBoxParam(
 ): KnownAppliance | null {
   const raw = new URLSearchParams(search).get('box')?.trim();
   if (!raw) return null;
-  return (
-    appliances.find((a) => a.enrolled && a.device === raw) ??
-    appliances.find((a) => a.enrolled && a.peerId === raw) ??
-    null
+  return knownForLink(
+    appliances.filter((a) => a.enrolled),
+    raw,
   );
 }
 
@@ -133,15 +133,19 @@ export function applianceLinkRedirect(
 ): { target: string; device: string } | null {
   const parsed = parseApplianceLinkPath(pathname);
   if (!parsed) return null;
-  const matched =
-    appliances.find((a) => a.enrolled && a.device === parsed.device) ??
-    appliances.find((a) => a.enrolled && a.peerId === parsed.device) ??
-    null;
+  const matched = knownForLink(
+    appliances.filter((a) => a.enrolled),
+    parsed.device,
+  );
   if (!matched) return null;
+  return { target: pageOnBox(parsed.path, search, hash, matched.device), device: matched.device };
+}
+
+/** A Whombat's page with the Whombat named in the address (`?box=`), its query and `#msg_…` kept. */
+export function pageOnBox(path: string, search: string, hash: string, device: string): string {
   const params = new URLSearchParams(search);
-  params.set('box', matched.device);
-  const qs = params.toString();
-  return { target: `${parsed.path}${qs ? `?${qs}` : ''}${hash}`, device: matched.device };
+  params.set('box', device);
+  return `${path}?${params.toString()}${hash}`;
 }
 
 /**

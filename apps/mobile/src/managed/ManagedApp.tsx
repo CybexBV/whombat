@@ -25,6 +25,7 @@ import {
   isRetired,
   type KnownAppliance,
   letInAlready,
+  linkOpening,
   type NearbyClaimStep,
   openDecision,
   type PasskeySignInOutcome,
@@ -99,7 +100,6 @@ import {
   phoneLabel,
   replaceEndpointKey,
 } from './env';
-import { documentTextFile } from './expoStores';
 import { appUrl, type IncomingLink } from './incoming';
 import type { KitPrinter } from './KitWays';
 import { storageScopeOf } from './leaving';
@@ -121,6 +121,7 @@ import {
   runPhoneHandoff,
 } from './phoneSignIn';
 import { documentKitPicker, RecoverFlow } from './RecoverFlow';
+import { storage } from './registryStorage';
 import { ScreenSignInSteps } from './ScreenSignInScreens';
 import {
   CreateOrgScreen,
@@ -138,7 +139,7 @@ import {
 } from './screens';
 import { secureStore } from './secureStore';
 import type { SetupLinkWays } from './setupLinkStep';
-import { preloadedStorage } from './stores';
+import { useJoinedLink } from './useJoinedLink';
 import { phoneRegistry, usePhoneNotifications } from './usePhoneNotifications';
 import { pushStore } from './usePush';
 import { watchAppUpdates } from './watchAppUpdates';
@@ -194,13 +195,6 @@ const pendingRoute = (() => {
     },
   };
 })();
-
-let registryStorage: ReturnType<typeof preloadedStorage> | null = null;
-/** The registry's file, read once per app run. */
-function storage() {
-  registryStorage ??= preloadedStorage(documentTextFile('whombat-appliances.json'));
-  return registryStorage;
-}
 
 /** The recovery kit's text through the share sheet (Files, a drive, print); the temporary copy goes afterwards. */
 function shareSheetSaver(dialogTitle: string): KitSaver {
@@ -654,6 +648,20 @@ export function ManagedApp() {
     fallback: runPasskey,
     onOpen: openCommunity,
   });
+  const { accountLink, linksOpened } = useJoinedLink({
+    link: linkIn,
+    links,
+    joined: communityRegistry,
+    joinedShows: !!community,
+    account: () => (account ? phoneRegistry(account.accountId, storage()) : null),
+    accountId: account?.accountId ?? null,
+    onTaken: () => setLinkIn(null),
+    onOpen: (device) => {
+      setManageJoined(false);
+      openCommunity(device);
+    },
+    onAccount: () => setCommunity(null),
+  });
   const restartSignedIn = (route: Route) => {
     pendingRoute.set(route);
     setPasskeyStop(null);
@@ -739,6 +747,7 @@ export function ManagedApp() {
         rekey={rekey}
         visit={visit}
         links={links}
+        linksOpened={linksOpened}
         addSignOutTask={addSignOutTask}
       />,
     );
@@ -846,7 +855,7 @@ export function ManagedApp() {
         signOut={() => void signOut()}
         addSignOutTask={addSignOutTask}
         rekey={rekey}
-        linkIn={linkIn}
+        linkIn={accountLink}
         onLinkTaken={() => setLinkIn(null)}
         links={links}
         handoff={handoff}
@@ -1027,34 +1036,26 @@ function SignedIn({
     // A Whombat Home's link went on to Whombat Home before it got here (`forwardHomeLink`).
     if (linkIn.kind !== 'appliance') return;
     const { device, path } = linkIn;
-    const known = registry.get(device);
-    const openIt = (k: KnownAppliance) => {
+    const go = (directory: readonly ApplianceSummary[] | null) => {
+      // The directory is compared with this phone's pin, never copied into it (AP-64).
+      const opening = linkOpening(registry.list(), device, directory);
+      if (opening.kind === 'missing') return setRoute({ name: 'appliances' });
+      if (opening.kind === 'retired') return leave(opening.device, 'retired', opening.name);
+      if (opening.kind !== 'open') {
+        void clearDepartingStatusWidget(WhombatLive, registry.lastUsed(), opening.device);
+        return setRoute({
+          name: opening.kind === 'setup' ? 'setup' : 'identityChanged',
+          device: opening.device,
+        });
+      }
+      const k = opening.known;
       const showing = registry.lastUsed();
       switchActiveAppliance(registry, WhombatLive, k.device);
       if (!k.enrolled) return setRoute({ name: 'pair', device: k.device });
       sendLink(links, path, showing, k.device);
       setRoute({ name: 'open' });
     };
-    // The directory is compared with this phone's pin, never copied into it (AP-64).
-    env.control.appliances(orgId).then(
-      (list) => {
-        const a = list.find((x) => x.device === device);
-        if (!a) return setRoute({ name: 'appliances' });
-        if (isRetired(a)) return leave(device, 'retired', a.name ?? known?.name ?? null);
-        const decision = openDecision(known, a.contentPeerId);
-        if (decision.kind === 'unpinned') {
-          void clearDepartingStatusWidget(WhombatLive, registry.lastUsed(), device);
-          return setRoute({ name: 'setup', device });
-        }
-        if (decision.kind === 'changed') {
-          void clearDepartingStatusWidget(WhombatLive, registry.lastUsed(), device);
-          return setRoute({ name: 'identityChanged', device });
-        }
-        openIt(decision.known);
-      },
-      // Control is unreachable: a pinned Whombat still opens (its session checks the pin); nothing else does.
-      () => (known ? openIt(known) : setRoute({ name: 'appliances' })),
-    );
+    env.control.appliances(orgId).then(go, () => go(null));
   }, [linkIn, registry, env, orgId, links, leave, setRoute]);
 
   // Android back: out of claim and pairing to the list, out of the kit back to the Whombat.

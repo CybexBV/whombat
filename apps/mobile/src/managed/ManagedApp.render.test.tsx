@@ -58,7 +58,11 @@ vi.mock('../data/secureBoxNative', () => ({
 }));
 vi.mock('./env', () => ({
   createMobileEnvironment: () => ({
-    control: { session: async () => owner, verifySignIn: async () => owner },
+    control: {
+      session: async () => owner,
+      verifySignIn: async () => owner,
+      appliances: async () => [{ device: 'work', name: 'Work', contentPeerId: 'work', state: 'online' }],
+    },
     detachControl: phone.detach,
   }),
   loadEndpointKey: async () => ({ peerId: 'phone' }),
@@ -264,3 +268,28 @@ it.each([
     expect(open().appliance).toMatchObject(sender);
   },
 );
+
+it('opens a link to a joined Whombat in that Whombat, with its message, whatever shows', async () => {
+  const account = createRegistry('owner', store);
+  const joined = createRegistry(COMMUNITY_REGISTRY, store);
+  account.put(work);
+  account.setLastUsed(work.device);
+  joined.put(school);
+  joined.put(club);
+  startManagedApp().check = Promise.resolve(owner);
+  await act(async () => {
+    view = create(<ManagedApp />);
+  });
+  expect(open().appliance).toMatchObject(work);
+  const link = (device: string) =>
+    phone.url(`https://app.whombat.com/appliances/${device}/chat?burrow=home#msg_1`);
+  for (const target of [school, club]) {
+    await act(async () => link(target.device));
+    expect(open().appliance).toMatchObject(target);
+    expect(open().links.take()).toBe('/chat?burrow=home#msg_1');
+  }
+  // One of the account's takes over from a joined one.
+  await act(async () => link(work.device));
+  expect(open().appliance).toMatchObject(work);
+  expect(open().links.take()).toBe('/chat?burrow=home#msg_1');
+});

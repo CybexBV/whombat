@@ -32,6 +32,7 @@ export * from './licence';
 export * from './link';
 export * from './link-backup';
 export * from './link-offer';
+export * from './link-opening';
 export * from './links';
 export * from './magic-link';
 export * from './manageHomes';

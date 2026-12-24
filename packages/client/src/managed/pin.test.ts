@@ -4,6 +4,8 @@
  */
 import { localLinkFor, parseLocalLink } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
+import type { ApplianceSummary } from './control';
+import { linkOpening } from './link-opening';
 import { parseApplianceLinkPath } from './links';
 import { phoneSignInLink } from './phone-handoff';
 import {
@@ -96,6 +98,47 @@ describe('opening a Whombat the directory lists (AP-64)', () => {
   it('without a pin, nothing connects: set up this device', () => {
     expect(openDecision(undefined, REAL)).toEqual({ kind: 'unpinned' });
     expect(openDecision(null, FAKE)).toEqual({ kind: 'unpinned' });
+  });
+});
+
+describe('a link that names a Whombat (MR-45)', () => {
+  const listed = (over: Partial<ApplianceSummary> = {}) =>
+    ({ device: 'dev_1', name: 'Studio', contentPeerId: REAL, state: 'online', ...over }) as ApplianceSummary;
+  const direct = record({ device: REAL, orgId: '' });
+
+  it('opens by the directory id or the identity, whichever the link was copied with', () => {
+    for (const id of ['dev_1', REAL])
+      expect(linkOpening([record()], id, [listed()])).toMatchObject({
+        kind: 'open',
+        known: { device: 'dev_1' },
+      });
+    // Kept here under its identity, and named by the directory's id.
+    expect(linkOpening([direct], 'dev_1', [listed()])).toMatchObject({ kind: 'open', known: direct });
+  });
+
+  it('opens a Whombat let in without an organization, which the directory doesn’t list', () => {
+    expect(linkOpening([direct], REAL, [])).toMatchObject({ kind: 'open', known: direct });
+    expect(linkOpening([record()], REAL, [])).toEqual({ kind: 'missing' });
+  });
+
+  it('never takes a pin from the directory', () => {
+    for (const id of ['dev_1', REAL])
+      expect(linkOpening([], id, [listed()])).toEqual({ kind: 'setup', device: 'dev_1' });
+    for (const id of ['dev_1', REAL])
+      expect(linkOpening([record()], id, [listed({ contentPeerId: FAKE })])).toEqual({
+        kind: 'changed',
+        device: 'dev_1',
+      });
+    expect(linkOpening([], REAL, null)).toEqual({ kind: 'missing' });
+    expect(linkOpening([record()], REAL, null)).toMatchObject({ kind: 'open' });
+  });
+
+  it('says a retired Whombat is gone', () => {
+    expect(linkOpening([record()], REAL, [listed({ state: 'retired' })])).toEqual({
+      kind: 'retired',
+      device: 'dev_1',
+      name: 'Studio',
+    });
   });
 });
 

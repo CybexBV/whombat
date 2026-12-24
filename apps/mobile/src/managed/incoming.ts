@@ -15,6 +15,8 @@ import { splitBurrowPath } from '@whombat/client';
 import type { GoogleReturn } from '@whombat/client/managed';
 import {
   type ClaimCard,
+  type KnownAppliance,
+  knownForLink,
   type PhoneSignInLink,
   parseApplianceLinkPath,
   parseClaimFragment,
@@ -26,14 +28,14 @@ import {
 import { type AppProduct, appForLinkPath } from '@whombat/protocol/session';
 import { isShareUrl } from '../data/shareInbox';
 import type { HomeLink } from '../navigation/homeLinks';
-import { type PushTap, parsePushTapUrl } from '../navigation/routes';
+import { anchorOfPath, type PushTap, parsePushTapUrl } from '../navigation/routes';
 import { PRODUCT } from '../product';
 import { connectReturnOf } from './connectReturn';
 import { HOME_APP_SCHEME, homeAppLink, homeAppUrl } from './incomingHome';
 
 export type IncomingLink =
   | { kind: 'setup'; link: SetupLink }
-  /** `path` keeps the link's query (`?thread=`, `?burrow=`). */
+  /** `device`: a directory id or a PeerId. `path` keeps the link's query (`?thread=`, `?burrow=`) and its message. */
   | { kind: 'appliance'; device: string; path: string }
   /** A burrow page without an appliance: opened in the Whombat last used; `path` keeps the query. */
   | { kind: 'path'; path: string }
@@ -80,6 +82,40 @@ function searchOf(url: string): string {
   return at < 0 ? '' : before.slice(at);
 }
 
+/** The message a link's fragment names (`#msg_…`), or `''`: no other fragment goes on into the app. */
+function messageOf(url: string): string {
+  const anchor = anchorOfPath(url);
+  return anchor ? `#${anchor}` : '';
+}
+
+/** The Whombat a page's `?box=` names, or null. */
+function boxOf(url: string): string | null {
+  const raw = /[?&]box=([^&]+)/.exec(searchOf(url))?.[1];
+  if (!raw) return null;
+  try {
+    return decodeURIComponent(raw).trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The Whombat this phone joined without the account that a link opens in, with the path in it: the one the link names,
+ * or for a page that names none the joined one showing now (`showing`). Null for anything else, which the signed-in
+ * account's Whombats answer.
+ */
+export function joinedLink(
+  link: IncomingLink | null,
+  joined: readonly KnownAppliance[],
+  showing: string | null,
+): { device: string; path: string } | null {
+  if (link?.kind !== 'appliance' && link?.kind !== 'path') return null;
+  const enrolled = joined.filter((k) => k.enrolled);
+  const id = link.kind === 'appliance' ? link.device : showing;
+  const known = id ? knownForLink(enrolled, id) : null;
+  return known && { device: known.device, path: link.path };
+}
+
 /**
  * Which app a link is for: Home's pages, invitations and sign-in callbacks (on the hosted app, or as either app's own
  * address) are Home's, and the hosted app's Whombat paths Whombat's. Null for what neither opens, another host and
@@ -115,10 +151,15 @@ export function incomingLink(
   const back = connectReturnOf(path, searchOf(url));
   if (back) return { kind: 'connect', back, entry: path.split('/')[2] ?? '' };
   const named = parseApplianceLinkPath(path);
-  if (named) return { kind: 'appliance', device: named.device, path: `${named.path}${searchOf(url)}` };
+  const rest = `${searchOf(url)}${messageOf(url)}`;
+  if (named) return { kind: 'appliance', device: named.device, path: `${named.path}${rest}` };
   const split = splitBurrowPath(path);
   if (!split || path === '/' || UI_PAGES.has(path.split('/')[1] ?? '')) return null;
-  return { kind: 'path', path: `${path}${searchOf(url)}` };
+  // A page that names its Whombat in the query (`?box=`): what a Whombat without a directory id writes.
+  const box = boxOf(url);
+  return box
+    ? { kind: 'appliance', device: box, path: `${path}${rest}` }
+    : { kind: 'path', path: `${path}${rest}` };
 }
 
 /** Anything that opens the app, sorted: handled by `ManagedApp.onUrl` whether or not the phone is signed in. */
