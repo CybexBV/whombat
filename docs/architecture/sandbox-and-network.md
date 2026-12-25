@@ -86,7 +86,9 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   `read.ts` reads each place's openings with the connection's own sign-in (Nginx Proxy Manager's proxy hosts and
   streams through its page's reader; Cloudflare's tunnel settings and Access applications; OPNsense's destination NAT
   rules page by page and its UPnP service; UniFi's port forwards and UPnP switch through the console's older API; Tailscale's policy
-  for Funnel), kept 10 minutes, and `parse.ts` turns them into openings and blind spots. `things.exposure` (`view.ts`)
+  for Funnel), kept 10 minutes for the health pass and a connection's own page, and `parse.ts` turns them into openings
+  and blind spots. The page and the assistant ask every place again each time (`now`): up to 5 seconds, then the last
+  reading with how old it is. `things.exposure` (`view.ts`)
   words every opening in the owner's language with what it leads to (a connection on that address and port, else a
   server or guest by its address, `lines.ts` `buildLinks`), how it is guarded and at most one certain highlight
   (`openings.ts`), and lists the places and what they couldn't see. The health pass (`home/health.ts`) reads each

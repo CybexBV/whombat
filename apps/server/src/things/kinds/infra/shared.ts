@@ -38,12 +38,18 @@ export function snapshotReader<T>(name: string, key: string, read: Reader<T>) {
     }
   };
   return {
-    latest: (services: Services, row: CatalogConnectionRow, now = services.clock()): Promise<Latest<T>> =>
-      latestRead(services, `${key}:${row.id}`, row, load(services, row, now)),
+    latest: (
+      services: Services,
+      row: CatalogConnectionRow,
+      now = services.clock(),
+      options?: { ttlMs?: number; waitMs?: number },
+    ): Promise<Latest<T>> => latestRead(services, `${key}:${row.id}`, row, load(services, row, now), options),
     cached: (services: Services, row: CatalogConnectionRow, now = services.clock()): Promise<T> =>
       cachedRead(services, `${key}:${row.id}`, row, load(services, row, now)),
   };
 }
+
+export type SnapshotReader<T> = ReturnType<typeof snapshotReader<T>>;
 
 /** An optional part: null when this version doesn't have it or it fails (SD-S05: its panel is left out). */
 export const optional = <T>(p: Promise<T>): Promise<T | null> => p.catch(() => null);

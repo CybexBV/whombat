@@ -5,6 +5,10 @@ them once they have been tried on Beta.
 
 ## 25 December 2026
 
+- Open to the internet now asks your router and other services again each time you open it, so a port you just closed is
+  gone from the list right away. Your assistant sees the same. When a service is slow to answer, the page says how old
+  its list is.
+- When Open to the internet can’t read one of your services, it no longer says that nothing is open.
 - [Whombat and Home] When a new version of the Android app doesn’t start and the app goes back, it now tells you, and
   Settings no longer says “Up to date” then.
 - [Whombat and Home] On Beta, most updates of the Android app are now much smaller and take seconds: tap Update, and the
