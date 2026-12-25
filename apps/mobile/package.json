@@ -10,6 +10,16 @@
         "exclude": [
           "@expo/ui"
         ]
+      },
+      "ios": {
+        "exclude": [
+          "expo-eas-client",
+          "expo-json-utils",
+          "expo-manifests",
+          "expo-structured-headers",
+          "expo-updates",
+          "expo-updates-interface"
+        ]
       }
     }
   },
@@ -21,6 +31,7 @@
     "android:apk": "node scripts/build-android.mjs",
     "publish:apk": "node scripts/publish-apk.mjs",
     "publish:ios": "node scripts/publish-ios.mjs",
+    "publish:small": "node scripts/publish-small.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
@@ -69,6 +80,7 @@
     "expo-status-bar": "~57.0.1",
     "expo-system-ui": "~57.0.4",
     "expo-task-manager": "~57.0.24",
+    "expo-updates": "~57.0.29",
     "expo-web-browser": "~57.0.3",
     "lucide-react-native": "1.47.0",
     "mermaid": "^11.17.2",

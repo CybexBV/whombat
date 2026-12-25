@@ -500,9 +500,16 @@ compare the running bundle against them.
 
 **Phone apps:** Whombat and Whombat Home are built from the same source and signed by Whombat. Both Android apps
 come from Whombat's download site and are signed with the same release key. Each app asks the site only for its own
-package, and Android installs an update over an app only when it has the same package and key. Whombat's iPhone app is in testing through TestFlight. There's no
-over-the-air code update mechanism (no `expo-updates` in `apps/mobile/package.json`), so an app's code changes only
-when you install a new build of it. Builds are not reproducible and no hashes are published.
+package, and Android installs an update over an app only when it has the same package and key. Whombat's iPhone app is
+in testing through TestFlight.
+
+The app's code changes only when you tap Update, and the app refuses any update Whombat didn't sign. An Android app on
+Beta gets most versions as a small update: its own code and pictures, without Android's installer. Those are signed on
+the machine that builds them, with a key our servers don't have; the app holds the certificate, checks the signature and
+every file, and takes only a newer version. One that doesn't start goes back to the version before
+([small-updates.md](decisions/small-updates.md)). When it looks for one, the app tells our server which version it runs,
+its channel (Beta or Production) and a random number the updater made for this installation, which we don't keep. The
+iPhone apps' code changes only with a new build from TestFlight. Builds are not reproducible and no hashes are published.
 
 ## 7. Third parties and telemetry
 

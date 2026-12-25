@@ -792,6 +792,8 @@ export const NL = {
     'Android kon de instellingen niet openen. Ga naar Instellingen → Apps → Whombat en sta toe dat Whombat onbekende apps installeert. Kom daarna hier terug.',
   'copy.copy.update.ready': 'Installeren',
   'copy.copy.update.readyMeta': '{version} · Gedownload. Android vraagt toestemming voordat het installeert.',
+  'copy.copy.update.restart': 'Opnieuw starten',
+  'copy.copy.update.restartMeta': '{version} · Gedownload. De app start opnieuw om hem te gebruiken.',
   'copy.copy.update.retry': 'Opnieuw proberen',
   'copy.copy.update.failed.network':
     'De download is afgebroken. Controleer je verbinding en probeer het opnieuw.',
@@ -800,6 +802,7 @@ export const NL = {
   'copy.copy.update.failed.signature':
     'De handtekening van deze update wijkt af. Android kan hem niet over deze app heen installeren.',
   'copy.copy.update.failed.failed': 'Android kon het installatieprogramma niet openen. Probeer het opnieuw.',
+  'copy.copy.update.failed.restart': 'De app startte niet opnieuw. Sluit hem en open hem weer.',
   'copy.copy.notifications.label': 'MELDINGEN',
   'copy.copy.notifications.onThisPhone': 'OP DEZE TELEFOON',
   'copy.copy.notifications.on': 'Aan',

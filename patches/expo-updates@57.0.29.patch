@@ -1,0 +1,43 @@
+diff --git a/android/src/main/java/expo/modules/updates/launcher/DatabaseLauncher.kt b/android/src/main/java/expo/modules/updates/launcher/DatabaseLauncher.kt
+index 13969138c78c91bf01241bd5ac43e7d573c6a31e..c61b0770b9879fe95a8dd8166e0789950e6a0ba5 100644
+--- a/android/src/main/java/expo/modules/updates/launcher/DatabaseLauncher.kt
++++ b/android/src/main/java/expo/modules/updates/launcher/DatabaseLauncher.kt
+@@ -191,7 +191,7 @@ class DatabaseLauncher(
+           if (filename != null) {
+             asset.relativePath = filename
+             this[asset] = filename
+-            logger.info("embeddedAssetFileMap: ${asset.key},${asset.type} => ${this[asset]}")
++            // [whombat patch] No log line per picture: hundreds of them at every start held the first screen back.
+           } else {
+             val cause = Exception("Missing embedded asset")
+             logger.error("embeddedAssetFileMap: no file for ${asset.key},${asset.type}", cause, UpdatesErrorCode.AssetsFailedToLoad)
+diff --git a/android/src/main/java/expo/modules/updates/procedures/RelaunchProcedure.kt b/android/src/main/java/expo/modules/updates/procedures/RelaunchProcedure.kt
+index 5011fc68822e4893d46e9e1e3689af7bc79e5759..febc4188169feff6da018fafab5054cc2b0e4851 100644
+--- a/android/src/main/java/expo/modules/updates/procedures/RelaunchProcedure.kt
++++ b/android/src/main/java/expo/modules/updates/procedures/RelaunchProcedure.kt
+@@ -2,6 +2,7 @@ package expo.modules.updates.procedures
+ 
+ import android.app.Activity
+ import android.content.Context
++import android.content.Intent
+ import expo.modules.updates.UpdatesConfiguration
+ import expo.modules.updates.db.DatabaseHolder
+ import expo.modules.updates.db.Reaper
+@@ -70,6 +71,17 @@ class RelaunchProcedure(
+     setCurrentLauncher(newLauncher)
+     callback.onSuccess()
+ 
++    // [whombat patch] The app starts again in a new process instead of restarting React in this one. After a restart in
++    // place, error recovery still counts the first launch as this one and doesn't go back when the new update throws at
++    // its start; and going back from such an update left an empty screen, because React was already taken down.
++    withContext(Dispatchers.Main) {
++      val component = context.packageManager.getLaunchIntentForPackage(context.packageName)?.component
++      if (component != null) {
++        context.startActivity(Intent.makeRestartActivityTask(component).setPackage(context.packageName))
++        Runtime.getRuntime().exit(0)
++      }
++    }
++
+     procedureScope.launch {
+       withContext(Dispatchers.Main) {
+         reloadScreenManager?.show(weakActivity?.get())

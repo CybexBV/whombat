@@ -8,7 +8,6 @@
  * what it showed (`whombat-updater`).
  */
 
-import type { AndroidDownload } from '@whombat/client/managed';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { WhombatUpdater } from '../../modules/whombat-updater';
@@ -20,12 +19,13 @@ import { Sheet } from '../ui/sheet';
 import { installView } from './appInstall';
 import { type AppUpdateSource, updateToAnnounce } from './appUpdate';
 import { managedCopy } from './copy';
+import type { AppUpdate } from './smallUpdate';
 import { useAppInstall } from './useAppInstall';
 import { useAppUpdate } from './useAppUpdate';
 
 export function AppUpdatePrompt({ control }: { control: AppUpdateSource }) {
   const update = useAppUpdate(control);
-  const [shown, setShown] = useState<AndroidDownload | null>(null);
+  const [shown, setShown] = useState<AppUpdate | null>(null);
   useEffect(() => {
     if (shown) {
       if (!stillOffered(shown, update)) setShown(null);
@@ -40,11 +40,11 @@ export function AppUpdatePrompt({ control }: { control: AppUpdateSource }) {
 }
 
 /** Whether the build a sheet shows is still the one on offer: the same file, not merely a newer version number. */
-export function stillOffered(shown: AndroidDownload, update: AndroidDownload | null): boolean {
+export function stillOffered(shown: AppUpdate, update: AppUpdate | null): boolean {
   return update !== null && update.versionCode === shown.versionCode && update.sha256 === shown.sha256;
 }
 
-function UpdateSheet({ update, onClose }: { update: AndroidDownload; onClose: () => void }) {
+function UpdateSheet({ update, onClose }: { update: AppUpdate; onClose: () => void }) {
   const { rawLocale } = useI18n();
   const managedCopyHere = managedCopy(rawLocale);
 
@@ -65,7 +65,12 @@ function UpdateSheet({ update, onClose }: { update: AndroidDownload; onClose: ()
             {managedCopyHere.update.newTitle}
           </Text>
           <Text size={13.5} lh={1.45} color={theme.colors.mut}>
-            {going ? view.meta : managedCopyHere.update.newLead(update.version, update.size)}
+            {going
+              ? view.meta
+              : (update.small ? managedCopyHere.update.newLeadSmall : managedCopyHere.update.newLead)(
+                  update.version,
+                  update.size,
+                )}
           </Text>
         </View>
         <View style={{ flexDirection: 'row', gap: 8 }}>

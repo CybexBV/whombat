@@ -9,6 +9,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 let root: string;
 const mobile = 'apps/mobile';
 const fingerprint = 'ab'.repeat(32);
+const certificate = '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n';
 const loader = 'expo.modules.adapters.react.apploader.RNHeadlessAppLoader';
 const read = (file: string) => readFileSync(join(root, file), 'utf8');
 function write(file: string, value: string) {
@@ -94,6 +95,15 @@ ${permissions
       E: meta-data (line=4)
         A: android:name(0x01010003)="org.unimodules.core.AppLoader#react-native-headless"
         A: android:value(0x01010024)="${loader}" (Raw: "${loader}")
+      E: meta-data (line=4)
+        A: android:name(0x01010003)="expo.modules.updates.EXPO_UPDATE_URL"
+        A: android:value(0x01010024)="https://api.whombat.com/v1/downloads/android-small?app=${product}"
+      E: meta-data (line=4)
+        A: android:name(0x01010003)="expo.modules.updates.EXPO_UPDATES_CHECK_ON_LAUNCH"
+        A: android:value(0x01010024)="NEVER"
+      E: meta-data (line=4)
+        A: android:name(0x01010003)="expo.modules.updates.CODE_SIGNING_CERTIFICATE"
+        A: android:value(0x01010024)="${certificate}"
       E: activity (line=4)
         A: android:name(0x01010003)="expo.modules.imagepicker.ExpoCropImageActivity"
         A: android:exported(0x01010010)=(type 0x12)0x0
@@ -144,6 +154,19 @@ function android() {
     ),
   );
   write('apps/mobile/app.config.cjs', '');
+  write('apps/mobile/certs/small-updates.pem', certificate);
+  // What Expo lists as an app's native part, and the engine's version.
+  write('apps/mobile/native/library.kt', 'one');
+  write(
+    'apps/mobile/node_modules/expo/fingerprint.js',
+    `module.exports = { SourceSkips: {}, createFingerprintAsync: async () => ({ sources: [
+      { type: 'contents', id: 'expoConfig', contents: process.env.WHOMBAT_ANDROID_RUNTIME ?? 'settings' },
+      { type: 'file', filePath: '../web/package.json' },
+      { type: 'dir', filePath: 'native' },
+    ] }) };`,
+  );
+  write('apps/mobile/node_modules/react-native/package.json', '{}');
+  write('apps/mobile/node_modules/react-native/sdks/hermes-engine/version.properties', 'V=1');
   write('whombat.tree', manifest('whombat'));
   write('home.tree', manifest('home'));
   // The APK's classes, as R8 leaves them: the app loader under its own name.
@@ -160,6 +183,7 @@ function android() {
 const fs = require('node:fs');
 fs.mkdirSync('android', {recursive:true});
 fs.writeFileSync('android/product', process.env.EXPO_PUBLIC_WHOMBAT_PRODUCT);
+fs.writeFileSync('android/runtime', process.env.WHOMBAT_ANDROID_RUNTIME ?? '');
 fs.copyFileSync('fake-gradle', 'android/gradlew');`,
   );
   write(
@@ -181,6 +205,9 @@ cp product app/build/generated/sourcemaps/react/release/index.bundle.map`,
 case "$2" in
   badging) head -1 "$3" ;;
   xmltree) test "$4" = AndroidManifest.xml && tail -n +2 "$3" ;;
+  --values)
+    echo "      resource 0x7f0f0063 $(head -1 "$4" | cut -d"'" -f2):string/expo_runtime_version: t=0x03 d=0x1"
+    echo "        (string8) '$(cat "$HOME/runtime" 2>/dev/null || cat "$HOME/apps/mobile/android/runtime")'" | tr "'" '"' ;;
   *) exit 1 ;;
 esac`,
   );
@@ -211,6 +238,7 @@ it('builds both Android apps in one checkout and keeps their records and maps se
       versionCode,
       file,
       sha256: createHash('sha256').update(apk).digest('hex'),
+      runtime: expect.stringMatching(new RegExp(`^${slug}-[0-9a-f]{32}$`)),
     });
     expect(read(`${slug}/sourcemaps/${versionCode}-123abcdef.map`)).toBe(product ?? 'whombat');
   }
@@ -220,6 +248,30 @@ it('builds both Android apps in one checkout and keeps their records and maps se
     'separate --dir',
   );
   expect(read('whombat/android/latest.json')).toBe(previous);
+});
+
+it('names the native part: a native change gives another name, a version doesn’t', () => {
+  android();
+  const name = () => run('android-runtime.mjs', []).stdout.trim();
+  const first = name();
+  expect(first).toMatch(/^whombat-[0-9a-f]{32}$/);
+  write('apps/web/package.json', '{"version":"4.2.4"}');
+  write('apps/mobile/native/build/made.txt', 'by a build');
+  expect(name()).toBe(first);
+  expect(run('android-runtime.mjs', [], 'home').stdout).toMatch(/^whombat-home-/);
+  const changes: [string, string, string][] = [
+    ['apps/mobile/native/library.kt', 'one', 'two'],
+    ['apps/mobile/node_modules/react-native/sdks/hermes-engine/version.properties', 'V=1', 'V=2'],
+    ['apps/mobile/certs/small-updates.pem', certificate, 'another'],
+  ];
+  for (const [file, was, now] of changes) {
+    write(file, now);
+    expect(name(), file).not.toBe(first);
+    write(file, was);
+  }
+  // A list that names a folder with nothing in it would miss every change there.
+  rmSync(join(root, 'apps/mobile/native/library.kt'));
+  expect(run('android-runtime.mjs', []).stderr).toContain('nothing to read');
 });
 
 it('refuses another app, version or signer even when reusing an existing APK', () => {
@@ -247,6 +299,7 @@ it.each(['home', 'whombat'] as const)('checks the merged %s manifest on --skip-b
     ? "package: name='com.whombat.home' versionCode='1000000' versionName='1.0.0'"
     : "package: name='com.whombat.mobile' versionCode='4002003' versionName='4.2.3'";
   const tree = manifest(product);
+  write('runtime', run('android-runtime.mjs', [], product).stdout.trim());
   const missing = home ? 'ACCESS_BACKGROUND_LOCATION' : 'RECORD_AUDIO';
   const forbidden = home ? 'READ_EXTERNAL_STORAGE' : 'ACCESS_FINE_LOCATION';
   const module = home
@@ -290,12 +343,30 @@ it.each(['home', 'whombat'] as const)('checks the merged %s manifest on --skip-b
     [tree.replace(/(Home|Status)WidgetProvider/, 'OtherWidgetProvider'), 'WidgetProvider'],
     [tree.replace('android.permission.CAMERA', 'android.permission.OTHER'), 'CAMERA'],
     [tree.replace('com.whombat.live.product', 'other'), 'widget product'],
+    [tree.replace('https://api.whombat.com', 'https://example.com'), 'another server'],
+    [tree.replace('"NEVER"', '"ALWAYS"'), 'by itself'],
+    [tree.replace('MIIB', 'MIIC'), 'another key'],
+    [
+      tree.replace(
+        'expo.modules.updates.EXPO_UPDATES_CHECK_ON_LAUNCH"',
+        `expo.modules.updates.EXPO_UPDATES_CHECK_ON_LAUNCH"
+        A: android:value(0x01010024)="NEVER"
+      E: meta-data (line=4)
+        A: android:name(0x01010003)="expo.modules.updates.CODE_SIGNING_ALLOW_UNSIGNED_MANIFESTS"`,
+      ),
+      'unsigned',
+    ],
   ] as const) {
     write(`apps/mobile/build/${slug}-release.apk`, `${header}\n${invalid}`);
     const result = run('publish-apk.mjs', ['--dir', 'out', '--skip-build'], product);
     expect(result.stderr).toContain(error);
     expect(existsSync(join(root, 'out/android/latest.json'))).toBe(false);
   }
+  const name = read('runtime');
+  write('runtime', `${slug}-other`);
+  write(`apps/mobile/build/${slug}-release.apk`, `${header}\n${tree}`);
+  expect(run('publish-apk.mjs', ['--dir', 'out', '--skip-build'], product).stderr).toContain('native part');
+  write('runtime', name);
   // R8 removed or renamed the class only the manifest names (AP-9412).
   const publish = () => run('publish-apk.mjs', ['--dir', 'out', '--skip-build'], product);
   write(`apps/mobile/build/${slug}-release.apk`, `${header}\n${tree}`);

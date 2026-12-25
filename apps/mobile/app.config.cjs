@@ -86,6 +86,27 @@ const pages = home
       ...BURROW_PAGES,
     ];
 
+/**
+ * Small updates: the Android app's JavaScript and pictures without the native rest (docs/app/decisions/small-updates.md).
+ * Only a published Android build has them: its scripts name the native part it is built from (android-runtime.mjs).
+ * The app asks for one itself and only on “Update” (`NEVER`), and takes only what the key of this certificate signed.
+ */
+const ANDROID_RUNTIME = process.env.WHOMBAT_ANDROID_RUNTIME || null;
+const CONTROL_URL = (process.env.EXPO_PUBLIC_WHOMBAT_CONTROL_URL || 'https://api.whombat.com').replace(
+  /\/+$/,
+  '',
+);
+const UPDATES = ANDROID_RUNTIME
+  ? {
+      enabled: true,
+      url: `${CONTROL_URL}/v1/downloads/android-small?app=${product}`,
+      checkAutomatically: 'NEVER',
+      fallbackToCacheTimeout: 0,
+      codeSigningCertificate: './certs/small-updates.pem',
+      codeSigningMetadata: { keyid: 'main', alg: 'rsa-v1_5-sha256' },
+    }
+  : { enabled: false };
+
 /** Starts the app's code for a location event while no screen is open (expo-modules-core's manifest names it). */
 const HEADLESS_LOADER = 'expo.modules.adapters.react.apploader.RNHeadlessAppLoader';
 
@@ -98,8 +119,10 @@ module.exports = {
   scheme,
   icon: asset('icon.png'),
   backgroundColor: BG.light,
+  updates: UPDATES,
   android: {
     package: appId,
+    ...(ANDROID_RUNTIME ? { runtimeVersion: ANDROID_RUNTIME } : {}),
     versionCode: versionCodeOf(VERSION),
     // Each paper symbol sits on ink. Android 13 themed icons use the symbol’s alpha.
     adaptiveIcon: {

@@ -12,6 +12,7 @@ app is published on its own, and a web-only change deploys without either.
 | The hosted app (app.whombat.com): `pnpm build:web:hosted` | control's deploy (`infra/hetzner/deploy.sh`) | the newest `app-vX.Y.Z` tag, or a ref you name |
 | The Feedback widget's embed tree: `pnpm build:embed --control-url …` | control's deploy | the same |
 | The Android APKs: `pnpm --filter @whombat/mobile publish:apk --dir <output>` for Whombat, the same with `EXPO_PUBLIC_WHOMBAT_PRODUCT=home` and an output of its own for Whombat Home; each on Beta, and in Production with the release it goes with (`docs/app/decisions/app-channels.md`) | by hand on the build machine (one release key for both, a Firebase config with a client for each package) | a checkout of the published commit |
+| A small update of an Android app, for phones that have its native part: `publish:small --dir <the same output>`, before the APK; it ends with 3 when no published app has that part (`docs/app/decisions/small-updates.md`) | by hand on the build machine (the key small updates are signed with) | the same checkout |
 | The iOS apps: `publish:ios`, with `EXPO_PUBLIC_WHOMBAT_PRODUCT=home` for Whombat Home (its own App Store Connect record and TestFlight groups) | a Mac (`apps/mobile/README.md` “iOS”) | a copy of a checkout |
 
 ## Releasing a version

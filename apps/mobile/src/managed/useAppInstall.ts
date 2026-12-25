@@ -4,9 +4,11 @@
  * “Update” keeps opening the Mobile app page.
  */
 import { useSyncExternalStore } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Keyboard } from 'react-native';
 import { updaterFailureCode, WhombatUpdater } from '../../modules/whombat-updater';
 import { type AppInstaller, createAppInstaller, type InstallState } from './appInstall';
+import { checkUpdatesAgain } from './appUpdate';
+import { smallUpdates } from './smallUpdates';
 
 let installer: AppInstaller | null = null;
 
@@ -27,6 +29,7 @@ function appInstaller(): AppInstaller {
         return () => sub.remove();
       },
     },
+    { ...smallUpdates, calm: () => !Keyboard.isVisible(), lookAgain: checkUpdatesAgain },
   );
   return installer;
 }

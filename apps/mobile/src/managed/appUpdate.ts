@@ -8,11 +8,15 @@
  * minutes; the app asks again when it comes back to the front or Settings opens after that, and a forced check asks
  * now. It was an hour for the life of the process, so a phone left in the background only saw a new build after
  * the app was closed. Pure: control and the clock are injected, so the rule and the cache are unit-tested.
+ *
+ * A version that only changed the app's own code also comes as a small update (smallUpdate.ts): the check asks for both
+ * and offers the small one when it brings the newest version.
  */
 import { type AndroidDownload, buildNumberOfVersion, type ControlApi } from '@whombat/client/managed';
 import { sameAppProduct } from '@whombat/protocol/session';
 import { PRODUCT } from '../product';
 import { currentAppChannel, onAppChannel } from './appChannel';
+import type { AppUpdate, SmallUpdates } from './smallUpdate';
 
 /** How long an answer (or a failure) counts: asked again after it, at most this often. */
 export const UPDATE_CHECK_FRESH_MS = 5 * 60_000;
@@ -34,8 +38,8 @@ export function newerAppPublished(published: AndroidDownload | null, ownBuild: n
 }
 
 export interface UpdateCheckState {
-  /** The APK control last named (null: none published, or not asked yet). A failed ask keeps the one before. */
-  published: AndroidDownload | null;
+  /** The update last found (null: none published, or not asked yet). A failed ask keeps the one before. */
+  published: AppUpdate | null;
   /** Control has answered at least once. */
   answered: boolean;
   /** A request is out. */
@@ -46,7 +50,7 @@ export interface UpdateCheckState {
 
 export interface UpdateCheck {
   /** Asks control unless an ask younger than `UPDATE_CHECK_FRESH_MS` stands, or now with `force`; one at a time. */
-  get(force?: boolean): Promise<AndroidDownload | null>;
+  get(force?: boolean): Promise<AppUpdate | null>;
   state(): UpdateCheckState;
   subscribe(listener: () => void): () => void;
 }
@@ -60,12 +64,12 @@ export const UPDATE_UNASKED: UpdateCheckState = {
 };
 
 export function createUpdateCheck(
-  fetch: () => Promise<AndroidDownload | null>,
+  fetch: () => Promise<AppUpdate | null>,
   now: () => number = Date.now,
 ): UpdateCheck & { changeChannel(): void } {
   let state = UPDATE_UNASKED;
   let askedAt: number | null = null;
-  let pending: Promise<AndroidDownload | null> | null = null;
+  let pending: Promise<AppUpdate | null> | null = null;
   const listeners = new Set<() => void>();
   const set = (next: Partial<UpdateCheckState>) => {
     state = { ...state, ...next };
@@ -114,19 +118,32 @@ export type AppUpdateSource = Pick<ControlApi, 'androidDownload'>;
 
 const checks = new WeakMap<object, UpdateCheck>();
 
+const made = new Set<UpdateCheck>();
+
+/** Asks again now, wherever updates are looked for: what was offered didn't work out. */
+export function checkUpdatesAgain(): void {
+  for (const check of made) void check.get(true);
+}
+
 /**
  * The one check per control client (it outlives a session: switching Whombats doesn't ask again). It asks for the
  * channel the phone follows and asks again at once when the phone moves to the other one.
  */
-export function updateCheckFor(control: AppUpdateSource): UpdateCheck {
+export function updateCheckFor(control: AppUpdateSource, small?: SmallUpdates): UpdateCheck {
   let check = checks.get(control);
   if (!check) {
-    const made = createUpdateCheck(async () => {
-      const apk = await control.androidDownload(currentAppChannel(), { app: PRODUCT });
-      return apk && isOwnDownload(apk) ? apk : null;
+    const own = createUpdateCheck(async () => {
+      const channel = currentAppChannel();
+      const [apk, found] = await Promise.all([
+        control.androidDownload(channel, { app: PRODUCT }),
+        small?.find(channel) ?? null,
+      ]);
+      const whole = apk && isOwnDownload(apk) ? apk : null;
+      return small ? small.best(whole, found) : whole;
     });
-    onAppChannel(() => made.changeChannel());
-    check = made;
+    onAppChannel(() => own.changeChannel());
+    made.add(own);
+    check = own;
     checks.set(control, check);
   }
   return check;
@@ -150,9 +167,6 @@ export function appUpdateStatus(state: UpdateCheckState, ownBuild: number | unde
  * while nothing newer is out, once the pop-up showed this version or a later one, and where the phone can't remember
  * what it showed (`seen` null: no pop-up rather than one at every start).
  */
-export function updateToAnnounce(
-  update: AndroidDownload | null,
-  seen: number | null,
-): AndroidDownload | null {
+export function updateToAnnounce(update: AppUpdate | null, seen: number | null): AppUpdate | null {
   return update && isOwnDownload(update) && seen !== null && update.versionCode > seen ? update : null;
 }
