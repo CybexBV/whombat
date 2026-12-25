@@ -6,7 +6,7 @@
  * neutral labels only. A Home box below 2.13 keeps today's frame and pages. Words come from the shared catalogs, so
  * rewording doesn't mean editing these.
  */
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, getConfig, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { homeBoxWords } from '@whombat/client/home-box';
 import {
@@ -432,34 +432,46 @@ describe('Whombat Home on a Home box at 2.13', () => {
   });
 
   it('closes an open wall confirmation sheet and clears tiles right when the shared view expires', async () => {
-    const user = userEvent.setup();
-    const here = setUp('ready', 'member');
-    const session = here.hub.app.session;
-    const baseCall = session.call.bind(session);
-    const shortExpiry = new Date(Date.now() + 180).toISOString();
-    session.call = (async (name: string, input: unknown) => {
-      const answer = await baseCall(name as never, input as never);
-      if (name === 'targets.shared' && answer && typeof answer === 'object') {
-        return { ...(answer as Record<string, unknown>), expires: shortExpiry };
-      }
-      return answer;
-    }) as typeof session.call;
+    vi.useFakeTimers();
+    try {
+      const here = setUp('ready', 'member');
+      const session = here.hub.app.session;
+      const baseCall = session.call.bind(session);
+      const deadline = Date.now() + 10_000;
+      const shortExpiry = new Date(deadline).toISOString();
+      session.call = (async (name: string, input: unknown) => {
+        const answer = await baseCall(name as never, input as never);
+        if (name === 'targets.shared' && answer && typeof answer === 'object') {
+          return { ...(answer as Record<string, unknown>), expires: shortExpiry };
+        }
+        return answer;
+      }) as typeof session.call;
 
-    renderApp(`${BASE}/wall`, here.services);
-    const wall = await waitForEl('[data-household-wall="ready"]');
-    const tile = await waitFor(() => {
-      const found = [...wall.querySelectorAll<HTMLElement>('[data-household-tile]')].find((t) =>
-        t.querySelector('button'),
+      renderApp(`${BASE}/wall`, here.services);
+      const button = await vi.waitFor(
+        async () => {
+          await act(async () => vi.advanceTimersByTimeAsync(1));
+          const tile = document.querySelector<HTMLElement>(
+            '[data-household-wall="ready"] [data-household-tile] button',
+          );
+          if (!tile) throw new Error('no actionable wall tile');
+          return tile;
+        },
+        { timeout: getConfig().asyncUtilTimeout },
       );
-      if (!found) throw new Error('no actionable wall tile');
-      return found;
-    });
-    await user.click(within(tile).getByRole('button'));
-    expect(await screen.findByRole('dialog')).toBeTruthy();
+      await act(async () => button.click());
+      await act(async () => vi.advanceTimersByTimeAsync(deadline - Date.now() - 1));
+      expect(screen.getByRole('dialog')).toBeTruthy();
+      expect(document.querySelector('[data-household-tile]')).toBeTruthy();
 
-    await waitForEl('[data-household-wall="unavailable"]');
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(document.querySelector('[data-household-tile]')).toBeNull();
+      // The exact expiry alarm should clear both before the 15 second clock tick.
+      await act(async () => vi.advanceTimersByTimeAsync(25));
+      expect(document.querySelector('[data-household-wall="unavailable"]')).toBeTruthy();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(document.querySelector('[data-household-tile]')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('paints cached HouseholdHome immediately while connecting and refreshes live on first open', async () => {

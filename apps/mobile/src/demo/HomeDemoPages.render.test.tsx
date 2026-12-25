@@ -16,6 +16,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { demoHomeDevice } from '../fixtures/homeBoxApp';
 import { dropAllHeldHomeBoxes } from '../homeBoxApp/held';
 import { memoryStore } from '../lib/kv';
+import { advancePhoneClock, startPhoneClock } from '../test/phoneClock';
 import { ThemeProvider } from '../theme/theme';
 import { HomeDemoRoot } from './HomeDemoRoot';
 
@@ -181,6 +182,7 @@ function ownText(node: ReactTestInstance): string {
  * and no query cache above it.
  */
 async function drawHomeDemo() {
+  startPhoneClock();
   let renderer: ReactTestRenderer | null = null;
   await act(async () => {
     renderer = create(
@@ -208,10 +210,7 @@ async function drawHomeDemo() {
   const labels = (role?: string) => pressables(role).map(labelOf);
   /** Waits until `seen` holds (the made-up home answers over a real sealed session in memory), or a page fails. */
   const until = async (seen: () => boolean, ms = 6000) => {
-    for (let waited = 0; waited < ms && !failed.error && !seen(); waited += 25)
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 25));
-      });
+    for (let waited = 0; waited < ms && !failed.error && !seen(); waited += 25) await advancePhoneClock(25);
     expect(failed.error?.message ?? null).toBeNull();
     expect(seen(), texts().join(' | ')).toBe(true);
   };
@@ -234,30 +233,12 @@ async function drawHomeDemo() {
       nav.current?.goBack();
     });
   };
-  /** A moment for the made-up home to answer what a page asked, so a part drawn from its answer draws too. */
-  const settle = async () => {
-    for (let i = 0; i < 8; i++)
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 25));
-      });
-    expect(failed.error?.message ?? null).toBeNull();
-  };
-  /** Waits until every call in `sent()` was answered, one way or the other, and the pages drew what came of it. */
-  const answered = async (sent: () => unknown[]) => {
-    for (let seen = -1; seen !== sent().length; ) {
-      seen = sent().length;
-      await act(async () => {
-        await Promise.allSettled(sent());
-      });
-    }
-    await settle();
-  };
   const unmount = async () => {
     await act(async () => {
       (renderer as ReactTestRenderer | null)?.unmount();
     });
   };
-  return { texts, labels, until, press, switchNamed, go, back, settle, answered, unmount };
+  return { texts, labels, until, press, switchNamed, go, back, unmount };
 }
 
 const top = () => nav.routes.at(-1);
@@ -304,14 +285,19 @@ describe('Whombat Home’s demo build, its real pages without a Whombat', () => 
       if (!session) throw new Error('the demo has no made-up home');
       const sent = vi.spyOn(session, 'call');
       const controls = () =>
-        sent.mock.calls.flatMap(([call], i) => (call === 'control' ? [sent.mock.results[i]?.value] : []));
+        sent.mock.calls.flatMap(([call], i) => (call === 'control' ? [sent.mock.settledResults[i]] : []));
       expect(drawn.switchNamed('Dining table')?.props.accessibilityState).toMatchObject({ checked: false });
       expect(drawn.texts()).toContain('3 of 4 on');
       await drawn.press((label) => label === 'Dining table', 'switch');
       await drawn.until(() => drawn.switchNamed('Dining table')?.props.accessibilityState?.checked === true);
-      await drawn.answered(controls);
+      await drawn.until(
+        () =>
+          controls()[0]?.type === 'fulfilled' &&
+          drawn.switchNamed('Dining table')?.props.accessibilityState?.busy === false &&
+          drawn.texts().includes('4 of 4 on'),
+      );
       expect(controls()).toHaveLength(1);
-      await expect(controls()[0]).resolves.toMatchObject({ outcome: 'confirmed' });
+      expect(controls()[0]?.value).toMatchObject({ outcome: 'confirmed' });
       expect(drawn.switchNamed('Dining table')?.props.accessibilityState).toMatchObject({
         checked: true,
         busy: false,
@@ -337,11 +323,19 @@ describe('Whombat Home’s demo build, its real pages without a Whombat', () => 
   it('draws every place of the Home page and the home’s other pages, with no Whombat client', async () => {
     const drawn = await drawHomeDemo();
     try {
-      const places = ['Home', 'Rooms', 'Routines', 'Energy', 'Activity'];
+      // Wait for content from each page, so a title or a loading screen alone can't pass.
+      const tabs = [
+        ['Rooms', 'Lights on'],
+        ['Routines', 'New routine'],
+        ['Energy', 'Market'],
+        ['Activity', 'Reading lamp'],
+        ['Home', 'Kitchen'],
+      ] as const;
+      const places = tabs.map(([place]) => place);
       await drawn.until(() => places.every((place) => drawn.labels('tab').includes(place)));
-      for (const place of [...places.slice(1), 'Home']) {
+      for (const [place, content] of tabs) {
         await drawn.press((label) => label === place, 'tab');
-        await drawn.settle();
+        await drawn.until(() => drawn.texts().includes(content));
         // The page itself changes: nothing is opened over it.
         expect(nav.routes).toHaveLength(1);
         expect(top()?.params?.tab).toBe(place === 'Home' ? undefined : place.toLowerCase());
@@ -350,33 +344,31 @@ describe('Whombat Home’s demo build, its real pages without a Whombat', () => 
       }
       await drawn.press((label) => label === 'Rooms', 'tab');
       await drawn.press((label) => label === 'Devices', 'tab');
-      await drawn.settle();
+      await drawn.until(() => drawn.texts().includes('KNX'));
       expect(top()?.params?.tab).toBe('devices');
 
-      const pages: [string, Record<string, unknown>][] = [
-        ['HomeBoxSettings', { box }],
-        ['HomeBoxSettings', { box, section: 'connectors' }],
-        ['HomeBoxSettings', { box, section: 'connectors', addHomeDevice: true }],
-        ['HomeBoxPeople', { box }],
-        ['HomeRule', { rule: 'hr_everyoneleavesaa', homeBox: box }],
-        ['HomeRuleEdit', { rule: 'hr_everyoneleavesaa', homeBox: box }],
-        ['HomeSceneEdit', { room: 'kitchen', homeBox: box }],
-        ['HomeMapping', { homeBox: box }],
-        ['HomeBoxDashboards', { box }],
-        ['HomeBoxWorkflows', { box }],
-        ['HomeBoxMigrate', { box }],
-        ['HomeBoxChannels', { box }],
-        ['HomeBoxAssistance', { box }],
-        ['HomeBoxHandover', { box }],
-        ['HomeBoxAdd', {}],
+      const pages: [string, Record<string, unknown>, string][] = [
+        ['HomeBoxSettings', { box }, 'Switch home'],
+        ['HomeBoxSettings', { box, section: 'connectors' }, 'Shelly'],
+        ['HomeBoxSettings', { box, section: 'connectors', addHomeDevice: true }, 'Philips Hue'],
+        ['HomeBoxPeople', { box }, 'Yes, as member'],
+        ['HomeRule', { rule: 'hr_everyoneleavesaa', homeBox: box }, 'Edit'],
+        ['HomeRuleEdit', { rule: 'hr_everyoneleavesaa', homeBox: box }, 'Add a start'],
+        ['HomeSceneEdit', { room: 'kitchen', homeBox: box }, 'Add a device'],
+        ['HomeMapping', { homeBox: box }, 'Without an entity'],
+        ['HomeBoxDashboards', { box }, 'Make it my start'],
+        ['HomeBoxWorkflows', { box }, 'Rehearsal only'],
+        ['HomeBoxMigrate', { box }, 'Your Home Assistant'],
+        ['HomeBoxChannels', { box }, 'Who switches what'],
+        ['HomeBoxAssistance', { box }, 'Reading lamp'],
+        ['HomeBoxHandover', { box }, 'Pause rehearsal'],
+        ['HomeBoxAdd', {}, 'Type its address'],
       ];
-      for (const [name, params] of pages) {
+      for (const [name, params, content] of pages) {
         await drawn.go(name, params);
         expect(top()?.name).toBe(name);
-        await drawn.settle();
-        expect(drawn.texts().length).toBeGreaterThan(0);
+        await drawn.until(() => drawn.texts().includes(content));
         if (params.section === 'connectors') {
-          await drawn.until(() => drawn.texts().includes(params.addHomeDevice ? 'Philips Hue' : 'Shelly'));
           expect(drawn.texts()).toContain('KNX');
           expect((await import('expo-document-picker')).getDocumentAsync).not.toHaveBeenCalled();
         }

@@ -8,9 +8,10 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { HomeAppApi } from './api';
 import { createFakeHomeApp } from './fake';
+import { FAKE_CHECK_STEP_MS } from './fakeWorkflows/checks';
 import { makeHomeBoxQueryClient } from './react';
 import {
   useHomeWaterPause,
@@ -34,8 +35,13 @@ const WALK = { box: 'hb_fern', session: 'me', enabled: true };
 
 describe('a walkthrough', () => {
   it('is watched while it is open, and is left without a result', async () => {
-    const ask = demo();
-    const { result } = renderHook(() => useHomeWorkflowCheck(apiOf(ask), 'climate', WALK), {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const ask = vi.fn(demo());
+    const api = apiOf(ask);
+    const { result } = renderHook(() => useHomeWorkflowCheck(api, 'climate', WALK), {
       wrapper: wrapper(),
     });
     await act(() =>
@@ -51,11 +57,19 @@ describe('a walkthrough', () => {
     );
     expect(result.current.walk?.steps[0]).toMatchObject({ state: 'now' });
     // Home sees the valve close: nobody pressed anything.
-    await waitFor(() => expect(result.current.walk?.steps[0]?.state).toBe('made'), { timeout: 8_000 });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(FAKE_CHECK_STEP_MS);
+    });
+    expect(result.current.walk?.steps[0]?.state).toBe('made');
     await act(() => result.current.leave());
     expect(result.current.walk).toBeNull();
     expect(await ask('workflows.checks', { action: 'list', kind: 'climate' })).toMatchObject({ open: null });
-  }, 12_000);
+    ask.mockClear();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(FAKE_CHECK_STEP_MS);
+    });
+    expect(ask).not.toHaveBeenCalled();
+  });
 
   it('sends a lost begin only once and says that no answer came', async () => {
     const call = vi.fn(async () => {
@@ -142,8 +156,18 @@ describe('pausing Home', () => {
     await act(() => result.current.ask());
     expect(result.current.state).toEqual({ ask: 'asking', stuck: false });
     expect(pause).not.toHaveBeenCalled();
-    await act(() => result.current.stopAndPause());
-    expect(home.stopped()).toBe(true);
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    await act(async () => {
+      const stopped = result.current.stopAndPause();
+      await vi.advanceTimersByTimeAsync(999);
+      expect(home.stopped()).toBe(true);
+      expect(pause).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await stopped;
+    });
     expect(pause).toHaveBeenCalledTimes(1);
     expect(result.current.state.ask).toBe('no');
   });

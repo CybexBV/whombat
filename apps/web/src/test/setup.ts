@@ -25,7 +25,11 @@ setBluetoothPollMsForTests(20);
 // (`?tab=ai#usage`, settings-simplify.md SS-02) call it; here it does nothing.
 // A test file in the node environment (`@vitest-environment node`, e.g. the key store's) has no DOM at all.
 const dom = typeof document !== 'undefined';
-if (dom && !Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
+if (dom) {
+  if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
+  // jsdom's scrollTo only emits a "not implemented" error on every route change.
+  window.scrollTo = () => {};
+}
 
 // Nor `ResizeObserver`, which Radix's switch measures itself with inside a form; here it observes nothing. A test that
 // stubs its own (charts) replaces this one.

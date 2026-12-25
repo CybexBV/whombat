@@ -44,6 +44,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../data/BurrowProvider';
 import { FIXTURE_BURROW } from '../data/config';
 import { demoHaFolder, demoWhombatHomeApi } from '../fixtures/homeBoxApp';
+import { advancePhoneClock, startPhoneClock, until } from '../test/phoneClock';
 import { renderOnPhone } from '../test/render';
 import { type HomeDevice, HomeDeviceContext } from './device';
 import { type HomeBoxHere, HomeBoxHereProvider, useHomeBoxScope } from './here';
@@ -180,6 +181,7 @@ const FW = homeMoveFileWords('en');
 
 // The person's request to look through their Whombats lives in the app's memory: each test starts without it.
 beforeEach(() => {
+  startPhoneClock();
   forgetHomeMoveLook();
   world.candidates = 0;
   picked.next = null;
@@ -190,16 +192,6 @@ const RW = homeMaintenanceReviewWords('en');
 const HOME_WHOMBAT = { device: 'home-whombat', name: 'Home Whombat' };
 
 type Drawn = Awaited<ReturnType<typeof renderOnPhone>>;
-
-async function until(screen: Drawn, check: () => boolean, ms = 6000) {
-  for (let waited = 0; waited < ms && !check(); waited += 50) {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
-    await screen.settle();
-  }
-  if (!check()) throw new Error(`still waiting: ${screen.texts().join(' | ')}`);
-}
 
 const HOST_TYPES = ['View', 'ScrollView', 'Pressable', 'Text', 'TextInput'];
 
@@ -231,7 +223,7 @@ async function press(screen: Drawn, label: string | ((l: string) => boolean)) {
         .join(' | ')}`,
     );
   await found.press();
-  await screen.settle();
+  await advancePhoneClock(0);
 }
 
 /** Presses what has this test id, a checkbox or a link. */
@@ -241,7 +233,7 @@ async function tap(screen: Drawn, id: string) {
   await act(async () => {
     node.props.onPress?.({});
   });
-  await screen.settle();
+  await advancePhoneClock(0);
 }
 
 /** What still needs Home Assistant's tabs, in order (the ledger's own parts are tabs too, inside one of them). */
@@ -262,7 +254,7 @@ async function openTab(screen: Drawn, label: string) {
   await act(async () => {
     node.props.onPress?.({});
   });
-  await screen.settle();
+  await advancePhoneClock(0);
 }
 
 /** The calls a Home box was asked, by name, while its page shows. */
@@ -530,7 +522,7 @@ describe('Connect and Bring in on the phone', () => {
       await act(async () => {
         cabin?.props.onPress?.({});
       });
-      await screen.settle();
+      await advancePhoneClock(0);
       expect(checked()).toEqual([false, false, true]);
       await screen.unmount();
     } finally {
@@ -830,13 +822,19 @@ describe('What still needs Home Assistant on the phone', () => {
     await screen.unmount();
   }, 20_000);
 
-  it('offers Home’s AI where it is set up, and shows what it suggests once it is done', async () => {
-    const screen = await drawMove(hereFor('owner', 'done'), { status: true });
+  async function startAiAndPoll(screen: Drawn) {
     await until(screen, () => has(screen, 'home-move-ai-offer'));
     expect(screen.texts()).toContain(W.still.ai);
     await press(screen, W.start);
     await until(screen, () => has(screen, 'home-move-ai-working'));
-    await until(screen, () => has(screen, 'home-move-ai-head') || has(screen, 'home-move-ai-none'), 12_000);
+    // The made-up run finishes first. Only the screen's next poll can reveal its answer.
+    await advancePhoneClock(5_000);
+  }
+
+  it('offers Home’s AI where it is set up, and shows what it suggests once it is done', async () => {
+    const screen = await drawMove(hereFor('owner', 'done'), { status: true });
+    await startAiAndPoll(screen);
+    await until(screen, () => has(screen, 'home-move-ai-head') || has(screen, 'home-move-ai-none'));
     await screen.unmount();
   }, 20_000);
 
@@ -856,9 +854,8 @@ describe('What still needs Home Assistant on the phone', () => {
       }) as typeof real.call,
     };
     const screen = await drawMove(moving, { status: true });
-    await until(screen, () => has(screen, 'home-move-ai-offer'));
-    await press(screen, W.start);
-    await until(screen, () => has(screen, 'home-move-ai-unread'), 12_000);
+    await startAiAndPoll(screen);
+    await until(screen, () => has(screen, 'home-move-ai-unread'));
     expect(screen.texts()).toContain(W.ai.unread);
     expect(has(screen, 'home-move-ai-none')).toBe(false);
     await press(screen, W.tryAgain);

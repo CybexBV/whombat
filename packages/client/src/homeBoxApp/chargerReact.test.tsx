@@ -129,8 +129,11 @@ describe('the plan', () => {
     expect(h.result.current.plan.goal).toEqual({ kWh: 20, readyBy: '07:00' });
     expect(h.asked('charger.plan')).toBe(0);
     h.rerender({ device: null, open: true });
-    await waitFor(() => expect(h.result.current.plan.words.sum?.tone).toBe('ok'));
-    expect(h.result.current.plan.chart?.bars.some((b) => b.picked.length > 0)).toBe(true);
+    // The plan and the prices used to draw it arrive independently.
+    await waitFor(() => {
+      expect(h.result.current.plan.words.sum?.tone).toBe('ok');
+      expect(h.result.current.plan.chart?.bars.some((b) => b.picked.length > 0)).toBe(true);
+    });
     act(() => h.result.current.plan.set({ kWh: 25 }));
     expect(h.result.current.plan.words.sum?.tone).toBe('plain');
     await waitFor(() => expect(h.result.current.plan.words.sum?.tone).toBe('ok'));

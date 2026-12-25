@@ -1,3 +1,4 @@
+import { defaultParseSearch } from '@tanstack/react-router';
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import { queryKeys } from '@whombat/client/query';
 import { scopeFromInfo } from '@whombat/client/session';
@@ -20,7 +21,14 @@ import {
 import { bindPlaceScope, NEW_CHAT_KEY } from '../../managed/placeStorage';
 import { nextChat } from './AllChat';
 import { AllWhombats } from './AllWhombats';
-import { type AllBox, allChatHref, chatSource, privateChatHref, type ReadyBox } from './allContext';
+import {
+  type AllBox,
+  allChatHref,
+  chatDestination,
+  chatSource,
+  privateChatHref,
+  type ReadyBox,
+} from './allContext';
 
 function whombat(device: string, channels: 'owner' | 'member' = 'owner') {
   const services = createAppServices({ fixtures: { channels } });
@@ -591,19 +599,28 @@ describe('the destination in All Whombats', () => {
     expect(office.sends).not.toHaveBeenCalled();
   });
 
+  it('rejects invalid chat addresses before choosing a destination', () => {
+    for (const search of [
+      'private=Studio&channel=cnv_ch-general&source=Studio',
+      'private=Studio&box=Office',
+      'private=Studio&thread=msg_same',
+      'private=Studio&source=Studio&thread=not-a-message',
+      'source=Studio&channel=not-a-channel',
+      'source=Studio&channel=cnv_ch-general&settled=2',
+      'source=Studio&channel=cnv_ch-general&settled=1&thread=msg_same',
+      'settled=1',
+    ])
+      expect(chatDestination(defaultParseSearch(search)), search).toBeNull();
+  });
+
   it.each([
     'private=Studio&source=Office&thread=msg_same',
-    'private=Studio&channel=cnv_ch-general&source=Studio',
+    'private=Studio&source=Studio&new=1&thread=msg_same',
     'private=Studio&private=Office&new=1',
     'private=&new=1',
-    'private=Studio&box=Office',
     'private=Unknown',
     'source=Unknown&new=1',
     'source=Office&source=Studio&thread=msg_same',
-    'private=Studio&thread=not-a-message',
-    'private=Studio&thread=msg_same',
-    'private=Studio&source=Studio&thread=not-a-message',
-    'private=Studio&new=1&thread=msg_same',
   ])('keeps an invalid chat address off both composers and thread readers (%s)', async (search) => {
     splitPane();
     const { office, studio } = setup(`/all?${search}`);
@@ -612,6 +629,18 @@ describe('the destination in All Whombats', () => {
     expect(find('textarea')).toBeNull();
     expect(find('[data-new-chat]')).toBeNull();
     expect(aggregate()?.getAttribute('aria-current')).toBeNull();
+    expect(office.threads()).toHaveLength(0);
+    expect(studio.threads()).toHaveLength(0);
+  });
+
+  it('keeps the combined list selected without reading a thread from an unknown source', async () => {
+    splitPane();
+    const { office, studio } = setup('/all?source=Unknown&thread=msg_same');
+    await waitFor(() => expect(privateRow('Studio') && privateRow('Office')).toBeTruthy());
+    expect(aggregate()?.getAttribute('aria-current')).toBe('page');
+    expect(find('[data-pane="thread"]')).toBeNull();
+    expect(find('textarea')).toBeNull();
+    expect(find('[data-new-chat]')).toBeNull();
     expect(office.threads()).toHaveLength(0);
     expect(studio.threads()).toHaveLength(0);
   });

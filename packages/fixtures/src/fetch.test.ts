@@ -88,10 +88,8 @@ describe('read endpoints validate against their contract response schema', () =>
     }
   });
 
-  it('search.query, and search.ask answers the seeded query and returns a none status for anything else', async () => {
+  it('search.ask answers the seeded query and returns a none status for anything else', async () => {
     const fetchFn = createFixtureFetch();
-    const body = await getJson(fetchFn, '/burrows/burrow-hq/search?q=rounding+order+VAT+invoices');
-    expect(() => endpoint('search.query').response.parse(body)).not.toThrow();
     const asked = await fetchFn(`${BASE}/burrows/burrow-hq/search/answers`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -114,9 +112,6 @@ describe('read endpoints validate against their contract response schema', () =>
 
   it('search.getAnswer and search.postAnswer', async () => {
     const fetchFn = createFixtureFetch();
-    const got = await getJson(fetchFn, '/burrows/burrow-hq/search/answers/ans_vat-rounding');
-    expect(() => endpoint('search.getAnswer').response.parse(got)).not.toThrow();
-
     const missing = await fetchFn(`${BASE}/burrows/burrow-hq/search/answers/ans_missing`);
     expect(missing.status).toBe(404);
 

@@ -1,5 +1,5 @@
 /** What a connector's page says to do next, in each state, and that every step has a place to go back and return to. */
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import {
   connectionsWords,
   connectorAddressWords,
@@ -8,7 +8,7 @@ import {
   connectorStory,
   homeDeviceSetupWords,
 } from '@whombat/client/home-box-app';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { address, CONNECTORS, get, next, openHome, press, tidy } from './testHome';
 
 const w = connectorPageWords('en');
@@ -16,6 +16,7 @@ const c = connectionsWords('en');
 const protect = connectorStory('c-unifi-protect', 'en');
 const KEY = 'made-up-key-for-examples';
 const page = (id: string) => `${CONNECTORS}?connector=${id}`;
+const lit = () => document.querySelector('[data-connect-steps]')?.getAttribute('data-connect-steps');
 afterEach(tidy);
 
 describe('the next step', () => {
@@ -184,9 +185,18 @@ describe('devices that join the Home box itself', () => {
     await press(zigbee.open);
     expect(home.at()).toBe('/connectors?connector=c-zigbee&way=device');
     expect(home.asked('zigbee.permitJoin')).toEqual([]);
-    fireEvent.click(await get('[data-home-zigbee-join]'));
-    await waitFor(() => expect(home.asked('zigbee.permitJoin')).toHaveLength(1));
+    const join = await get('[data-home-zigbee-join]');
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(join);
+      expect(lit()).toBe('1');
+      await act(async () => vi.advanceTimersByTimeAsync(4000));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(home.asked('zigbee.permitJoin')).toHaveLength(1);
     const joined = within(await get('[data-home-joined]'));
+    expect(lit()).toBe('2');
     // Typed and not saved: “Done” saves it, so it isn't lost.
     fireEvent.change(joined.getByRole('textbox'), { target: { value: 'Reading lamp' } });
     fireEvent.change(joined.getByRole('combobox'), { target: { value: 'study' } });
@@ -208,7 +218,14 @@ describe('devices that join the Home box itself', () => {
     await press(matter.start);
     expect(await screen.findByText(matter.invalid)).toBeTruthy();
     fireEvent.change(code, { target: { value: '34970112332' } });
-    await press(matter.start);
+    const start = await screen.findByRole('button', { name: matter.start });
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(start);
+      await act(async () => vi.advanceTimersByTimeAsync(6000));
+    } finally {
+      vi.useRealTimers();
+    }
     await get('[data-connect-card="done"]');
     expect(document.documentElement.outerHTML).not.toContain('34970112332');
     expect(home.at()).not.toContain('3497');
@@ -216,7 +233,6 @@ describe('devices that join the Home box itself', () => {
 });
 
 describe('the bar of steps', () => {
-  const lit = () => document.querySelector('[data-connect-steps]')?.getAttribute('data-connect-steps');
   it.each([
     ['c-homewizard', '10.100.20.42', 0, '[data-home-discovery-manual="check"]', 2],
     ['c-solaredge', '192.168.4.33', 0, '[data-home-address-facts]', 1],
@@ -250,7 +266,7 @@ describe('the bar of steps', () => {
     expect(home.asked('connectors.address')).toHaveLength(looked);
   });
 
-  it('goes with a bridge, a stick and a code', async () => {
+  it('goes with a bridge and a discovery', async () => {
     openHome(page('c-philips-hue'));
     await get('[data-connect-next="found"]');
     expect(lit()).toBe('0');
@@ -258,12 +274,6 @@ describe('the bar of steps', () => {
     await get('[data-home-hue="confirm"]');
     expect(lit()).toBe('1');
     tidy();
-    cleanup();
-    openHome(`${page('c-zigbee')}&way=device`);
-    fireEvent.click(await get('[data-home-zigbee-join]'));
-    expect(lit()).toBe('1');
-    await get('[data-home-joined]');
-    expect(lit()).toBe('2');
     cleanup();
     openHome(page('c-shelly'), { connectors: 'empty' });
     fireEvent.click(await get('[data-home-connector-action="discovery"]'));

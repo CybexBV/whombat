@@ -5,7 +5,8 @@
  * (`validateResponses`).
  */
 import { afterEach } from 'vitest';
-import { leftOut } from '../tolerant';
+// Every phone test runs this hook, including those that need none of the session or event schemas.
+import { leftOut } from '../left-out';
 
 let expected = false;
 

@@ -1,5 +1,5 @@
 import { ApplianceStatusOutput, type BackupOffsite } from '@whombat/protocol/session';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { type HomeAppApi, homeAppApi } from '../homeBoxApp/api';
 import { createFakeHomeApp } from '../homeBoxApp/fake';
 import { createFakeSession } from '../session/fake-session';
@@ -433,7 +433,11 @@ describe('readHomeHealth', () => {
     await expect(readHomeHealth(slowJoins, { deadlineMs: 25, owner: true })).resolves.toBeNull();
   });
 
-  it('keeps the rest when the home says nothing of its backups and updates', async () => {
+  it('keeps the rest when the home says nothing of its backups and updates', async ({ onTestFinished }) => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const fake = createFakeHomeApp({ as: 'owner', health: 'attention', now: () => new Date(FIXED_NOW()) });
     const silent: HomeAppApi = {
       call(call, input) {
@@ -441,7 +445,9 @@ describe('readHomeHealth', () => {
         return fake.session.call(call, input);
       },
     };
-    await expect(readHomeHealth(silent, { deadlineMs: 25, owner: true })).resolves.toEqual({
+    const health = readHomeHealth(silent, { deadlineMs: 25, owner: true });
+    await vi.advanceTimersByTimeAsync(25);
+    await expect(health).resolves.toEqual({
       devices: { notResponding: 2, batteryLow: 0 },
       joinsWaiting: 1,
       paused: null,

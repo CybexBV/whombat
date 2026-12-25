@@ -248,7 +248,11 @@ describe('consoles through the session', () => {
         }
       });
     });
-    appliance.faults.goaway('update', 50);
+    let close!: () => void;
+    const closing = new Promise<void>((resolve) => {
+      close = resolve;
+    });
+    appliance.faults.goaway('update', 50, closing);
     await sawMaintenance;
     // Connection #1 is still open (draining), not yet replaced.
     expect(session.state().status).toBe('open');
@@ -257,13 +261,14 @@ describe('consoles through the session', () => {
     const socket = session.openConsole(target) as ConsoleSocket;
     const r = record(socket);
     // Must not attach to the draining connection #1.
-    await new Promise((res) => setTimeout(res, 10));
+    await new Promise((res) => setTimeout(res, 0));
     expect(consoles).toHaveLength(0);
     expect(socket.readyState).toBe(socket.CONNECTING);
 
     // Once connection #1 closes and #2 opens, openConsole attaches to the replacement connection.
     releaseRequest();
-    await inFlight.catch(() => {});
+    await inFlight;
+    close();
     await until(() => socket.readyState === socket.OPEN);
     expect(appliance.stats().connects).toBe(2);
     expect(consoles).toHaveLength(1);
