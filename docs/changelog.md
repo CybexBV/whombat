@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 25 December 2026
 
+- [Whombat and Home] When a new version of the Android app doesn’t start and the app goes back, it now tells you, and
+  Settings no longer says “Up to date” then.
 - [Whombat and Home] On Beta, most updates of the Android app are now much smaller and take seconds: tap Update, and the
   app starts again by itself, without Android’s installer. If a new version doesn’t start, the app goes back to the one
   before.

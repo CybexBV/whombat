@@ -84,7 +84,7 @@ export function useUpdateCheck(
       check
         ? {
             update: newerAppPublished(state.published, ownBuild) ? state.published : null,
-            status: appUpdateStatus(state, ownBuild),
+            status: appUpdateStatus(state, ownBuild, smallUpdates.failed !== null),
             checkNow,
           }
         : null,

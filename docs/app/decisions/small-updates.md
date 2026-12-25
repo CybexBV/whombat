@@ -1,4 +1,4 @@
-# Small updates of the Android apps (SMU-01…SMU-14)
+# Small updates of the Android apps (SMU-01…SMU-15)
 
 John, 2026-12-24: most app versions change only the app's own code, yet each was a whole new app: a build, a 66 MB
 download and Android's installer. He chose small updates, Android and Beta first, and a new promise on the privacy page:
@@ -16,6 +16,7 @@ A small update holds the app's JavaScript and pictures (11 MB). The native rest 
 | SMU-06 | **The whole app follows every small update**, as before: for phones with another native part, new installs, Production and a phone where the small one won't come in. A check offers the small one when it brings the newest version, else the whole app. | Nobody depends on small updates, and nothing else changes. |
 | SMU-07 | **The same code both ways.** `publish:small` bundles and compiles as Gradle does for the whole app, so one source map reads the errors of both. | A version means one thing. |
 | SMU-08 | **A version that doesn't start here isn't offered again**, as a whole app neither, until a newer one is out. The phone is back on the version before by itself. | The whole app has the same code and nothing to go back to: it would leave a phone with an app that doesn't open. |
+| SMU-15 | **The app says once that it went back** (“The new version didn’t start”), and Settings says so in place of “Up to date”. | The person tapped Update, saw the app start twice and would find nothing changed. |
 | SMU-09 | **It fails twice: the whole app is offered** in its place while the app runs. | A fault in the small way must not keep somebody from an update. |
 | SMU-10 | **The app starts again by itself when the update is in**, unless somebody types or is in another app: then the button says “Restart”. It is also in at the next start. | They just tapped Update, but a restart in the middle of a sentence is rude. |
 | SMU-11 | **Beta only.** Production phones get a whole app with each promoted release, as before (app-channels.md). | Tried on Beta first; Production updates are rare. |
