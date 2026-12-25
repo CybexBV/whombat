@@ -15,6 +15,7 @@ import {
   authApi,
   BillingRedirect,
   BillingView,
+  BoxKind,
   billingApi,
   directoryApi,
   downloadsApi,
@@ -22,7 +23,7 @@ import {
   isSafeNext,
   KitEnvelope,
   KitEnvelopeInput,
-  LinkAccount,
+  LinkAccount as LinkAccountAnswer,
   LinkBackupAccount,
   type LinkBackupSetBody,
   LinkedBox,
@@ -62,7 +63,6 @@ export type {
   AndroidDownload,
   AppChannel,
   BillingView,
-  LinkAccount,
   LinkBackupAccount,
   LinkBackupSetBody,
   LinkedBox,
@@ -80,6 +80,13 @@ export type {
   YourKeyHint,
   YourKeyResponse,
 };
+
+/**
+ * The account's Link and its boxes. `leftOut`: how many more boxes the account has of a kind this app doesn't know yet
+ * (`withoutUnknownKinds`); absent when it knows them all.
+ */
+export type LinkAccount = LinkAccountAnswer & { leftOut?: number };
+
 /** A public plan as `signup.info` lists it (BL-25). */
 export type SignupPlan = SignupInfo['plans'][number];
 
@@ -252,6 +259,8 @@ export type ControlErrorCode =
   | 'link_country'
   /** Link Backup turned on while the account's Link doesn't run (409, 4.25). */
   | 'link_off'
+  /** The code's box is of a kind this app doesn't know yet: a newer app adds it. Said by the app, never by control. */
+  | 'link_newer_app'
   | 'forbidden'
   | 'unavailable';
 
@@ -729,6 +738,39 @@ function parsed<T>(
   return r.data;
 }
 
+/** Whether control named a kind of box that this app doesn't know yet. No kind is a Whombat; anything but text is wrong. */
+function unknownKind(kind: unknown): boolean {
+  return typeof kind === 'string' && !BoxKind.safeParse(kind).success;
+}
+
+/**
+ * Control's answer without the boxes in `list` whose kind (`key`) this app doesn't know yet, and how many those are. An
+ * installed app outlives the kinds it knows: one box it can't show must not cost the person the rest of the list.
+ * Everything else about the answer stays as strict as the contract.
+ */
+function withoutUnknownKinds(body: unknown, list: string, key: string): { body: unknown; leftOut: number } {
+  const all = (body as Record<string, unknown> | null | undefined)?.[list];
+  if (!Array.isArray(all)) return { body, leftOut: 0 };
+  const known = all.filter((b) => !unknownKind((b as Record<string, unknown> | null | undefined)?.[key]));
+  if (known.length === all.length) return { body, leftOut: 0 };
+  return { body: { ...(body as object), [list]: known }, leftOut: all.length - known.length };
+}
+
+function linkAccountOf(answer: unknown): LinkAccount {
+  const { body, leftOut } = withoutUnknownKinds(answer, 'boxes', 'kind');
+  return { ...parsed(LinkAccountAnswer, body), ...(leftOut > 0 && { leftOut }) };
+}
+
+function linkBackupOf(answer: unknown): LinkBackupAccount {
+  return parsed(LinkBackupAccount, withoutUnknownKinds(answer, 'spaces', 'boxKind').body);
+}
+
+/** One box control named, for a code: refused with its own reason when its kind is one this app doesn't know yet. */
+function oneBox<T extends { kind?: unknown }>(body: T): T {
+  if (unknownKind(body?.kind)) throw new ControlError('link_newer_app', 'This needs a newer app.');
+  return body;
+}
+
 /**
  * Where control names the Android app it hands out (`downloads.android`, public), for a reader outside this client: the
  * phone's update check that runs while the app isn't open. Home's adds `app=home`; that reader then checks the answer
@@ -1157,24 +1199,24 @@ export function createHttpControl(
       await call(authApi.deleteKitEnvelope, { params: { id } });
     },
     async linkLookup(code) {
-      return parsed(LinkLookup, await call(linkApi.lookup, { body: { code } }));
+      return parsed(LinkLookup, oneBox(await call(linkApi.lookup, { body: { code } })));
     },
     async linkConfirm(code, terms) {
       const body = { code, ...(terms && { terms: { version: terms.version } }) };
-      return parsed(LinkedBox, await call(linkApi.confirm, { body }));
+      return parsed(LinkedBox, oneBox(await call(linkApi.confirm, { body })));
     },
     async linkAccount() {
-      return parsed(LinkAccount, await call(linkApi.boxes));
+      return linkAccountOf(await call(linkApi.boxes));
     },
     async linkRemove(device) {
-      return parsed(LinkAccount, await call(linkApi.remove, { params: { device } }));
+      return linkAccountOf(await call(linkApi.remove, { params: { device } }));
     },
     async linkBackup() {
-      return parsed(LinkBackupAccount, await call(linkApi.backup));
+      return linkBackupOf(await call(linkApi.backup));
     },
     async linkBackupSet(body) {
       const sent = { on: body.on, ...(body.on && body.terms && { terms: { version: body.terms.version } }) };
-      return parsed(LinkBackupAccount, await call(linkApi.backupSet, { body: sent }));
+      return linkBackupOf(await call(linkApi.backupSet, { body: sent }));
     },
     async linkCheckout(input = {}) {
       const body = {
