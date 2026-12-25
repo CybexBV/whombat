@@ -755,12 +755,12 @@ function withoutUnknownKinds(body: unknown, list: string, key: string): { body: 
   const all = (body as Record<string, unknown> | null | undefined)?.[list];
   if (!Array.isArray(all)) return { body, leftOut: 0 };
   const of = (b: unknown, member: string) => (b as Record<string, unknown> | null | undefined)?.[member];
-  const unknown = all.filter((b) => unknownKind(of(b, key)));
-  if (unknown.length === 0) return { body, leftOut: 0 };
-  return {
-    body: { ...(body as object), [list]: all.filter((b) => !unknown.includes(b)) },
-    leftOut: unknown.filter((b) => of(b, 'state') !== 'ended').length,
-  };
+  const known: unknown[] = [];
+  let leftOut = 0;
+  for (const b of all)
+    if (!unknownKind(of(b, key))) known.push(b);
+    else if (of(b, 'state') !== 'ended') leftOut++;
+  return { body: known.length === all.length ? body : { ...(body as object), [list]: known }, leftOut };
 }
 
 function linkAccountOf(answer: unknown): LinkAccount {

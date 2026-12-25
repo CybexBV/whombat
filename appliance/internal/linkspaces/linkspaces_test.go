@@ -40,7 +40,9 @@ func TestLeavesOutSpacesOfAnUnknownKind(t *testing.T) {
 // What the box knows, and what is wrong in another way, goes on unchanged: the contract decides about it.
 func TestLeavesEverythingElseAsItIs(t *testing.T) {
 	for _, sent := range []string{
-		head + home + "]}", head + "]}", head + `{"boxKind":7}]}`, head + `{"boxKind":""}]}`, head + `"x"]}`,
+		head + home + "]}", head + "]}", head + `{"boxKind":7}]}`, head + `{"boxKind":null}]}`,
+		head + `{"boxKind":"homebox","BoxKind":"made_up_kind"}]}`, head + `{"boxKind":"made_up_kind","boxKind":null}]}`,
+		head + `{"BoxKind":"made_up_kind"}]}`, head + `{"boxKind":""}]}`, head + `"x"]}`,
 		`{"others":null}`, `{"others":{}}`, `{}`, `[]`, `nope`, ``,
 	} {
 		if got := string(Known([]byte(sent))); got != sent {

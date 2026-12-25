@@ -39,10 +39,13 @@ func Known(answer []byte) []byte {
 	return b
 }
 
+// unknown reads the member by its exact name, as the contract does: a struct's field would also take `BoxKind`.
 func unknown(space json.RawMessage) bool {
-	var s struct {
-		BoxKind string `json:"boxKind"`
+	var members map[string]json.RawMessage
+	if json.Unmarshal(space, &members) != nil {
+		return false
 	}
-	return json.Unmarshal(space, &s) == nil && s.BoxKind != "" &&
-		!slices.Contains(device.BoxKindValues, device.BoxKind(s.BoxKind))
+	var kind string
+	return json.Unmarshal(members["boxKind"], &kind) == nil && kind != "" &&
+		!slices.Contains(device.BoxKindValues, device.BoxKind(kind))
 }

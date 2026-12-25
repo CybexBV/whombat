@@ -87,7 +87,8 @@ func (c Client) Get(ctx context.Context) (*Access, error) {
 	}
 	a, err := device.ParseBackupAccessResponse(linkspaces.Known(b))
 	if err != nil {
-		return nil, fmt.Errorf("the manager's answer isn't Link Backup access: %w", err)
+		// Never why: the reason quotes what it refused, and that may be the token.
+		return nil, errors.New("the manager's answer isn't Link Backup access")
 	}
 	if _, err := RepoURL(a, a.Repo.URL); err != nil {
 		return nil, err
