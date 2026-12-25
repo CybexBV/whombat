@@ -26,9 +26,10 @@ A small update holds the app's JavaScript and pictures (11 MB). The native rest 
 A crash after the first screen isn't taken back by itself, the same as with a whole app: the next version fixes it.
 
 Seen in the emulator (Android 16, 24 December 2026): a good update, tap to running again in 2 to 3 seconds beside the
-download, 8 of 8 times; one changed bit in a file, a changed list and an unsigned list, all refused; an update that
+download, 8 of 8 times; one changed bit in a file, a changed list, an unsigned list
+and an older signed version (with the filters of SMU-04 too), all refused; an update that
 throws at its start, back on the version before by itself 2.5 seconds later and offered in no form after that; the next
-good one after it; leaving the app halfway. The updater adds about 70 ms to a cold start of 1.3 to 1.6 seconds.
+good one after it; leaving the app halfway; Whombat Home. The updater adds about 70 ms to a cold start of 1.3 to 1.6 seconds.
 
 ## Trying one in the emulator
 
