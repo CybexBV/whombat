@@ -60,6 +60,8 @@ export function blindWords(b: Blind, locale: string): string {
       return t('exposure.source.funnelAllowed', { who: b.who });
     case 'policy_unread':
       return t('exposure.source.policyUnread');
+    case 'earlier':
+      return tpServer(locale, 'exposure.source.earlier', b.minutes, { count: b.minutes });
   }
 }
 
@@ -92,9 +94,20 @@ export function sourceOf(
   return { ...base, state: blind.length ? 'partly' : 'read', words };
 }
 
-/** The line under the title: how many, how many worth a look, how many new. */
-export function summaryOf(openings: readonly ExposureOpening[], locale: string): string {
-  if (!openings.length) return tServer(locale, 'exposure.summary.none');
+/**
+ * The line under the title: how many, how many worth a look, how many new. An empty list with a place Whombat couldn't
+ * read never says that nothing is open.
+ */
+export function summaryOf(
+  openings: readonly ExposureOpening[],
+  locale: string,
+  sources: readonly Pick<ExposureSource, 'state'>[] = [],
+): string {
+  if (!openings.length)
+    return tServer(
+      locale,
+      sources.some((s) => s.state === 'unread') ? 'exposure.summary.unread' : 'exposure.summary.none',
+    );
   const parts = [tpServer(locale, 'exposure.summary.openings', openings.length, { count: openings.length })];
   const looks = openings.filter((o) => o.risk).length;
   const fresh = openings.filter((o) => o.isNew).length;
@@ -124,7 +137,7 @@ export async function exposureView(
     Promise.all(
       sources.map((r) =>
         within(
-          readOpenings(services, r, 'page').then(
+          readOpenings(services, r, 'now').then(
             (value): Read => ({ ok: true, value }),
             (): Read => ({ ok: false }),
           ),
@@ -182,7 +195,7 @@ export async function exposureView(
   return {
     openings: list,
     sources: places.slice(0, 40),
-    summary: summaryOf(list, locale),
+    summary: summaryOf(list, locale, places),
     note: tServer(locale, 'exposure.note'),
     readAt: now.toISOString(),
   };

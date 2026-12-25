@@ -87,6 +87,16 @@ export const EXPOSURE = splitPairs({
     },
   ],
   'exposure.source.unread': ['Whombat couldn’t read it just now.', 'Whombat kon het nu niet lezen.'],
+  'exposure.source.earlier': [
+    {
+      one: 'It’s slow to answer now, so this is from 1 minute ago.',
+      other: 'It’s slow to answer now, so this is from {count} minutes ago.',
+    },
+    {
+      one: 'Het antwoordt nu traag, dus dit is van 1 minuut geleden.',
+      other: 'Het antwoordt nu traag, dus dit is van {count} minuten geleden.',
+    },
+  ],
   'exposure.source.streamsUnread': [
     'Its streams couldn’t be read.',
     'De streams konden niet gelezen worden.',
@@ -141,6 +151,10 @@ export const EXPOSURE = splitPairs({
   'exposure.summary.none': [
     'Nothing Whombat can see is open to the internet.',
     'Niets wat Whombat kan zien is vanaf internet bereikbaar.',
+  ],
+  'exposure.summary.unread': [
+    'Whombat couldn’t read everything just now, so something may be open.',
+    'Whombat kon nu niet alles lezen, dus er kan iets openstaan.',
   ],
   'exposure.summary.openings': [
     { one: '1 opening', other: '{count} openings' },

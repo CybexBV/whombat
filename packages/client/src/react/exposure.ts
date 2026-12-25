@@ -18,8 +18,8 @@ import { queryHook } from './queries';
 
 const useExposureQuery = queryHook(api.things.exposure);
 
-/** Settings change seldom, and the box keeps each place's read for 10 minutes. */
-const EXPOSURE_STALE_MS = 60_000;
+/** Read again each time the page opens or comes back into view: someone who just closed a port looks whether it's gone. */
+const EXPOSURE_STALE_MS = 0;
 
 /** What the internet can reach; `supported` false on a Whombat too old to say, which is asked nothing. */
 export function useExposure(burrow: string) {
@@ -27,6 +27,7 @@ export function useExposure(burrow: string) {
   const query = useExposureQuery(supported ? { params: { burrow } } : null, {
     retry: false,
     staleTime: EXPOSURE_STALE_MS,
+    refetchOnWindowFocus: true,
   });
   return { supported, ...query };
 }

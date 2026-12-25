@@ -79,7 +79,8 @@ export type Blind =
   | { code: 'upnp_on' }
   | { code: 'upnp_unknown' }
   | { code: 'funnel_allowed'; who: string }
-  | { code: 'policy_unread' };
+  | { code: 'policy_unread' }
+  | { code: 'earlier'; minutes: number };
 
 /** Host and port of a URL or `host:port` (“http://10.100.0.20:2283” → 10.100.0.20, 2283). */
 export function hostPort(target: string): { host: string | null; port: number | null } {
