@@ -7,10 +7,12 @@ import {
   formatBestSpeedup,
   type GoNamedTestResult,
   GUARD_TEST_FILE,
+  mergeParts,
+  type PartResult,
   parseGoTestJson,
   type VitestJsonReport,
 } from '../check-coverage.ts';
-import { CRITICAL_PATHS } from '../run.ts';
+import { CRITICAL_PATHS } from '../critical-paths.ts';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../../..');
 
@@ -531,6 +533,55 @@ describe('perf coverage check guards', () => {
     expect(badBenchExit.harnessGuardsPassed).toBe(false);
     expect(badBenchExit.overallPassed).toBe(false);
     expect(badBenchExit.percentage).toBe(0);
+  });
+
+  describe('parts that ran side by side', () => {
+    const tests: PartResult = {
+      durationSec: 90,
+      tests: {
+        unitExit: 0,
+        intExit: 0,
+        unitReport: { success: true, testResults: [] },
+        intReport: { success: true, testResults: [] },
+        goResults: { './internal/hub': { passed: true, passedCount: 2 } },
+      },
+    };
+    const bench = (...paths: string[]): PartResult => ({
+      durationSec: 120,
+      bench: { paths, exit: 0, report: { reports: paths.map((id) => ({ id })) } },
+    });
+    const ids = CRITICAL_PATHS.map((path) => path.id);
+
+    it('become one result with every path and the longest part as its time', () => {
+      const merged = mergeParts([bench(...ids.slice(4)), tests, bench(...ids.slice(0, 4))]);
+      expect(merged).toMatchObject({ unitExit: 0, intExit: 0, benchExit: 0, durationSec: 120, problems: [] });
+      expect(merged.benchReport?.reports?.map((report) => report.id).sort()).toEqual(ids);
+      expect(merged.goResults.get('./internal/hub')?.passed).toBe(true);
+    });
+
+    it('fail when a part is missing, runs twice or ended with an error', () => {
+      expect(mergeParts([bench(...ids)])).toMatchObject({ unitExit: 1, intExit: 1, benchExit: 0 });
+      expect(mergeParts([tests, tests, bench(...ids)])).toMatchObject({ unitExit: 1, intExit: 1 });
+      expect(mergeParts([tests, bench(...ids.slice(1))]).problems).toEqual([
+        `path ${ids[0]} was measured by 0 parts, not 1`,
+      ]);
+      expect(mergeParts([tests, bench(...ids), bench(ids[2] as string)]).benchExit).toBe(1);
+      const failed = bench(...ids);
+      if (failed.bench) failed.bench.exit = 1;
+      expect(mergeParts([tests, failed]).benchExit).toBe(1);
+      expect(mergeParts([])).toMatchObject({ unitExit: 1, intExit: 1, benchExit: 1 });
+    });
+
+    it('cover every critical path exactly once in the workflow', () => {
+      const workflow = readFileSync(
+        resolve(REPO_ROOT, '.github/workflows/critical-path-speedups.yml'),
+        'utf8',
+      );
+      const parts = [...workflow.matchAll(/^ +only: '([^']+)'$/gm)].map((match) => match[1] as string);
+      expect(parts.filter((part) => part === 'tests')).toHaveLength(1);
+      const paths = parts.filter((part) => part !== 'tests').flatMap((part) => part.split(','));
+      expect(paths.sort()).toEqual(ids);
+    });
   });
 
   it('with-isolated-pg.sh reads full startup logs without a pipefail grep -q pipe', () => {

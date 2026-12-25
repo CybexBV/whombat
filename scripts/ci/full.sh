@@ -75,7 +75,9 @@ with_postgres() {
 }
 top=$PWD
 
-whombat() { small 2 pnpm check; }
+# fast-test gives a run room for so many type checks at TypeScript's own four checkers each; `pnpm typecheck` uses one,
+# which takes half the memory, so twice as many fit.
+whombat() { TYPECHECK_JOBS=$((${TYPECHECK_JOBS:-2} * 2)) small 2 pnpm check; }
 appliance() { small 4 sh -c 'cd appliance && exec scripts/ci/fast-test-full.sh'; }
 hosts() { small 4 sh -c 'cd hosts && exec make lint-go test-go GO=go'; }
 server_int() {

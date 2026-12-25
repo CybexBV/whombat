@@ -4,10 +4,11 @@
     python3 -I scripts/ci/changed_parts.py --event pull_request --base <commit> --head <commit>
 
 Prints `<job>=true` or `<job>=false` for each job, and writes the same lines to $GITHUB_OUTPUT when it is set. A job
-runs when its part of the repository changed. Every job runs for a push (the check of `main` is always whole), when
-the change can't be worked out, and when the change touches what the parts share: the workflows, the test recipe,
-the lockfile and workspace file, `scripts/ci/` or a settings file at the root. A change of words only (Markdown under
-`docs/` or at the root, the licence) runs the text checks alone. Python 3 standard library only.
+runs when its part of the repository changed. Every job (but `docs`, whose checks `check` runs too) runs for a push
+(the check of `main` is always whole), when the change can't be worked out, and when the change touches what the parts
+share: the workflows, the test recipe, the lockfile and workspace file, `scripts/ci/` or a settings file at the root. A
+change of words only (Markdown under `docs/` or at the root, the licence) runs the text checks alone. Python 3 standard
+library only.
 """
 import argparse
 import os
@@ -40,6 +41,11 @@ NOT_THE_SERVER = ('apps/web/', 'apps/mobile/', 'apps/widget/', 'tools/')
 SERVER_HOSTS = ('apps/server/src/hosts/', 'packages/core/src/domain/hosts', 'packages/client/src/hosts/')
 
 
+def every_job():
+    """All of them but `docs`: `check` runs the same text checks."""
+    return {job: job != 'docs' for job in JOBS}
+
+
 def words(path):
     return bool(WORDS.match(path)) and path not in NOT_WORDS
 
@@ -48,7 +54,7 @@ def jobs_for(paths):
     """The jobs these changed paths need, as {job: bool}."""
     paths = [p for p in paths if p]
     if any(SHARED.match(p) or ('/' not in p and not ROOT_WORDS.match(p)) for p in paths):
-        return dict.fromkeys(JOBS, True)
+        return every_job()
     contracts = tuple(f'packages/{name}/' for name in CONTRACT_PACKAGES) + ('contracts/',)
     code = [p for p in paths if not words(p)]
     check = any(not p.startswith(('appliance/', 'hosts/')) for p in code)
@@ -90,7 +96,7 @@ def main(argv):
     paths = None
     if args.event != 'push' and re.fullmatch(r'[0-9a-f]{40}', args.base) and set(args.base) != {'0'}:
         paths = changed_paths(args.base, args.head)
-    jobs = dict.fromkeys(JOBS, True) if paths is None else jobs_for(paths)
+    jobs = every_job() if paths is None else jobs_for(paths)
     why = 'every job (a push, or the change could not be worked out)' if paths is None else f'{len([p for p in paths if p])} changed files'
     print(f'changed_parts: {why}', file=sys.stderr)
     lines = ''.join(f'{job}={"true" if run else "false"}\n' for job, run in jobs.items())

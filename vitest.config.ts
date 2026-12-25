@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { defineConfig } from 'vitest/config';
-import { KEPT_CACHE, LOCAL_RUN } from './scripts/vitest-project.ts';
+import { KEPT_CACHE } from './scripts/vitest-project.ts';
 import { LongestFirst } from './scripts/vitest-sequencer.ts';
 
 // Unit tests for every workspace package. Server integration tests (Postgres) run via `pnpm test:server`; browser
@@ -25,7 +25,8 @@ export default defineConfig({
       'scripts/i18n',
       'apps/web/css-modules',
     ],
-    // Locally and on cached build-server runs, start the files that took longest last time first; pure CI keeps Vitest's order.
-    ...(LOCAL_RUN || KEPT_CACHE ? { sequence: { sequencer: LongestFirst } } : {}),
+    // Files that can share a worker stay together, and the longest start first: by the last run's times where Vitest
+    // kept them, by size where it starts empty (public CI).
+    sequence: { sequencer: LongestFirst },
   },
 });

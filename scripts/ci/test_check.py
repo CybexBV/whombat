@@ -96,7 +96,8 @@ class CheckContracts(unittest.TestCase):
         script = json.loads((check.ROOT / 'package.json').read_text())['scripts']['typecheck']
         self.assertIn('-r', gates['types'])
         self.assertNotIn('--parallel', gates['types'])
-        self.assertEqual(gates['types'][-1], 'typecheck')
+        self.assertEqual(gates['types'][-3:], ['typecheck', '--checkers', '1'])
+        self.assertIn('typecheck --checkers 1 ', script)
         self.assertIn(' '.join(gates['types-root'][2:]), script)
 
     def test_reporter_flags_are_forwarded_to_vitest_not_pnpm(self):

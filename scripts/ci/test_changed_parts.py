@@ -64,7 +64,8 @@ class ChangedParts(unittest.TestCase):
                          ['check', 'contracts', 'server_int'])
 
     def test_what_the_parts_share_runs_every_job(self):
-        everything = sorted(changed_parts.JOBS)
+        # The `check` jobs run the text checks of `docs` themselves.
+        everything = sorted(set(changed_parts.JOBS) - {'docs'})
         for path in ('.github/workflows/public-ci.yml', '.fast-test.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
                      'scripts/ci/full.sh', 'package.json', 'biome.json', '.gitleaks.toml'):
             self.assertEqual(needed(path), everything, path)
@@ -86,7 +87,8 @@ class ChangedParts(unittest.TestCase):
         for argv in (['--event', 'push', '--base', 'a' * 40], ['--event', 'pull_request', '--base', ''],
                      ['--event', 'pull_request', '--base', '0' * 40], ['--event', 'pull_request', '--base', 'f' * 40]):
             lines = self.run_cli(argv)
-            self.assertEqual(lines, [f'{job}=true' for job in changed_parts.JOBS], argv)
+            self.assertEqual(lines, [f'{job}={"false" if job == "docs" else "true"}' for job in changed_parts.JOBS],
+                             argv)
 
     def test_no_change_runs_nothing(self):
         self.assertEqual(self.run_cli(['--event', 'pull_request', '--base', self.head(), '--head', 'HEAD']),
@@ -99,11 +101,13 @@ class ChangedParts(unittest.TestCase):
             self.assertIn(f'needs.changes.outputs.{job} ==', workflow)
             self.assertIn(f'{job}: ${{{{ steps.parts.outputs.{job} }}}}', workflow)
 
-    def test_check_types_runs_one_package_at_a_time_on_hosted_runners(self):
-        # Two TypeScript 7 package type checks in parallel peak above 18 GiB on a 16 GB runner and stall in swap.
+    def test_check_types_fits_a_hosted_runner(self):
+        # Two packages at once fit 16 GB with one checker each. With TypeScript's own four, they peaked above 18 GB and
+        # stalled in swap.
         workflow = (ROOT / '.github/workflows/public-ci.yml').read_text()
         check_types = workflow.split('\n  check-types:\n', 1)[1].split('\n  check-tests:\n', 1)[0]
-        self.assertIn("TYPECHECK_JOBS: '1'", check_types)
+        self.assertIn("TYPECHECK_JOBS: '2'", check_types)
+        self.assertIn('typecheck --checkers 1 ', (ROOT / 'package.json').read_text())
 
     def head(self):
         return subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT, capture_output=True, text=True).stdout.strip()

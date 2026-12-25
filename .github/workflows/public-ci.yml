@@ -3,16 +3,23 @@
 # scripts/ci/changed_parts.py); a push to `main` runs them all. The last job, `public-ci`, is the one a pull request
 # must pass: it passes when every job before it passed or had nothing to do.
 #
+# A job of one folder checks out what it reads: the whole tree holds hundreds of megabytes of pictures, and one folder
+# takes three seconds instead of sixteen.
+#
+# GitHub runs 20 of our jobs at once, and a push starts more. The long ones decide when it is done, so the short ones
+# (`check-lint`, `contracts`, `appliance-harness`, `appliance-console`, `fixed-hashes`) come half a minute later: they
+# wait for `file-sizes`, whatever its result.
+#
 #   changes            the job selector's own tests, then the parts this change touches
 #   check-lint         `pnpm lint` and `pnpm notices --check`
 #   check-types        `pnpm typecheck`
-#   check-tests        `vitest run` across 3 parallel shards
+#   check-tests        every unit test, in 7 parts by project
 #
 # As under fast-test, a failing test runs once more before it counts: Vitest's retry (scripts/vitest-project.ts) and
 # scripts/ci/go-test-once-more.sh. One that passes only then is named as flaky on the run's page, and `main` stays green
 # for a change fast-test passed.
 #   check-docs         a change of words only: `pnpm lint`, `pnpm notices --check` and the decision ids
-#   server-int         the server's Postgres tests across 3 parallel shards, and the CLI's (`pnpm test:cli`), against
+#   server-int         the server's Postgres tests across 4 parallel shards, and the CLI's (`pnpm test:cli`), against
 #                      a throwaway Postgres 17
 #   hosts-real         the server's suites against the real hosts service: the headless hub and the simulator built
 #                      from hosts/, for a change to either side
@@ -58,9 +65,14 @@ jobs:
       hosts: ${{ steps.parts.outputs.hosts }}
       fixed_hashes: ${{ steps.parts.outputs.fixed_hashes }}
     steps:
+      # Every other job waits for this one, so it fetches the history without the files, and only the files it runs.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: |
+            scripts/ci
+            .github/workflows
           persist-credentials: false
       - name: The job selector's own tests
         run: python3 -I -m unittest discover -s scripts/ci -p 'test_changed_parts.py'
@@ -72,8 +84,8 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: python3 -I scripts/ci/changed_parts.py --event "$EVENT" --base "$BASE" --head "$HEAD"
   check-lint:
-    needs: changes
-    if: needs.changes.outputs.check == 'true'
+    needs: [changes, file-sizes]
+    if: ${{ !cancelled() && needs.changes.outputs.check == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -95,10 +107,10 @@ jobs:
     timeout-minutes: 25
     env:
       CI: 'true'
-      # A hosted runner has 4 cores and 16 GB. TypeScript 7 already uses all 4 cores per package, and
-      # running two large packages at once (apps/server ~11 GiB + apps/web ~7.4 GiB) exceeds 16 GB
-      # (~18.7 GiB peak) and stalls in swap; one package at a time stays near 11 GiB.
-      TYPECHECK_JOBS: '1'
+      # A hosted runner has 4 cores and 16 GB. `pnpm typecheck` gives each package one checker: TypeScript's own four
+      # check the shared code four times over, and one package then took 12 GB. Two at once leave 5 GB free; three are
+      # hardly faster and leave one.
+      TYPECHECK_JOBS: '2'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -109,7 +121,12 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
+  # The parts go by project: a part that holds files of every project loads all of their code before its first test, and
+  # that took longer than its tests. The last part runs every project the others don't name, so a new one is never left
+  # out (scripts/ci/test_public_ci_parts.py compares them). More parts don't end sooner: GitHub runs 20 of our jobs at
+  # once, and a push fills them.
   check-tests:
+    name: check-tests (${{ matrix.part }})
     needs: changes
     if: needs.changes.outputs.check == 'true'
     runs-on: ubuntu-latest
@@ -117,9 +134,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        include:
+          - { part: web 1, projects: '@whombat/web*', shard: 1/2 }
+          - { part: web 2, projects: '@whombat/web*', shard: 2/2 }
+          - { part: phone 1, projects: '@whombat/mobile*', shard: 1/2 }
+          - { part: phone 2, projects: '@whombat/mobile*', shard: 2/2 }
+          - { part: server, projects: '@whombat/server*' }
+          - part: client and runner
+            projects: >-
+              @whombat/client @whombat/core* @whombat/home-api @whombat/protocol @whombat/runner @whombat/agent-runtime
+          - part: the rest
+            projects: >-
+              !@whombat/web* !@whombat/mobile* !@whombat/client !@whombat/core* !@whombat/home-api !@whombat/protocol
+              !@whombat/server* !@whombat/runner !@whombat/agent-runtime
     env:
       CI: 'true'
+      PROJECTS: ${{ matrix.projects }}
+      SHARD: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -129,7 +160,9 @@ jobs:
           node-version: 24
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec vitest run --shard=${{ matrix.shard }}/3
+      - run: |
+          read -ra projects <<<"$PROJECTS"
+          pnpm exec vitest run "${projects[@]/#/--project=}" ${SHARD:+"--shard=$SHARD"}
   # Words only: what checks them, without the type check and the whole unit suite.
   check-docs:
     needs: changes
@@ -159,7 +192,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     services:
       postgres:
         image: postgres:17
@@ -171,9 +204,9 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd "pg_isready -U whombat -d whombat"
-          --health-interval 5s
+          --health-interval 1s
           --health-timeout 5s
-          --health-retries 20
+          --health-retries 60
     env:
       CI: 'true'
       DATABASE_URL: postgres://whombat:whombat@127.0.0.1:5432/whombat
@@ -187,7 +220,18 @@ jobs:
           node-version: 24
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @whombat/server exec vitest run --config vitest.int.config.ts --shard=${{ matrix.shard }}/3
+      # Nothing in this Postgres outlives the job, so it needn't wait for the disk at every commit, as on the build server
+      # (scripts/ci/fast-test-postgres.sh).
+      - name: Postgres without disk flushes
+        env:
+          POSTGRES: ${{ job.services.postgres.id }}
+        run: >-
+          docker exec "$POSTGRES" psql -v ON_ERROR_STOP=1 -qU whombat
+          -c 'alter system set fsync = off'
+          -c 'alter system set synchronous_commit = off'
+          -c 'alter system set full_page_writes = off'
+          -c 'select pg_reload_conf()'
+      - run: pnpm --filter @whombat/server exec vitest run --config vitest.int.config.ts --shard=${{ matrix.shard }}/4
       # The CLI's `schema-check` and `migrate`, which the appliance runs at every start: once, beside the first shard.
       - if: matrix.shard == 1
         run: pnpm test:cli
@@ -241,8 +285,8 @@ jobs:
           pnpm --filter @whombat/server exec vitest run --config vitest.int.config.ts \
             src/hosts/real.int.test.ts src/hosts/proxmox.real.int.test.ts
   contracts:
-    needs: changes
-    if: needs.changes.outputs.contracts == 'true'
+    needs: [changes, file-sizes]
+    if: ${{ !cancelled() && needs.changes.outputs.contracts == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -274,6 +318,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+          sparse-checkout: |
+            appliance
+            contracts
+            scripts
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
         with:
           go-version-file: appliance/go.mod
@@ -289,14 +337,16 @@ jobs:
             (cd "$m" && go vet ./... && "$GITHUB_WORKSPACE/scripts/ci/go-test-once-more.sh" ./...) || exit 1
           done
   appliance-harness:
-    needs: changes
-    if: needs.changes.outputs.appliance_harness == 'true'
+    needs: [changes, file-sizes]
+    if: ${{ !cancelled() && needs.changes.outputs.appliance_harness == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+          sparse-checkout: |
+            appliance
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
@@ -306,14 +356,16 @@ jobs:
       - run: python3 -I -m unittest discover -s scripts/ci -p 'test_scanner_allowlists.py'
         working-directory: appliance
   appliance-console:
-    needs: changes
-    if: needs.changes.outputs.appliance_console == 'true'
+    needs: [changes, file-sizes]
+    if: ${{ !cancelled() && needs.changes.outputs.appliance_console == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+          sparse-checkout: |
+            appliance
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
@@ -329,25 +381,53 @@ jobs:
       run:
         working-directory: hosts
     steps:
+      # Only what the job reads: the whole tree holds hundreds of megabytes of pictures.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+          sparse-checkout: |
+            hosts
+            scripts
       # The tools hosts/mise.toml names; this job uses only Go.
       - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2.4.4
         with:
           working_directory: hosts
-      - run: make ci GO_TEST=../scripts/ci/go-test-once-more.sh
+      # What Go compiled for `main`: the race detector's packages and every agent build took over half of this job. Go
+      # looks a package up by the content of all it is made of, so an old one is never used for new code. Only `main`
+      # saves: a pull request can't put anything in it, and nothing that ships is built from it.
+      - id: go-build
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: hosts-go-${{ runner.os }}-${{ hashFiles('hosts/mise.toml', 'hosts/go.sum') }}-${{ hashFiles('hosts/**/*.go') }}
+          restore-keys: hosts-go-${{ runner.os }}-${{ hashFiles('hosts/mise.toml', 'hosts/go.sum') }}-
+      # -count=1: every test runs, also when Go remembers that it passed.
+      - run: make ci GO_TEST="../scripts/ci/go-test-once-more.sh -count=1"
+      - if: github.event_name == 'push' && steps.go-build.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.go-build.outputs.cache-primary-key }}
   # A change to a lockfile or to Go modules needs the hash of its download refreshed in the same change
   # (appliance/scripts/ci/fixed-hashes.sh --refresh, which needs Nix: a maintainer adds it to an outside pull request).
   fixed-hashes:
-    needs: changes
-    if: needs.changes.outputs.fixed_hashes == 'true'
+    needs: [changes, file-sizes]
+    if: ${{ !cancelled() && needs.changes.outputs.fixed_hashes == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+          sparse-checkout: |
+            appliance
+            contracts/go
+            hosts
+            patches
       - run: appliance/scripts/ci/fixed-hashes.sh --check
       - run: python3 -I -m unittest discover -s appliance/scripts/ci -p 'test_fixed_hashes.py'
   secrets:

@@ -4,13 +4,19 @@
  *
  * Usage:
  *   PERF_DATABASE_URL=... pnpm exec tsx scripts/perf/check-coverage.ts [--json <path>] [--rounds <n>] [--allow-fail]
+ *
+ * CI runs the parts side by side on machines of their own and merges what they wrote:
+ *   … check-coverage.ts --only tests --part-out <dir>/tests.json      the correctness tests
+ *   … check-coverage.ts --only 01,13 --part-out <dir>/bench-a.json    the benchmarks of these paths
+ *   node scripts/perf/check-coverage.ts --merge <dir> [--json <path>] [--allow-fail]
+ * A part that is missing, or a path no part or more than one part measured, fails the merged check.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CRITICAL_PATHS } from './run.ts';
+import { CRITICAL_PATHS } from './critical-paths.ts';
 
 export const CHECK_NAME =
   'Percentage of selected critical paths with reproducible before/after benchmarks and correctness checks';
@@ -195,10 +201,16 @@ function parseCli(argv: readonly string[]): {
   jsonPath: string | null;
   rounds: number;
   allowFail: boolean;
+  only: string | null;
+  partOut: string | null;
+  merge: string | null;
 } {
   let jsonPath: string | null = null;
   let rounds = 1;
   let allowFail = false;
+  let only: string | null = null;
+  let partOut: string | null = null;
+  let merge: string | null = null;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--json' && argv[i + 1]) {
@@ -207,9 +219,16 @@ function parseCli(argv: readonly string[]): {
       rounds = Math.max(1, Number.parseInt(argv[++i] as string, 10));
     } else if (arg === '--allow-fail') {
       allowFail = true;
+    } else if (arg === '--only' && argv[i + 1]) {
+      only = argv[++i] as string;
+    } else if (arg === '--part-out' && argv[i + 1]) {
+      partOut = resolve(argv[++i] as string);
+    } else if (arg === '--merge' && argv[i + 1]) {
+      merge = resolve(argv[++i] as string);
     }
   }
-  return { jsonPath, rounds, allowFail };
+  if ((only === null) !== (partOut === null)) throw new Error('--only and --part-out go together');
+  return { jsonPath, rounds, allowFail, only, partOut, merge };
 }
 
 function runCmd(cmd: string, args: readonly string[], cwd = REPO_ROOT): number {
@@ -427,93 +446,166 @@ export function evaluateCoverageReport(input: EvaluateCoverageInput): CoverageRe
   };
 }
 
-function main(): void {
-  const started = Date.now();
-  const cli = parseCli(process.argv.slice(2));
-  const workDir = mkdtempSync(join(tmpdir(), 'wb-perf-coverage-'));
+/** What one part of the check found: the correctness tests, or the benchmarks of some paths. */
+export interface PartResult {
+  durationSec: number;
+  tests?: {
+    unitExit: number;
+    intExit: number;
+    unitReport: VitestJsonReport | null;
+    intReport: VitestJsonReport | null;
+    goResults: Record<string, GoNamedTestResult>;
+  };
+  bench?: { paths: string[]; exit: number; report: BenchRunReport | null };
+}
 
+/**
+ * The parts as one input for the report. A missing or double part never passes: without the tests every suite counts as
+ * failed, and the benchmarks count only when every critical path was measured by exactly one part.
+ */
+export function mergeParts(parts: readonly PartResult[]): EvaluateCoverageInput & { problems: string[] } {
+  const withTests = parts.flatMap((part) => (part.tests ? [part.tests] : []));
+  const tests = withTests.length === 1 ? withTests[0] : undefined;
+  const testProblems = tests ? [] : [`${withTests.length} parts ran the correctness tests, not 1`];
+
+  const benches = parts.flatMap((part) => (part.bench ? [part.bench] : []));
+  const measured = benches.flatMap((bench) => bench.paths);
+  const benchProblems = benches
+    .filter((bench) => bench.exit !== 0)
+    .map((bench) => `the benchmarks of ${bench.paths.join(', ')} ended with ${bench.exit}`);
+  for (const { id } of CRITICAL_PATHS) {
+    const times = measured.filter((path) => path === id).length;
+    if (times !== 1) benchProblems.push(`path ${id} was measured by ${times} parts, not 1`);
+  }
+
+  return {
+    unitExit: tests?.unitExit ?? 1,
+    intExit: tests?.intExit ?? 1,
+    unitReport: tests?.unitReport ?? null,
+    intReport: tests?.intReport ?? null,
+    goResults: new Map(Object.entries(tests?.goResults ?? {})),
+    benchExit: benchProblems.length > 0 ? 1 : 0,
+    benchReport: { reports: benches.flatMap((bench) => [...(bench.report?.reports ?? [])]) },
+    // The parts ran side by side: the longest one is how long the check took.
+    durationSec: Math.max(0, ...parts.map((part) => part.durationSec)),
+    problems: [...testProblems, ...benchProblems],
+  };
+}
+
+function runTests(workDir: string): NonNullable<PartResult['tests']> {
   const unitJsonPath = join(workDir, 'unit.json');
   const intJsonPath = join(workDir, 'int.json');
+
+  console.log('[perf-coverage] Running unit equivalence suites...');
+  const unitExit = runCmd('pnpm', [
+    'exec',
+    'vitest',
+    'run',
+    '--config',
+    'scripts/perf/vitest.config.ts',
+    '--reporter=default',
+    '--reporter=json',
+    `--outputFile=${unitJsonPath}`,
+  ]);
+
+  console.log('[perf-coverage] Running Postgres 17 integration equivalence suites...');
+  const intExit = runCmd('pnpm', [
+    'exec',
+    'vitest',
+    'run',
+    '--config',
+    'scripts/perf/vitest.int.config.ts',
+    '--reporter=default',
+    '--reporter=json',
+    `--outputFile=${intJsonPath}`,
+  ]);
+
+  console.log('[perf-coverage] Running Go hosts equivalence suites with -race (-json fail-closed)...');
+  const hosts = join(REPO_ROOT, 'hosts');
+  const goResults = {
+    './internal/rules': runGoNamedTest('./internal/rules', 'TestPerfRulesEquivalence', hosts),
+    './internal/hub': runGoNamedTest('./internal/hub', 'TestPerfHubEquivalence', hosts),
+  };
+  return {
+    unitExit,
+    intExit,
+    unitReport: readJson(unitJsonPath),
+    intReport: readJson(intJsonPath),
+    goResults,
+  };
+}
+
+function runBenchmarks(
+  workDir: string,
+  rounds: number,
+  paths: readonly string[],
+): NonNullable<PartResult['bench']> {
+  const known = CRITICAL_PATHS.map((path) => path.id);
+  const unknown = paths.filter((path) => !known.includes(path));
+  if (paths.length === 0 || unknown.length > 0)
+    throw new Error(`Unknown critical paths: ${unknown.join(', ')}`);
   const benchJsonPath = join(workDir, 'bench.json');
+  console.log(
+    `[perf-coverage] Running reproducible before/after benchmarks of ${paths.length} of ${known.length} paths (rounds=${rounds}, --quick)...`,
+  );
+  const exit = runCmd('pnpm', [
+    'exec',
+    'tsx',
+    'scripts/perf/run.ts',
+    '--path',
+    paths.join(','),
+    '--rounds',
+    String(rounds),
+    '--quick',
+    '--out',
+    benchJsonPath,
+  ]);
+  return { paths: [...paths], exit, report: readJson(benchJsonPath) };
+}
 
+function readParts(dir: string): PartResult[] {
+  const files = readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((file) =>
+    file.endsWith('.json'),
+  );
+  return files.sort().map((file) => JSON.parse(readFileSync(join(dir, file), 'utf8')) as PartResult);
+}
+
+function runParts(cli: ReturnType<typeof parseCli>): PartResult[] {
+  const started = Date.now();
+  const seconds = () => Math.round((Date.now() - started) / 100) / 10;
+  const workDir = mkdtempSync(join(tmpdir(), 'wb-perf-coverage-'));
   try {
-    console.log('[perf-coverage] 1/4 Running unit equivalence suites...');
-    const unitExit = runCmd('pnpm', [
-      'exec',
-      'vitest',
-      'run',
-      '--config',
-      'scripts/perf/vitest.config.ts',
-      '--reporter=default',
-      '--reporter=json',
-      `--outputFile=${unitJsonPath}`,
-    ]);
-
-    console.log('[perf-coverage] 2/4 Running Postgres 17 integration equivalence suites (3 files)...');
-    const intExit = runCmd('pnpm', [
-      'exec',
-      'vitest',
-      'run',
-      '--config',
-      'scripts/perf/vitest.int.config.ts',
-      '--reporter=default',
-      '--reporter=json',
-      `--outputFile=${intJsonPath}`,
-    ]);
-
-    console.log('[perf-coverage] 3/4 Running Go hosts equivalence suites with -race (-json fail-closed)...');
-    const goResults = new Map<string, GoNamedTestResult>([
-      [
-        './internal/rules',
-        runGoNamedTest('./internal/rules', 'TestPerfRulesEquivalence', join(REPO_ROOT, 'hosts')),
-      ],
-      [
-        './internal/hub',
-        runGoNamedTest('./internal/hub', 'TestPerfHubEquivalence', join(REPO_ROOT, 'hosts')),
-      ],
-    ]);
-
-    console.log(
-      `[perf-coverage] 4/4 Running reproducible before/after benchmarks across all ${CRITICAL_PATHS.length} paths (rounds=${cli.rounds}, --quick)...`,
-    );
-    const benchExit = runCmd('pnpm', [
-      'exec',
-      'tsx',
-      'scripts/perf/run.ts',
-      '--rounds',
-      String(cli.rounds),
-      '--quick',
-      '--out',
-      benchJsonPath,
-    ]);
-
-    const unitReport = readJson<VitestJsonReport>(unitJsonPath);
-    const intReport = readJson<VitestJsonReport>(intJsonPath);
-    const benchReport = readJson<BenchRunReport>(benchJsonPath);
-    const durationSec = Math.round(((Date.now() - started) / 1000) * 10) / 10;
-
-    const report = evaluateCoverageReport({
-      unitExit,
-      intExit,
-      benchExit,
-      unitReport,
-      intReport,
-      goResults,
-      benchReport,
-      durationSec,
-    });
-
-    if (cli.jsonPath) {
-      mkdirSync(dirname(cli.jsonPath), { recursive: true });
-      writeFileSync(cli.jsonPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
-    }
-
-    console.log(`\n${report.summary}\n`);
-    if ((!report.overallPassed || report.percentage < 100) && !cli.allowFail) {
-      process.exitCode = 1;
-    }
+    const all = CRITICAL_PATHS.map((path) => path.id);
+    const part: PartResult = { durationSec: 0 };
+    if (cli.only === null || cli.only === 'tests') part.tests = runTests(workDir);
+    if (cli.only !== 'tests') part.bench = runBenchmarks(workDir, cli.rounds, cli.only?.split(',') ?? all);
+    part.durationSec = seconds();
+    return [part];
   } finally {
     rmSync(workDir, { recursive: true, force: true });
+  }
+}
+
+function main(): void {
+  const cli = parseCli(process.argv.slice(2));
+  const parts = cli.merge ? readParts(cli.merge) : runParts(cli);
+  if (cli.partOut) {
+    mkdirSync(dirname(cli.partOut), { recursive: true });
+    writeFileSync(cli.partOut, `${JSON.stringify(parts[0])}\n`, 'utf8');
+    return;
+  }
+
+  const { problems, ...input } = mergeParts(parts);
+  for (const problem of problems) console.error(`[perf-coverage] ${problem}`);
+  const report = evaluateCoverageReport(input);
+  if (cli.jsonPath) {
+    mkdirSync(dirname(cli.jsonPath), { recursive: true });
+    writeFileSync(cli.jsonPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+  }
+
+  console.log(`\n${report.summary}\n`);
+  if ((!report.overallPassed || report.percentage < 100) && !cli.allowFail) {
+    process.exitCode = 1;
   }
 }
 

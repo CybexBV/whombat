@@ -824,7 +824,7 @@ decision gets a row in the section it belongs to.
 | RDM-01…RDM-06 | The README is the public front door; developers get `docs/development.md`. (`public-readme.md`) |
 | DID-01…DID-04 | Decision ids stay findable: one file defines each id, and ids cited in code are in the docs. (`decision-ids.md`) |
 | TSF-01…TSF-09 | Big code files may only shrink: no code file passes 1,500 lines unless listed. (`tidy-split.md`) |
-| TCI-01…TCI-09 | `pnpm check` fits 16 GB; CI runs the tests a change can break, and a change of words only the text checks. (`tidy-ci.md`) |
+| TCI-01…TCI-10 | `pnpm check` fits 16 GB; CI runs the tests a change can break, and a change of words only the text checks. (`tidy-ci.md`) |
 | TDC-01…TDC-07 | Unused tables drop in an `expand` migration; CI checks the hosts service as shipped; `WHOMBAT_EDITION` stays; code, words and dependencies nothing uses go. (`tidy-dead-code.md`) |
 | TDC-08, TDC-09 | Migration 0142 drops what Projects, the council and checklists left, with the project chats, floors at 0141; their contracts nothing reads go too. (`tidy-dead-code.md`) |
 | BDT-01…BDT-04 | Each release artifact is built once, and independent preparation overlaps. (`build-deployment-speed.md`) |
@@ -842,9 +842,9 @@ decision gets a row in the section it belongs to.
 | SRL-01…SRL-03 | Streams own their resources through cancellation, and sessions recover missed events. (`reliability-audit.md`) |
 | AF-01…AF-09 | The Automations list follows the final design: one link per row, run results in words. (`automations-final.md`) |
 | CIP-08…CIP-09 | CI parallelism is bounded by the job's CPUs and memory. (`ci-performance.md`) |
-| US-01…US-04 | Small pull requests run only the unit tests their change reaches. (`ci-selection.md`) |
+| US-01…US-05 | Small pull requests run only the unit tests their change reaches; public CI divides them by project. (`ci-selection.md`) |
 | RTC-01…RTC-04 | CI runs the CLI's database tests and the native runner and Digger suites. (`runtime-ci.md`) |
 | FKC-01…FKC-02 | Fakes keep to the contract: a test fails when the app left part of a fake's answer out. (`fake-contracts.md`) |
 | UNI-01…UNI-16 | `app.whombat.com` signs in by email, uses one passkey (`/migrate` and in-app banners), proxies desktop Web Push, and unifies Chat, Inbox, Search, and Automations. (`unified-app.md`) |
-| CPS-01…CPS-05 | Experimental perf harnesses stay isolated under `scripts/perf/` and Go `perf_bench_test.go`, verified by equivalence tests and 5-round ABBA runs. (`critical-path-speedups.md`) |
+| CPS-01…CPS-06 | Perf harnesses stay isolated under `scripts/perf/` and Go `perf_bench_test.go`, verified by equivalence tests and ABBA runs; CI runs them in parts side by side. (`critical-path-speedups.md`) |
 | RFP-01…RFP-08 | Runtime, Go daemons and web bundles cut memory and size over 50% via lazy schemas, debarrelling, ASCII code-splitting, multi-call Go and WebP/Brotli assets. (`resource-footprint.md`) |
