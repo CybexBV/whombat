@@ -55,6 +55,7 @@ func emcmdCalls(u *unraidFixture) []string {
 }
 
 func TestPlaceUnraid(t *testing.T) {
+	t.Parallel()
 	u, f := unraidPlace(t)
 	ctx := context.Background()
 	res, err := f.ensure("whombat-home-4hxx", testRestPW, 0)
@@ -139,6 +140,7 @@ func TestPlaceUnraid(t *testing.T) {
 }
 
 func TestPlaceUnraidPoolsOnly(t *testing.T) {
+	t.Parallel()
 	u, f := unraidPlace(t)
 	u.write("var/local/emhttp/var.ini", strings.Replace(unraidVarStopped, `mdState="STOPPED"`, `mdState="STARTED"`, 1)+"SYS_ARRAY_SLOTS=\"0\"\n")
 	u.write("boot/config/pools/zcache.cfg", "")

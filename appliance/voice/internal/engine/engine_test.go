@@ -118,8 +118,17 @@ func atoi(s string) int {
 // must be empty after every job.
 func setup(t *testing.T) (bin, models, tmp string) {
 	t.Helper()
-	bin, err := os.Executable()
+	self, err := os.Executable()
 	if err != nil {
+		t.Fatal(err)
+	}
+	// The engine clears the environment. Set GORACE at the fake program's
+	// entry point so each invocation doesn't wait a second to exit under -race.
+	bin = filepath.Join(t.TempDir(), "voice")
+	if err := os.Symlink(self, bin+".test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nGORACE=atexit_sleep_ms=0 exec \"$0.test\" \"$@\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	models, tmp = t.TempDir(), t.TempDir()

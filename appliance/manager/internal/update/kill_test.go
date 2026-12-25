@@ -41,14 +41,24 @@ func TestKillChild(t *testing.T) {
 	}
 }
 
-func child(t *testing.T, dir, killAt, target string) error {
+func child(t *testing.T, dir, killAt, target string) {
+	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestKillChild$", "-test.count=1")
-	cmd.Env = append(os.Environ(), "WB_WORLD="+dir, "WB_KILL_AT="+killAt, "WB_TARGET="+target)
+	// Each successful restart would otherwise wait a second to exit under -race.
+	cmd.Env = append(os.Environ(), "WB_WORLD="+dir, "WB_KILL_AT="+killAt, "WB_TARGET="+target,
+		"GORACE=atexit_sleep_ms=0 "+os.Getenv("GORACE"))
 	out, err := cmd.CombinedOutput()
-	if err != nil && killAt == "" {
-		t.Logf("child output:\n%s", out)
+	if killAt != "" {
+		if err == nil {
+			t.Skipf("child converged without reaching %s", killAt)
+		}
+		var ee *exec.ExitError
+		if !errors.As(err, &ee) || ee.ProcessState.Sys().(syscall.WaitStatus).Signal() != syscall.SIGKILL {
+			t.Fatalf("expected SIGKILL at %s: %v\n%s", killAt, err, out)
+		}
+	} else if err != nil {
+		t.Fatalf("restart did not converge: %v\n%s", err, out)
 	}
-	return err
 }
 
 // TestKillAtEveryTransition kills the manager process for real (SIGKILL) at every persisted
@@ -107,14 +117,8 @@ func TestKillAtEveryTransition(t *testing.T) {
 					dir := w.P.Dir
 					w.Runtime.Close()
 					w.Helper.Stop()
-					err := child(t, dir, p, sc.target)
-					var ee *exec.ExitError
-					if !errors.As(err, &ee) || ee.ProcessState.Sys().(syscall.WaitStatus).Signal() != syscall.SIGKILL {
-						t.Skipf("kill point not reached in the child (%v)", err)
-					}
-					if err := child(t, dir, "", sc.target); err != nil {
-						t.Fatalf("restart after kill at %s did not converge: %v", p, err)
-					}
+					child(t, dir, p, sc.target)
+					child(t, dir, "", sc.target)
 					sc.check(t, testworld.Open(t, dir))
 				})
 			}

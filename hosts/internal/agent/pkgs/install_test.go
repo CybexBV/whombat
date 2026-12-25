@@ -418,17 +418,24 @@ func TestMain(m *testing.M) {
 func holdLock(t *testing.T, path, kind string) {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^$")
-	cmd.Env = append(os.Environ(), "PKGS_HOLD_LOCK="+path, "PKGS_LOCK_KIND="+kind)
+	// Don't spend a second per lock waiting for the race detector at exit.
+	cmd.Env = append(os.Environ(), "PKGS_HOLD_LOCK="+path, "PKGS_LOCK_KIND="+kind,
+		"GORACE=atexit_sleep_ms=0 "+os.Getenv("GORACE"))
 	in, _ := cmd.StdinPipe()
 	out, _ := cmd.StdoutPipe()
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		in.Close()
+		if err := cmd.Wait(); err != nil {
+			t.Errorf("lock helper: %v", err)
+		}
+	})
 	buf := make([]byte, 7)
 	if _, err := io.ReadFull(out, buf); err != nil {
 		t.Fatalf("helper: %v", err)
 	}
-	t.Cleanup(func() { in.Close(); cmd.Wait() })
 }
 
 func TestLockHeld(t *testing.T) {

@@ -233,21 +233,34 @@ func TestResolutionPerRange(t *testing.T) {
 
 func TestTiersGiveIdenticalAverages(t *testing.T) {
 	s := openTest(t)
-	now := time.Unix(1_800_000_000-1_800_000_000%21600, 0)
-	from := now.Add(-26 * time.Hour).Unix()
+	// Keep a bucket before the grid and a short final minute so the
+	// averages have to weight the minutes by their sample counts.
+	now := time.Unix(1_800_000_000-20, 0)
+	g := GridFor(now, time.Hour, 4)
+	from := g.Start - g.Step
 	seed(t, s, "h", "cpu_pct", from, now.Unix(), func(ts int64) float64 {
 		return 40 + 30*math.Sin(float64(ts)/3000) + float64(ts%7)
 	})
-	s.Rollup(ctx, from, now.Unix())
-	ids, _ := s.SeriesNames(ctx, "h")
+	if err := s.Rollup(ctx, from, now.Unix()); err != nil {
+		t.Fatal(err)
+	}
+	ids, err := s.SeriesNames(ctx, "h")
+	if err != nil {
+		t.Fatal(err)
+	}
 	id := ids["cpu_pct"]
-	g := GridFor(now, 24*time.Hour, 96)
-	raw, _ := s.Buckets(ctx, TierRaw, []int64{id}, g.Start, g.Step, g.N)
-	m1, _ := s.Buckets(ctx, Tier1m, []int64{id}, g.Start, g.Step, g.N)
-	m15, _ := s.Buckets(ctx, Tier15m, []int64{id}, g.Start, g.Step, g.N)
-	for i := range raw[id] {
-		r, a, b := raw[id][i], m1[id][i], m15[id][i]
-		if r.Count != a.Count || r.Count != b.Count || r.Max != a.Max || r.Max != b.Max ||
+	buckets := func(tier Tier) []Agg {
+		t.Helper()
+		rows, err := s.Buckets(ctx, tier, []int64{id}, g.Start, g.Step, g.N)
+		if err != nil || len(rows[id]) != g.N {
+			t.Fatalf("tier %v: got %d buckets, err=%v", tier, len(rows[id]), err)
+		}
+		return rows[id]
+	}
+	raw, m1, m15 := buckets(TierRaw), buckets(Tier1m), buckets(Tier15m)
+	for i, want := range []int64{90, 90, 90, 88} {
+		r, a, b := raw[i], m1[i], m15[i]
+		if r.Count != want || r.Count != a.Count || r.Count != b.Count || r.Max != a.Max || r.Max != b.Max ||
 			math.Abs(r.Avg()-a.Avg()) > 1e-9 || math.Abs(r.Avg()-b.Avg()) > 1e-9 {
 			t.Fatalf("bucket %d: raw %+v 1m %+v 15m %+v", i, r, a, b)
 		}

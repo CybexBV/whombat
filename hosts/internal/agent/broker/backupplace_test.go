@@ -195,7 +195,8 @@ func (f *fakeDocker) ctr(name string) *fakeCtr {
 	return &cp
 }
 
-// placeFixture is a backup place on a temp root with the fake Docker.
+// Each placeFixture has its own files, Docker socket and port map, so the
+// backup tests can run in parallel even when they use the same client name.
 type placeFixture struct {
 	t    *testing.T
 	m    *placeManager
@@ -229,6 +230,7 @@ func (f *placeFixture) ensure(client, pw string, port int) (proto.PlaceResult, e
 const testRestPW = "correct-horse-battery-staple-42"
 
 func TestPlaceEnsure(t *testing.T) {
+	t.Parallel()
 	f := newPlaceFixture(t)
 	res, err := f.ensure("whombat-home-4hxx", testRestPW, 0)
 	if err != nil {
@@ -322,6 +324,7 @@ func TestPlaceEnsure(t *testing.T) {
 }
 
 func TestPlaceEnsurePorts(t *testing.T) {
+	t.Parallel()
 	f := newPlaceFixture(t)
 	f.d.images[PlaceRestImage] = true
 	f.d.ctrs["nginx"] = &fakeCtr{id: "x", running: true, ports: []int{8747}, spec: containerSpec{Image: "nginx", Labels: map[string]string{}}}
@@ -388,6 +391,7 @@ func TestPlaceEnsureRefusals(t *testing.T) {
 }
 
 func TestPlaceCleanupAndRemove(t *testing.T) {
+	t.Parallel()
 	f := newPlaceFixture(t)
 	ctx := context.Background()
 	cl := func(pw string, days int) (proto.PlaceResult, error) {
@@ -516,6 +520,7 @@ func htpasswdUsers(t *testing.T, content string) map[string]string {
 // the new script with its days and windows, and an ensure after that
 // changes nothing.
 func TestPlaceKitForOlderInstalls(t *testing.T) {
+	t.Parallel()
 	f := newPlaceFixture(t)
 	ctx := context.Background()
 	const client = "whombat-home-4hxx"
