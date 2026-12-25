@@ -7,6 +7,7 @@ import {
   type PromptAi,
   type PromptPartsResponse,
   type PromptProjectsResponse,
+  type PromptsChangedResponse,
   type UsePromptResponse,
 } from '@whombat/core';
 import { forbidden, notFound } from '../lib/errors';
@@ -31,6 +32,9 @@ import { claimPartsLook, lookAtParts, partsRow, partsView } from './parts';
 const personOnly = (kind: string) => {
   if (kind !== 'person') throw forbidden('Only you keep your prompts.');
 };
+
+/** The list with its words can be too large for the answer to a change: the apps read it again instead. */
+const LIST_LEFT_OUT: PromptsChangedResponse = { prompts: [], listLeftOut: true };
 
 /** Resolves a prompt's or `/code`'s AI choice against what T3 Code runs now. */
 async function resolveLaunchAi(
@@ -88,11 +92,13 @@ export const promptRoutes: RouteDef[] = [
   }),
   route(api.prompts.remove, async (ctx) => {
     personOnly(ctx.access.principal.kind);
-    return { prompts: await commitAs(ctx, removePrompt, { promptId: ctx.params.promptId }) };
+    await commitAs(ctx, removePrompt, { promptId: ctx.params.promptId });
+    return LIST_LEFT_OUT;
   }),
   route(api.prompts.restore, async (ctx) => {
     personOnly(ctx.access.principal.kind);
-    return { prompts: await commitAs(ctx, restorePrompts, {}) };
+    await commitAs(ctx, restorePrompts, {});
+    return LIST_LEFT_OUT;
   }),
   route(api.prompts.projects, async ({ services, access }) => {
     personOnly(access.principal.kind);

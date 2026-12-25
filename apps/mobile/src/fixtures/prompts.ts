@@ -130,6 +130,8 @@ export function createPromptFixtures(options: PromptFixtureOptions): PromptFixtu
   const t3 = options.t3 ?? 'ready';
   let prompts: Prompt[] = [...starters(now()), own(now())];
   let next = 1;
+  /** Removing and bringing back answer without the list, as the box does. */
+  const changed = () => json({ prompts: [], listLeftOut: true });
   const list = () =>
     json({
       prompts,
@@ -199,14 +201,14 @@ export function createPromptFixtures(options: PromptFixtureOptions): PromptFixtu
         }
         case 'prompts.remove':
           prompts = prompts.filter((p) => p.id !== params.promptId);
-          return list();
+          return changed();
         case 'prompts.restore': {
           const shipped = starters(now()).map((s) => {
             const kept = prompts.find((p) => p.id === s.id);
             return kept ? { ...s, runs: kept.runs, ownIt: kept.ownIt, ai: kept.ai } : { ...s, runs: [] };
           });
           prompts = [...shipped, ...prompts.filter((p) => !p.starter)];
-          return list();
+          return changed();
         }
         case 'prompts.use': {
           // A prompt that asks a question goes nowhere without its answer, as on the box.

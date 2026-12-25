@@ -92,13 +92,14 @@ function okData<T>(result: CommitResult<T>): T {
   return result.data;
 }
 
-/** Keep, change, remove and bring back prompts; the list is replaced or read again after each. */
+/** Keep, change, remove and bring back prompts; the list is read again after each. */
 export function usePromptWrites(burrow: string) {
   const qc = useQueryClient();
   const listKey = queryKeys.endpoint(api.prompts.list, { params: { burrow } });
-  const putList = (data: PromptsResponse) =>
-    qc.setQueryData<PromptsResponse>(listKey, (was) =>
-      was && data.t3Connected === undefined ? { ...was, ...data } : data,
+  const dropOne = (id: string) =>
+    qc.setQueryData<PromptsResponse>(
+      listKey,
+      (was) => was && { ...was, prompts: was.prompts.filter((p) => p.id !== id) },
     );
   const putOne = (prompt: Prompt) =>
     qc.setQueryData<PromptsResponse>(listKey, (was) =>
@@ -121,12 +122,12 @@ export function usePromptWrites(burrow: string) {
     onSettled: settle,
   });
   const remove = useApiMutation(api.prompts.remove, {
-    onSuccess: (r) => r.status === 'ok' && putList(r.data),
+    onSuccess: (r, sent) => r.status === 'ok' && dropOne(sent.params.promptId),
     onSettled: settle,
   });
   const restore = useApiMutation(api.prompts.restore, {
-    onSuccess: (r) => r.status === 'ok' && putList(r.data),
-    onSettled: settle,
+    // Busy until the list is read again: the answer doesn't carry it.
+    onSettled: () => qc.invalidateQueries({ queryKey: listKey }),
   });
   return useMemo(
     () => ({

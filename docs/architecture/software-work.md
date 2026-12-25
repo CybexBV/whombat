@@ -14,7 +14,8 @@ skills its words name and, for some, a question (`ask`); their words are in `i18
 shipped prompt they changed, removed (`hidden`) or ran, whose null title, description, words or question follow the
 shipped ones and whose empty description or question means none (`prompts/view.ts` reads them together). Keeping,
 changing, removing and bringing back the shipped ones are `prompts.create`, `prompts.save`, `prompts.remove` and
-`prompts.restore` through the pipeline, the person's only. Everyday prompts (`onRepository: false`) open through
+`prompts.restore` through the pipeline, the person's only; the last two answer without the list, which can be larger than
+the answer to a change may be, and the apps read `prompts.list` again. Everyday prompts (`onRepository: false`) open through
 `/prompt` and fill the draft. Repository work opens through `/code` in a modal (sheet on mobile) in four steps. The first
 chooses a saved repository prompt from sections (`promptSections` in `@whombat/client`: the three run most recently,
 then each group), with a preview of its description, skills, runs and words and a field for the answer to its

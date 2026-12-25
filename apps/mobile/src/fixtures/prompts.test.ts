@@ -38,7 +38,8 @@ async function ok<T>(p: Promise<{ status: string; data?: T }>): Promise<T> {
 describe('prompts in the demo world', () => {
   it('lists the starters first, keeps, changes and removes a prompt; bringing them back restores a starter', async () => {
     const client = setup();
-    const list = api.prompts.list.response.parse(await client.prompts.list({ params }));
+    const read = async () => api.prompts.list.response.parse(await client.prompts.list({ params }));
+    const list = await read();
     expect(list.prompts.map((p) => p.id).slice(0, STARTER_PROMPTS.length)).toEqual(
       STARTER_PROMPTS.map((s) => starterPromptId(s.key)),
     );
@@ -53,11 +54,13 @@ describe('prompts in the demo world', () => {
     );
     expect(changed.prompt).toMatchObject({ title: 'Audit', edited: true, starter: true });
 
-    const removed = await ok(client.prompts.remove({ params: { burrow, promptId: prompt.id } }));
+    await ok(client.prompts.remove({ params: { burrow, promptId: prompt.id } }));
+    const removed = await read();
     expect(removed.prompts.some((p) => p.id === prompt.id)).toBe(false);
     expect(canRestorePrompts(removed.prompts)).toBe(true);
 
-    const back = await ok(client.prompts.restore({ params, body: {} }));
+    await ok(client.prompts.restore({ params, body: {} }));
+    const back = await read();
     expect(back.prompts.find((p) => p.id === first)).toMatchObject({
       title: STARTER_PROMPTS[0]?.title,
       edited: false,
