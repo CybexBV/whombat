@@ -152,6 +152,10 @@ export const EXPOSURE = splitPairs({
     'Nothing Whombat can see is open to the internet.',
     'Niets wat Whombat kan zien is vanaf internet bereikbaar.',
   ],
+  'exposure.summary.unread': [
+    'Whombat couldn’t read everything just now, so something may be open.',
+    'Whombat kon nu niet alles lezen, dus er kan iets openstaan.',
+  ],
   'exposure.summary.openings': [
     { one: '1 opening', other: '{count} openings' },
     { one: '1 opening', other: '{count} openingen' },

@@ -578,6 +578,13 @@ describe('the places Whombat looked', () => {
   });
 });
 
+describe('an empty list', () => {
+  it('never says nothing is open while a place couldn’t be read', () => {
+    const none = summaryOf([], 'en-GB', [{ state: 'read' }, { state: 'missing' }]);
+    expect(summaryOf([], 'en-GB', [{ state: 'read' }, { state: 'unread' }])).not.toBe(none);
+  });
+});
+
 describe('the first list and what is new', () => {
   const row = (openingId: string, over: Partial<KeptRow> = {}): KeptRow => ({
     openingId,
