@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 25 December 2026
 
+- [Whombat and Home] The smaller Android updates, which take seconds and skip Android’s installer, now come on Production
+  too. You need this version of the app first; after that, a new one is small whenever it can be.
 - Open to the internet now asks your router and other services again each time you open it, so a port you just closed is
   gone from the list right away. Your assistant sees the same. When a service is slow to answer, the page says how old
   its list is.

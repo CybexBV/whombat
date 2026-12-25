@@ -400,6 +400,64 @@ it.each([
   },
 );
 
+it('sends a version to Apple’s review for the public testers once, with its notes', () => {
+  write('bin/rsync', '#!/bin/sh\necho "$*" >> "$HOME/commands"');
+  write('bin/ssh', '#!/bin/sh\necho "$*" >> "$HOME/commands"');
+  write('notes.json', '{"en-US":"New things","nl-NL":"Nieuwe dingen"}');
+  const sent = run('publish-ios.mjs', ['--public', '--notes', join(root, 'notes.json')]);
+  expect(sent.status, sent.stderr).toBe(0);
+  expect(read('commands')).toMatch(/--public --env prod --version 4\.2\.3 --notes \S+\/notes\.json/);
+
+  // The Mac half, against an App Store Connect that remembers what was written to it.
+  write(
+    'platform.mjs',
+    `
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+Object.defineProperty(process, 'platform', { value: 'darwin' });
+const asked = () => existsSync('asked') ? readFileSync('asked', 'utf8') : '';
+globalThis.fetch = async (url, { method, body }) => {
+  const path = url.replace('https://api.appstoreconnect.apple.com', '').split('?')[0];
+  if (method !== 'GET') appendFileSync('asked', method + ' ' + path + ' ' + body + '\\n');
+  const state = (asked().includes('betaAppReviewSubmissions') ? 'WAITING_FOR_BETA_REVIEW' : 'READY_FOR_BETA_SUBMISSION');
+  const data = {
+    '/v1/apps': [{ id: 'app' }],
+    '/v1/builds': [
+      { id: 'newer', attributes: { version: '4002004', processingState: 'VALID' } },
+      { id: 'processing', attributes: { version: '4002003', processingState: 'PROCESSING' } },
+      { id: 'older', attributes: { version: '3999000', processingState: 'VALID' } },
+      { id: 'build', attributes: { version: '4002001', processingState: 'VALID' } },
+    ],
+    '/v1/builds/build/buildBetaDetail': { attributes: { externalBuildState: state } },
+    '/v1/apps/app/betaGroups': [{ id: 'group', attributes: { name: 'Public', isInternalGroup: false } }],
+    '/v1/builds/build/betaBuildLocalizations': [{ id: 'english', attributes: { locale: 'en-US' } }],
+  };
+  return new Response(JSON.stringify({ data: data[path] ?? null }));
+};`,
+  );
+  write('.config/whombat/ios/asc.json', '{"keyId":"fixture","issuerId":"fixture"}');
+  const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  write(
+    '.config/whombat/ios/AuthKey_fixture.p8',
+    privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+  );
+  const ask = () => run('publish-ios.mjs', ['--public', '--version', '4.2.3', '--notes', 'notes.json']);
+  const first = ask();
+  expect(first.status, first.stderr).toBe(0);
+  // 4.2.3 isn't ready yet and 4.2.4 is newer than what was asked for.
+  expect(first.stdout).toContain('Whombat 4.2.1 (4002001) is sent to Apple');
+  expect(first.stdout).toContain('WAITING_FOR_BETA_REVIEW');
+  const asked = read('asked');
+  expect(asked.match(/^\w+ \S+/gm)).toEqual([
+    'POST /v1/betaGroups/group/relationships/builds',
+    'PATCH /v1/betaBuildLocalizations/english',
+    'POST /v1/betaBuildLocalizations',
+    'POST /v1/betaAppReviewSubmissions',
+  ]);
+  expect(asked).toContain('Nieuwe dingen');
+  expect(ask().status).toBe(0);
+  expect(read('asked')).toBe(asked);
+});
+
 it.each(['home', 'whombat'] as const)(
   'checks the signed %s app and extensions before --check returns',
   (product) => {
