@@ -3,17 +3,13 @@
  * holding it (a failover, a restart, `pg_terminate_backend`), the active engine steps down at once and one engine, on a
  * new session, takes over — never both active.
  */
-import { afterAll, describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { BUSY_POOL_SIZE } from '../test/db';
 import { useTestServer } from '../test/harness';
 import { AutomationEngine, ENGINE_LOCK } from './engine';
+import * as lock from './engine/lock';
 
 const t = useTestServer({ poolSize: BUSY_POOL_SIZE });
-const engines: AutomationEngine[] = [];
-
-afterAll(async () => {
-  for (const e of engines) await e.close();
-});
 
 /**
  * The session holding this test database's engine lock. Advisory locks are per database, and other test files run
@@ -30,13 +26,23 @@ async function lockHolder(): Promise<number | null> {
 
 describe('the automations engine’s lock (CS-11)', () => {
   it('steps down when its session ends; one engine takes over without overlap', async () => {
-    // The same lock options on both, as on every process.
-    const a = new AutomationEngine(t.services, { tickMs: 20, lockCheckMs: 20, lockRetryMs: 30 });
-    const b = new AutomationEngine(t.services, { tickMs: 20, lockCheckMs: 20, lockRetryMs: 30 });
-    engines.push(a, b);
+    // Match the production ratio. A 20 ms check interval gave a terminated Postgres session just
+    // 40 ms to report its loss before the new holder could act, less than one busy database round trip.
+    const options = { lockCheckMs: 250, lockRetryMs: 250 };
+    const a = new AutomationEngine(t.services, options);
+    const b = new AutomationEngine(t.services, options);
+    const attempts = vi.spyOn(lock, 'takeLock');
+    const refused = () =>
+      attempts.mock.settledResults.filter((r) => r.type === 'fulfilled' && r.value === null).length;
+    onTestFinished(async () => {
+      attempts.mockRestore();
+      await Promise.all([a.close(), b.close()]);
+    });
     a.start();
     await expect.poll(() => a.isActive, { timeout: 5_000 }).toBe(true);
     b.start();
+    await expect.poll(refused, { timeout: 5000 }).toBeGreaterThan(0);
+    expect(b.isActive).toBe(false);
     const holder = await lockHolder();
     expect(holder).not.toBeNull();
 
@@ -45,13 +51,15 @@ describe('the automations engine’s lock (CS-11)', () => {
       if (a.isActive && b.isActive) overlap = true;
     }, 2);
     try {
-      await t.services.sql`select pg_terminate_backend(${holder})`;
+      const [ended] = await t.services.sql`select pg_terminate_backend(${holder}) as ok`;
+      expect(ended?.ok).toBe(true);
       await expect.poll(() => a.isActive, { timeout: 2_000, interval: 5 }).toBe(false);
-      // Another session takes the lock over. Both engines try again every 30 ms, so which one gets it is a race: B
+      // Another session takes the lock over. Both engines retry, so which one gets it is a race: B
       // waited all along, but A, stepped down, may ask first.
       await expect.poll(() => a.isActive || b.isActive, { timeout: 5_000, interval: 5 }).toBe(true);
-      // The other keeps trying, and stays passive while the lock is held.
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      // Observe a real losing attempt after takeover, not a sleep in which neither engine may have run.
+      const before = refused();
+      await expect.poll(refused, { timeout: 5000 }).toBeGreaterThan(before);
     } finally {
       clearInterval(sampler);
     }
