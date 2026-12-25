@@ -55,6 +55,25 @@ func TestAccessAnswered(t *testing.T) {
 	}
 }
 
+// Another box of the account may be of a kind this box doesn't know yet: its space is left out, the access stays.
+func TestAccessWithASpaceOfAnUnknownKind(t *testing.T) {
+	sock, _ := manager(t, 200, strings.Replace(answer, `"others":[]`, `"others":[{"id":"later","boxKind":"made_up_kind"}]`, 1))
+	a, err := Client{Socket: sock, Timeout: 5 * time.Second}.Get(context.Background())
+	if err != nil || len(a.Others) != 0 || a.Repo.ID != "lbr_0123456789abcdefghijklmnop" {
+		t.Fatalf("%+v %v", a, err)
+	}
+}
+
+// An answer that isn't the contract's says so without quoting it: the token is in there.
+func TestAccessWrongAnswerNeverQuoted(t *testing.T) {
+	secret := strings.Repeat("S", 42) + "!"
+	sock, _ := manager(t, 200, strings.Replace(answer, strings.Repeat("A", 43), secret, 1))
+	_, err := Client{Socket: sock, Timeout: 5 * time.Second}.Get(context.Background())
+	if err == nil || strings.Contains(err.Error(), "SSS") {
+		t.Fatalf("%v", err)
+	}
+}
+
 // What the manager answers when it doesn't give access: Link or Link Backup off is the person's to change, control out
 // of reach or a limit is a moment to wait; the message never carries the answer's body.
 func TestAccessRefusals(t *testing.T) {

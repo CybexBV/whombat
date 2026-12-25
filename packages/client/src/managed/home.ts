@@ -581,7 +581,8 @@ export function homeRowActions(
 
 /**
  * The plan's line at the foot of the home page, or null while there is nothing to say (no Link, no box). With more than
- * one box it counts them by kind (“2 Whombats and 1 home”): Link covers both kinds.
+ * one box it counts them by kind (“2 Whombats and 1 home”): Link covers both kinds. With boxes this app left out
+ * (`leftOut`) it says how many there are in all (“3 boxes”), as the plan counts them too.
  */
 export function homePlanLine(
   account: LinkAccount | null,
@@ -589,16 +590,19 @@ export function homePlanLine(
   locale?: string | null,
 ): { tone: HomeTone; text: string } | null {
   if (!account) return null;
-  if (account.plan.state === 'none' && account.boxes.length === 0) return null;
+  if (account.plan.state === 'none' && account.boxes.length === 0 && !account.leftOut) return null;
   const words = homeText(locale);
   const counts = linkBoxCounts(account.boxes);
   const listed = counts.whombats + counts.homes;
+  const leftOut = account.leftOut ?? 0;
   const count =
-    listed > 1
-      ? words.counted(counts)
-      : listed === 0 && account.plan.boxes > 1
-        ? words.boxes(account.plan.boxes)
-        : null;
+    leftOut > 0 && listed + leftOut > 1
+      ? words.boxes(listed + leftOut)
+      : listed > 1
+        ? words.counted(counts)
+        : listed === 0 && account.plan.boxes > 1
+          ? words.boxes(account.plan.boxes)
+          : null;
   return {
     tone: linkPlanTone(account.plan),
     text: words.plan(linkPlanLine(account.plan, timeZone, locale), count),

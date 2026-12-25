@@ -18648,6 +18648,7 @@
   "client:hostManaged.linkAccount.errors.failed": "9fb3b5428b16a774",
   "client:hostManaged.linkAccount.errors.link_code_invalid": "68c54f5bedd3481a",
   "client:hostManaged.linkAccount.errors.link_country": "ed9900556856398a",
+  "client:hostManaged.linkAccount.errors.link_newer_app": "b56e48b1ba1fb973",
   "client:hostManaged.linkAccount.errors.link_no_boxes": "073216afb0e4e02c",
   "client:hostManaged.linkAccount.errors.link_off": "17f1304cf82b495e",
   "client:hostManaged.linkAccount.errors.link_other_account": "d925847df71d6b5e",

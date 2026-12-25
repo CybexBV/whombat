@@ -180,7 +180,7 @@ in
   };
   whombat-manager = mk {
     pname = "whombat-manager";
-    dirs = [ "helper" "manager" "internal/environment" "internal/reach" ];
+    dirs = [ "helper" "manager" "internal/environment" "internal/linkspaces" "internal/reach" ];
     subPackages = [ "manager/cmd/whombat-manager" ];
     description = "Whombat device manager and its known-good recovery launcher";
     # The hardware report's names (pci.ids, usb.ids): a store path in the binary, not a configuration field
@@ -207,7 +207,7 @@ in
   };
   whombat-backup = mk {
     pname = "whombat-backup";
-    dirs = [ "backup" "helper/pkg/metered" ];
+    dirs = [ "backup" "helper/pkg/metered" "internal/linkspaces" ];
     subPackages = [ "backup/cmd/whombat-backup" ];
     description = "Whombat backup service and snapshot helper";
     extra.postInstall = ''

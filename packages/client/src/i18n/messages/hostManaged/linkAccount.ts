@@ -172,6 +172,8 @@ export const LINK_ACCOUNT_WORDS = treeCatalogs(
       checkout_busy: 'Try again in a moment.',
       link_no_boxes: 'Add a Whombat or a Home box first, then subscribe.',
       link_off: 'Link Backup works while Whombat Link runs. Subscribe first, then turn it on.',
+      link_newer_app:
+        'This app doesn’t know this box yet. Update the app or reload the page, then try again.',
       link_country:
         'Whombat Link is only sold in EU countries for now. Your Whombat keeps working at home without it.',
       promotion_code_on_payment_page: 'Enter the code on the payment page: it has a field for it.',
@@ -350,6 +352,8 @@ export const LINK_ACCOUNT_WORDS = treeCatalogs(
       checkout_busy: 'Probeer het zo nog eens.',
       link_no_boxes: 'Voeg eerst een Whombat of een Home-box toe en neem dan een abonnement.',
       link_off: 'Link Backup werkt zolang Whombat Link loopt. Neem eerst een abonnement en zet het dan aan.',
+      link_newer_app:
+        'Deze app kent deze box nog niet. Werk de app bij of laad de pagina opnieuw en probeer het dan nog eens.',
       link_country:
         'Whombat Link is voorlopig alleen te koop in EU-landen. Je Whombat blijft thuis gewoon werken zonder.',
       promotion_code_on_payment_page: 'Vul de code in op de betaalpagina: daar is een veld voor.',

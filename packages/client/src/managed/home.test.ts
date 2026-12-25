@@ -250,6 +250,11 @@ describe('the home’s rows', () => {
     );
     expect(homePlanLine(account([home]))?.text).toBe('Whombat Link · Free for good');
     expect(homePlanLine(account([box(), home]), undefined, 'nl')?.text).toContain('1 Whombat en 1 huis');
+    // Boxes this app left out still count in the plan, so it says how many there are in all.
+    expect(homePlanLine({ ...account([box(), home]), leftOut: 1 })?.text).toBe(
+      'Whombat Link · Free for good · 3 boxes',
+    );
+    expect(homePlanLine({ ...account([]), leftOut: 1 })?.text).toBe('Whombat Link · Free for good');
     const none = account([]);
     none.plan = { ...none.plan, state: 'none', discount: null };
     expect(homePlanLine(none)).toBeNull();

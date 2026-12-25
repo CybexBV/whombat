@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react';
+import { render } from '@testing-library/react';
 import type { NeedsYouItem } from '@whombat/core';
 import { LOCALE_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it, vi } from 'vitest';
@@ -253,13 +253,14 @@ describe('@whombat/client i18n', () => {
       );
     }
 
-    render(
+    // Its own queries: `screen` keeps the page of the first file that ran in this worker.
+    const page = render(
       <I18nProvider locale="nl-NL">
         <Probe />
       </I18nProvider>,
     );
-    expect(screen.getByTestId('meta').textContent).toBe('nl:nl-NL:€1.234,56');
-    expect(screen.getByTestId('rich').textContent).toBe('Bevestig Dusty via Settings.');
+    expect(page.getByTestId('meta').textContent).toBe('nl:nl-NL:€1.234,56');
+    expect(page.getByTestId('rich').textContent).toBe('Bevestig Dusty via Settings.');
   });
 
   it('only sends the preferred locale to boxes that accept it', async () => {

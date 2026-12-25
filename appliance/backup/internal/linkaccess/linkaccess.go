@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/CybexBV/whombat/appliance/internal/linkspaces"
 	"github.com/CybexBV/whombat/contracts/go/device"
 	"github.com/CybexBV/whombat/contracts/go/local"
 )
@@ -84,9 +85,10 @@ func (c Client) Get(ctx context.Context) (*Access, error) {
 	if res.StatusCode != http.StatusOK {
 		return nil, refused(res.StatusCode, b)
 	}
-	a, err := device.ParseBackupAccessResponse(b)
+	a, err := device.ParseBackupAccessResponse(linkspaces.Known(b))
 	if err != nil {
-		return nil, fmt.Errorf("the manager's answer isn't Link Backup access: %w", err)
+		// Never why: the reason quotes what it refused, and that may be the token.
+		return nil, errors.New("the manager's answer isn't Link Backup access")
 	}
 	if _, err := RepoURL(a, a.Repo.URL); err != nil {
 		return nil, err

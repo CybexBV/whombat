@@ -16,8 +16,10 @@ package broker
 // (link_backup_off, link_off, unavailable, rate_limited, terms_required, terms_outdated).
 
 import (
+	"errors"
 	"time"
 
+	"github.com/CybexBV/whombat/appliance/internal/linkspaces"
 	"github.com/CybexBV/whombat/contracts/go/device"
 	"github.com/CybexBV/whombat/contracts/go/local"
 )
@@ -39,8 +41,12 @@ var linkBackupRoutes = map[string]shareRoute{
 		need: needKnown, refusals503: []string{"unavailable"},
 		parseReq: func(b []byte) (any, error) { return local.ParseRuntimeLinkBackupAccessRequest(b) },
 		checkResp: func(b []byte) error {
-			_, err := local.ParseRuntimeLinkBackupAccessResponse(b)
-			return err
+			// The backup service leaves out the same spaces when it reads the answer.
+			if _, err := local.ParseRuntimeLinkBackupAccessResponse(linkspaces.Known(b)); err != nil {
+				// Never why: the reason quotes what it refused, and that may be the token.
+				return errors.New("it isn't access to a space")
+			}
+			return nil
 		},
 	},
 	PathLinkBackupSet: {

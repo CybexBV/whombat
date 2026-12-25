@@ -545,6 +545,83 @@ describe('the account site’s calls', () => {
     expect(bodies[5]).toEqual({ code: 'KXQM-TRVW' });
     expect(bodies[6]).toEqual({ code: 'KXQM-TRVW', terms: { version: SUBSCRIPTION_TERMS_VERSION } });
   });
+  const answering = (answer: unknown) =>
+    createHttpControl('https://control.example.com', {
+      tokens: { get: () => 'tok', set: () => {}, remove: () => {} },
+      fetch: async () => new Response(JSON.stringify(answer)),
+    });
+  // A later control may name a kind of box this app doesn't know, with members of its own or without some we know.
+  const later = { device: 'dev_9ZZZ9ZZZ', kind: 'made_up_kind', state: 'on', name: 'Later', extra: { a: 1 } };
+  it('a box of a kind this app doesn’t know costs nobody the rest of the list', async () => {
+    const known = [box({ kind: 'homebox' }), box()];
+    for (const boxes of [
+      [later, ...known],
+      [known[0], later, known[1]],
+      [...known, later, later],
+    ]) {
+      const control = answering({ plan: plan({ boxes: boxes.length }), boxes });
+      const left = boxes.length - known.length;
+      for (const account of [await control.linkAccount?.(), await control.linkRemove?.('dev_7KQ2M4XD')]) {
+        expect(account?.boxes).toEqual(known);
+        expect(account?.leftOut).toBe(left);
+      }
+    }
+    const only = await answering({ plan: plan(), boxes: [later] }).linkAccount?.();
+    expect(only?.boxes).toEqual([]);
+    expect(only?.leftOut).toBe(1);
+    // One whose Link ended is no part of the plan, as with the kinds this app knows.
+    const ended = await answering({ plan: plan(), boxes: [{ ...later, state: 'ended' }] }).linkAccount?.();
+    expect(ended?.boxes).toEqual([]);
+    expect(ended).not.toHaveProperty('leftOut');
+  });
+  it('an answer with only known kinds says nothing was left out, and stays as strict', async () => {
+    const all = await answering({ plan: plan(), boxes: [box(), box({ kind: 'homebox' })] }).linkAccount?.();
+    expect(all).not.toHaveProperty('leftOut');
+    for (const wrong of [
+      { ...box(), kind: 7 },
+      { ...box(), kind: null },
+      { ...box(), kind: '' },
+      { ...box(), since: 'soon' },
+      'no box',
+    ])
+      await expect(answering({ plan: plan(), boxes: [wrong] }).linkAccount?.()).rejects.toMatchObject({
+        code: 'unavailable',
+      });
+  });
+  it('Link Backup leaves out the copies of a box this app doesn’t know, and keeps the account’s totals', async () => {
+    const space = {
+      id: 'lbr_0123456789abcdefghjkmnpqrs',
+      kind: 'repo',
+      device: 'dev_7KQ2M4XD',
+      deviceName: 'Home',
+      boxKind: 'whombat',
+      bytes: 10,
+      lastWriteAt: null,
+    };
+    const backup = {
+      available: true,
+      state: 'on',
+      since: DEC18,
+      termsVersion: SUBSCRIPTION_TERMS_VERSION,
+      quotaBytes: 100,
+      usedBytes: 30,
+      trashBytes: 0,
+      deleteAt: null,
+      spaces: [{ ...space, boxKind: 'made_up_kind', bytes: 20 }, space],
+    };
+    const control = answering(backup);
+    for (const got of [await control.linkBackup?.(), await control.linkBackupSet?.({ on: false })]) {
+      expect(got?.spaces).toEqual([space]);
+      expect(got?.usedBytes).toBe(30);
+    }
+  });
+  it('a code of a box this app doesn’t know asks for a newer app, before anything is linked', async () => {
+    const control = answering({ code: 'KXQM-TRVW', kind: 'made_up_kind' });
+    const refused = await control.linkLookup?.('KXQM-TRVW').catch((e: unknown) => e);
+    expect(refused).toMatchObject({ code: 'link_newer_app' });
+    expect(linkAccountErrorText(refused)).toBe(T.errors.link_newer_app);
+    await expect(control.linkConfirm?.('KXQM-TRVW')).rejects.toMatchObject({ code: 'link_newer_app' });
+  });
   it('an answer that isn’t the contract’s is control not answering', async () => {
     const control = createHttpControl('https://control.example.com', {
       tokens: { get: () => 'tok', set: () => {}, remove: () => {} },
