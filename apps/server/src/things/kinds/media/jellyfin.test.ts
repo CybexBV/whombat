@@ -1,10 +1,13 @@
 /**
  * Jellyfin's page, card, checks, Seerr "Asked by" linking, and Scan buttons from documented API fixtures.
  */
+
+import { readFileSync } from 'node:fs';
 import { ThingPageNotice, ThingPagePanel } from '@whombat/core';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { Services } from '../../../services';
 import { slotProblems } from '../slots';
+import { answerConnection } from '../testing/http';
 import {
   JELLYFIN_ACTIONS,
   JELLYFIN_CHECKS,
@@ -30,22 +33,15 @@ import { askedByOf } from './plex';
 import { parseRequests } from './seerr';
 import { fixture, rowOf } from './testing';
 
-const http = vi.hoisted(() => ({ calls: [] as { method: string; url: URL }[] }));
-vi.mock('../../../connections/http', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../../../connections/http')>();
-  const { readFileSync } = await import('node:fs');
-  return {
-    ...real,
-    signedConnectionFetch: async (_s: unknown, _r: unknown, req: { method: string; url: string }) => {
-      const url = new URL(req.url);
-      http.calls.push({ method: req.method, url });
-      const body =
-        url.pathname === '/Library/VirtualFolders'
-          ? readFileSync(new URL('./fixtures/jellyfin-folders.json', import.meta.url), 'utf8')
-          : '';
-      return { status: 200, headers: {}, body: Buffer.from(body) };
-    },
-  };
+const http = { calls: [] as { method: string; url: URL }[] };
+answerConnection(async (req) => {
+  const url = new URL(req.url);
+  http.calls.push({ method: req.method, url });
+  const body =
+    url.pathname === '/Library/VirtualFolders'
+      ? readFileSync(new URL('./fixtures/jellyfin-folders.json', import.meta.url), 'utf8')
+      : '';
+  return { status: 200, headers: {}, body: Buffer.from(body) };
 });
 
 const now = new Date('2026-10-21T19:46:00Z');

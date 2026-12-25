@@ -33,11 +33,23 @@ function fakeServices(answer: (url: string, headers: Record<string, string>) => 
     clock: () => new Date('2026-12-13T15:00:00Z'),
   } as unknown as Services;
   const asked: { url: string; headers: Record<string, string> }[] = [];
-  useAheadWebForTests(services, async (url, headers) => {
-    asked.push({ url, headers });
-    return answer(url, headers);
-  });
-  return { services, asked };
+  let now = services.clock().getTime();
+  const waits: number[] = [];
+  useAheadWebForTests(
+    services,
+    async (url, headers) => {
+      asked.push({ url, headers });
+      return answer(url, headers);
+    },
+    {
+      now: () => now,
+      async wait(ms) {
+        waits.push(ms);
+        now += ms;
+      },
+    },
+  );
+  return { services, asked, waits };
 }
 
 const html = (body: string, status = 200, headers: Record<string, string> = {}): WebAnswer => ({
@@ -115,9 +127,15 @@ describe('the search and the page', () => {
     expect(asked[0]?.headers['X-Subscription-Token']).toBe('brave-key');
   });
 
-  it('says when the key has no searches left', async () => {
-    const { services } = fakeServices(() => ({ status: 429, headers: {}, body: Buffer.from('') }));
+  it('says when the key has no searches left after two retries', async () => {
+    const { services, asked, waits } = fakeServices(() => ({
+      status: 429,
+      headers: {},
+      body: Buffer.from(''),
+    }));
     await expect(braveSearch(services, 'k', 'x y')).rejects.toBeInstanceOf(WebRefusal);
+    expect(waits).toEqual([1050, 1050]);
+    expect(asked).toHaveLength(3);
   });
 
   it('reads a page as text with its links, over https, following a redirect on the same site', async () => {

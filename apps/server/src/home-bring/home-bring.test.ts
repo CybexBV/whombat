@@ -2324,35 +2324,49 @@ describe('security hardening probes (P1–P12)', () => {
     expect(newHand.ok).toBe(true);
     if (newHand.ok) expect(BringHandedOver.parse(newHand.output).items[0]?.status).toBe('sealed');
 
-    // P10: 64 devices × 5,000 hostnames -> bounded to at most ESPHOME_TOTAL_LOOKUPS_MAX (and <= 4 per single device)
+    // One more name per device and one more device than the two budgets allow.
     const { services: sEsp } = makeFakeServices([
       makeRow({ id: 'con_e', catalogId: 'esphome', baseUrl: 'http://192.168.20.31:6052', fields: {} }),
     ]);
     let totalLookups = 0;
-    await answerHomeBring(sEsp, dummyTrust, makeOwner(), makeScope(), callOf('bring.candidates', {}), {
-      candidateDeadlineMs: 1_000,
-      resolveHost: async () => {
-        totalLookups++;
-        return [];
-      },
-      openEsphome: async () => ({
-        async call() {
-          return {
-            ok: true as const,
-            result: {
-              configured: Array.from({ length: 64 }, (_, i) => ({
-                configuration: `${i}.yaml`,
-                runtime_state: {
-                  ip_addresses: Array.from({ length: 5_000 }, (_, k) => `x${k}.d${i}.attacker.example`),
-                },
-              })),
-            },
-          };
+    const many = await answerHomeBring(
+      sEsp,
+      dummyTrust,
+      makeOwner(),
+      makeScope(),
+      callOf('bring.candidates', {}),
+      {
+        candidateDeadlineMs: 1_000,
+        resolveHost: async () => {
+          totalLookups++;
+          return [];
         },
-        close() {},
-      }),
-    });
-    expect(totalLookups).toBeLessThanOrEqual(ESPHOME_TOTAL_LOOKUPS_MAX);
+        openEsphome: async () => ({
+          async call() {
+            return {
+              ok: true as const,
+              result: {
+                configured: Array.from(
+                  { length: Math.ceil(ESPHOME_TOTAL_LOOKUPS_MAX / ESPHOME_DEVICE_LOOKUPS_MAX) + 1 },
+                  (_, i) => ({
+                    configuration: `${i}.yaml`,
+                    runtime_state: {
+                      ip_addresses: Array.from(
+                        { length: ESPHOME_DEVICE_LOOKUPS_MAX + 1 },
+                        (_, k) => `x${k}.d${i}.attacker.example`,
+                      ),
+                    },
+                  }),
+                ),
+              },
+            };
+          },
+          close() {},
+        }),
+      },
+    );
+    expect(many.ok).toBe(true);
+    expect(totalLookups).toBe(ESPHOME_TOTAL_LOOKUPS_MAX);
 
     let singleDeviceLookups = 0;
     await answerHomeBring(sEsp, dummyTrust, makeOwner(), makeScope(), callOf('bring.candidates', {}), {

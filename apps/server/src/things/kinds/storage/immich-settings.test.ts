@@ -4,10 +4,11 @@
  * and “Convert videos” cannot trigger deletion of converted copies; non-admin 403 unread explanation.
  */
 import { ThingPagePanel, type ThingSetting } from '@whombat/core';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { Services } from '../../../services';
 import { rowOf } from '../media/testing';
 import { describeSetting, settingAction, settingsPanels, settingsTab } from '../settings';
+import { answerConnection } from '../testing/http';
 import type { KindCtx } from '../types';
 import { IMMICH_SETTINGS, parseImmichSettings, readImmichSettings } from './immich-settings';
 import { fixture } from './test-helpers';
@@ -19,27 +20,17 @@ interface Store {
   calls: { method: string; path: string; body: Record<string, unknown> | null }[];
 }
 
-const im = vi.hoisted(() => ({ store: {} as Store }));
+const im = { store: {} as Store };
 
-vi.mock('../../../connections/http', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../../../connections/http')>();
-  return {
-    ...real,
-    signedConnectionFetch: async (
-      _s: unknown,
-      _r: unknown,
-      req: { method: string; url: string; body?: string },
-    ) => {
-      const path = new URL(req.url).pathname;
-      const body = req.body ? (JSON.parse(req.body) as Record<string, unknown>) : null;
-      im.store.calls.push({ method: req.method, path, body });
-      if (im.store.forbid) return { status: 403, headers: {}, body: Buffer.from('{"message":"Forbidden"}') };
-      if (path !== im.store.endpoint) return { status: 404, headers: {}, body: Buffer.from('{}') };
-      if (req.method === 'GET')
-        return { status: 200, headers: {}, body: Buffer.from(JSON.stringify(im.store.config)) };
-      return { status: 200, headers: {}, body: Buffer.from(JSON.stringify(im.store.config)) };
-    },
-  };
+answerConnection(async (req) => {
+  const path = new URL(req.url).pathname;
+  const body = req.body ? (JSON.parse(req.body.toString()) as Record<string, unknown>) : null;
+  im.store.calls.push({ method: req.method, path, body });
+  if (im.store.forbid) return { status: 403, headers: {}, body: Buffer.from('{"message":"Forbidden"}') };
+  if (path !== im.store.endpoint) return { status: 404, headers: {}, body: Buffer.from('{}') };
+  if (req.method === 'GET')
+    return { status: 200, headers: {}, body: Buffer.from(JSON.stringify(im.store.config)) };
+  return { status: 200, headers: {}, body: Buffer.from(JSON.stringify(im.store.config)) };
 });
 
 const now = new Date('2026-11-04T20:13:00Z');

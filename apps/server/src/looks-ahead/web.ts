@@ -47,16 +47,21 @@ const systemRequest: WebRequest = async (url, headers) => {
   return { status: res.status, headers: res.headers, body: res.body };
 };
 
-const overrides = new WeakMap<Services, WebRequest>();
+interface SearchClock {
+  now(): number;
+  wait(ms: number): Promise<void>;
+}
+const systemClock: SearchClock = { now: () => Date.now(), wait: (ms) => sleep(ms) };
+const overrides = new WeakMap<Services, { request: WebRequest; clock: SearchClock; pace: SearchPace }>();
 
 /** Tests only: answers for Brave and the pages without the network. Refused outside `NODE_ENV=test`. */
-export function useAheadWebForTests(services: Services, request: WebRequest): void {
+export function useAheadWebForTests(services: Services, request: WebRequest, clock = systemClock): void {
   if (services.config.NODE_ENV !== 'test') throw new Error('The Looks ahead web seam is for tests only.');
-  overrides.set(services, request);
+  overrides.set(services, { request, clock, pace: new SearchPace() });
 }
 
 function requestOf(services: Services): WebRequest {
-  return overrides.get(services) ?? systemRequest;
+  return overrides.get(services)?.request ?? systemRequest;
 }
 
 /** Why a search or a page didn't work, in plain words for the turn. */
@@ -79,7 +84,7 @@ const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1
 const plain = (s: unknown) => (typeof s === 'string' ? htmlToText(s).replace(/\s+/g, ' ').trim() : '');
 
 /** The key's own limit per second, for the searches that start together here (`SearchPace`). */
-const pace = new SearchPace();
+const searches = { pace: new SearchPace(), clock: systemClock, request: systemRequest };
 
 /** A Brave search with the person's key (including extra_snippets when Brave provides them). */
 export async function braveSearch(services: Services, key: string, query: string): Promise<SearchResult[]> {
@@ -88,12 +93,13 @@ export async function braveSearch(services: Services, key: string, query: string
     count: String(SEARCH_RESULTS),
     extra_snippets: 'true',
   })}`;
+  const { pace, clock, request } = overrides.get(services) ?? searches;
   let answer: WebAnswer;
   for (let tries = 0; ; tries++) {
-    const wait = pace.reserve(Date.now());
-    if (wait > 0) await sleep(wait);
+    const wait = pace.reserve(clock.now());
+    if (wait > 0) await clock.wait(wait);
     try {
-      answer = await requestOf(services)(url, { 'X-Subscription-Token': key, Accept: 'application/json' });
+      answer = await request(url, { 'X-Subscription-Token': key, Accept: 'application/json' });
     } catch (err) {
       throw new WebRefusal(`The search didn’t answer: ${outboundErrorOf(err).message}`);
     }
@@ -102,7 +108,7 @@ export async function braveSearch(services: Services, key: string, query: string
     pace.learn(of);
     const again = answer.status === 429 && tries < SEARCH_RETRIES ? pace.retryMs(of) : null;
     if (again === null) break;
-    await sleep(again);
+    await clock.wait(again);
   }
   if (answer.status === 402 || answer.status === 429)
     throw new WebRefusal('The Brave Search key has no searches left right now.');

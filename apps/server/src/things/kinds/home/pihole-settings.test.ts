@@ -3,10 +3,11 @@
  * read-back verification, deaf write refusal, undo guard, and approval card words.
  */
 import { ThingPagePanel, type ThingSetting } from '@whombat/core';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { Services } from '../../../services';
 import { rowOf } from '../media/testing';
 import { describeSetting, settingAction, settingsPanels } from '../settings';
+import { answerConnection } from '../testing/http';
 import { PIHOLE_configDatabase, PIHOLE_configDns, PIHOLE_configMisc } from './fixtures/pihole-settings';
 import { PIHOLE_SETTINGS, parsePiholeSettings } from './pihole-settings';
 
@@ -18,7 +19,7 @@ interface Store {
   calls: { method: string; path: string; body: Record<string, unknown> | null }[];
 }
 
-const ph = vi.hoisted(() => ({ store: {} as Store }));
+const ph = { store: {} as Store };
 
 function merge(target: Record<string, unknown>, patch: Record<string, unknown>) {
   for (const [k, v] of Object.entries(patch)) {
@@ -28,35 +29,25 @@ function merge(target: Record<string, unknown>, patch: Record<string, unknown>) 
   }
 }
 
-vi.mock('../../../connections/http', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../../../connections/http')>();
-  return {
-    ...real,
-    signedConnectionFetch: async (
-      _s: unknown,
-      _r: unknown,
-      req: { method: string; url: string; body?: string },
-    ) => {
-      const path = new URL(req.url).pathname;
-      const body = req.body ? (JSON.parse(req.body) as Record<string, unknown>) : null;
-      ph.store.calls.push({ method: req.method, path, body });
-      if (req.method === 'GET') {
-        const map: Record<string, unknown> = {
-          '/api/config/dns': { config: { dns: ph.store.dns } },
-          '/api/config/database': { config: { database: ph.store.database } },
-          '/api/config/misc': { config: { misc: ph.store.misc } },
-        };
-        return { status: 200, headers: {}, body: Buffer.from(JSON.stringify(map[path] ?? {})) };
-      }
-      if (req.method === 'PATCH' && path === '/api/config' && !ph.store.deaf) {
-        const cfg = (body?.config ?? {}) as Record<string, unknown>;
-        if (cfg.dns) merge(ph.store.dns, cfg.dns as Record<string, unknown>);
-        if (cfg.database) merge(ph.store.database, cfg.database as Record<string, unknown>);
-        if (cfg.misc) merge(ph.store.misc, cfg.misc as Record<string, unknown>);
-      }
-      return { status: 200, headers: {}, body: Buffer.from(JSON.stringify({ config: {} })) };
-    },
-  };
+answerConnection(async (req) => {
+  const path = new URL(req.url).pathname;
+  const body = req.body ? (JSON.parse(req.body.toString()) as Record<string, unknown>) : null;
+  ph.store.calls.push({ method: req.method, path, body });
+  if (req.method === 'GET') {
+    const map: Record<string, unknown> = {
+      '/api/config/dns': { config: { dns: ph.store.dns } },
+      '/api/config/database': { config: { database: ph.store.database } },
+      '/api/config/misc': { config: { misc: ph.store.misc } },
+    };
+    return { status: 200, headers: {}, body: Buffer.from(JSON.stringify(map[path] ?? {})) };
+  }
+  if (req.method === 'PATCH' && path === '/api/config' && !ph.store.deaf) {
+    const cfg = (body?.config ?? {}) as Record<string, unknown>;
+    if (cfg.dns) merge(ph.store.dns, cfg.dns as Record<string, unknown>);
+    if (cfg.database) merge(ph.store.database, cfg.database as Record<string, unknown>);
+    if (cfg.misc) merge(ph.store.misc, cfg.misc as Record<string, unknown>);
+  }
+  return { status: 200, headers: {}, body: Buffer.from(JSON.stringify({ config: {} })) };
 });
 
 const now = new Date('2026-11-04T20:13:00Z');

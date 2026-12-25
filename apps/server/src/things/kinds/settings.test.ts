@@ -3,7 +3,7 @@
  * per-row elsewhere addresses), and `withCurrent`.
  */
 import { ThingPageTab } from '@whombat/core';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { Services } from '../../services';
 import { rowOf } from './media/testing';
 import {
@@ -18,29 +18,13 @@ import {
   valueWords,
   withCurrent,
 } from './settings';
+import { answerConnection } from './testing/http';
 import type { KindCtx } from './types';
 
-const mockHttp = vi.hoisted(() => ({
-  handler: null as
-    | ((req: { method: string; url: string; headers?: Record<string, string>; body?: string }) => {
-        status: number;
-        headers: Record<string, string>;
-        body: Buffer;
-      })
-    | null,
-}));
-
-vi.mock('../../connections/http', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../../connections/http')>();
-  return {
-    ...real,
-    signedConnectionFetch: async (
-      _s: unknown,
-      _r: unknown,
-      req: { method: string; url: string; headers?: Record<string, string>; body?: string },
-    ) => (mockHttp.handler ? mockHttp.handler(req) : { status: 200, headers: {}, body: Buffer.from('{}') }),
-  };
-});
+let respond: Parameters<typeof answerConnection>[0] | undefined;
+answerConnection(async (req) =>
+  respond ? respond(req) : { status: 200, headers: {}, body: Buffer.from('{}') },
+);
 
 interface DemoState {
   flag: boolean;
@@ -271,9 +255,9 @@ describe('settingAction read-back verification', () => {
     // 1. Field-only write (PATCH): a concurrent change to a sibling field between read and write is preserved.
     let fieldState = { flag: true, level: 'high', sibling: 'before' };
     let patchReads = 0;
-    mockHttp.handler = (req) => {
+    respond = async (req) => {
       if (req.method === 'PATCH' && req.body) {
-        const patch = JSON.parse(req.body) as Partial<typeof fieldState>;
+        const patch = JSON.parse(String(req.body)) as Partial<typeof fieldState>;
         fieldState = { ...fieldState, ...patch };
       }
       return { status: 200, headers: {}, body: Buffer.from('{}') };
@@ -313,7 +297,7 @@ describe('settingAction read-back verification', () => {
       let etag = '"v1"';
       let condState = { level: 'high', sibling: 'before' };
       let condReads = 0;
-      mockHttp.handler = (req) => {
+      respond = async (req) => {
         if (req.method === 'PUT') {
           if (req.headers?.['If-Match'] !== etag)
             return {
@@ -321,7 +305,7 @@ describe('settingAction read-back verification', () => {
               headers: {} as Record<string, string>,
               body: Buffer.from('{"error":"precondition_failed"}'),
             };
-          condState = JSON.parse(req.body ?? '{}') as typeof condState;
+          condState = JSON.parse(String(req.body ?? '{}')) as typeof condState;
           etag = '"v2"';
         }
         return {
@@ -368,7 +352,7 @@ describe('settingAction read-back verification', () => {
       );
       expect(condState).toEqual({ level: 'high', sibling: 'concurrent' });
     } finally {
-      mockHttp.handler = null;
+      respond = undefined;
     }
   });
 

@@ -2,10 +2,13 @@
  * Plex's page and card from recorded answers (SD-20, SD-04, SD-10): libraries and their counts, what plays and whether
  * it converts, recently added with who asked in Seerr, scans, remote access, updates, and the two buttons.
  */
+
+import { readFileSync } from 'node:fs';
 import type { ThingPagePanel } from '@whombat/core';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { Services } from '../../../services';
 import { slotProblems, weekChange } from '../slots';
+import { answerConnection } from '../testing/http';
 import {
   askedByOf,
   leftWords,
@@ -32,22 +35,15 @@ import {
 import { parseRequests } from './seerr';
 import { fixture, rowOf } from './testing';
 
-const http = vi.hoisted(() => ({ calls: [] as { method: string; url: URL }[] }));
-vi.mock('../../../connections/http', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../../../connections/http')>();
-  const { readFileSync } = await import('node:fs');
-  return {
-    ...real,
-    signedConnectionFetch: async (_s: unknown, _r: unknown, req: { method: string; url: string }) => {
-      const url = new URL(req.url);
-      http.calls.push({ method: req.method, url });
-      const body =
-        url.pathname === '/library/sections'
-          ? readFileSync(new URL('./fixtures/plex-sections.json', import.meta.url), 'utf8')
-          : '';
-      return { status: 200, headers: {}, body: Buffer.from(body) };
-    },
-  };
+const http = { calls: [] as { method: string; url: URL }[] };
+answerConnection(async (req) => {
+  const url = new URL(req.url);
+  http.calls.push({ method: req.method, url });
+  const body =
+    url.pathname === '/library/sections'
+      ? readFileSync(new URL('./fixtures/plex-sections.json', import.meta.url), 'utf8')
+      : '';
+  return { status: 200, headers: {}, body: Buffer.from(body) };
 });
 
 const now = new Date('2026-10-21T19:46:00Z');

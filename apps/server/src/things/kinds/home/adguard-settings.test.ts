@@ -4,10 +4,11 @@
  * stays in AdGuard Home.
  */
 import { ThingPagePanel, type ThingSetting } from '@whombat/core';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { Services } from '../../../services';
 import { rowOf } from '../media/testing';
 import { describeSetting, settingAction, settingsPanels } from '../settings';
+import { answerConnection } from '../testing/http';
 import { ADGUARD_SETTINGS, parseAdGuardSettings } from './adguard-settings';
 import {
   ADGUARD_filteringConfig,
@@ -29,47 +30,37 @@ interface Store {
   calls: { method: string; path: string; body: Record<string, unknown> | null }[];
 }
 
-const ag = vi.hoisted(() => ({
+const ag = {
   store: {} as Store,
-}));
+};
 
-vi.mock('../../../connections/http', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../../../connections/http')>();
-  return {
-    ...real,
-    signedConnectionFetch: async (
-      _s: unknown,
-      _r: unknown,
-      req: { method: string; url: string; body?: string },
-    ) => {
-      const path = new URL(req.url).pathname;
-      const body = req.body ? (JSON.parse(req.body) as Record<string, unknown>) : null;
-      ag.store.calls.push({ method: req.method, path, body });
-      if (req.method === 'GET') {
-        const map: Record<string, unknown> = {
-          '/control/filtering/status': ag.store.filtering,
-          '/control/safebrowsing/status': ag.store.safebrowsing,
-          '/control/parental/status': ag.store.parental,
-          '/control/safesearch/status': ag.store.safesearch,
-          '/control/querylog/config': ag.store.querylog,
-          '/control/stats/config': ag.store.stats,
-        };
-        return { status: 200, headers: {}, body: Buffer.from(JSON.stringify(map[path] ?? {})) };
-      }
-      if (!ag.store.deaf) {
-        if (path === '/control/filtering/config' && body)
-          ag.store.filtering = { enabled: Boolean(body.enabled), interval: Number(body.interval) };
-        else if (path === '/control/safebrowsing/enable') ag.store.safebrowsing = { enabled: true };
-        else if (path === '/control/safebrowsing/disable') ag.store.safebrowsing = { enabled: false };
-        else if (path === '/control/parental/enable') ag.store.parental = { enabled: true };
-        else if (path === '/control/parental/disable') ag.store.parental = { enabled: false };
-        else if (path === '/control/safesearch/settings' && body) ag.store.safesearch = { ...body };
-        else if (path === '/control/querylog/config/update' && body) ag.store.querylog = { ...body };
-        else if (path === '/control/stats/config/update' && body) ag.store.stats = { ...body };
-      }
-      return { status: 200, headers: {}, body: Buffer.from('') };
-    },
-  };
+answerConnection(async (req) => {
+  const path = new URL(req.url).pathname;
+  const body = req.body ? (JSON.parse(req.body.toString()) as Record<string, unknown>) : null;
+  ag.store.calls.push({ method: req.method, path, body });
+  if (req.method === 'GET') {
+    const map: Record<string, unknown> = {
+      '/control/filtering/status': ag.store.filtering,
+      '/control/safebrowsing/status': ag.store.safebrowsing,
+      '/control/parental/status': ag.store.parental,
+      '/control/safesearch/status': ag.store.safesearch,
+      '/control/querylog/config': ag.store.querylog,
+      '/control/stats/config': ag.store.stats,
+    };
+    return { status: 200, headers: {}, body: Buffer.from(JSON.stringify(map[path] ?? {})) };
+  }
+  if (!ag.store.deaf) {
+    if (path === '/control/filtering/config' && body)
+      ag.store.filtering = { enabled: Boolean(body.enabled), interval: Number(body.interval) };
+    else if (path === '/control/safebrowsing/enable') ag.store.safebrowsing = { enabled: true };
+    else if (path === '/control/safebrowsing/disable') ag.store.safebrowsing = { enabled: false };
+    else if (path === '/control/parental/enable') ag.store.parental = { enabled: true };
+    else if (path === '/control/parental/disable') ag.store.parental = { enabled: false };
+    else if (path === '/control/safesearch/settings' && body) ag.store.safesearch = { ...body };
+    else if (path === '/control/querylog/config/update' && body) ag.store.querylog = { ...body };
+    else if (path === '/control/stats/config/update' && body) ag.store.stats = { ...body };
+  }
+  return { status: 200, headers: {}, body: Buffer.from('') };
 });
 
 const now = new Date('2026-11-04T20:13:00Z');

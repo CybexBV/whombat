@@ -2,7 +2,7 @@
  * Optional idle paid cloud server check on Hetzner (`hetzner.idle`, starts off).
  */
 import { ThingPageNotice } from '@whombat/core';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { Services } from '../../services';
 import type { ThingQuiet } from '../quiet/store';
 import type { RawPoint } from '../series';
@@ -22,83 +22,78 @@ import {
   METRICS_SERVERS,
 } from './hetzner';
 import { rowOf } from './media/testing';
+import { answerConnection } from './testing/http';
 import type { KindCtx } from './types';
 
-const hz = vi.hoisted(() => ({
+const hz = {
   servers: [] as Record<string, unknown>[],
   metricsCalls: [] as string[],
   busyIds: new Set<string>(),
   holdEachCall: false,
   inFlight: 0,
   maxInFlight: 0,
-}));
+};
 
-vi.mock('../../connections/http', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../../connections/http')>();
-  return {
-    ...real,
-    signedConnectionFetch: async (_s: unknown, _r: unknown, req: { url: string }) => {
-      const parsed = new URL(req.url);
-      const path = parsed.pathname;
-      if (path === '/v1/servers') {
-        return {
-          status: 200,
-          headers: {},
-          body: Buffer.from(
-            JSON.stringify({
-              servers: hz.servers,
-              meta: { pagination: { total_entries: hz.servers.length } },
-            }),
-          ),
-        };
-      }
-      if (path === '/v1/volumes') {
-        return { status: 200, headers: {}, body: Buffer.from(JSON.stringify({ volumes: [] })) };
-      }
-      if (path === '/v1/images') {
-        return {
-          status: 200,
-          headers: {},
-          body: Buffer.from(JSON.stringify({ images: [], meta: { pagination: { total_entries: 0 } } })),
-        };
-      }
-      const match = path.match(/^\/v1\/servers\/([^/]+)\/metrics$/);
-      if (match) {
-        const id = match[1] as string;
-        const isActivity = parsed.searchParams.get('type') === 'cpu,network';
-        if (isActivity) {
-          hz.metricsCalls.push(id);
-          hz.inFlight += 1;
-          hz.maxInFlight = Math.max(hz.maxInFlight, hz.inFlight);
-          // Held to the next turn of the event loop, so every call started together is in flight at once.
-          if (hz.holdEachCall) await new Promise((r) => setImmediate(r));
-          hz.inFlight -= 1;
-        }
-        const tsStart = Math.floor((NOW.getTime() - 14 * 24 * 3600_000) / 1000);
-        const busy = hz.busyIds.has(id);
-        const cpuVal = busy ? '40.0' : '0.1';
-        const netVal = busy ? '5000' : '0.1';
-        const cpuVals = Array.from({ length: 14 * 24 }, (_, i) => [tsStart + i * 3600, cpuVal]);
-        const netVals = Array.from({ length: 14 * 24 }, (_, i) => [tsStart + i * 3600, netVal]);
-        return {
-          status: 200,
-          headers: {},
-          body: Buffer.from(
-            JSON.stringify({
-              metrics: {
-                time_series: {
-                  cpu: { values: cpuVals },
-                  'network.0.bandwidth.in': { values: netVals },
-                  'network.0.bandwidth.out': { values: netVals },
-                },
-              },
-            }),
-          ),
-        };
-      }
-      return { status: 404, headers: {}, body: Buffer.from('{}') };
-    },
-  };
+answerConnection(async (req) => {
+  const parsed = new URL(req.url);
+  const path = parsed.pathname;
+  if (path === '/v1/servers') {
+    return {
+      status: 200,
+      headers: {},
+      body: Buffer.from(
+        JSON.stringify({
+          servers: hz.servers,
+          meta: { pagination: { total_entries: hz.servers.length } },
+        }),
+      ),
+    };
+  }
+  if (path === '/v1/volumes') {
+    return { status: 200, headers: {}, body: Buffer.from(JSON.stringify({ volumes: [] })) };
+  }
+  if (path === '/v1/images') {
+    return {
+      status: 200,
+      headers: {},
+      body: Buffer.from(JSON.stringify({ images: [], meta: { pagination: { total_entries: 0 } } })),
+    };
+  }
+  const match = path.match(/^\/v1\/servers\/([^/]+)\/metrics$/);
+  if (match) {
+    const id = match[1] as string;
+    const isActivity = parsed.searchParams.get('type') === 'cpu,network';
+    if (isActivity) {
+      hz.metricsCalls.push(id);
+      hz.inFlight += 1;
+      hz.maxInFlight = Math.max(hz.maxInFlight, hz.inFlight);
+      // Held to the next turn of the event loop, so every call started together is in flight at once.
+      if (hz.holdEachCall) await new Promise((r) => setImmediate(r));
+      hz.inFlight -= 1;
+    }
+    const tsStart = Math.floor((NOW.getTime() - 14 * 24 * 3600_000) / 1000);
+    const busy = hz.busyIds.has(id);
+    const cpuVal = busy ? '40.0' : '0.1';
+    const netVal = busy ? '5000' : '0.1';
+    const cpuVals = Array.from({ length: 14 * 24 }, (_, i) => [tsStart + i * 3600, cpuVal]);
+    const netVals = Array.from({ length: 14 * 24 }, (_, i) => [tsStart + i * 3600, netVal]);
+    return {
+      status: 200,
+      headers: {},
+      body: Buffer.from(
+        JSON.stringify({
+          metrics: {
+            time_series: {
+              cpu: { values: cpuVals },
+              'network.0.bandwidth.in': { values: netVals },
+              'network.0.bandwidth.out': { values: netVals },
+            },
+          },
+        }),
+      ),
+    };
+  }
+  return { status: 404, headers: {}, body: Buffer.from('{}') };
 });
 
 const NOW = new Date('2026-10-21T12:00:00Z');

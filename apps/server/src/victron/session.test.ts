@@ -1,24 +1,29 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type CommandScope, type EffectEnd, runInCommandScope } from '../commit/scope';
 import { ConnectionChangedError } from '../connections/call-target';
+import * as http from '../connections/http';
 import type { Services } from '../services';
 import { VictronError, withModbus, writeAndCheck } from './session';
 import type { FakeGx } from './testing/fake-gx';
 import { startWorld } from './testing/world';
 
 /** Whether the stored connection still goes where the work was checked: a test repoints it by setting this. */
-const binding = vi.hoisted(() => ({ moved: false, port: 0 }));
+let moved = false;
 
-vi.mock('../connections/http', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../connections/http')>()),
-  connectionDialAddress: async () => {
-    if (binding.moved) throw new ConnectionChangedError('con_victron');
+beforeAll(() => {
+  const check = async () => {
+    if (moved) throw new ConnectionChangedError('con_victron');
+  };
+  const dial = vi.spyOn(http, 'connectionDialAddress').mockImplementation(async () => {
+    await check();
     return '127.0.0.1';
-  },
-  keepSendingTo: async () => {
-    if (binding.moved) throw new ConnectionChangedError('con_victron');
-  },
-}));
+  });
+  const keep = vi.spyOn(http, 'keepSendingTo').mockImplementation(check);
+  return () => {
+    keep.mockRestore();
+    dial.mockRestore();
+  };
+});
 
 let gx: FakeGx;
 const services = {} as Services;
@@ -27,7 +32,7 @@ const writes = () => gx.requests.filter((r) => r.fc === 6 || r.fc === 16);
 
 beforeEach(async () => {
   gx = await startWorld();
-  binding.moved = false;
+  moved = false;
 });
 
 afterEach(async () => {
@@ -54,7 +59,7 @@ describe('a Modbus session bound to where its connection went', () => {
       link.write(100, 2715, [1]),
     );
     // Repointed while the write waits behind the first session.
-    binding.moved = true;
+    moved = true;
     release();
     await first;
     await expect(queued).rejects.toBeInstanceOf(ConnectionChangedError);
@@ -65,7 +70,7 @@ describe('a Modbus session bound to where its connection went', () => {
     await expect(
       withModbus(services, row(), { effect: 'test.write', writes: true }, async (link) => {
         await link.read(100, 2715, 1);
-        binding.moved = true;
+        moved = true;
         return link.write(100, 2715, [1]);
       }),
     ).rejects.toBeInstanceOf(ConnectionChangedError);

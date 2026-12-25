@@ -3,11 +3,12 @@
  * download status, failed, issues, versions, and what each button sends. Pure, with a fake connection fetch.
  */
 import type { ThingGalleryItem, ThingPagePanel } from '@whombat/core';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { Services } from '../../../services';
 import { forgetKindReads } from '../read';
 import { seenFromView } from '../registry';
 import { slotProblems } from '../slots';
+import { answerConnection } from '../testing/http';
 import {
   downloadOf,
   parseIssue,
@@ -32,21 +33,15 @@ import {
 } from './seerr';
 import { fixture, rowOf } from './testing';
 
-const http = vi.hoisted(() => ({
+const http = {
   answer: (_call: { method: string; url: URL }): { status?: number; json?: unknown } => ({ json: {} }),
   calls: [] as { method: string; url: URL }[],
-}));
-vi.mock('../../../connections/http', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../../../connections/http')>();
-  return {
-    ...real,
-    signedConnectionFetch: async (_s: unknown, _r: unknown, req: { method: string; url: string }) => {
-      const call = { method: req.method, url: new URL(req.url) };
-      http.calls.push(call);
-      const a = http.answer(call);
-      return { status: a.status ?? 200, headers: {}, body: Buffer.from(JSON.stringify(a.json ?? null)) };
-    },
-  };
+};
+answerConnection(async (req) => {
+  const call = { method: req.method, url: new URL(req.url) };
+  http.calls.push(call);
+  const a = http.answer(call);
+  return { status: a.status ?? 200, headers: {}, body: Buffer.from(JSON.stringify(a.json ?? null)) };
 });
 
 // A minute after the recorded answers: Inside Out 2's download was still running then.

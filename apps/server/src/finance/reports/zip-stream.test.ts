@@ -14,6 +14,7 @@ import {
   utf8Source,
   type ZipStreamEntry,
   type ZipWrittenStats,
+  zipEndRecords,
 } from './zip-stream';
 
 async function collect(stream: AsyncIterable<Uint8Array>): Promise<Buffer> {
@@ -156,23 +157,41 @@ describe('zip-stream', () => {
     if (count !== null) expect(count).toBe(5);
   });
 
-  it('switches to ZIP64 end records past 65,535 entries', async () => {
-    const COUNT = 65_536;
-    function* entries(): Generator<ZipStreamEntry> {
-      for (let i = 0; i < COUNT; i++) yield { name: `f/${i}.txt`, data: [Buffer.from(String(i))] };
+  it('switches to ZIP64 at the reserved entry count and keeps counts wider than 16 bits', async () => {
+    // Check both sides of each real boundary without compressing 65,536 files or allocating 4 GiB.
+    const classic = Buffer.concat([...zipEndRecords(65_534, 0xffff_fffen, 0xffff_fffen)]);
+    expect(classic).toHaveLength(22);
+    expect(classic.readUInt16LE(10)).toBe(65_534);
+    for (const [entries, size, offset] of [
+      [65_535, 42n, 123n],
+      [65_536, 42n, 123n],
+      [1, 0xffff_ffffn, 123n],
+      [1, 0x1_0000_0000n, 123n],
+      [1, 42n, 0xffff_ffffn],
+      [1, 42n, 0x1_0000_0000n],
+    ] as const) {
+      const end = Buffer.concat([...zipEndRecords(entries, size, offset)]);
+      expect(end.readUInt32LE(0)).toBe(ZIP64_EOCD_SIG);
+      expect(end.readBigUInt64LE(24)).toBe(BigInt(entries));
+      expect(end.readBigUInt64LE(32)).toBe(BigInt(entries));
+      expect(end.readBigUInt64LE(40)).toBe(size);
+      expect(end.readBigUInt64LE(48)).toBe(offset);
+      expect(end.readBigUInt64LE(64)).toBe(size + offset);
+      expect(end.readUInt16LE(end.length - 12)).toBe(Math.min(entries, 0xffff));
+      expect(end.readUInt32LE(end.length - 10)).toBe(Number(size > 0xffffffffn ? 0xffffffffn : size));
+      expect(end.readUInt32LE(end.length - 6)).toBe(Number(offset > 0xffffffffn ? 0xffffffffn : offset));
     }
-    const zip = await collect(streamZip(entries()));
+
+    const entries = ['a', 'b', 'c'].map((name) => ({ name, data: utf8Source(name) }));
+    const zip = await collect(streamZip(entries, { zip64At: entries.length }));
     const eocd = zip.length - 22;
     expect(zip.readUInt32LE(eocd)).toBe(EOCD_SIG);
     expect(zip.readUInt16LE(eocd + 10)).toBe(0xffff);
-    // The end records are what this is about: the ZIP64 record holds the real count and points at a central directory
-    // with that many entries. Entry by entry the strict reader checks the archives above; through it 65,536 entries
-    // cost seconds.
     const locator = eocd - 20;
     expect(zip.readUInt32LE(locator)).toBe(ZIP64_LOCATOR_SIG);
     const z64 = Number(zip.readBigUInt64LE(locator + 8));
     expect(zip.readUInt32LE(z64)).toBe(ZIP64_EOCD_SIG);
-    expect(zip.readBigUInt64LE(z64 + 32)).toBe(BigInt(COUNT));
+    expect(zip.readBigUInt64LE(z64 + 32)).toBe(BigInt(entries.length));
     const names: string[] = [];
     for (let at = Number(zip.readBigUInt64LE(z64 + 48)); at < z64; ) {
       if (zip.readUInt32LE(at) !== CENTRAL_SIG) throw new Error(`no central header at ${at}`);
@@ -180,12 +199,11 @@ describe('zip-stream', () => {
       names.push(zip.toString('utf8', at + 46, at + 46 + nameLen));
       at += 46 + nameLen + zip.readUInt16LE(at + 30) + zip.readUInt16LE(at + 32);
     }
-    expect(names).toHaveLength(COUNT);
-    expect(names.at(-1)).toBe('f/65535.txt');
+    expect(names).toEqual(entries.map((e) => e.name));
     // Java's streaming reader goes entry by entry, which the mixed archive above already checks.
-    const count = await checkWithReaders(zip, 'many', false);
-    if (count !== null) expect(count).toBe(COUNT);
-  }, 60_000);
+    const count = await checkWithReaders(zip, 'zip64-count', false);
+    if (count !== null) expect(count).toBe(entries.length);
+  });
 
   it('declares ZIP64 in the local header of an entry that may pass 4 GiB', async () => {
     const big = randomBytes(70_000);
