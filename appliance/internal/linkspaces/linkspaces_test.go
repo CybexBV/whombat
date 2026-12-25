@@ -7,9 +7,11 @@ import (
 	"github.com/CybexBV/whombat/contracts/go/device"
 )
 
-const (
+var token = strings.Repeat("A", 43)
+
+var (
 	head = `{"repo":{"id":"lbr_0123456789abcdefghijklmnop","url":"https://api.example.com/v1/link-backup/r/lbr_0123456789abcdefghijklmnop/"},` +
-		`"user":"lbr_0123456789abcdefghijklmnop","token":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","expiresAt":1765400000,"readOnly":false,` +
+		`"user":"lbr_0123456789abcdefghijklmnop","token":"` + token + `","expiresAt":1765400000,"readOnly":false,` +
 		`"quotaBytes":50000000000,"usedBytes":1200000000,"trashBytes":0,"others":[`
 	home  = `{"id":"lbb_0123456789abcdefghijklmnop","url":"https://api.example.com/v1/link-backup/b/lbb_0123456789abcdefghijklmnop/","kind":"blobs","deviceName":"House","boxKind":"homebox","bytes":9007199254740991,"lastWriteAt":null}`
 	later = `{"id":"later","boxKind":"made_up_kind","more":{"a":1}}`
