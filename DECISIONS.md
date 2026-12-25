@@ -842,7 +842,7 @@ decision gets a row in the section it belongs to.
 | SRL-01…SRL-03 | Streams own their resources through cancellation, and sessions recover missed events. (`reliability-audit.md`) |
 | AF-01…AF-09 | The Automations list follows the final design: one link per row, run results in words. (`automations-final.md`) |
 | CIP-08…CIP-09 | CI parallelism is bounded by the job's CPUs and memory. (`ci-performance.md`) |
-| US-01…US-04 | Small pull requests run only the unit tests their change reaches. (`ci-selection.md`) |
+| US-01…US-05 | Small pull requests run only the unit tests their change reaches; public CI divides them by project. (`ci-selection.md`) |
 | RTC-01…RTC-04 | CI runs the CLI's database tests and the native runner and Digger suites. (`runtime-ci.md`) |
 | FKC-01…FKC-02 | Fakes keep to the contract: a test fails when the app left part of a fake's answer out. (`fake-contracts.md`) |
 | UNI-01…UNI-16 | `app.whombat.com` signs in by email, uses one passkey (`/migrate` and in-app banners), proxies desktop Web Push, and unifies Chat, Inbox, Search, and Automations. (`unified-app.md`) |
