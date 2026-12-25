@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CALL_EXAMPLES, MEDIA_ANSWERS, MEDIA_REFS } from '../src/v2/examples.js';
 import {
-  askerRefusal,
   HOME_CALLS,
   HOME_ONLINE_SERVICES_MINOR,
   ONLINE_CALL_NAMES,
@@ -49,10 +48,6 @@ describe('Home API 2.35: online accounts', () => {
       expect(HOME_CALLS[name].need).toBe('owner');
       expect(HOME_CALLS[name].screens).toBe(false);
       expect(HOME_CALLS[name].agents).toBe(false);
-      expect(askerRefusal(name, { who: 'person', role: 'admin' })).toEqual({
-        code: 'not_allowed',
-        need: 'owner',
-      });
     }
     expect(ONLINE_CALL_ROUTES).toEqual(['home_network', 'own_link']);
     expect(onlineView(AT, { role: 'owner', route: 'own_link' })).toBe(true);

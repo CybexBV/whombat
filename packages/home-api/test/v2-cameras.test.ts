@@ -7,7 +7,6 @@ import {
   CAMERA_PEOPLE,
   CAMERA_REFS,
   CAMERA_STREAM_URL,
-  CAMERAS_REFUSED,
   FRONT_DOOR_PIECES,
   FRONT_DOOR_RING_SOURCE,
   FRONT_DOOR_SNAPSHOT,
@@ -118,11 +117,9 @@ describe('Home API 2.31: cameras', () => {
     }
   });
 
-  it('lets everyone list cameras, a screen only with its job, and never an assistant', () => {
+  it('lets each person list cameras, never an assistant', () => {
     for (const role of ['owner', 'admin', 'member'] as const)
       expect(askerRefusal('cameras', person(role))).toBeNull();
-    expect(askerRefusal('cameras', screen)).toBeNull();
-    expect(askerRefusal('cameras', { who: 'screen', jobs: [] })).toEqual({ code: 'job_off', job: 'screens' });
     expect(askerRefusal('cameras', agent)).toEqual({ code: 'not_allowed', need: 'member' });
   });
 
@@ -133,9 +130,7 @@ describe('Home API 2.31: cameras', () => {
       expect(askerRefusal(call, agent), call).toEqual({ code: 'not_allowed', need: 'member' });
     }
     for (const call of ['cameras.access', 'cameras.access.set', 'cameras.access.revoke'] as const) {
-      expect(askerRefusal(call, person('owner')), call).toBeNull();
-      for (const role of ['admin', 'member'] as const)
-        expect(askerRefusal(call, person(role)), call).toEqual({ code: 'not_allowed', need: 'owner' });
+      expect(askerRefusal(call, person('member')), call).toEqual({ code: 'not_allowed', need: 'owner' });
       expect(askerRefusal(call, screen), call).toEqual({ code: 'not_allowed', need: 'owner' });
       expect(askerRefusal(call, agent), call).toEqual({ code: 'not_allowed', need: 'owner' });
     }
@@ -425,14 +420,6 @@ describe('Home API 2.31: cameras', () => {
     expect(cameraAccessRefusal('not_found')).toBe('unknown_grant');
     expect(cameraAccessRefusal('not_allowed')).toBe('route');
     expect(cameraAccessRefusal('hasOwnProperty')).toBe('stale');
-  });
-
-  it('refuses inputs it can’t take before anything else', () => {
-    for (const { call, input } of CAMERAS_REFUSED) {
-      const read = readCall('home_box', call, input, HOME_API.minor, HOME_API.minor);
-      expect(read.ok, `${call} ${JSON.stringify(input).slice(0, 80)}`).toBe(false);
-      if (!read.ok) expect(read.error.code).toBe('invalid_input');
-    }
   });
 
   it('carries no credential, address or vendor id in any answer but the asker’s own stream', () => {

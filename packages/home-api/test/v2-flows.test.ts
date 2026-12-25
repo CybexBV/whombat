@@ -3,13 +3,11 @@ import { HOME_MESSAGE_MAX_BYTES, homeJsonBytes } from '../src/sizes.js';
 import {
   BATH_DRY_RUN,
   BATH_FLOW,
-  CALL_EXAMPLES,
   EVENING_FLOW,
   FAN_SCRIPT,
   FLOW_CALL_EXAMPLES,
   FLOW_EXAMPLES,
   FLOW_REFS,
-  FLOWS_REFUSED,
   WATER_SCRIPT,
 } from '../src/v2/examples.js';
 import {
@@ -105,9 +103,12 @@ describe('Home API 2.36: flows and reusable scripts', () => {
       ok: false,
       error: { code: 'unknown_call', call: CALL },
     });
+    expect(readCall('home_box', CALL, input, HOME_API.minor, BEFORE)).toEqual({
+      ok: false,
+      error: { code: 'unknown_call', call: CALL },
+    });
     expect(readCall('home_box', CALL, input, HOME_FLOWS_MINOR, HOME_FLOWS_MINOR).ok).toBe(true);
     expect(readCall('whombat', CALL, input, HOME_FLOWS_MINOR, HOME_FLOWS_MINOR).ok).toBe(false);
-    expect(CALL_EXAMPLES[CALL]).toBe(FLOW_CALL_EXAMPLES[CALL]);
     expect(HOME_CALLS[CALL]).toBe(FLOW_CALL_SPECS[CALL]);
   });
 
@@ -130,16 +131,12 @@ describe('Home API 2.36: flows and reusable scripts', () => {
     expect(flowsView(HOME_FLOWS_MINOR, 'owner', true)).toEqual({ view: 'shown', change: true });
   });
 
-  it('reads every example both ways and refuses every refused input', () => {
+  it('reads every example both ways', () => {
     for (const [name, { input, output }] of Object.entries({ ...FLOW_EXAMPLES, ...FLOW_CALL_EXAMPLES })) {
       expect(RulesFlowsInput.safeParse(input).success, name).toBe(true);
       const read = RulesFlowsOutput.safeParse(json(output));
       expect(read.error, name).toBeUndefined();
       expect(read.data, name).toEqual(json(output));
-    }
-    for (const { call, input, why } of FLOWS_REFUSED) {
-      const read = readCall('home_box', call, input, HOME_API.minor, HOME_API.minor);
-      expect(read.ok ? null : read.error.code, why).toBe('invalid_input');
     }
   });
 

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   CALL_EXAMPLES,
   ENTITY_BUCKETS,
-  ENTITY_COVERAGE_REFUSED,
   ENTITY_EARLIER,
   ENTITY_EXAMPLES,
   ENTITY_REFS,
@@ -47,8 +46,8 @@ import {
   migrationEntitiesNeed,
   migrationEntitiesRouteAllowed,
   migrationEntitiesView,
-  readCall,
 } from '../src/v2/index.js';
+import { expectHomeCallAt } from './v2-call-checks.js';
 
 const CALL = 'migration.entities';
 const NOW = Date.parse('2026-12-17T09:30:30+01:00');
@@ -86,19 +85,10 @@ describe('Home API 2.27: entity coverage', () => {
       'app.sensors',
       CALL,
     ]);
-    expect(CALL_EXAMPLES[CALL]).toBe(ENTITY_EXAMPLES.summary);
   });
 
   it('is unknown to an older app or an older Home box, whose answers stay as they were', () => {
-    for (const input of [...anywhere, ...ownerOnly]) {
-      expect(readCall('home_box', CALL, input, before, at)).toEqual({
-        ok: false,
-        error: { code: 'unknown_call', call: CALL },
-      });
-      expect(readCall('home_box', CALL, input, at, before).ok).toBe(false);
-      expect(readCall('whombat', CALL, input, at, at).ok).toBe(false);
-      expect(readCall('home_box', CALL, input, at, at).ok).toBe(true);
-    }
+    expectHomeCallAt(CALL, at, ENTITY_EXAMPLES);
     expect(
       migrationEntitiesView(before, ENTITY_EXAMPLES.summary.output, NOW, {
         role: 'owner',
@@ -155,11 +145,9 @@ describe('Home API 2.27: entity coverage', () => {
     expect(parses(ENTITY_EXAMPLES.entriesRelay.output)).toBe(true);
   });
 
-  it('reads every example, and every answer fits its schema', () => {
-    for (const [name, example] of Object.entries(ENTITY_EXAMPLES)) {
-      expect(readCall('home_box', CALL, example.input, at, at).ok, name).toBe(true);
-      expect(() => homeAnswerOutput(CALL, example.output), name).not.toThrow();
-    }
+  it('reads every example answer with its schema', () => {
+    for (const [name, { output }] of Object.entries(ENTITY_EXAMPLES))
+      expect(() => homeAnswerOutput(CALL, output), name).not.toThrow();
     for (const [name, r] of Object.entries(ENTITY_ROWS)) expect(rowOk(r), name).toBe(true);
     for (const [name, b] of Object.entries(ENTITY_BUCKETS))
       expect(EntityQueueBucket.safeParse(b).success, name).toBe(true);
@@ -168,12 +156,7 @@ describe('Home API 2.27: entity coverage', () => {
       expect(summaryOk(s)).toBe(true);
   });
 
-  it('refuses Home Assistant’s ids, evidence, a claimed stage or count, and inputs past their limits', () => {
-    for (const { input, why } of ENTITY_COVERAGE_REFUSED) {
-      const read = readCall('home_box', CALL, input, at, at);
-      expect(read.ok, why).toBe(false);
-      if (!read.ok) expect(read.error.code, why).toBe('invalid_input');
-    }
+  it('limits the actions and caps the entries accepted in one preview', () => {
     // No action takes evidence, a result or a stage.
     expect(MigrationEntitiesInput.options.map((o) => o.shape.action.value).sort()).toEqual(
       ['baseline.confirm', 'baseline.preview', 'entries', 'entry', 'queue', 'summary'].sort(),

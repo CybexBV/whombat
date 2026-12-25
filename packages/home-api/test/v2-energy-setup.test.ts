@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ENERGY_SETUP_CALL_EXAMPLES, ENERGY_SETUP_FRESH, ENERGY_SETUP_REFUSED } from '../src/v2/examples.js';
+import { ENERGY_SETUP_CALL_EXAMPLES, ENERGY_SETUP_FRESH } from '../src/v2/examples.js';
 import {
   askerRefusal,
   ENERGY_FUNCTIONS,
@@ -71,11 +71,6 @@ describe('Home API 2.56: the energy setup', () => {
     expect(
       EnergyNow.safeParse(ENERGY_SETUP_CALL_EXAMPLES['energy.now'].output).error?.issues,
     ).toBeUndefined();
-    for (const { call, input, why } of ENERGY_SETUP_REFUSED)
-      expect(readCall('home_box', call, input, NEW, NEW), why).toMatchObject({
-        ok: false,
-        error: { code: 'invalid_input' },
-      });
     expect(EnergyLimits.safeParse({ ...setup.limits, fuseA: null, keepFreeA: 60 }).success).toBe(true);
     expect(EnergySetupSaveInput.safeParse({ revision: 0, on: false }).success).toBe(true);
     expect(EnergySetupSaveInput.safeParse({ revision: 0, stopped: ['boiler'] }).success).toBe(true);

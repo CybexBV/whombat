@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { sourceHash } from '../../packages/core/src/i18n/engine';
 import { checkAllCatalogs, validateCatalogs } from './check';
 import { countLiterals, lintLiterals } from './lint-literals';
@@ -9,6 +9,12 @@ import { parsePo, serializePo } from './po';
 import { loadCatalogs } from './registry';
 
 describe('i18n catalogs', () => {
+  // Loading all eight packages transforms their dependency graphs on a cold run.
+  let catalogs: Awaited<ReturnType<typeof loadCatalogs>>;
+  beforeAll(async () => {
+    catalogs = await loadCatalogs();
+  }, 120_000);
+
   it('validates every co-located catalog for key, placeholder, CLDR plural and source-hash parity', async () => {
     const result = await checkAllCatalogs();
     expect(result.totalKeys).toBeGreaterThan(5000);
@@ -41,6 +47,29 @@ describe('i18n catalogs', () => {
     expect(res.errors.some((e) => e.includes('placeholders'))).toBe(true);
     expect(res.errors.some((e) => e.includes('missing plural form "one"'))).toBe(true);
     expect(res.errors.some((e) => e.includes('English source changed'))).toBe(true);
+  });
+
+  it('flags undefined entries, blank optional forms and surplus Dutch server forms', () => {
+    const words = { one: 'one', other: 'many' };
+    const result = validateCatalogs(
+      [
+        {
+          name: 'server',
+          en: { items: { ...words, few: ' ' }, empty: 'text' },
+          locales: { nl: { items: { ...words, few: 'TODO {typo}' }, empty: undefined as unknown as string } },
+        },
+      ],
+      null,
+    );
+    expect(result.errors).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('[en.few]: empty plural form'),
+        expect.stringContaining('[nl]: unexpected plural form'),
+        expect.stringContaining('[nl.few]: contains TODO marker'),
+        expect.stringContaining('[nl.few]: unknown placeholder {typo}'),
+        expect.stringContaining('empty [nl]: undefined message'),
+      ]),
+    );
   });
 
   it('lets a plural form drop only the count, never another placeholder', () => {
@@ -87,8 +116,8 @@ describe('i18n catalogs', () => {
     ]);
   });
 
-  it('round-trips every catalog cleanly through PO export and import', async () => {
-    for (const entry of await loadCatalogs()) {
+  it('round-trips every catalog cleanly through PO export and import', () => {
+    for (const entry of catalogs) {
       expect(parsePo(serializePo(entry, 'nl')), entry.name).toEqual(entry.locales.nl);
     }
   });

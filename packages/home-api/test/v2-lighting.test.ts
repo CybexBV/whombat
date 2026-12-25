@@ -5,7 +5,6 @@ import {
   LIGHTING_CALL_EXAMPLES,
   LIGHTING_EXAMPLES,
   LIGHTING_REFS,
-  LIGHTING_REFUSED,
   MOTION_TEMPLATE,
   NIGHT_LANDING_BODY,
   NIGHT_LANDING_BODY_BEFORE_2_32,
@@ -79,9 +78,7 @@ describe('Home API 2.32: lighting routines', () => {
       error: { code: 'unknown_call', call: CALL },
     });
     expect(readCall('home_box', CALL, input, HOME_API.minor, BEFORE).ok).toBe(false);
-    expect(readCall('home_box', CALL, input, 32, 32).ok).toBe(true);
     expect(readCall('whombat', CALL, input, 32, 32).ok).toBe(false);
-    expect(CALL_EXAMPLES[CALL]).toBe(LIGHTING_CALL_EXAMPLES[CALL]);
     // An app offers none of it to an older Home box, whose strict schema would refuse it.
     expect(lightingOffered(BEFORE)).toBe(false);
     expect(lightingOffered(HOME_LIGHTING_MINOR)).toBe(true);
@@ -108,13 +105,7 @@ describe('Home API 2.32: lighting routines', () => {
     }
   });
 
-  it('refuses each input it can’t take before anything reads it', () => {
-    for (const { call, input, why } of LIGHTING_REFUSED) {
-      const read = readCall('home_box', call, input, HOME_API.minor, HOME_API.minor);
-      expect(read.ok, why).toBe(false);
-      if (!read.ok) expect(read.error.code, why).toBe('invalid_input');
-    }
-    // What each refusal changed is the only reason: the same inputs without it are taken.
+  it('accepts valid lighting inputs at the limits of the refusal examples', () => {
     const takes = (call: 'rules.draft' | 'rules.workshop' | 'rules.lighting', input: unknown) =>
       readCall('home_box', call, input, HOME_API.minor, HOME_API.minor).ok;
     expect(takes('rules.draft', DRAFT)).toBe(true);

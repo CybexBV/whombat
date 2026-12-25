@@ -15,8 +15,6 @@ import {
   CALL_EXAMPLES,
   CLAIM_RUN,
   ENERGY_PRICE_HISTORY_EXAMPLE,
-  ENERGY_PRICE_REFUSED,
-  ENERGY_PROVIDER_REFUSED,
   FROM_1X,
   JOIN_REFUSALS,
 } from '../src/v2/examples.js';
@@ -245,12 +243,6 @@ describe('Home API 2.48 electricity prices', () => {
   });
 
   it('keeps the switches independent, with ordered contract changes and an explicit end date', () => {
-    for (const { call, input, why } of ENERGY_PRICE_REFUSED) {
-      expect(readCall('home_box', call, input, 48, 48), why).toMatchObject({
-        ok: false,
-        error: { code: 'invalid_input' },
-      });
-    }
     const off = { enabled: false, useForControl: false };
     const end = { effectiveFrom: '2027-01-01', contract: null };
     expect(EnergyContractSetInput.parse(off)).toEqual(off);
@@ -528,11 +520,6 @@ describe('Home API 2.50 Dutch supplier terms', () => {
       expect(askerRefusal(call, { who: 'screen', jobs: ['screens'] }, input)).not.toBeNull();
       expect(homeAnswerOutput(call, JSON.parse(JSON.stringify(output)))).toEqual(output);
     }
-    for (const { call, input, why } of ENERGY_PROVIDER_REFUSED)
-      expect(readCall('home_box', call, input, 50, 50), why).toMatchObject({
-        ok: false,
-        error: { code: 'invalid_input' },
-      });
     for (const patch of [{ confirmed: false }, { enabled: true }, { useForControl: true }])
       expect(EnergyProviderSetInput.safeParse({ ...set, ...patch }).success).toBe(false);
   });

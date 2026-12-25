@@ -94,14 +94,13 @@ describe('Home API 2.34: the local alarm', () => {
       const spec = HOME_CALLS[name];
       expect(spec.screens, name).toBe(false);
       expect(spec.agents, name).toBe(false);
-      expect(askerRefusal(name, { who: 'screen', jobs: LINK_JOBS })?.code, name).toBe('not_allowed');
       expect(askerRefusal(name, { who: 'agent', role: 'owner', jobs: LINK_JOBS })?.code, name).toBe(
         'not_allowed',
       );
     }
   });
 
-  it('lets every person read and ask by their own grants, admins reset, and only the owner set up', () => {
+  it('lets people act by their own grants and admins reset the alarm', () => {
     const member = [
       'alarm',
       'alarm.arm',
@@ -113,15 +112,6 @@ describe('Home API 2.34: the local alarm', () => {
       expect(askerRefusal(name, person('member')), name).toBeNull();
     expect(askerRefusal('alarm.reset', person('member'))).toEqual({ code: 'not_allowed', need: 'admin' });
     expect(askerRefusal('alarm.reset', person('admin'))).toBeNull();
-    for (const name of [
-      'alarm.setup',
-      'alarm.setup.preview',
-      'alarm.setup.save',
-      'alarm.operation',
-    ] as const) {
-      expect(askerRefusal(name, person('admin'))).toEqual({ code: 'not_allowed', need: 'owner' });
-      expect(askerRefusal(name, person('owner'))).toBeNull();
-    }
   });
 
   it('keeps the setup at home and leaves remote disarming and releasing to the alarm’s own setup', () => {

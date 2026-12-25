@@ -34,18 +34,18 @@ const LOADERS: ReadonlyArray<{ name: string; load: () => Promise<RawCatalogModul
 ];
 
 export async function loadCatalogs(): Promise<CatalogEntry[]> {
-  const entries: CatalogEntry[] = [];
-  for (const item of LOADERS) {
-    const mod = await item.load();
-    if (!mod.EN || !mod.NL) {
-      throw new Error(`i18n catalog "${item.name}" is missing EN or NL exports`);
-    }
-    entries.push({
-      name: item.name,
-      en: mod.EN,
-      locales: { nl: mod.NL },
-      ...(mod.CONTEXT ? { context: mod.CONTEXT } : {}),
-    });
-  }
-  return entries;
+  return Promise.all(
+    LOADERS.map(async (item) => {
+      const mod = await item.load();
+      if (!mod.EN || !mod.NL) {
+        throw new Error(`i18n catalog "${item.name}" is missing EN or NL exports`);
+      }
+      return {
+        name: item.name,
+        en: mod.EN,
+        locales: { nl: mod.NL },
+        ...(mod.CONTEXT ? { context: mod.CONTEXT } : {}),
+      };
+    }),
+  );
 }

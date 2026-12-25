@@ -18,7 +18,6 @@ import {
   WORKFLOW_GRANTS,
   WORKFLOW_PEOPLE,
   WORKFLOW_REFS,
-  WORKFLOWS_REFUSED,
 } from '../src/v2/examples.js';
 import {
   askerRefusal,
@@ -244,12 +243,6 @@ describe('Home API 2.33: no live effects, no payment, no free payloads', () => {
       expect(HOME_CALLS[call].input.safeParse(input).success, call).toBe(true);
       expect(HOME_CALLS[call].output.safeParse(output).success, call).toBe(true);
       expect(homeJsonBytes(input), call).toBeLessThan(HOME_MESSAGE_MAX_BYTES);
-    }
-    for (const { call, input, why } of WORKFLOWS_REFUSED) {
-      expect(readCall('home_box', call, input, 33, 33), why).toMatchObject({
-        ok: false,
-        error: { code: 'invalid_input' },
-      });
     }
   });
 

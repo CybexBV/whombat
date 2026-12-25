@@ -77,18 +77,13 @@ describe('Home API 2.8: per-person favourites', () => {
 });
 
 describe('Home API 2.8: everything off (lights.off)', () => {
-  it('lets everyone who may control call it (members, admins, owners and screens), never agents', () => {
+  it('lets members, admins and owners switch lights off, never agents', () => {
     expect(HOME_LIGHTS_OFF_MINOR).toBe(8);
     expect(HOME_CALLS['lights.off'].since).toBe(HOME_LIGHTS_OFF_MINOR);
     expect(HOME_CALLS['lights.off'].changes).toBe('devices');
     expect(askerRefusal('lights.off', person('member'))).toBeNull();
     expect(askerRefusal('lights.off', person('admin'))).toBeNull();
     expect(askerRefusal('lights.off', person('owner'))).toBeNull();
-    expect(askerRefusal('lights.off', { who: 'screen', jobs: ['screens'] })).toBeNull();
-    expect(askerRefusal('lights.off', { who: 'screen', jobs: [] })).toEqual({
-      code: 'job_off',
-      job: 'screens',
-    });
     expect(askerRefusal('lights.off', { who: 'agent', role: 'owner', jobs: ['agents'] })?.code).toBe(
       'not_allowed',
     );

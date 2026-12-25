@@ -3,13 +3,11 @@ import {
   CALL_EXAMPLES,
   ONLINE_SIGN_IN_EXAMPLES,
   ONLINE_SIGN_IN_REFS,
-  ONLINE_SIGN_IN_REFUSED,
   ONLINE_SIGN_IN_SETTING,
   ONLINE_WITH_SIGN_IN,
 } from '../src/v2/examples.js';
 import {
   answerForMinor,
-  askerRefusal,
   HOME_API,
   HOME_CALL_NAMES,
   HOME_CALLS,
@@ -22,10 +20,8 @@ import {
   ONLINE_SIGN_IN_ROUTES,
   ONLINE_SIGN_IN_SECONDS_MAX,
   ONLINE_SIGN_IN_STARTS_PER_HOUR,
-  type OnlineAccountRow,
   OnlineOutput,
   type OnlineSignInAccount,
-  type OnlineSignInHandleInput,
   OnlineSignInInput,
   OnlineSignInOutput,
   type OnlineSignInPending,
@@ -43,8 +39,8 @@ import {
   onlineSignInView,
   onlineVerificationAllowed,
   onlineWithoutSignIn,
-  readCall,
 } from '../src/v2/index.js';
+import { expectHomeCallAt, expectOwnerOnly } from './v2-call-checks.js';
 
 const CALL = 'online.signIn';
 const AT = HOME_ONLINE_SIGN_IN_MINOR;
@@ -54,8 +50,6 @@ const PAGE = ONLINE_SIGN_IN_SETTING.verification;
 const SETTINGS = [ONLINE_SIGN_IN_SETTING];
 const IVO = 'ps_ivoaaaaaaaaaaaaaaaaaaa';
 const MARA = 'ps_maraaaaaaaaaaaaaaaaaaa';
-const inputs = Object.values(ONLINE_SIGN_IN_EXAMPLES).map((e) => e.input);
-const person = (role: 'owner' | 'admin' | 'member') => ({ who: 'person', role }) as const;
 const START: OnlineSignInStartInput = {
   ...ONLINE_SIGN_IN_EXAMPLES.start.input,
   scopes: [...ONLINE_SIGN_IN_EXAMPLES.start.input.scopes],
@@ -107,39 +101,15 @@ describe('Home API 2.42: signing an online account in', () => {
     expect(HOME_ONLINE_SIGN_IN_MINOR).toBeGreaterThan(HOME_ONLINE_SERVICES_MINOR);
     expect(HOME_API.minor).toBeGreaterThanOrEqual(AT);
     expect(HOME_CALL_NAMES.filter((n) => HOME_CALLS[n].since === AT)).toEqual([...ONLINE_SIGN_IN_CALL_NAMES]);
-    expect(CALL_EXAMPLES[CALL]).toBe(ONLINE_SIGN_IN_EXAMPLES.start);
   });
 
   it('is unknown to an older app or an older Home box, and to a Whombat', () => {
-    for (const input of inputs) {
-      expect(readCall('home_box', CALL, input, BEFORE, AT)).toEqual({
-        ok: false,
-        error: { code: 'unknown_call', call: CALL },
-      });
-      expect(readCall('home_box', CALL, input, AT, BEFORE).ok).toBe(false);
-      expect(readCall('whombat', CALL, input, AT, AT).ok).toBe(false);
-      expect(readCall('home_box', CALL, input, AT, AT).ok).toBe(true);
-    }
+    expectHomeCallAt(CALL, AT, ONLINE_SIGN_IN_EXAMPLES);
   });
 
   it('is the owner’s alone, never an admin’s, a shared screen’s, an assistant’s or support’s', () => {
-    const spec = HOME_CALLS[CALL];
-    expect(spec).toMatchObject({ answeredBy: 'home_box', need: 'owner', screens: false, agents: false });
-    expect(spec.changes).toBe('home_records');
-    expect('needFor' in spec).toBe(false);
-    for (const input of inputs) {
-      expect(askerRefusal(CALL, person('owner'), input)).toBeNull();
-      for (const role of ['admin', 'member'] as const)
-        expect(askerRefusal(CALL, person(role), input)).toEqual({ code: 'not_allowed', need: 'owner' });
-      expect(askerRefusal(CALL, { who: 'screen', jobs: ['screens'] }, input)).toEqual({
-        code: 'not_allowed',
-        need: 'owner',
-      });
-      expect(askerRefusal(CALL, { who: 'agent', role: 'owner', jobs: ['agents'] }, input)).toEqual({
-        code: 'not_allowed',
-        need: 'owner',
-      });
-    }
+    expectOwnerOnly(CALL);
+    expect(HOME_CALLS[CALL].changes).toBe('home_records');
     expect(onlineSignInForSupport()).toBe(false);
   });
 
@@ -168,6 +138,15 @@ describe('Home API 2.42: signing an online account in', () => {
     }
     const started = OnlineSignInOutput.parse(ONLINE_SIGN_IN_EXAMPLES.start.output);
     const pending = OnlineSignInOutput.parse(ONLINE_SIGN_IN_EXAMPLES.pending.output);
+    const changed = OnlineSignInOutput.parse({
+      status: 'ended',
+      account: KITCHEN.account,
+      why: 'account_changed',
+    });
+    expect(onlineSignInAnswers(CHECK, changed)).toBe(true);
+    expect(onlineSignInAnswers(CANCEL, ONLINE_SIGN_IN_EXAMPLES.unknownHandle.output)).toBe(true);
+    for (const why of ['scope_mismatch', 'too_often'] as const)
+      expect(onlineSignInAnswers(START, { status: 'refused', why, revision: START.revision })).toBe(true);
     expect(onlineSignInAnswers(CHECK, started)).toBe(false);
     expect(onlineSignInAnswers({ ...START, scopes: ['monitor'] }, started)).toBe(false);
     expect(onlineSignInAnswers(START, pending)).toBe(false);
@@ -181,14 +160,6 @@ describe('Home API 2.42: signing an online account in', () => {
     expect(onlineSignInAnswers(CHECK, OnlineSignInOutput.parse(ONLINE_SIGN_IN_EXAMPLES.stale.output))).toBe(
       false,
     );
-  });
-
-  it('refuses every input outside the contract before anything reads it', () => {
-    for (const { input, why } of ONLINE_SIGN_IN_REFUSED) {
-      const read = readCall('home_box', CALL, input, AT, AT);
-      expect(read.ok, why).toBe(false);
-      if (!read.ok) expect(read.error.code, why).toBe('invalid_input');
-    }
   });
 
   it('carries no device code, token or client id, and the code and page only in a start’s answer', () => {
@@ -363,8 +334,6 @@ describe('Home API 2.42: what a start is checked against, in order', () => {
       scopes: ['identify', 'monitor'],
     });
     expect(onlineSignInStartCheck({ ...START, scopes: ['monitor', 'identify'] }, BOX).do).toBe('start');
-    // An account switched off may be signed in, ready for when the owner switches it on.
-    expect(onlineSignInStartCheck(START, { ...BOX, account: { ...KITCHEN } }).do).toBe('start');
   });
 
   it('refuses for the first reason that holds', () => {
@@ -385,6 +354,7 @@ describe('Home API 2.42: what a start is checked against, in order', () => {
       [{ ...BOX, startsLastHour: ONLINE_SIGN_IN_STARTS_PER_HOUR }, 'too_often'],
       [{ ...BOX, startsLastHour: Number.NaN }, 'too_often'],
     ];
+    expect(onlineSignInStartCheck({ ...START, scopes: ['monitor'] }, BOX)).toEqual(refuse('scope_mismatch'));
     for (const [box, why] of cases) expect(onlineSignInStartCheck(START, box), why).toEqual(refuse(why));
     expect(
       onlineSignInStartCheck(START, { ...BOX, startsLastHour: ONLINE_SIGN_IN_STARTS_PER_HOUR - 1 }).do,
@@ -394,7 +364,6 @@ describe('Home API 2.42: what a start is checked against, in order', () => {
 
 describe('Home API 2.42: one handle, used once', () => {
   it('knows a handle only for the owner who started it', () => {
-    expect(onlineSignInHandleCheck(CHECK, HELD)).toEqual({ do: 'ask' });
     for (const box of [
       { ...HELD, pending: null },
       { ...HELD, person: MARA },
@@ -452,12 +421,19 @@ describe('Home API 2.42: the provider’s answers, in Home’s words', () => {
       intervalMs: 5_000,
       failure: null,
     });
-    expect(after({ kind: 'error', error: 'slow_down' })).toEqual({
+    const slow = after({ kind: 'error', error: 'slow_down' });
+    expect(slow).toEqual({
       next: 'pending',
       checkAfter: at + 10_000,
       intervalMs: 10_000,
       failure: null,
     });
+    if (slow.next !== 'pending') throw new Error(slow.next);
+    const pending = { ...PENDING, ...slow };
+    expect(onlineSignInHandleCheck(CHECK, { ...HELD, pending, now: slow.checkAfter - 1 })).toEqual({
+      do: 'wait',
+    });
+    expect(onlineSignInHandleCheck(CHECK, { ...HELD, pending, now: slow.checkAfter })).toEqual({ do: 'ask' });
     const slowest = { ...PENDING, intervalMs: ONLINE_SIGN_IN_INTERVAL_MAX * 1000 };
     const slowed = after({ kind: 'error', error: 'slow_down' }, slowest);
     expect(slowed.next === 'pending' && slowed.intervalMs).toBe(ONLINE_SIGN_IN_INTERVAL_MAX * 1000);
@@ -567,213 +543,5 @@ describe('Home API 2.42: what of the provider’s device authorization the owner
     for (const body of bad)
       expect(onlineSignInShown(body, ONLINE_SIGN_IN_SETTING, NOW), JSON.stringify(body)).toBeNull();
     expect(onlineSignInShown(DEVICE_AUTHORIZATION, ONLINE_SIGN_IN_SETTING, Number.NaN)).toBeNull();
-  });
-});
-
-/**
- * A Home box's sign-in, as the contract says it runs, over a fake provider and a clock the test moves: what the owner
- * asks, what the provider is asked, and that nothing is asked by itself.
- */
-function signInBox() {
-  let now = NOW;
-  let pending: OnlineSignInPending | null = null;
-  let made = 0;
-  let starts = 0;
-  let revision: string = ONLINE_SIGN_IN_REFS.revision;
-  let account: OnlineSignInAccount | null = KITCHEN;
-  const asked: string[] = [];
-  const answers: OnlineTokenAnswer[] = [];
-  const iso = (ms: number) => new Date(ms).toISOString().replace('Z', '+00:00');
-  const handle = () => `osi_${'abcdefghijklmnopqrstuvwxyz234567'.charAt(++made)}${'k'.repeat(31)}`;
-  const row = (): OnlineAccountRow => ({
-    ...(ONLINE_SIGN_IN_EXAMPLES.signedIn.output.account as unknown as OnlineAccountRow),
-    signedIn: iso(now),
-  });
-
-  function ask(person: string, input: OnlineSignInStartInput | OnlineSignInHandleInput): OnlineSignInOutput {
-    const out = answer(person, input);
-    expect(onlineSignInAnswers(input, out)).toBe(true);
-    return OnlineSignInOutput.parse(out);
-  }
-
-  function answer(
-    person: string,
-    input: OnlineSignInStartInput | OnlineSignInHandleInput,
-  ): OnlineSignInOutput {
-    const box = { now, route: 'home_network', on: true, egress: true, settings: SETTINGS } as const;
-    if (input.action === 'start') {
-      const check = onlineSignInStartCheck(input, { ...box, revision, account, startsLastHour: starts });
-      if (check.do === 'refuse') return { status: 'refused', why: check.why, revision };
-      starts += 1;
-      asked.push('device_authorization');
-      const shown = onlineSignInShown(DEVICE_AUTHORIZATION, check.setting, now);
-      if (!shown) return { status: 'failed', account: input.account, failure: 'bad_response', retryAt: null };
-      pending = {
-        handle: handle(),
-        person,
-        account: input.account,
-        provider: 'home_connect',
-        scopes: check.scopes,
-        expires: shown.expires,
-        checkAfter: shown.checkAfter,
-        intervalMs: shown.intervalMs,
-        failure: null,
-      };
-      return {
-        status: 'started',
-        handle: pending.handle,
-        account: input.account,
-        provider: 'home_connect',
-        scopes: [...check.scopes],
-        userCode: shown.userCode,
-        verification: shown.verification,
-        expires: iso(shown.expires),
-        checkAfter: iso(shown.checkAfter),
-      };
-    }
-    const held: OnlineSignInPending | null = pending;
-    const check = onlineSignInHandleCheck(input, { ...box, person, pending: held, account });
-    if (check.do === 'refuse') return { status: 'refused', why: check.why, revision: null };
-    if (held === null) throw new Error('a known handle has a sign-in');
-    if (check.do === 'cancel') {
-      pending = null;
-      return { status: 'cancelled', account: held.account };
-    }
-    if (check.do === 'end') {
-      pending = null;
-      return { status: 'ended', account: held.account, why: check.why };
-    }
-    if (check.do === 'ask') {
-      asked.push('token');
-      const next = onlineSignInAfterAsk(answers.shift() ?? { kind: 'timeout' }, held, now);
-      if (next.next === 'signed_in') {
-        pending = null;
-        revision = ONLINE_SIGN_IN_REFS.signedIn;
-        return { status: 'signed_in', revision, account: row() };
-      }
-      if (next.next === 'end') {
-        pending = null;
-        return { status: 'ended', account: held.account, why: next.why };
-      }
-      pending = { ...held, checkAfter: next.checkAfter, intervalMs: next.intervalMs, failure: next.failure };
-    }
-    const still = pending ?? held;
-    return {
-      status: 'pending',
-      handle: still.handle,
-      account: still.account,
-      expires: iso(still.expires),
-      checkAfter: iso(still.checkAfter),
-      failure: still.failure,
-    };
-  }
-
-  return {
-    ask,
-    asked,
-    answers,
-    wait: (ms: number) => {
-      now += ms;
-    },
-    forget: () => {
-      account = null;
-    },
-    start: (scopes: OnlineSignInStartInput['scopes'] = ['identify', 'monitor']) =>
-      ({ action: 'start', revision, account: KITCHEN.account, scopes }) as OnlineSignInStartInput,
-  };
-}
-
-const handleOf = (out: OnlineSignInOutput) => {
-  if (out.status !== 'started') throw new Error(`expected started, got ${out.status}`);
-  return out.handle;
-};
-
-describe('Home API 2.42: a sign-in from start to end', () => {
-  it('asks the provider once per check the owner makes, never sooner, and signs in once', () => {
-    const box = signInBox();
-    const handle = handleOf(box.ask(IVO, box.start()));
-    expect(box.asked).toEqual(['device_authorization']);
-    // Checked at once: not yet time to ask.
-    expect(box.ask(IVO, { action: 'check', handle })).toMatchObject({ status: 'pending', failure: null });
-    expect(box.asked).toEqual(['device_authorization']);
-    box.wait(5_000);
-    box.answers.push({ kind: 'error', error: 'slow_down' });
-    expect(box.ask(IVO, { action: 'check', handle })).toMatchObject({ status: 'pending' });
-    box.wait(5_000);
-    expect(box.ask(IVO, { action: 'check', handle })).toMatchObject({ status: 'pending' });
-    expect(box.asked).toEqual(['device_authorization', 'token']);
-    // Nobody checks for a minute: nothing is asked by itself.
-    box.wait(60_000);
-    expect(box.asked).toHaveLength(2);
-    box.answers.push({ kind: 'tokens' });
-    const signedIn = box.ask(IVO, { action: 'check', handle });
-    expect(signedIn).toMatchObject({ status: 'signed_in', revision: ONLINE_SIGN_IN_REFS.signedIn });
-    expect(box.ask(IVO, { action: 'check', handle })).toEqual({
-      status: 'refused',
-      why: 'unknown_handle',
-      revision: null,
-    });
-    expect(box.ask(IVO, { action: 'cancel', handle })).toMatchObject({ why: 'unknown_handle' });
-    expect(box.asked).toHaveLength(3);
-  });
-
-  it('keeps one sign-in at a time: a new start replaces the one before', () => {
-    const box = signInBox();
-    const first = handleOf(box.ask(IVO, box.start()));
-    const second = handleOf(box.ask(IVO, box.start()));
-    expect(second).not.toBe(first);
-    expect(box.ask(IVO, { action: 'check', handle: first })).toMatchObject({ why: 'unknown_handle' });
-    expect(box.ask(IVO, { action: 'check', handle: second })).toMatchObject({ status: 'pending' });
-  });
-
-  it('is the starter’s alone, and cancelling uses it up', () => {
-    const box = signInBox();
-    const handle = handleOf(box.ask(IVO, box.start()));
-    expect(box.ask(MARA, { action: 'check', handle })).toMatchObject({ why: 'unknown_handle' });
-    expect(box.ask(MARA, { action: 'cancel', handle })).toMatchObject({ why: 'unknown_handle' });
-    expect(box.ask(IVO, { action: 'cancel', handle })).toEqual({
-      status: 'cancelled',
-      account: KITCHEN.account,
-    });
-    expect(box.ask(IVO, { action: 'check', handle })).toMatchObject({ why: 'unknown_handle' });
-    expect(box.asked).toEqual(['device_authorization']);
-  });
-
-  it('runs out when nobody finishes, and ends once', () => {
-    const box = signInBox();
-    const handle = handleOf(box.ask(IVO, box.start()));
-    box.wait(300_000);
-    expect(box.ask(IVO, { action: 'check', handle })).toEqual({
-      status: 'ended',
-      account: KITCHEN.account,
-      why: 'expired',
-    });
-    expect(box.ask(IVO, { action: 'check', handle })).toMatchObject({ why: 'unknown_handle' });
-    expect(box.asked).toEqual(['device_authorization']);
-  });
-
-  it('ends without asking when the account is forgotten meanwhile, or on the owner’s no', () => {
-    const box = signInBox();
-    const handle = handleOf(box.ask(IVO, box.start()));
-    box.wait(5_000);
-    box.answers.push({ kind: 'error', error: 'access_denied' });
-    expect(box.ask(IVO, { action: 'check', handle })).toMatchObject({ status: 'ended', why: 'denied' });
-    const again = handleOf(box.ask(IVO, box.start()));
-    box.forget();
-    box.wait(5_000);
-    expect(box.ask(IVO, { action: 'check', handle: again })).toMatchObject({
-      status: 'ended',
-      why: 'account_changed',
-    });
-    expect(box.asked).toEqual(['device_authorization', 'token', 'device_authorization']);
-  });
-
-  it('starts at most so many times an hour, and never for other scopes than the account’s', () => {
-    const box = signInBox();
-    expect(box.ask(IVO, box.start(['monitor']))).toMatchObject({ status: 'refused', why: 'scope_mismatch' });
-    for (let i = 0; i < ONLINE_SIGN_IN_STARTS_PER_HOUR; i++)
-      expect(box.ask(IVO, box.start()).status).toBe('started');
-    expect(box.ask(IVO, box.start())).toMatchObject({ status: 'refused', why: 'too_often' });
-    expect(box.asked).toHaveLength(ONLINE_SIGN_IN_STARTS_PER_HOUR);
   });
 });

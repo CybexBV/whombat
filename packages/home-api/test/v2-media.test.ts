@@ -80,9 +80,8 @@ describe('Home API 2.35: the calls', () => {
     for (const name of NEW_CALLS) {
       expect(HOME_CALLS[name].agents, name).toBe(false);
       expect(askerRefusal(name, { who: 'agent', role: 'owner', jobs: ['agents'] })?.code).toBe('not_allowed');
-      const screen = askerRefusal(name, { who: 'screen', jobs: ['screens'] });
-      if (name === 'media') expect(screen).toBeNull();
-      else expect(screen?.code, name).toBe('not_allowed');
+      if (name !== 'media')
+        expect(askerRefusal(name, { who: 'screen', jobs: ['screens'] })?.code, name).toBe('not_allowed');
     }
   });
 

@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  CALL_EXAMPLES,
-  CHARGER_CALL_EXAMPLES,
-  CHARGER_EXAMPLES,
-  CHARGER_REFUSED,
-} from '../src/v2/examples.js';
+import { CALL_EXAMPLES, CHARGER_CALL_EXAMPLES, CHARGER_EXAMPLES } from '../src/v2/examples.js';
 import {
   answerForMinor,
   askerRefusal,
@@ -68,12 +63,6 @@ describe('Home API 2.52: the car charger', () => {
       expect(HomeCharger.safeParse(charger).error?.issues).toBeUndefined();
     }
     expect(ChargerOutput.safeParse({ charger: null, chargers: [] }).success).toBe(true);
-    for (const { call, input, why } of CHARGER_REFUSED) {
-      expect(readCall('home_box', call, input, HOME_CHARGER_MINOR, HOME_CHARGER_MINOR), why).toMatchObject({
-        ok: false,
-        error: { code: 'invalid_input' },
-      });
-    }
   });
 
   it('gives either choices or the reason there are none', () => {

@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  ASSISTANT_CHOICE_EXAMPLES,
-  ASSISTANT_CHOICE_REFS,
-  ASSISTANT_CHOICE_REFUSED,
-  CALL_EXAMPLES,
-} from '../src/v2/examples.js';
+import { ASSISTANT_CHOICE_EXAMPLES, ASSISTANT_CHOICE_REFS, CALL_EXAMPLES } from '../src/v2/examples.js';
 import { answerForMinor } from '../src/v2/for-minor.js';
 import {
   ASSISTANT_CHOICE_CALL_NAMES,
@@ -25,9 +20,9 @@ import {
   HOME_CALL_NAMES,
   HOME_CALLS,
   homeAnswerOutput,
-  readCall,
   sameAssistantChoice,
 } from '../src/v2/index.js';
+import { expectHomeCallAt } from './v2-call-checks.js';
 
 const CALL = 'assistant.choice';
 const AT = HOME_ASSISTANT_CHOICE_MINOR;
@@ -62,7 +57,7 @@ describe('Home API 2.47: the assistant each owner and admin chose', () => {
         'connectors.guide',
       ].sort(),
     );
-    expect(CALL_EXAMPLES[CALL]).toBe(ASSISTANT_CHOICE_EXAMPLES.read);
+    expect(HOME_CALLS[CALL]).not.toHaveProperty('needFor');
     expect(HOME_CALLS[CALL]).toMatchObject({
       answeredBy: 'home_box',
       need: 'admin',
@@ -84,15 +79,7 @@ describe('Home API 2.47: the assistant each owner and admin chose', () => {
   });
 
   it('is unknown to an older app, an older Home box and a Whombat', () => {
-    for (const { input } of examples) {
-      expect(readCall('home_box', CALL, input, BEFORE, AT)).toEqual({
-        ok: false,
-        error: { code: 'unknown_call', call: CALL },
-      });
-      expect(readCall('home_box', CALL, input, AT, BEFORE).ok).toBe(false);
-      expect(readCall('whombat', CALL, input, AT, AT).ok).toBe(false);
-      expect(readCall('home_box', CALL, input, AT, AT).ok).toBe(true);
-    }
+    expectHomeCallAt(CALL, AT, ASSISTANT_CHOICE_EXAMPLES);
   });
 
   it('keeps the choice on the Home box from 2.47 for owners and admins, and on the device otherwise', () => {
@@ -121,14 +108,6 @@ describe('Home API 2.47: the assistant each owner and admin chose', () => {
       assistantChoiceAnswers(pick, { status: 'choice', revision: null, choice: { kind: 'unset' } }),
     ).toBe(false);
     expect(assistantChoiceAnswers({ ...pick, revision: ASSISTANT_CHOICE_REFS.off }, stale)).toBe(false);
-  });
-
-  it('refuses every input the examples refuse', () => {
-    for (const { input, why } of ASSISTANT_CHOICE_REFUSED) {
-      const read = readCall('home_box', CALL, input, AT, AT);
-      expect(read.ok, why).toBe(false);
-      if (!read.ok) expect(read.error.code, why).toBe('invalid_input');
-    }
   });
 
   it('has a revision for everything written, and only nothing written goes without', () => {

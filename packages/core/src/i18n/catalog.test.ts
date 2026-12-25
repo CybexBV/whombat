@@ -59,41 +59,7 @@ import {
   onePasswordWaitingLine,
   onePasswordWords,
 } from '../vault/onepassword-view.js';
-import { coreTranslator, EN, NL, tCore } from './catalog.js';
-import { extractPlaceholders, type MessageValue } from './engine.js';
-
-const plural = (v: MessageValue): v is Exclude<MessageValue, string> => typeof v !== 'string';
-
-describe('core catalog parity', () => {
-  it('has the same keys in English and Dutch', () => {
-    expect(Object.keys(NL).sort()).toEqual(Object.keys(EN).sort());
-  });
-
-  it('keeps each message’s shape and placeholders', () => {
-    for (const [key, en] of Object.entries(EN) as [string, MessageValue][]) {
-      const nl = (NL as Record<string, MessageValue>)[key];
-      expect(nl, key).toBeDefined();
-      if (nl === undefined) continue;
-      expect(plural(nl), key).toBe(plural(en));
-      if (!plural(en) || !plural(nl)) {
-        expect(extractPlaceholders(nl).sort(), key).toEqual(extractPlaceholders(en).sort());
-        continue;
-      }
-      expect(extractPlaceholders(nl.other).sort(), key).toEqual(extractPlaceholders(en.other).sort());
-      // `one` may leave out the count (“een item”), never add a placeholder.
-      for (const name of extractPlaceholders(nl.one ?? nl.other))
-        expect(extractPlaceholders(en.other), key).toContain(name);
-    }
-  });
-
-  it('has no empty message', () => {
-    for (const catalog of [EN, NL] as Record<string, MessageValue>[])
-      for (const [key, value] of Object.entries(catalog)) {
-        const texts = plural(value) ? Object.values(value) : [value];
-        for (const text of texts) expect(text?.trim().length, key).toBeGreaterThan(0);
-      }
-  });
-});
+import { coreTranslator, EN, tCore } from './catalog.js';
 
 describe('time', () => {
   const at = '2026-09-23T10:00:00Z';

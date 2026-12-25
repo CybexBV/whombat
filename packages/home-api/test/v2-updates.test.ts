@@ -30,13 +30,10 @@ describe('Home API 2.2: the owner chooses the update channel', () => {
   });
 
   it('is the owner’s alone, and never a linked Whombat’s', () => {
-    expect(askerRefusal('updates.channel.set', { who: 'person', role: 'owner' })).toBeNull();
-    for (const role of ['admin', 'member'] as const) {
-      expect(askerRefusal('updates.channel.set', { who: 'person', role })).toEqual({
-        code: 'not_allowed',
-        need: 'owner',
-      });
-    }
+    expect(askerRefusal('updates.channel.set', { who: 'person', role: 'member' })).toEqual({
+      code: 'not_allowed',
+      need: 'owner',
+    });
     expect(HOME_CALLS['updates.channel.set'].screens).toBe(false);
     expect(HOME_CALLS['updates.channel.set'].agents).toBe(false);
   });

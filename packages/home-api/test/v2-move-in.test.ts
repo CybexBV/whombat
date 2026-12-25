@@ -59,7 +59,6 @@ describe('Home API 2.22: the familiar move-in', () => {
         error: { code: 'unknown_call', call: name },
       });
       expect(readCall('home_box', name, input, HOME_MOVE_IN_MINOR, before).ok, name).toBe(false);
-      expect(readCall('home_box', name, input, HOME_MOVE_IN_MINOR, HOME_MOVE_IN_MINOR).ok, name).toBe(true);
       expect(readCall('whombat', name, input, HOME_MOVE_IN_MINOR, HOME_MOVE_IN_MINOR).ok, name).toBe(false);
     }
   });
@@ -109,11 +108,13 @@ describe('Home API 2.22: the familiar move-in', () => {
     expect(migrationStatusNeed(undefined)).toBe('admin');
 
     for (const name of ['migration.compatibility', 'migration.control'] as const) {
-      expect(askerRefusal(name, person('admin'), CALL_EXAMPLES[name].input)).toEqual({
+      const { input } = CALL_EXAMPLES[name];
+      expect(readCall('home_box', name, input, 22, 22).ok, name).toBe(true);
+      expect(askerRefusal(name, person('admin'), input)).toEqual({
         code: 'not_allowed',
         need: 'owner',
       });
-      expect(askerRefusal(name, person('owner'), CALL_EXAMPLES[name].input)).toBeNull();
+      expect(askerRefusal(name, person('owner'), input)).toBeNull();
     }
   });
 
