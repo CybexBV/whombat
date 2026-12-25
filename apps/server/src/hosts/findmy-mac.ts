@@ -1,7 +1,7 @@
 /**
  * Find My on the Mac, step by step (docs/archive/implementation/macos/findmy.md §4, docs/decisions/findmy-follow.md):
- * Whombat opens the app, shows its People, chooses a person and reads or pictures what Find My says, through Whombat
- * Helper and Screen Sharing, as a person would. Find My has no API and gives no coordinates.
+ * Whombat opens the app, shows its People, chooses each person and reads what Find My says, through Whombat Helper, as a
+ * person would. Find My has no API and gives no coordinates. No picture is taken of the Mac's screen.
  *
  * Someone using the Mac is left alone. A locked Mac is unlocked for the job and locked again after it, which is checked
  * and not taken for granted; Find My is quit again when it wasn't open, whatever happened in between. Choosing a person
@@ -13,7 +13,6 @@ import {
   HOST_SCREEN_LIMITS,
   type HostFindMyCode,
   type HostFindMyPerson,
-  type HostFindMyPicture,
   type HostFindMyProblem,
   type HostScreenBody,
   type HostScreenCode,
@@ -50,7 +49,7 @@ export const FIND_MY_IN_USE_S = 60;
 const LOCK_KEYS = 'ctrl+cmd+q';
 
 /** Steps of Whombat's that may count as input on the Mac: keys do, and a press the app doesn't take becomes a click. */
-const OWN_INPUT: ReadonlySet<HostScreenOp> = new Set(['unlock', 'keys', 'ui.press', 'ui.open', 'ui.focus']);
+const OWN_INPUT: ReadonlySet<HostScreenOp> = new Set(['unlock', 'keys', 'ui.press', 'ui.open']);
 
 /** The first Whombat Helper that reads Find My (an element's own actions, quit, the Mac's maps). */
 const HELPER_MIN = [1, 1, 0] as const;
@@ -67,8 +66,6 @@ export const FIND_MY_MAC_TIMING = {
   settleMs: 700,
   /** Tries for the sidebar to follow. */
   settleTries: 3,
-  /** Find My's map moves to the person and draws its tiles. */
-  mapSettleMs: 1500,
   /** Tries, `lateMs` apart, for a location Find My asked for when a person was chosen to come in … */
   lateTries: 10,
   lateMs: 1000,
@@ -144,7 +141,7 @@ export function problemOf(err: unknown, label: string): HostFindMyProblem {
 
 /** Whose steps they are, what stops them and by which clock they are timed. */
 export interface StepsOptions {
-  /** The view the looks belong to: the hosts service then writes them down as one (`X-Whombat-View`). */
+  /** The read the lists belong to: the hosts service then writes them down as one (`X-Whombat-View`). */
   view?: string;
   /** Whombat is stopping: no new step, except those that put the Mac back. */
   closing?: () => boolean;
@@ -153,8 +150,8 @@ export interface StepsOptions {
 
 /** The screen steps of one job, as the person who asked for it. */
 export class Steps {
-  /** How long each step took (ms), by op: what a test on a real Mac reads. */
-  readonly took = new Map<HostScreenOp, number[]>();
+  /** How many steps it sent. */
+  count = 0;
   /** The opening of Find My it works in, which knows since when input is a person's. */
   open: OpenFindMy | null = null;
 
@@ -166,23 +163,12 @@ export class Steps {
   ) {}
 
   async #send(body: HostScreenBody): Promise<HostScreenResult> {
-    const now = this.options.now ?? Date.now;
-    const at = now();
+    this.count++;
     try {
       return await screenStep(this.hosts, this.serverId, body, this.actor, this.options.view);
     } finally {
-      const took = this.took.get(body.op);
-      if (took) took.push(now() - at);
-      else this.took.set(body.op, [now() - at]);
-      if (this.open && OWN_INPUT.has(body.op)) this.open.handsOffAt = now();
+      if (this.open && OWN_INPUT.has(body.op)) this.open.handsOffAt = (this.options.now ?? Date.now)();
     }
-  }
-
-  /** How many steps it sent. */
-  get count(): number {
-    let n = 0;
-    for (const took of this.took.values()) n += took.length;
-    return n;
   }
 
   /** A step, refused or not. */
@@ -221,19 +207,10 @@ export class Steps {
 
 /* Opening Find My and putting the Mac back --------------------------------------------------------------------------- */
 
-/** The screen's size the Mac reported, to keep a crop inside it. */
-export interface ScreenSize {
-  w: number | null;
-  h: number | null;
-}
-
 /** Find My open on the Mac, for a job. */
 export interface OpenFindMy {
-  screen: ScreenSize;
   /** Nobody touched the Mac at this time and Whombat typed nothing after it: later input is a person's. */
   handsOffAt: number;
-  /** Find My was in front before it was opened: on a Mac nobody used since, the last opening brought it there. */
-  wasInFront: boolean;
 }
 
 /**
@@ -256,8 +233,6 @@ export function usedSince(
 }
 
 export interface OpenOptions {
-  /** Told before a locked Mac is unlocked; it throws to leave it locked. */
-  beforeUnlock?: () => void;
   /** Whombat unlocked this Mac earlier and couldn't lock it again; it had its hands off since then. */
   leftOpenAt?: number | null;
   /** Told how locking went, when there was something to lock (now or left from before). */
@@ -321,24 +296,18 @@ export async function withFindMy<T>(
   const locked = status.status?.locked === true;
   const leftOpenAt = locked ? null : (o.leftOpenAt ?? null);
   const mustLock = locked || (leftOpenAt !== null && !usedSince(status, askedAt, leftOpenAt));
-  if (locked) o.beforeUnlock?.();
-  const open: OpenFindMy = {
-    screen: { w: status.status?.w ?? null, h: status.status?.h ?? null },
-    handsOffAt: askedAt,
-    wasInFront: false,
-  };
+  const open: OpenFindMy = { handsOffAt: askedAt };
   s.open = open;
   try {
     // Inside the try: an unlock that timed out may still have unlocked the Mac, so it is locked again either way.
     if (locked) await s.must({ op: 'unlock' });
     const apps = (await s.must({ op: 'ui.apps' })).apps ?? [];
-    const was = apps.find((a) => a.bundleId?.toLowerCase() === FIND_MY_APP);
-    open.wasInFront = was?.active === true;
+    const wasOpen = apps.some((a) => a.bundleId?.toLowerCase() === FIND_MY_APP);
     try {
       await s.must({ op: 'ui.open', target: FIND_MY_APP }, { not_found: 'no_find_my' });
       return await work(open);
     } finally {
-      if (!was) await s.quietly({ op: 'ui.quit', app: FIND_MY_APP });
+      if (!wasOpen) await s.quietly({ op: 'ui.quit', app: FIND_MY_APP });
     }
   } finally {
     if (mustLock) o.onLock?.(await lockAgain(s, c));
@@ -351,18 +320,6 @@ async function takenBack(s: Steps, c: MacClock, open: OpenFindMy): Promise<boole
   const askedAt = c.now();
   const status = await s.must({ op: 'status' });
   return status.status?.locked === true || usedSince(status, askedAt, open.handsOffAt);
-}
-
-/** Whether another app is in front of Find My: its window could be in the picture. */
-export async function isCovered(s: Steps): Promise<boolean> {
-  const active = ((await s.must({ op: 'ui.apps' })).apps ?? []).filter((a) => a.active);
-  return active.length > 0 && !active.some((a) => a.bundleId?.toLowerCase() === FIND_MY_APP);
-}
-
-/** Asks Find My to come in front of the other apps, once, where macOS left it behind them. */
-export async function bringForward(s: Steps, c: MacClock): Promise<void> {
-  await s.try({ op: 'ui.focus', app: FIND_MY_APP });
-  await c.sleep(c.timing.settleMs);
 }
 
 /* Reading people ----------------------------------------------------------------------------------------------------- */
@@ -642,111 +599,4 @@ export async function locate(
     });
   }
   return { found, problem };
-}
-
-/* Find My's own map ------------------------------------------------------------------------------------------------- */
-
-/** The window's largest picture: Find My's map. */
-export function largestImage(elements: readonly HostUiElement[]): HostUiElement | null {
-  let best: HostUiElement | null = null;
-  for (const e of elements)
-    if (e.role === 'AXImage' && e.w > 0 && e.h > 0 && (!best || e.w * e.h > best.w * best.h)) best = e;
-  return best;
-}
-
-/** A crop of the map inside the screen, in its pixels. */
-export function cropOf(e: Pick<HostUiElement, 'x' | 'y' | 'w' | 'h'>, screen: ScreenSize) {
-  const max = HOST_SCREEN_LIMITS.position;
-  const x = Math.min(Math.max(0, e.x), max);
-  const y = Math.min(Math.max(0, e.y), max);
-  let w = Math.max(1, Math.min(e.w - (x - e.x), max));
-  let h = Math.max(1, Math.min(e.h - (y - e.y), max));
-  if (screen.w) w = Math.max(1, Math.min(w, screen.w - x));
-  if (screen.h) h = Math.max(1, Math.min(h, screen.h - y));
-  return { x, y, w, h };
-}
-
-/**
- * Whether a picture is the crop that was asked for: its shape is the crop's. An agent that doesn't cut would answer
- * the whole screen, which must never pass for Find My's map.
- */
-export function isCropOf(look: Pick<HostScreenResult, 'w' | 'h'>, crop: { w: number; h: number }): boolean {
-  if (!look.w || !look.h) return false;
-  const expected = (crop.h * look.w) / crop.w;
-  return look.w <= crop.w + 1 && Math.abs(look.h - expected) <= Math.max(2, expected * 0.02);
-}
-
-/** A picture of Find My's map. */
-export type MapPicture = Pick<HostFindMyPicture, 'imageB64' | 'format' | 'w' | 'h'>;
-
-/** Find My's map as the screen shows it now, cut out by where Find My says it is. */
-export async function takeMap(
-  s: Steps,
-  screen: ScreenSize,
-  elements: readonly HostUiElement[],
-): Promise<MapPicture> {
-  const map = largestImage(elements);
-  if (!map) throw new FindMyFailed({ code: 'failed', message: 'Find My’s map wasn’t on the screen.' });
-  const crop = cropOf(map, screen);
-  const look = await s.must({ op: 'look', crop, format: 'jpeg', maxW: 1280 });
-  if (!look.imageB64 || !isCropOf(look, crop)) throw new FindMyFailed({ code: 'helper_old' });
-  return { imageB64: look.imageB64, format: look.format ?? 'jpeg', w: look.w ?? 0, h: look.h ?? 0 };
-}
-
-/** The person's row when the picture was taken: how old the location on it is. */
-export interface TakenPicture {
-  picture: MapPicture;
-  row: FindMyRow;
-  rowAt: number;
-}
-
-/**
- * Find My's own map of one person, from the Mac's screen. When their location is older than a minute it waits a few
- * seconds for the newer one Find My asked for, unless someone comes back to the Mac.
- */
-export async function exactPicture(
-  s: Steps,
-  c: MacClock,
-  open: OpenFindMy,
-  name: string,
-): Promise<TakenPicture> {
-  const [listed] = findMyRows(await showPeople(s, c)).filter((r) => r.name === name);
-  if (!listed || listed.twin || !(await choosePerson(s, name))) throw new FindMyFailed({ code: 'not_found' });
-  // Closer than Find My's own start, when the buttons are there (their names are English only).
-  for (let i = 0; i < 2; i++)
-    if (!(await s.try({ op: 'ui.press', app: FIND_MY_APP, name: 'Zoom in', role: 'button' })).ok) break;
-  const read = async () => {
-    const at = c.now();
-    const elements = await s.list();
-    const row = readChosen(elements, listed);
-    if (!row || !hasLocation(row)) throw new FindMyFailed({ code: 'not_found' });
-    return { elements, row, at };
-  };
-  await c.sleep(c.timing.mapSettleMs);
-  let now = await read();
-  const first = now;
-  const more = lateLooks(c);
-  while ((findMyAge(now.row.when)?.minS ?? 1) > 0 && more()) {
-    await c.sleep(c.timing.lateMs);
-    if (await takenBack(s, c, open)) break;
-    now = await read();
-    if (findMyIsNewer(first.row, now.row, now.at - first.at)) {
-      // The map moves to where they are now.
-      await c.sleep(c.timing.mapSettleMs);
-      now = await read();
-      break;
-    }
-  }
-  let picture = await takeMap(s, open.screen, now.elements);
-  if (await isCovered(s)) {
-    // Someone who is back at their Mac put that app there: it stays where it is.
-    if (await takenBack(s, c, open)) throw new FindMyFailed({ code: 'in_use' });
-    // Asked to come in front once; an app that stays there keeps its window out of the picture.
-    await bringForward(s, c);
-    now = await read();
-    picture = await takeMap(s, open.screen, now.elements);
-    if (await isCovered(s))
-      throw new FindMyFailed({ code: 'failed', message: 'Another app is in front of Find My.' });
-  }
-  return { picture, row: now.row, rowAt: now.at };
 }

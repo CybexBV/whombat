@@ -1,8 +1,7 @@
 /**
  * The Find My connection's page against the fixture world's studio: the screen's own reason stops a read, the tab reads
- * when it opens, the people come in Find My's words with how the box reads under the map, Show exactly opens the
- * picture's dialog while it is taken, and Follow, once it is on, a dialog that stops it when it closes. The Mac's page
- * has no Find My tab, only a link to this page.
+ * when it opens, the people come in Find My's words with how the box reads under the map, and choosing one takes the map to
+ * them. The Mac's page has no Find My tab, only a link to this page.
  */
 import {
   createMemoryHistory,
@@ -12,10 +11,10 @@ import {
   Outlet,
   RouterProvider,
 } from '@tanstack/react-router';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { FIND_MY_FIXTURE_READ_MS } from '@whombat/client/hosts/fixtures';
-import { setFindMyFollowPollMsForTests, setFindMyPollMsForTests } from '@whombat/client/hosts/react';
+import { setFindMyPollMsForTests } from '@whombat/client/hosts/react';
 import { burrow } from '@whombat/fixtures';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createWebFixtureFetch } from '../../../app/fixtureFetch';
@@ -65,14 +64,8 @@ function open(scenario: string, path = '/things/connection%3Acon_findmy', { olde
 
 // The tab asks again every couple of seconds while a read is under way; here after a few milliseconds, so the test waits
 // on the read and not on the clock.
-beforeAll(() => {
-  setFindMyPollMsForTests(20);
-  setFindMyFollowPollMsForTests(20);
-});
-afterAll(() => {
-  setFindMyPollMsForTests();
-  setFindMyFollowPollMsForTests();
-});
+beforeAll(() => setFindMyPollMsForTests(20));
+afterAll(() => setFindMyPollMsForTests());
 
 describe('the Find My connection’s tab', () => {
   afterEach(() => {
@@ -87,7 +80,7 @@ describe('the Find My connection’s tab', () => {
     expect(posts).toEqual([]);
   });
 
-  it('reads when it opens, lists the people, and takes the exact picture of one', async () => {
+  it('reads when it opens, lists the people, and takes the map to the one who is chosen', async () => {
     // Only the clock is fake: the fixture Mac's read finishes by it.
     vi.useFakeTimers({ toFake: ['Date'] });
     const { posts } = open('1');
@@ -105,70 +98,17 @@ describe('the Find My connection’s tab', () => {
     expect(screen.getByText(/^Reads every 15 minutes for/).textContent).toContain(
       'Tell me when Ruben gets home',
     );
-    // Three people have a place, so three can be shown exactly.
-    const show = screen.getAllByRole('button', { name: /^Show exactly where/ });
-    expect(show).toHaveLength(3);
-
-    expect(show[2]?.getAttribute('aria-label')).toContain('Ilse de Wit');
-    await user.click(show[2] as HTMLElement);
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByRole('heading', { name: 'Exactly where Ilse de Wit is' })).toBeTruthy();
-    expect(within(dialog).getByText('Taking the picture on studio…')).toBeTruthy();
-    expect(posts.at(-1)).toBe('/exact');
-  });
-});
-
-describe('following someone', () => {
-  afterEach(() => {
-    localStorage.removeItem('whombat.fixtures.mac');
-    vi.useRealTimers();
-  });
-
-  /** The tab with its people read, on the world's own clock. */
-  async function read(scenario: string) {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    const world = open(scenario);
-    await waitFor(() => expect(world.posts).toEqual(['/refresh']));
-    vi.setSystemTime(Date.now() + FIND_MY_FIXTURE_READ_MS);
-    await screen.findByText('Ruben Visser');
-    return { ...world, user: userEvent.setup({ delay: null }) };
-  }
-
-  it('is off until the person turns it on, which its line leads to', async () => {
-    const { user } = await read('1');
-    expect(screen.queryByRole('button', { name: /^Follow/ })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Turn it on' }));
-    // The connection's settings, where it is one of the choices.
-    expect(await screen.findByRole('tab', { name: 'Connection', selected: true })).toBeTruthy();
-  });
-
-  it('shows Find My’s map with when it was looked at, and stops when the dialog closes', async () => {
-    const { posts, user } = await read('follow');
-    expect(screen.queryByRole('button', { name: /^Show exactly/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Turn it on' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Follow Ruben Visser' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByRole('heading', { name: 'Following Ruben Visser' })).toBeTruthy();
-    expect(within(dialog).getByText('Opening Find My on studio…')).toBeTruthy();
-    await waitFor(() => expect(posts.at(-1)).toBe('/follow'));
-
-    vi.setSystemTime(Date.now() + FIND_MY_FIXTURE_READ_MS + 1000);
-    expect(
-      await within(dialog).findByRole('img', { name: 'Find My’s map around Ruben Visser' }),
-    ).toBeTruthy();
-    expect(within(dialog).getByRole('status').textContent).toBe('Stationsweg 12, Wilgendam · seen just now');
-    expect(within(dialog).getByText(/^Find My’s map at \d\d:\d\d:\d\d\. Stops at/)).toBeTruthy();
-
-    // Its time is up: it says why, and the last map stays.
-    vi.setSystemTime(Date.now() + 5 * 60_000);
-    expect(await within(dialog).findByRole('heading', { name: /^Stopped following/ })).toBeTruthy();
-    expect(within(dialog).getByRole('img')).toBeTruthy();
-    expect(within(dialog).getByText(/isn’t kept busy/)).toBeTruthy();
-    await user.click(within(dialog).getByRole('button', { name: 'Follow again' }));
-    expect(await within(dialog).findByRole('heading', { name: 'Following Ruben Visser' })).toBeTruthy();
-    await user.click(within(dialog).getByRole('button', { name: 'Stop' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await waitFor(() => expect(posts.at(-1)).toBe('/follow/stop'));
+    // Three people have a spot, so the map can go to three; nothing of the Mac's screen is asked for.
+    const rows = screen.getAllByTitle(/on the map$/);
+    expect(rows).toHaveLength(3);
+    expect(screen.queryByRole('button', { name: 'Fit everyone' })).toBeNull();
+    const ilse = screen.getByRole('button', { name: /^Ilse de Wit/ });
+    await user.click(ilse);
+    expect(ilse.getAttribute('aria-pressed')).toBe('true');
+    await user.click(screen.getByRole('button', { name: 'Fit everyone' }));
+    expect(ilse.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(posts).toEqual(['/refresh']);
   });
 });
 

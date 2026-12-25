@@ -31,7 +31,7 @@ import {
   usedByVaultSync,
 } from '@whombat/client/connections';
 import { useMacChoices } from '@whombat/client/hosts/react';
-import { useBoxSpeaks, useConnectionWrite } from '@whombat/client/react';
+import { useConnectionWrite } from '@whombat/client/react';
 import {
   type CatalogEntry,
   type ConnectionAccessLevel,
@@ -276,7 +276,7 @@ export function ChoiceBlocks({
   conn: ConnectionView;
 }) {
   const macs = useMacChoices(slug, entry.check?.kind === 'mac');
-  const settings = choiceSettings(entry, conn.fields, macs, useBoxSpeaks());
+  const settings = choiceSettings(entry, conn.fields, macs);
   return (
     <>
       {settings.map((setting) => (

@@ -1,9 +1,9 @@
 /**
  * Find My through a Mac (docs/archive/implementation/macos/findmy.md): Whombat reads the Find My app on a Mac through Whombat
  * Helper, as a person reads it, finds each person's place with the Mac's own geocoder and draws the map on the Mac.
- * Find My gives no coordinates, so a person's spot on the map is their address's (about 100 m); “Show exactly” takes
- * Find My's own map of that person from the Mac's screen. What was read lives in the box's memory only. The Find My
- * connection (docs/archive/implementation/macos/findmy-connection.md) reads it for its page, the assistant and automations.
+ * Find My gives no coordinates, so a person's spot on the map is their address's (about 100 m). What was read lives in the
+ * box's memory only. The Find My connection (docs/archive/implementation/macos/findmy-connection.md) reads it for its page,
+ * the assistant and automations.
  */
 import { z } from 'zod';
 import { ConnectionId } from '../ids.js';
@@ -33,7 +33,7 @@ export const HOST_FIND_MY_LOOK_MS = 30_000;
 /** The apps read again this often while the tab stays open (ms). */
 export const HOST_FIND_MY_REFRESH_MS = 15 * 60_000;
 
-/** The apps ask for the state this often while a read or a picture is under way (ms). */
+/** The apps ask for the state this often while a read is under way (ms). */
 export const HOST_FIND_MY_POLL_MS = 2000;
 
 /**
@@ -54,23 +54,6 @@ export type FindMyBackground = (typeof FIND_MY_BACKGROUND_CHOICES)[number]['valu
 export function findMyBackgroundMinutes(value: string | null | undefined): number | null {
   const choice = FIND_MY_BACKGROUND_CHOICES.find((c) => c.value === value);
   return choice && choice.value !== 'off' ? Number(choice.value) : null;
-}
-
-/**
- * What a Find My connection's Follow (its `follow` field) may do, Off first and the default: following keeps Find My open
- * on the Mac's screen for minutes, and on a locked Mac that means unlocked for as long, so the person chooses it.
- */
-export const FIND_MY_FOLLOW_CHOICES = [
-  { value: 'off', label: 'Off' },
-  { value: 'unlocked', label: 'Only while the Mac is unlocked' },
-  { value: 'locked', label: 'Also while the Mac is locked' },
-] as const;
-export const FIND_MY_FOLLOW_MODES = ['off', 'unlocked', 'locked'] as const;
-export type FindMyFollowMode = (typeof FIND_MY_FOLLOW_MODES)[number];
-
-/** A `follow` value as its mode; Off for none or one it doesn't know. */
-export function findMyFollowMode(value: string | null | undefined): FindMyFollowMode {
-  return FIND_MY_FOLLOW_MODES.find((m) => m === value) ?? 'off';
 }
 
 /**
@@ -189,22 +172,20 @@ export const HostFindMyPerson = z.object({
 export type HostFindMyPerson = z.infer<typeof HostFindMyPerson>;
 
 /**
- * The exact picture of one person: being taken, ready to fetch (`hosts.findMyPicture`) or failed. `when` and `seen` are
- * the person's row as it was with the picture: a picture taken now may show a location from an hour ago.
+ * Retired (docs/decisions/findmy-follow.md): a picture of one person cut from the Mac's screen, “Show exactly”. Whombat
+ * takes none any more; the shape stays for older apps, which expect the field, and for the answers of older boxes.
  */
 export const HostFindMyExact = z.object({
   person: z.string().regex(/^[0-9a-f]{12}$/),
   state: z.enum(['taking', 'ready', 'failed']),
   takenAt: Timestamp.nullable(),
   problem: HostFindMyProblem.nullable(),
-  when: z.string().max(100).nullable().optional(),
-  seen: FindMySeen.nullable().optional(),
 });
 export type HostFindMyExact = z.infer<typeof HostFindMyExact>;
 
 /**
  * `hosts.findMy`: what Whombat read from a Mac's Find My last (`readAt`, null: never since the box started or an hour
- * went by without a look), whether a read is under way, why the last one didn't work, and the exact picture asked last.
+ * went by without a look), whether a read is under way and why the last one didn't work.
  */
 export const HostFindMy = z.object({
   server: Id,
@@ -212,12 +193,8 @@ export const HostFindMy = z.object({
   readAt: Timestamp.nullable(),
   problem: HostFindMyProblem.nullable(),
   people: z.array(HostFindMyPerson).max(HOST_FIND_MY_PEOPLE_MAX),
+  /** Always null: older apps expect it (`HostFindMyExact`). */
   exact: HostFindMyExact.nullable(),
-  /**
-   * Every exact picture asked for and still kept, `exact` among them: two devices may ask for two people. Absent: none,
-   * or an older box, which has only the last.
-   */
-  exacts: z.array(HostFindMyExact).max(HOST_FIND_MY_PEOPLE_MAX).optional(),
   /**
    * How a Find My connection reads this Mac without anyone looking: every `everyMinutes`, and the name of the
    * automation that needs it when that is the reason. `timeline`: the connection's timeline is why it reads this often
@@ -239,15 +216,10 @@ export const HostFindMy = z.object({
     .nullable()
     .optional(),
   /**
-   * Whombat unlocked this Mac for a read or a picture and couldn't lock it again at this time; it keeps trying until the
+   * Whombat unlocked this Mac for a read and couldn't lock it again at this time; it keeps trying until the
    * Mac is locked or someone uses it. Null or absent: nothing to say.
    */
   leftUnlocked: Timestamp.nullable().optional(),
-  /**
-   * What the Find My connection's Follow is set to (findmy-follow.ts); null: no connection reads this Mac. Absent on a
-   * box that can't follow yet.
-   */
-  follow: z.enum(FIND_MY_FOLLOW_MODES).nullable().optional(),
 });
 export type HostFindMy = z.infer<typeof HostFindMy>;
 
@@ -255,7 +227,7 @@ export type HostFindMy = z.infer<typeof HostFindMy>;
 export const HostFindMyRefreshBody = z.strictObject({});
 export type HostFindMyRefreshBody = z.infer<typeof HostFindMyRefreshBody>;
 
-/** `hosts.findMyExact`'s body: whose exact picture to take. */
+/** `hosts.findMyExact`'s body (retired): whose picture an older app asks for. */
 export const HostFindMyExactBody = z.strictObject({ person: z.string().regex(/^[0-9a-f]{12}$/) });
 export type HostFindMyExactBody = z.infer<typeof HostFindMyExactBody>;
 
@@ -297,11 +269,11 @@ export const HostFindMyMap = z.object({
 });
 export type HostFindMyMap = z.infer<typeof HostFindMyMap>;
 
-/** `hosts.findMyPicture`'s query: whose exact picture. */
+/** `hosts.findMyPicture`'s query (retired): whose picture an older app asks for. */
 export const HostFindMyPictureQuery = z.object({ person: z.string().regex(/^[0-9a-f]{12}$/) });
 export type HostFindMyPictureQuery = z.infer<typeof HostFindMyPictureQuery>;
 
-/** `hosts.findMyPicture`: Find My's own map of one person, cut from the Mac's screen, and when it was taken. */
+/** `hosts.findMyPicture`'s answer (retired): Find My's own map of one person, cut from the Mac's screen. */
 export const HostFindMyPicture = z.object({
   server: Id,
   person: z.string().regex(/^[0-9a-f]{12}$/),

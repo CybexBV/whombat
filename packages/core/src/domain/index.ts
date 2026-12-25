@@ -61,7 +61,6 @@ export * from './finance-setup.js';
 export * from './finance-supplier-choice.js';
 export * from './finance-vat-filing.js';
 export * from './finance-year-end.js';
-export * from './findmy-follow.js';
 export * from './findmy-seen.js';
 export * from './findmy-timeline.js';
 export * from './findmy-watch.js';

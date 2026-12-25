@@ -4,7 +4,6 @@
 import {
   commandCopy,
   dashboardRangeWords,
-  findMyFollowWords,
   findMyTimelineWords,
   findMyWords,
   guestStateWords,
@@ -23,7 +22,6 @@ import { liveText } from './liveText';
 export const COMMAND_COPY = /*#__PURE__*/ liveText(commandCopy);
 export const FIND_MY_TIMELINE_WORDS = /*#__PURE__*/ liveText(findMyTimelineWords);
 export const FIND_MY_WORDS = /*#__PURE__*/ liveText(findMyWords);
-export const FIND_MY_FOLLOW_WORDS = /*#__PURE__*/ liveText(findMyFollowWords);
 export const MAC_WORDS = /*#__PURE__*/ liveText(macWords);
 export const REPOINT_TEXT = /*#__PURE__*/ liveText(repointText);
 export const SIGN_IN_COPY = /*#__PURE__*/ liveText(signInCopy);
