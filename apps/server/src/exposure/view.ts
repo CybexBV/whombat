@@ -60,6 +60,8 @@ export function blindWords(b: Blind, locale: string): string {
       return t('exposure.source.funnelAllowed', { who: b.who });
     case 'policy_unread':
       return t('exposure.source.policyUnread');
+    case 'earlier':
+      return tpServer(locale, 'exposure.source.earlier', b.minutes, { count: b.minutes });
   }
 }
 
@@ -124,7 +126,7 @@ export async function exposureView(
     Promise.all(
       sources.map((r) =>
         within(
-          readOpenings(services, r, 'page').then(
+          readOpenings(services, r, 'now').then(
             (value): Read => ({ ok: true, value }),
             (): Read => ({ ok: false }),
           ),
