@@ -19,7 +19,7 @@
 # scripts/ci/go-test-once-more.sh. One that passes only then is named as flaky on the run's page, and `main` stays green
 # for a change fast-test passed.
 #   check-docs         a change of words only: `pnpm lint`, `pnpm notices --check` and the decision ids
-#   server-int         the server's Postgres tests across 3 parallel shards, and the CLI's (`pnpm test:cli`), against
+#   server-int         the server's Postgres tests across 4 parallel shards, and the CLI's (`pnpm test:cli`), against
 #                      a throwaway Postgres 17
 #   hosts-real         the server's suites against the real hosts service: the headless hub and the simulator built
 #                      from hosts/, for a change to either side
@@ -192,7 +192,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     services:
       postgres:
         image: postgres:17
@@ -204,9 +204,9 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd "pg_isready -U whombat -d whombat"
-          --health-interval 5s
+          --health-interval 1s
           --health-timeout 5s
-          --health-retries 20
+          --health-retries 60
     env:
       CI: 'true'
       DATABASE_URL: postgres://whombat:whombat@127.0.0.1:5432/whombat
@@ -220,7 +220,18 @@ jobs:
           node-version: 24
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @whombat/server exec vitest run --config vitest.int.config.ts --shard=${{ matrix.shard }}/3
+      # Nothing in this Postgres outlives the job, so it needn't wait for the disk at every commit, as on the build server
+      # (scripts/ci/fast-test-postgres.sh).
+      - name: Postgres without disk flushes
+        env:
+          POSTGRES: ${{ job.services.postgres.id }}
+        run: >-
+          docker exec "$POSTGRES" psql -v ON_ERROR_STOP=1 -qU whombat
+          -c 'alter system set fsync = off'
+          -c 'alter system set synchronous_commit = off'
+          -c 'alter system set full_page_writes = off'
+          -c 'select pg_reload_conf()'
+      - run: pnpm --filter @whombat/server exec vitest run --config vitest.int.config.ts --shard=${{ matrix.shard }}/4
       # The CLI's `schema-check` and `migrate`, which the appliance runs at every start: once, beside the first shard.
       - if: matrix.shard == 1
         run: pnpm test:cli
