@@ -349,14 +349,37 @@ jobs:
       run:
         working-directory: hosts
     steps:
+      # Only what the job reads: the whole tree holds hundreds of megabytes of pictures.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+          sparse-checkout: |
+            hosts
+            scripts
       # The tools hosts/mise.toml names; this job uses only Go.
       - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2.4.4
         with:
           working_directory: hosts
-      - run: make ci GO_TEST=../scripts/ci/go-test-once-more.sh
+      # What Go compiled for `main`: the race detector's packages and every agent build took over half of this job. Go
+      # looks a package up by the content of all it is made of, so an old one is never used for new code. Only `main`
+      # saves: a pull request can't put anything in it, and nothing that ships is built from it.
+      - id: go-build
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: hosts-go-${{ runner.os }}-${{ hashFiles('hosts/mise.toml', 'hosts/go.sum') }}-${{ hashFiles('hosts/**/*.go') }}
+          restore-keys: hosts-go-${{ runner.os }}-${{ hashFiles('hosts/mise.toml', 'hosts/go.sum') }}-
+      # -count=1: every test runs, also when Go remembers that it passed.
+      - run: make ci GO_TEST="../scripts/ci/go-test-once-more.sh -count=1"
+      - if: github.event_name == 'push' && steps.go-build.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.go-build.outputs.cache-primary-key }}
   # A change to a lockfile or to Go modules needs the hash of its download refreshed in the same change
   # (appliance/scripts/ci/fixed-hashes.sh --refresh, which needs Nix: a maintainer adds it to an outside pull request).
   fixed-hashes:
