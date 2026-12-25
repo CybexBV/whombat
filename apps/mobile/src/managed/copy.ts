@@ -287,6 +287,10 @@ export function managedCopy(locale?: string, product: AppProduct = PRODUCT) {
       /** A small update is in: the app starts again with it. */
       restart: t('copy.copy.update.restart'),
       restartMeta: (version: string) => t('copy.copy.update.restartMeta', { version }),
+      /** Once, after a version that didn't start: the one before runs again. */
+      wentBackTitle: t('copy.copy.update.wentBackTitle'),
+      wentBackText: t('copy.copy.update.wentBackText'),
+      wentBackClose: t('copy.copy.update.wentBackClose'),
       retry: t('copy.copy.update.retry'),
       failed: {
         network: t('copy.copy.update.failed.network'),

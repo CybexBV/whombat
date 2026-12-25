@@ -49,6 +49,11 @@ export function smallUpdateOf(found: FoundUpdate | null): AppUpdate | null {
 }
 
 export interface SmallUpdates {
+  /** The version that didn't start on this phone, so the one before it runs again. */
+  readonly failed: number | null;
+  /** That it went back wasn't said yet; `told` once it is. */
+  untold(): boolean;
+  told(): void;
   /** The small update for this phone; null without one, and when our server can't be asked. */
   find(channel: string): Promise<AppUpdate | null>;
   /** The one to offer: the small one, unless a newer version needs a whole app. */
@@ -68,18 +73,31 @@ export function createSmallUpdates(
   store: TryStore,
   ownBuild: () => number | undefined,
 ): SmallUpdates {
-  const failed = (() => {
+  // “3425000”, and “3425000 told” once the person knows it went back.
+  const [failed, said] = ((): [number | null, boolean] => {
     const own = ownBuild();
-    if (!updater || own === undefined) return null;
+    if (!updater || own === undefined) return [null, false];
     try {
-      const fetched = Number(store.read());
-      return Number.isSafeInteger(fetched) && fetched > own ? fetched : null;
+      const [version, told] = (store.read() ?? '').split(' ');
+      const fetched = Number(version);
+      return Number.isSafeInteger(fetched) && fetched > own ? [fetched, told === 'told'] : [null, false];
     } catch {
-      return null;
+      return [null, false];
     }
   })();
+  let untold = failed !== null && !said;
   let givenUp: number | null = null;
   return {
+    failed,
+    untold: () => untold,
+    told() {
+      untold = false;
+      try {
+        store.write(`${failed} told`);
+      } catch {
+        // Said once more at the next start.
+      }
+    },
     async find(channel) {
       const build = ownBuild();
       if (!updater || build === undefined) return null;

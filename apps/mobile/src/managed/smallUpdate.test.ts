@@ -94,6 +94,18 @@ describe('a version that doesn’t start', () => {
     expect(phone(3_424_000, null, before.file.text).small.best(whole(3_425_000), null)).not.toBeNull();
   });
 
+  it('is told once, and stays known until a newer version runs', () => {
+    const p = phone(3_423_000, null, '3424000');
+    expect([p.small.failed, p.small.untold()]).toEqual([3_424_000, true]);
+    p.small.told();
+    expect(p.small.untold()).toBe(false);
+    const later = phone(3_423_000, null, p.file.text);
+    expect([later.small.failed, later.small.untold()]).toEqual([3_424_000, false]);
+    expect(later.small.best(whole(3_424_000), null)).toBeNull();
+    const newer = phone(3_425_000, null, p.file.text);
+    expect([newer.small.failed, newer.small.untold()]).toEqual([null, false]);
+  });
+
   it('a damaged or missing note is no failed version', () => {
     for (const kept of [null, '', 'x', '-1'])
       expect(phone(3_423_000, null, kept).small.best(whole(3_424_000), null)).toEqual(whole(3_424_000));

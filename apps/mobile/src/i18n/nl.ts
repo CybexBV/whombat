@@ -794,6 +794,10 @@ export const NL = {
   'copy.copy.update.readyMeta': '{version} · Gedownload. Android vraagt toestemming voordat het installeert.',
   'copy.copy.update.restart': 'Opnieuw starten',
   'copy.copy.update.restartMeta': '{version} · Gedownload. De app start opnieuw om hem te gebruiken.',
+  'copy.copy.update.wentBackTitle': 'De nieuwe versie startte niet',
+  'copy.copy.update.wentBackText':
+    'De app is teruggegaan naar de versie die je had en er is niets kwijt. De volgende versie krijg je gewoon weer.',
+  'copy.copy.update.wentBackClose': 'OK',
   'copy.copy.update.retry': 'Opnieuw proberen',
   'copy.copy.update.failed.network':
     'De download is afgebroken. Controleer je verbinding en probeer het opnieuw.',

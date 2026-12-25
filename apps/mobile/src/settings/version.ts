@@ -32,6 +32,7 @@ export function versionText(locale?: string | null) {
     status: {
       checking: t('settings2.version.checking'),
       newest: t('settings2.version.newest'),
+      wentBack: t('settings2.version.wentBack'),
       failed: t('settings2.version.failed'),
       newer: null,
       unknown: null,

@@ -786,6 +786,10 @@ export const EN = {
   'copy.copy.update.readyMeta': '{version} · Downloaded. Android asks before it installs.',
   'copy.copy.update.restart': 'Restart',
   'copy.copy.update.restartMeta': '{version} · Downloaded. The app restarts to use it.',
+  'copy.copy.update.wentBackTitle': 'The new version didn’t start',
+  'copy.copy.update.wentBackText':
+    'The app went back to the version you had, and nothing is lost. You’ll get the next version as usual.',
+  'copy.copy.update.wentBackClose': 'OK',
   'copy.copy.update.retry': 'Try again',
   'copy.copy.update.failed.network': 'The download didn’t finish. Check the connection and try again.',
   'copy.copy.update.failed.verify': 'The download didn’t check out, so nothing was installed. Try again.',

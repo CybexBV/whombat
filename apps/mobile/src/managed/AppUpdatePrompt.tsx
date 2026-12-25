@@ -6,6 +6,9 @@
  * it offers is no longer the one on offer (the phone moved to the other channel, or that build was taken back), the
  * sheet goes, so it never installs a build nobody offers any more. Android only, and only in a build that remembers
  * what it showed (`whombat-updater`).
+ *
+ * After a version that didn't start, the version before runs again by itself (small-updates.md): a sheet says so once,
+ * since the person tapped Update and would find nothing changed.
  */
 
 import { useEffect, useState } from 'react';
@@ -20,6 +23,7 @@ import { installView } from './appInstall';
 import { type AppUpdateSource, updateToAnnounce } from './appUpdate';
 import { managedCopy } from './copy';
 import type { AppUpdate } from './smallUpdate';
+import { smallUpdates } from './smallUpdates';
 import { useAppInstall } from './useAppInstall';
 import { useAppUpdate } from './useAppUpdate';
 
@@ -36,7 +40,38 @@ export function AppUpdatePrompt({ control }: { control: AppUpdateSource }) {
     WhombatUpdater.markUpdateSeen(next.versionCode);
     setShown(next);
   }, [update, shown]);
+  const [wentBack, setWentBack] = useState(() => smallUpdates.untold());
+  if (wentBack)
+    return (
+      <WentBackSheet
+        onClose={() => {
+          smallUpdates.told();
+          setWentBack(false);
+        }}
+      />
+    );
   return shown ? <UpdateSheet update={shown} onClose={() => setShown(null)} /> : null;
+}
+
+function WentBackSheet({ onClose }: { onClose: () => void }) {
+  const { rawLocale } = useI18n();
+  const { update } = managedCopy(rawLocale);
+  const theme = useTheme();
+  return (
+    <Sheet visible onClose={onClose} label={update.wentBackTitle} closeLabel={update.wentBackClose}>
+      <View style={{ paddingHorizontal: 22, paddingBottom: 8, gap: 14 }}>
+        <View style={{ gap: 4 }}>
+          <Text size={19} weight={700} tracking={-0.01} accessibilityRole="header">
+            {update.wentBackTitle}
+          </Text>
+          <Text size={13.5} lh={1.45} color={theme.colors.mut}>
+            {update.wentBackText}
+          </Text>
+        </View>
+        <Button label={update.wentBackClose} onPress={onClose} />
+      </View>
+    </Sheet>
+  );
 }
 
 /** Whether the build a sheet shows is still the one on offer: the same file, not merely a newer version number. */

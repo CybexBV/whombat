@@ -153,12 +153,18 @@ export function updateCheckFor(control: AppUpdateSource, small?: SmallUpdates): 
  * Where this app stands, for the VERSION card's “This app” row (AP-2972): a newer build is out, this is the newest,
  * the check is running, it failed, or nothing is known yet (no answer, or this build doesn't know its number).
  */
-export type AppUpdateStatus = 'newer' | 'newest' | 'checking' | 'failed' | 'unknown';
+export type AppUpdateStatus = 'newer' | 'newest' | 'wentBack' | 'checking' | 'failed' | 'unknown';
 
-export function appUpdateStatus(state: UpdateCheckState, ownBuild: number | undefined): AppUpdateStatus {
+/** `wentBack`: a newer version is out, but it didn't start on this phone. “Up to date” wouldn't be true. */
+export function appUpdateStatus(
+  state: UpdateCheckState,
+  ownBuild: number | undefined,
+  wentBack = false,
+): AppUpdateStatus {
   if (newerAppPublished(state.published, ownBuild)) return 'newer';
   if (state.checking) return 'checking';
   if (state.failed) return 'failed';
+  if (wentBack) return 'wentBack';
   return state.answered && ownBuild !== undefined ? 'newest' : 'unknown';
 }
 

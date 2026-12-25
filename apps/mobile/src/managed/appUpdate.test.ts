@@ -110,6 +110,9 @@ describe('where this app stands (AP-2972)', () => {
     expect(appUpdateStatus(answered, undefined)).toBe('unknown');
     expect(appUpdateStatus({ ...answered, checking: true }, 34_000)).toBe('checking');
     expect(appUpdateStatus({ ...answered, failed: true }, 34_000)).toBe('failed');
+    // The newest didn't start here: that isn't up to date, until a newer one is out.
+    expect(appUpdateStatus(answered, 34_000, true)).toBe('wentBack');
+    expect(appUpdateStatus({ ...answered, published: apk(34_002) }, 34_000, true)).toBe('newer');
   });
 });
 

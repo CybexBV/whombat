@@ -6,10 +6,22 @@ import type { AndroidDownload } from '@whombat/client/managed';
 import { describe, expect, it, vi } from 'vitest';
 import { renderOnPhone } from '../test/render';
 
-const offer = vi.hoisted(() => ({ update: null as AndroidDownload | null, seen: 0 as number | null }));
+const offer = vi.hoisted(() => ({
+  update: null as AndroidDownload | null,
+  seen: 0 as number | null,
+  wentBack: false,
+}));
 
 vi.mock('./useAppUpdate', () => ({ useAppUpdate: () => offer.update }));
 vi.mock('./useAppInstall', () => ({ useAppInstall: () => null }));
+vi.mock('./smallUpdates', () => ({
+  smallUpdates: {
+    untold: () => offer.wentBack,
+    told: () => {
+      offer.wentBack = false;
+    },
+  },
+}));
 vi.mock('../../modules/whombat-updater', () => ({
   WhombatUpdater: {
     updateSeen: () => offer.seen,
@@ -65,6 +77,20 @@ describe('the pop-up for a newer app', () => {
     offer.update = apk('3.382.0', 3382000, 'c');
     await phone.rerender(<AppUpdatePrompt control={control} />);
     expect(phone.texts().some((t) => t.includes('3.382.0'))).toBe(true);
+  });
+
+  it('says once that a version didn’t start, before it offers the next', async () => {
+    offer.seen = 0;
+    offer.wentBack = true;
+    offer.update = apk('3.383.0', 3383000);
+    const { wentBackTitle, wentBackClose } = managedCopy('en').update;
+    const phone = await renderOnPhone(<AppUpdatePrompt control={control} />);
+    expect(phone.texts()).toContain(wentBackTitle);
+    expect(phone.texts()).not.toContain(title);
+    await phone.buttons().find((b) => b.label === wentBackClose)?.press();
+    expect(offer.wentBack).toBe(false);
+    expect(phone.texts()).not.toContain(wentBackTitle);
+    expect(phone.texts()).toContain(title);
   });
 
   it('counts a build as the one on offer only while it is the same file', () => {
