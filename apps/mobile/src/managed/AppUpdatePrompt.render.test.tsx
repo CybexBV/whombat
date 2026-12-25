@@ -87,7 +87,10 @@ describe('the pop-up for a newer app', () => {
     const phone = await renderOnPhone(<AppUpdatePrompt control={control} />);
     expect(phone.texts()).toContain(wentBackTitle);
     expect(phone.texts()).not.toContain(title);
-    await phone.buttons().find((b) => b.label === wentBackClose)?.press();
+    await phone
+      .buttons()
+      .find((b) => b.label === wentBackClose)
+      ?.press();
     expect(offer.wentBack).toBe(false);
     expect(phone.texts()).not.toContain(wentBackTitle);
     expect(phone.texts()).toContain(title);
