@@ -64,7 +64,8 @@ class ChangedParts(unittest.TestCase):
                          ['check', 'contracts', 'server_int'])
 
     def test_what_the_parts_share_runs_every_job(self):
-        everything = sorted(changed_parts.JOBS)
+        # The `check` jobs run the text checks of `docs` themselves.
+        everything = sorted(set(changed_parts.JOBS) - {'docs'})
         for path in ('.github/workflows/public-ci.yml', '.fast-test.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
                      'scripts/ci/full.sh', 'package.json', 'biome.json', '.gitleaks.toml'):
             self.assertEqual(needed(path), everything, path)
@@ -86,7 +87,8 @@ class ChangedParts(unittest.TestCase):
         for argv in (['--event', 'push', '--base', 'a' * 40], ['--event', 'pull_request', '--base', ''],
                      ['--event', 'pull_request', '--base', '0' * 40], ['--event', 'pull_request', '--base', 'f' * 40]):
             lines = self.run_cli(argv)
-            self.assertEqual(lines, [f'{job}=true' for job in changed_parts.JOBS], argv)
+            self.assertEqual(lines, [f'{job}={"false" if job == "docs" else "true"}' for job in changed_parts.JOBS],
+                             argv)
 
     def test_no_change_runs_nothing(self):
         self.assertEqual(self.run_cli(['--event', 'pull_request', '--base', self.head(), '--head', 'HEAD']),
