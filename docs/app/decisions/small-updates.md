@@ -19,7 +19,7 @@ A small update holds the app's JavaScript and pictures (11 MB). The native rest 
 | SMU-15 | **The app says once that it went back** (“The new version didn’t start”), and Settings says so in place of “Up to date”. | The person tapped Update, saw the app start twice and would find nothing changed. |
 | SMU-09 | **It fails twice: the whole app is offered** in its place while the app runs. | A fault in the small way must not keep somebody from an update. |
 | SMU-10 | **The app starts again by itself when the update is in**, unless somebody types or is in another app: then the button says “Restart”. It is also in at the next start. | They just tapped Update, but a restart in the middle of a sentence is rude. |
-| SMU-11 | **Beta only.** Production phones get a whole app with each promoted release, as before (app-channels.md). | Tried on Beta first; Production updates are rare. |
+| SMU-11 | **On Production too** (John, 2026-12-25; first Beta only). A promoted release brings its whole app as before (app-channels.md) and, for phones with the same native part, the very small update Beta had: the same signed bytes, nothing made again. | Production phones get what was tried on Beta. When a native part changed since their version, they take the whole app. |
 | SMU-12 | **The background check still asks for whole apps only.** At each start the app tells it which version runs. | After a small update it would announce, as a whole app, the version that runs already. |
 | SMU-13 | **A small update starts in a new process** (`patches/expo-updates@57.0.29.patch`). | The updater restarts React inside the running app. Tried in the emulator with an update that throws at its start: it didn't go back, and the next start did but left an empty screen. In a new process every start is a first one, and going back works. The patch also drops a log line per picture (616 of them) at every start. |
 | SMU-14 | **The phone's cache never keeps a file of an update** (control answers `no-store`). | A damaged download came back from the cache at every new try, so that update could never come in. |
@@ -35,5 +35,5 @@ good one after it; leaving the app halfway; Whombat Home. The updater adds about
 ## Trying one in the emulator
 
 `publish:apk --env local --arch x86_64 --dir <dir>` builds an app that asks this computer (`http://10.0.2.2:8790`). Raise
-the version, then `publish:small --env local --dir <dir>`. Serve `<dir>` with control's `downloadRoutes`. A phone gets
-small updates once one of its Whombats is on Beta.
+the version, then `publish:small --env local --dir <dir>`. Serve `<dir>` with control's `downloadRoutes`. A phone with no
+Whombat on Beta asks for Production's: `small/production.json`, a copy of `small/update.json`.

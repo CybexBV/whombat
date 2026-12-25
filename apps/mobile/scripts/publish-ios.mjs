@@ -8,6 +8,9 @@
 //   … --check    archives and signs, uploads nothing: Apple's side accepts new capabilities or extensions
 //   … --upload-only   stops once App Store Connect has the upload, without waiting for its processing
 //   … --finish        only that wait, then the “Public” group (after --upload-only; --rev names the version's commit)
+//   … --public [--notes <file>]   sends that version to Apple's review for the public testers (--rev names its commit),
+//                  or the newest before it when it has no iPhone build. The file is JSON, a text to show testers per
+//                  language: {"en-US": "…", "nl-NL": "…"}
 //
 // The two halves let a publisher hand the Mac to the next publish while Apple processes this one (5 to 20 minutes).
 //
@@ -94,8 +97,9 @@ const setup = args.includes('--setup');
 const check = args.includes('--check');
 const uploadOnly = args.includes('--upload-only');
 const finish = args.includes('--finish');
-if ([setup, check, uploadOnly, finish].filter(Boolean).length > 1)
-  throw new Error('--setup, --check, --upload-only and --finish go one at a time');
+const review = args.includes('--public');
+if ([setup, check, uploadOnly, finish, review].filter(Boolean).length > 1)
+  throw new Error('--setup, --check, --upload-only, --finish and --public go one at a time');
 // Production is the only environment (Whombat one-environment.md).
 const envName = flag('env', 'prod');
 if (!setup && !ENVIRONMENTS[envName]) throw new Error('--env must be prod (the default)');
@@ -135,7 +139,7 @@ function buildMac() {
 function forward() {
   const mac = buildMac();
   const rev = output('git', ['-C', repo, 'rev-parse', '--verify', `${flag('rev', 'HEAD')}^{commit}`]).trim();
-  if (finish) return forwardFinish(mac, rev);
+  if (finish || review) return forwardWait(mac, rev);
   // The signing keychain search list is shared by both apps. Keep archive builds serial.
   const busy = spawnSync('ssh', [mac, 'pgrep -f "[p]ublish-ios.mjs"'], { encoding: 'utf8' });
   if (busy.status === 0) throw new Error(`another publish is running on ${mac} (pid ${busy.stdout.trim()})`);
@@ -186,20 +190,23 @@ function forward() {
   ]);
 }
 
-// Wait from a private copy outside the checkout. The next upload can replace the checkout
-// meanwhile, and the waiter's filename doesn't match the busy check.
-function forwardFinish(mac, rev) {
+// What only talks to App Store Connect runs from a private copy outside the checkout. The next upload can replace the
+// checkout meanwhile, and this copy's filename doesn't match the busy check.
+function forwardWait(mac, rev) {
   const version = JSON.parse(output('git', ['-C', repo, 'show', `${rev}:${product.versionFile}`])).version;
   versionCodeOf(version);
   const remote = `${buildRoot}/finish/${version}-${process.pid}`;
+  const notes = review && flag('notes', '');
+  if (notes) testerNotes(notes);
   run('ssh', [mac, `mkdir -p ${remote}`]);
   try {
     run('rsync', ['-a', fileURLToPath(import.meta.url), `${mac}:${remote}/finish.mjs`]);
     run('rsync', ['-a', join(mobile, 'scripts/product.mjs'), `${mac}:${remote}/`]);
+    if (notes) run('rsync', ['-a', notes, `${mac}:${remote}/notes.json`]);
     run('ssh', [
       mac,
       'export PATH=$HOME/.local/bin:/opt/homebrew/opt/node@24/bin:/opt/homebrew/bin:$PATH LANG=en_US.UTF-8; ' +
-        `EXPO_PUBLIC_WHOMBAT_PRODUCT=${product.id} node ${remote}/finish.mjs --finish --env ${envName} --version ${version}`,
+        `EXPO_PUBLIC_WHOMBAT_PRODUCT=${product.id} node ${remote}/finish.mjs ${review ? '--public' : '--finish'} --env ${envName} --version ${version}${notes ? ` --notes ${remote}/notes.json` : ''}`,
     ]);
   } finally {
     run('ssh', [mac, `rm -rf ${remote}`]);
@@ -218,14 +225,16 @@ async function publish() {
 
   const app = (await api('GET', `/v1/apps?filter[bundleId]=${BUNDLE}`)).data[0];
   if (!app && !check) throw new Error(`App Store Connect has no app ${BUNDLE}: create it there (Apps → +)`);
-  // --finish runs from a copy outside the checkout: the publisher names the version.
-  const version = finish
-    ? flag('version', '')
-    : JSON.parse(readFileSync(join(repo, product.versionFile), 'utf8')).version;
+  // --finish and --public run from a copy outside the checkout: the publisher names the version.
+  const version =
+    finish || review
+      ? flag('version', '')
+      : JSON.parse(readFileSync(join(repo, product.versionFile), 'utf8')).version;
   const buildNumber = String(versionCodeOf(version));
   const uploaded = () =>
     api('GET', `/v1/builds?filter[app]=${app.id}&filter[version]=${buildNumber}&limit=1`);
   if (finish) return processed(api, app, version, buildNumber, uploaded);
+  if (review) return toReview(api, app, version, buildNumber);
   if (!setup && !check && (await uploaded()).data.length)
     throw new Error(
       `${version} (${buildNumber}) is already on TestFlight: bump ${product.versionFile}'s version`,
@@ -421,12 +430,76 @@ async function toPublic(api, app, build) {
   const group = groups.data.find((g) => g.attributes.name === PUBLIC_GROUP && !g.attributes.isInternalGroup);
   if (!group) {
     console.log(`No external TestFlight group “${PUBLIC_GROUP}”: the build stays with the internal testers`);
-    return;
+    return false;
   }
   await api('POST', `/v1/betaGroups/${group.id}/relationships/builds`, {
     data: [{ type: 'builds', id: build.id }],
   });
   console.log(`Added to the “${PUBLIC_GROUP}” group; public testers get it once Apple has reviewed it`);
+  return true;
+}
+
+/** The texts for testers, by language: `{"en-US": "…"}`, each at most the 4000 characters Apple takes. */
+function testerNotes(file) {
+  const notes = JSON.parse(readFileSync(file, 'utf8'));
+  const texts = Object.entries(notes);
+  if (
+    !texts.length ||
+    texts.some(([l, t]) => !/^[a-z]{2}-[A-Z]{2}$/.test(l) || !t?.trim() || t.length > 4000)
+  )
+    throw new Error(`${file} must be {"en-US": "…"}: a text of at most 4000 characters per language`);
+  return texts;
+}
+
+// Apple reviews a build for the public testers when it is asked to; after that they get it without anyone's help. A
+// version is asked for once: run again, this says how far Apple is. The iPhone skips versions that came close together
+// (one publish at a time), so the newest build up to the version counts.
+async function toReview(api, app, version, buildNumber) {
+  const builds = await api(
+    'GET',
+    `/v1/builds?filter[app]=${app.id}&filter[expired]=false&sort=-uploadedDate&limit=50`,
+  );
+  const number = (b) => Number(b.attributes.version);
+  const build = builds.data
+    .filter((b) => b.attributes.processingState === 'VALID' && number(b) <= Number(buildNumber))
+    .sort((a, b) => number(b) - number(a))[0];
+  if (!build) throw new Error(`TestFlight has no build of ${product.name} ${version} or before it`);
+  const n = number(build);
+  const name = `${product.name} ${Math.floor(n / 1e6)}.${Math.floor(n / 1e3) % 1e3}.${n % 1e3} (${n})`;
+  if (n !== Number(buildNumber))
+    console.log(`No iPhone build of ${version}: ${name} is the newest before it`);
+  const state = async () =>
+    (await api('GET', `/v1/builds/${build.id}/buildBetaDetail`)).data.attributes.externalBuildState;
+  if ((await state()) === 'READY_FOR_BETA_SUBMISSION') {
+    if (!(await toPublic(api, app, build))) throw new Error('there are no public testers to send it to');
+    const file = flag('notes', '');
+    const there = await api('GET', `/v1/builds/${build.id}/betaBuildLocalizations`);
+    for (const [locale, whatsNew] of file ? testerNotes(file) : []) {
+      const known = there.data.find((l) => l.attributes.locale === locale);
+      await (known
+        ? api('PATCH', `/v1/betaBuildLocalizations/${known.id}`, {
+            data: { type: 'betaBuildLocalizations', id: known.id, attributes: { whatsNew } },
+          })
+        : api('POST', '/v1/betaBuildLocalizations', {
+            data: {
+              type: 'betaBuildLocalizations',
+              attributes: { locale, whatsNew },
+              relationships: { build: { data: { type: 'builds', id: build.id } } },
+            },
+          }));
+    }
+    await api('POST', '/v1/betaAppReviewSubmissions', {
+      data: {
+        type: 'betaAppReviewSubmissions',
+        relationships: { build: { data: { type: 'builds', id: build.id } } },
+      },
+    });
+    console.log(`${name} is sent to Apple's review`);
+  }
+  const now = await state();
+  console.log(`${name} for the public testers: ${now}`);
+  if (['BETA_REJECTED', 'EXPIRED', 'MISSING_EXPORT_COMPLIANCE', 'PROCESSING_EXCEPTION'].includes(now))
+    throw new Error(`Apple doesn't give ${name} to the public testers: ${now} (App Store Connect says why)`);
 }
 
 // The internal group gets every build without anyone choosing it; every user of the team tests in it.

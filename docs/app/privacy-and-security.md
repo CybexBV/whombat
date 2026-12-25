@@ -503,8 +503,8 @@ come from Whombat's download site and are signed with the same release key. Each
 package, and Android installs an update over an app only when it has the same package and key. Whombat's iPhone app is
 in testing through TestFlight.
 
-The app's code changes only when you tap Update, and the app refuses any update Whombat didn't sign. An Android app on
-Beta gets most versions as a small update: its own code and pictures, without Android's installer. Those are signed on
+The app's code changes only when you tap Update, and the app refuses any update Whombat didn't sign. The Android apps
+get many versions as a small update: their own code and pictures, without Android's installer. Those are signed on
 the machine that builds them, with a key our servers don't have; the app holds the certificate, checks the signature and
 every file, and takes only a newer version. One that doesn't start goes back to the version before
 ([small-updates.md](decisions/small-updates.md)). When it looks for one, the app tells our server which version it runs,

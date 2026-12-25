@@ -276,7 +276,8 @@ The publisher copies the commit, prebuilds, archives, checks the signed app's bu
 until App Store Connect has processed the build: about 6 minutes, 25 when the Mac builds from scratch, so run it in the
 background. Each app’s internal TestFlight group (“Whombat” or “Whombat Home”) gets every build. TestFlight
 installs it on iPhones with Automatic Updates on. A production build also joins that app’s external group “Public”
-and waits for someone to submit it for Apple’s review. A version uploads once. Its build number is the APK's
+and waits there until `--public` sends it to Apple’s review: `--notes <file>` holds what testers read, per language.
+A version uploads once. Its build number is the APK's
 `versionCode`. Use `--upload-only` to stop after the upload, then `--finish` with the same `--rev` and
 `EXPO_PUBLIC_WHOMBAT_PRODUCT` to wait for processing and add the build to “Public”. This runs from a separate
 copy of the script so the next build can start. An App Store Connect API key (Admin)
