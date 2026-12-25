@@ -3,6 +3,13 @@
 # scripts/ci/changed_parts.py); a push to `main` runs them all. The last job, `public-ci`, is the one a pull request
 # must pass: it passes when every job before it passed or had nothing to do.
 #
+# A job of one folder checks out what it reads: the whole tree holds hundreds of megabytes of pictures, and one folder
+# takes three seconds instead of sixteen.
+#
+# GitHub runs 20 of our jobs at once, and a push starts more. The long ones decide when it is done, so the short ones
+# (`check-lint`, `contracts`, `appliance-harness`, `appliance-console`, `fixed-hashes`) come half a minute later: they
+# wait for `file-sizes`, whatever its result.
+#
 #   changes            the job selector's own tests, then the parts this change touches
 #   check-lint         `pnpm lint` and `pnpm notices --check`
 #   check-types        `pnpm typecheck`
@@ -58,9 +65,14 @@ jobs:
       hosts: ${{ steps.parts.outputs.hosts }}
       fixed_hashes: ${{ steps.parts.outputs.fixed_hashes }}
     steps:
+      # Every other job waits for this one, so it fetches the history without the files, and only the files it runs.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: |
+            scripts/ci
+            .github/workflows
           persist-credentials: false
       - name: The job selector's own tests
         run: python3 -I -m unittest discover -s scripts/ci -p 'test_changed_parts.py'
@@ -72,8 +84,8 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: python3 -I scripts/ci/changed_parts.py --event "$EVENT" --base "$BASE" --head "$HEAD"
   check-lint:
-    needs: changes
-    if: needs.changes.outputs.check == 'true'
+    needs: [changes, file-sizes]
+    if: ${{ !cancelled() && needs.changes.outputs.check == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -241,8 +253,8 @@ jobs:
           pnpm --filter @whombat/server exec vitest run --config vitest.int.config.ts \
             src/hosts/real.int.test.ts src/hosts/proxmox.real.int.test.ts
   contracts:
-    needs: changes
-    if: needs.changes.outputs.contracts == 'true'
+    needs: [changes, file-sizes]
+    if: ${{ !cancelled() && needs.changes.outputs.contracts == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -274,6 +286,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+          sparse-checkout: |
+            appliance
+            contracts
+            scripts
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
         with:
           go-version-file: appliance/go.mod
@@ -289,14 +305,16 @@ jobs:
             (cd "$m" && go vet ./... && "$GITHUB_WORKSPACE/scripts/ci/go-test-once-more.sh" ./...) || exit 1
           done
   appliance-harness:
-    needs: changes
-    if: needs.changes.outputs.appliance_harness == 'true'
+    needs: [changes, file-sizes]
+    if: ${{ !cancelled() && needs.changes.outputs.appliance_harness == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+          sparse-checkout: |
+            appliance
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
@@ -306,14 +324,16 @@ jobs:
       - run: python3 -I -m unittest discover -s scripts/ci -p 'test_scanner_allowlists.py'
         working-directory: appliance
   appliance-console:
-    needs: changes
-    if: needs.changes.outputs.appliance_console == 'true'
+    needs: [changes, file-sizes]
+    if: ${{ !cancelled() && needs.changes.outputs.appliance_console == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+          sparse-checkout: |
+            appliance
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
@@ -340,14 +360,19 @@ jobs:
   # A change to a lockfile or to Go modules needs the hash of its download refreshed in the same change
   # (appliance/scripts/ci/fixed-hashes.sh --refresh, which needs Nix: a maintainer adds it to an outside pull request).
   fixed-hashes:
-    needs: changes
-    if: needs.changes.outputs.fixed_hashes == 'true'
+    needs: [changes, file-sizes]
+    if: ${{ !cancelled() && needs.changes.outputs.fixed_hashes == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+          sparse-checkout: |
+            appliance
+            contracts/go
+            hosts
+            patches
       - run: appliance/scripts/ci/fixed-hashes.sh --check
       - run: python3 -I -m unittest discover -s appliance/scripts/ci -p 'test_fixed_hashes.py'
   secrets:
