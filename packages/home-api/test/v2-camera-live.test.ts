@@ -5,7 +5,6 @@ import {
   CAMERA_CALL_EXAMPLES,
   CAMERA_LIVE_CALL_EXAMPLES,
   CAMERA_LIVE_REFS,
-  CAMERA_LIVE_REFUSED,
   CAMERA_STREAM_URL,
   FRONT_DOOR_LIVE_FRAMES,
   FRONT_DOOR_LIVE_PAGES,
@@ -131,7 +130,6 @@ describe('Home API 2.41: live view', () => {
       error: { code: 'unknown_call', call: 'cameras.live' },
     });
     expect(readCall('home_box', 'cameras.live', input, HOME_API.minor, 40).ok).toBe(false);
-    expect(readCall('home_box', 'cameras.live', input, 41, 41).ok).toBe(true);
     expect(readCall('whombat', 'cameras.live', input, 41, 41).ok).toBe(false);
     for (const { input: step } of FRONT_DOOR_LIVE_RUN)
       expect(readCall('home_box', 'cameras.live', step, 41, 41).ok, step.action).toBe(true);
@@ -358,14 +356,6 @@ describe('Home API 2.41: live view', () => {
       );
       const frame = AppFrame.parse({ t: 'result', id: 'call-00000009', result: { ok: true, output: page } });
       expect(homeJsonBytes(frame)).toBeLessThanOrEqual(HOME_LINK_FRAME_MAX_BYTES);
-    }
-  });
-
-  it('refuses inputs it can’t take before anything else', () => {
-    for (const { call, input } of CAMERA_LIVE_REFUSED) {
-      const read = readCall('home_box', call, input, HOME_API.minor, HOME_API.minor);
-      expect(read.ok, JSON.stringify(input).slice(0, 80)).toBe(false);
-      if (!read.ok) expect(read.error.code).toBe('invalid_input');
     }
   });
 });

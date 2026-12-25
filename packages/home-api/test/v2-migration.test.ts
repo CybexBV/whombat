@@ -200,7 +200,6 @@ describe('Home API 2.4: the move from Home Assistant', () => {
   it('shows everyone the move’s card on Home, and a member without where the wizard was', () => {
     const overview = HomeOverview.parse(MIGRATION_OLDER_CALLS.overview.output);
     expect(overview.migration?.shadow).toEqual({ goodDays: 6, needs: 7, ready: false });
-    expect(askerRefusal('overview', person('member'))).toBeNull();
     const member = HomeOverview.parse({
       ...CALL_EXAMPLES.overview.output,
       migration: MIGRATION_CARDS.takingOverForMember,

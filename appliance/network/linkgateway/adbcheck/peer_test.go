@@ -55,6 +55,21 @@ type phone struct {
 	id     uint32
 }
 
+// A new pipe has no previous USB reply. Expire only clearPending's first
+// read deadline immediately. TestDiscardPreviousUSBReply uses a plain pipe.
+type cleanPipe struct {
+	net.Conn
+	expired bool
+}
+
+func (c *cleanPipe) SetReadDeadline(at time.Time) error {
+	if !c.expired && !at.IsZero() {
+		c.expired = true
+		at = time.Now()
+	}
+	return c.Conn.SetReadDeadline(at)
+}
+
 func debug(t *testing.T, start bool) *phone {
 	t.Helper()
 	return debugWith(t, start, Check)
@@ -62,6 +77,7 @@ func debug(t *testing.T, start bool) *phone {
 
 func debugWith(t *testing.T, start bool, run func(context.Context, net.Conn, *rsa.PrivateKey, bool) Result) *phone {
 	t.Helper()
+	k := testKey()
 	host, device := net.Pipe()
 	ctx, cancel := context.WithCancel(t.Context())
 	p := &phone{t: t, Conn: device, cancel: cancel, done: make(chan Result, 1)}
@@ -69,8 +85,7 @@ func debugWith(t *testing.T, start bool, run func(context.Context, net.Conn, *rs
 	if err := device.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	k := testKey()
-	go func() { p.done <- run(ctx, host, k, start) }()
+	go func() { p.done <- run(ctx, &cleanPipe{Conn: host}, k, start) }()
 	if got := p.want("CNXN", 0x01000001, 4096); got != "host::features=shell_v2" {
 		t.Fatal("unexpected host features")
 	}

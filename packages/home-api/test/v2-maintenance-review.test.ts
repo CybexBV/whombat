@@ -51,10 +51,6 @@ describe('Home API 2.35: the maintenance review', () => {
       need: 'admin',
     });
     expect(askerRefusal('migration.maintenance', { who: 'person', role: 'admin' })).toBeNull();
-    expect(askerRefusal('migration.maintenance.confirm', { who: 'person', role: 'admin' })).toEqual({
-      code: 'not_allowed',
-      need: 'owner',
-    });
     expect(HOME_CALLS['migration.maintenance.confirm'].changes).toBe('home_records');
     expect(MAINTENANCE_CALL_ROUTES['migration.maintenance.confirm']).toEqual(['home_network', 'own_link']);
     expect(maintenanceView(AT, { role: 'owner', route: 'whombat' })).toEqual({ read: true, confirm: false });

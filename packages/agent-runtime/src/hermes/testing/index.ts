@@ -5,6 +5,7 @@
 import { chmod, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { bundleForTest } from '../../../../../scripts/vitest-bundle.js';
 
 export { CANNED_REPLY } from './scripted-turn';
 
@@ -39,7 +40,11 @@ export async function scriptedHermesLauncher(dir: string, pace: ScriptedPace = {
     ...(pace.tickMs !== undefined ? ['--tick-ms', String(pace.tickMs)] : []),
   ];
   const path = join(dir, 'hermes');
-  const args = [process.execPath, SCRIPTED_HERMES].map(quote).join(' ');
+  // A story loads the fixture world. Bundle it once instead of registering a TypeScript loader in each child.
+  const script = await bundleForTest(SCRIPTED_HERMES, {
+    'tsx/esm/api': 'export const register = () => () => {};',
+  });
+  const args = [process.execPath, script].map(quote).join(' ');
   await writeFile(path, `#!/bin/sh\nexec ${args} "$@" ${flags.join(' ')}\n`, { mode: 0o755 });
   await chmod(path, 0o755);
   return path;

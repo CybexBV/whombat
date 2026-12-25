@@ -3,41 +3,36 @@
  * reading it back, what Put it back may do, and the approval card's words.
  */
 import type { ThingSetting } from '@whombat/core';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { Services } from '../../../services';
 import { describeSetting, settingAction, settingsPanels } from '../settings';
+import { answerConnection } from '../testing/http';
 import { PLEX_SETTINGS, parsePrefs } from './plex-settings';
 import { rowOf } from './testing';
 
-const plex = vi.hoisted(() => ({
+const plex = {
   prefs: new Map<string, string | number | boolean>(),
   /** Plex ignores writes (a pref it won't take). */
   deaf: false,
   calls: [] as { method: string; path: string; query: string }[],
-}));
-vi.mock('../../../connections/http', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../../../connections/http')>();
-  return {
-    ...real,
-    signedConnectionFetch: async (_s: unknown, _r: unknown, req: { method: string; url: string }) => {
-      const url = new URL(req.url);
-      plex.calls.push({ method: req.method, path: url.pathname, query: url.search });
-      if (req.method === 'PUT' && url.pathname === '/:/prefs' && !plex.deaf)
-        for (const [k, v] of url.searchParams) {
-          const had = plex.prefs.get(k);
-          plex.prefs.set(k, typeof had === 'boolean' ? v === '1' : typeof had === 'number' ? Number(v) : v);
-        }
-      const body =
-        url.pathname === '/:/prefs' && req.method === 'GET'
-          ? JSON.stringify({
-              MediaContainer: {
-                Setting: [...plex.prefs].map(([id, value]) => ({ id, value, type: typeof value })),
-              },
-            })
-          : '';
-      return { status: 200, headers: {}, body: Buffer.from(body) };
-    },
-  };
+};
+answerConnection(async (req) => {
+  const url = new URL(req.url);
+  plex.calls.push({ method: req.method, path: url.pathname, query: url.search });
+  if (req.method === 'PUT' && url.pathname === '/:/prefs' && !plex.deaf)
+    for (const [k, v] of url.searchParams) {
+      const had = plex.prefs.get(k);
+      plex.prefs.set(k, typeof had === 'boolean' ? v === '1' : typeof had === 'number' ? Number(v) : v);
+    }
+  const body =
+    url.pathname === '/:/prefs' && req.method === 'GET'
+      ? JSON.stringify({
+          MediaContainer: {
+            Setting: [...plex.prefs].map(([id, value]) => ({ id, value, type: typeof value })),
+          },
+        })
+      : '';
+  return { status: 200, headers: {}, body: Buffer.from(body) };
 });
 
 const now = new Date('2026-11-04T20:13:00Z');

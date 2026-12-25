@@ -4,7 +4,6 @@ import {
   CHANNEL_EXAMPLES,
   CHANNEL_REFS,
   CHANNEL_ROWS,
-  CHANNEL_SETUP_REFUSED,
   CHANNEL_TIES,
   PUSH_EXAMPLES,
   PUSH_REFS,
@@ -15,7 +14,6 @@ import {
   APPROVALS_PAGE_MAX,
   APPROVALS_PAGE_MIN,
   answerForMinor,
-  askerRefusal,
   CHANNEL_REFUSALS,
   CHANNEL_SETUP_FRESH_SECONDS,
   CHANNEL_SETUP_ROUTES,
@@ -67,24 +65,18 @@ import {
   type WriterTie as WriterTieType,
   writerPreviewCheck,
 } from '../src/v2/index.js';
+import { expectHomeCallAt, expectOwnerOnly } from './v2-call-checks.js';
 
 const CHANNELS = 'devices.channels';
 const PUSH = 'push.setup';
 const CALLS = [CHANNELS, PUSH] as const;
 const NOW = Date.parse('2026-12-17T10:00:30+01:00');
 const before = HOME_CHANNEL_SETUP_MINOR - 1;
-const person = (role: 'owner' | 'admin' | 'member') => ({ who: 'person', role }) as const;
 const owner = { role: 'owner', route: 'home_network', connected: true } as const;
 const BASE32 = 'abcdefghijklmnopqrstuvwxyz234567';
 /** A made-up reference of the Home box's own kind, distinct for each `i` below 1024. */
 const ref = (prefix: string, i: number) => `${prefix}_${'a'.repeat(14)}${BASE32[i >> 5]}${BASE32[i & 31]}`;
 
-const channelInputs = Object.values(CHANNEL_EXAMPLES).map((e) => e.input);
-const pushInputs = Object.values(PUSH_EXAMPLES).map((e) => e.input);
-const inputs: { call: HomeCallName; input: unknown }[] = [
-  ...channelInputs.map((input) => ({ call: CHANNELS as HomeCallName, input })),
-  ...pushInputs.map((input) => ({ call: PUSH as HomeCallName, input })),
-];
 const json = JSON.stringify({ CHANNEL_EXAMPLES, PUSH_EXAMPLES });
 
 describe('Home API 2.25: channel review and local push setup', () => {
@@ -95,24 +87,11 @@ describe('Home API 2.25: channel review and local push setup', () => {
     expect(HOME_CALL_NAMES.filter((n) => HOME_CALLS[n].since === HOME_CHANNEL_SETUP_MINOR).sort()).toEqual([
       ...CALLS,
     ]);
-    expect(CALL_EXAMPLES[CHANNELS]).toBe(CHANNEL_EXAMPLES.summary);
-    expect(CALL_EXAMPLES[PUSH]).toBe(PUSH_EXAMPLES.summary);
   });
 
   it('is unknown to an older app or an older Home box, and to a Whombat', () => {
-    for (const { call, input } of inputs) {
-      expect(readCall('home_box', call, input, before, HOME_CHANNEL_SETUP_MINOR)).toEqual({
-        ok: false,
-        error: { code: 'unknown_call', call },
-      });
-      expect(readCall('home_box', call, input, HOME_CHANNEL_SETUP_MINOR, before).ok).toBe(false);
-      expect(readCall('whombat', call, input, HOME_CHANNEL_SETUP_MINOR, HOME_CHANNEL_SETUP_MINOR).ok).toBe(
-        false,
-      );
-      expect(readCall('home_box', call, input, HOME_CHANNEL_SETUP_MINOR, HOME_CHANNEL_SETUP_MINOR).ok).toBe(
-        true,
-      );
-    }
+    expectHomeCallAt(CHANNELS, HOME_CHANNEL_SETUP_MINOR, CHANNEL_EXAMPLES);
+    expectHomeCallAt(PUSH, HOME_CHANNEL_SETUP_MINOR, PUSH_EXAMPLES);
   });
 
   it('changes no older call’s answer: an app at 2.24 hears exactly what it did', () => {
@@ -127,23 +106,8 @@ describe('Home API 2.25: channel review and local push setup', () => {
 
   it('is the owner’s alone, reads too, and never a shared screen’s or an assistant’s', () => {
     for (const call of CALLS) {
-      const spec = HOME_CALLS[call];
-      expect(spec).toMatchObject({ answeredBy: 'home_box', need: 'owner', screens: false, agents: false });
-      expect(spec.changes).toBe('devices');
-      expect('needFor' in spec).toBe(false);
-    }
-    for (const { call, input } of inputs) {
-      expect(askerRefusal(call, person('owner'), input)).toBeNull();
-      for (const role of ['admin', 'member'] as const)
-        expect(askerRefusal(call, person(role), input)).toEqual({ code: 'not_allowed', need: 'owner' });
-      expect(askerRefusal(call, { who: 'screen', jobs: ['screens'] }, input)).toEqual({
-        code: 'not_allowed',
-        need: 'owner',
-      });
-      expect(askerRefusal(call, { who: 'agent', role: 'owner', jobs: ['agents'] }, input)).toEqual({
-        code: 'not_allowed',
-        need: 'owner',
-      });
+      expectOwnerOnly(call);
+      expect(HOME_CALLS[call].changes).toBe('devices');
     }
   });
 
@@ -166,15 +130,6 @@ describe('Home API 2.25: channel review and local push setup', () => {
       expect(PushSetupInput.safeParse(input).success, JSON.stringify(input)).toBe(true);
       const read = PushSetupOutput.safeParse(output);
       expect(read.success, read.error?.message).toBe(true);
-    }
-  });
-
-  it('refuses inputs that would carry an address, a topic, a path, a key or a hardware id', () => {
-    expect(CHANNEL_SETUP_REFUSED.length).toBeGreaterThanOrEqual(10);
-    for (const { call, input } of CHANNEL_SETUP_REFUSED) {
-      const read = readCall('home_box', call, input, HOME_CHANNEL_SETUP_MINOR, HOME_CHANNEL_SETUP_MINOR);
-      expect(read.ok, JSON.stringify(input)).toBe(false);
-      if (!read.ok) expect(read.error.code).toBe('invalid_input');
     }
   });
 

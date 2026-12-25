@@ -3,9 +3,10 @@
  * Sonarr/Radarr because v3 config endpoints only take whole-section PUTs without conditional writes.
  */
 import { ThingPagePanel, type ThingSetting } from '@whombat/core';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { Services } from '../../../services';
 import { describeSetting, settingAction, settingsPanels } from '../settings';
+import { answerConnection } from '../testing/http';
 import { type ArrSettingsApp, arrSettings, parseArrSettings } from './arr-settings';
 import { fixture, rowOf } from './testing';
 
@@ -14,27 +15,16 @@ interface Store {
   calls: { method: string; path: string; body: Record<string, unknown> | null }[];
 }
 
-const arr = vi.hoisted(() => ({ store: {} as Store }));
+const arr = { store: {} as Store };
 
-vi.mock('../../../connections/http', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../../../connections/http')>();
-  return {
-    ...real,
-    signedConnectionFetch: async (
-      _s: unknown,
-      _r: unknown,
-      req: { method: string; url: string; body?: string },
-    ) => {
-      const path = new URL(req.url).pathname;
-      const body = req.body ? (JSON.parse(req.body) as Record<string, unknown>) : null;
-      arr.store.calls.push({ method: req.method, path, body });
-      const m = /^\/api\/v3\/config\/([a-z]+)(?:\/(\d+))?$/.exec(path);
-      const section = m?.[1];
-      if (!section || !arr.store.sections[section])
-        return { status: 404, headers: {}, body: Buffer.from('{}') };
-      return { status: 200, headers: {}, body: Buffer.from(JSON.stringify(arr.store.sections[section])) };
-    },
-  };
+answerConnection(async (req) => {
+  const path = new URL(req.url).pathname;
+  const body = req.body ? (JSON.parse(req.body.toString()) as Record<string, unknown>) : null;
+  arr.store.calls.push({ method: req.method, path, body });
+  const m = /^\/api\/v3\/config\/([a-z]+)(?:\/(\d+))?$/.exec(path);
+  const section = m?.[1];
+  if (!section || !arr.store.sections[section]) return { status: 404, headers: {}, body: Buffer.from('{}') };
+  return { status: 200, headers: {}, body: Buffer.from(JSON.stringify(arr.store.sections[section])) };
 });
 
 const now = new Date('2026-11-04T20:13:00Z');

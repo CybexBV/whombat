@@ -5,7 +5,7 @@
  */
 
 import type { ThingGalleryItem, ThingPage } from '@whombat/core';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { Services } from '../../services';
 import {
   arrView,
@@ -32,6 +32,7 @@ import {
 } from '../../things/kinds/media/sabnzbd';
 import { parseIssue, parseRequests, parseTitle, seerrView, titleKey } from '../../things/kinds/media/seerr';
 import { fixture, rowOf } from '../../things/kinds/media/testing';
+import { answerConnection } from '../../things/kinds/testing/http';
 import { releaseTitle } from './thing-kinds';
 import { as, groupOn, NOW, pageOf, panelOn, pictureRef, TZ, viewsOn } from './thing-testing';
 
@@ -68,10 +69,7 @@ function withMeta(page: ThingPage, id: string, meta: string): ThingPage {
   };
 }
 
-vi.mock('../../connections/http', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../connections/http')>()),
-  signedConnectionFetch: async () => ({ status: 200, headers: {}, body: Buffer.from('{}') }),
-}));
+answerConnection(async () => ({ status: 200, headers: {}, body: Buffer.from('{}') }));
 
 const poster = (thumb: string | null, title: string) =>
   thumb ? { ref: pictureRef(thumb), alt: title, shape: 'poster' as const } : undefined;

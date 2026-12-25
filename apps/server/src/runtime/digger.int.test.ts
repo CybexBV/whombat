@@ -21,7 +21,7 @@ import {
   type TurnFailureReport,
 } from '@whombat/core';
 import { HermesHomeService } from '@whombat/runner';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, max } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { clearChat } from '../chats/clear';
 import { startChat } from '../chats/commands';
@@ -183,6 +183,8 @@ async function complete(
     payload: { runnerId, attempt: ctx.dispatch.attempts, ...body },
   });
   expect(res.statusCode, res.body).toBe(200);
+  // A completed run can queue a recovery turn after the response. Let it finish before clearing the queue.
+  await t.services.runtime.recovery;
 }
 
 async function beat(
@@ -339,10 +341,11 @@ describe('Digger pilot server behavior', () => {
     await complete(first, { outcome: 'done', providerSessionId: 'digger:boundary-sess' });
 
     const runId = newId('run');
+    const [last] = await t.services.db.select({ number: max(runs.number) }).from(runs);
     await t.services.db.insert(runs).values({
       id: runId,
       burrowId: t.burrowId,
-      number: 9901,
+      number: (last?.number ?? 0) + 1,
       agentId: IDS.dusty,
       title: 'Default Digger run',
       branch: 'feat/boundary',

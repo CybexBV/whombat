@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { HomeConnection, HomeConnectionState } from '@whombat/client/home-box-app';
 import type { FakeHomeApp } from '@whombat/client/home-box-app/fake';
 import { homeAppQueryKey } from '@whombat/client/home-box-app/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSecureBox } from '../data/secureBox';
 import { dropAllHeldHomeBoxes, dropHomeBox, type HeldOn, holdHomeBox, warmHomeBox } from './held';
 import { setHomeStartSecureBoxForTests } from './startCache';
@@ -99,9 +99,14 @@ const dummyAppState = {
   addEventListener: () => ({ remove: () => {} }),
 };
 
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+});
+
 afterEach(() => {
   dropAllHeldHomeBoxes();
   setHomeStartSecureBoxForTests(null);
+  vi.useRealTimers();
 });
 
 /** The demo's made-up phone, as far as the pool goes. */
@@ -144,12 +149,12 @@ describe('the demo’s made-up phone', () => {
       dashboards: [],
       start: null,
     });
-    await new Promise((r) => setTimeout(r, 480));
+    await vi.advanceTimersByTimeAsync(400);
     fake.setState({ phase: 'refused', refusal: { t: 'app_refused', reason: 'removed' } });
     held.release();
     expect(fake.close).toHaveBeenCalledTimes(1);
     dropHomeBox(box, DEMO);
-    await new Promise((r) => setTimeout(r, 20));
+    await vi.advanceTimersByTimeAsync(0);
 
     expect(store.calls).toEqual([]);
     for (const spy of touched) expect(spy).not.toHaveBeenCalled();
@@ -164,7 +169,7 @@ describe('the demo’s made-up phone', () => {
     const phone = makeFakeConnection(box);
     const phoneHeld = holdHomeBox(box, () => phone.connection, { appState: dummyAppState, idleMs: 60_000 });
     openWithStart(phone);
-    await new Promise((r) => setTimeout(r, 480));
+    await vi.advanceTimersByTimeAsync(400);
 
     // The demo's hold of the same home gets a session and cache of its own, starting from nothing.
     store.calls.length = 0;
@@ -176,7 +181,7 @@ describe('the demo’s made-up phone', () => {
     });
     expect(demoHeld.connection).not.toBe(phoneHeld.connection);
     expect(demoHeld.queryClient).not.toBe(phoneHeld.queryClient);
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.advanceTimersByTimeAsync(0);
     expect(demoHeld.hadOpen()).toBe(false);
     expect(demoHeld.queryClient.getQueryData(homeAppQueryKey('dashboards'))).toBeUndefined();
 
@@ -192,7 +197,7 @@ describe('the demo’s made-up phone', () => {
     dropAllHeldHomeBoxes();
     const again = makeFakeConnection(box);
     const phoneAgain = holdHomeBox(box, () => again.connection, { appState: dummyAppState, idleMs: 0 });
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.advanceTimersByTimeAsync(0);
     expect(phoneAgain.hadOpen()).toBe(true);
     expect(phoneAgain.queryClient.getQueryState(homeAppQueryKey('dashboards'))?.dataUpdatedAt).toBe(1);
     phoneAgain.release();
@@ -204,6 +209,7 @@ describe('held Home box warm pool, fast-start seeding, and encrypted start cache
   it('keeps connections warm across release, seeds app_welcome.start fresh, persists encrypted snapshots, and wipes on refusal', async () => {
     const secureBox = makeMemorySecureBox();
     setHomeStartSecureBoxForTests(secureBox);
+    store.calls.length = 0;
     const box = '12D3KooWHeldWarmBox1111111111111111111111111111111111';
     const fake = makeFakeConnection(box);
     const make = vi.fn(() => fake.connection);
@@ -217,25 +223,18 @@ describe('held Home box warm pool, fast-start seeding, and encrypted start cache
     expect(make).toHaveBeenCalledTimes(1);
 
     // Session opens with Home API 2.18 fast-start payload.
-    fake.setState({
-      phase: 'open',
-      you: { person: 'hp_abcdefghij234567', name: 'Alex', role: 'owner' },
-      route: 'own_link',
-      api: { major: 2, minor: 18 },
-      reach: { route: 'own_link', host: 'linden.whombat.app' },
-      start: {
-        dashboards: { dashboards: [], start: null },
-        pause: { paused: false, since: null, by: null },
-      },
-    });
+    openWithStart(fake);
     expect(held.queryClient.getQueryData(homeAppQueryKey('dashboards'))).toEqual({
       dashboards: [],
       start: null,
     });
     expect(held.lastApi()).toEqual({ major: 2, minor: 18 });
 
-    // Wait for debounced encrypted snapshot write to complete.
-    await new Promise((r) => setTimeout(r, 480));
+    // No disk write until the debounce expires.
+    await vi.advanceTimersByTimeAsync(399);
+    expect(store.calls).not.toContain('save');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(store.calls.filter((call) => call === 'save')).toHaveLength(1);
 
     // Releasing keeps connection + cache warm until idleMs expires.
     held.release();
@@ -247,7 +246,7 @@ describe('held Home box warm pool, fast-start seeding, and encrypted start cache
 
     const fake2 = makeFakeConnection(box);
     const held2 = holdHomeBox(box, () => fake2.connection, { appState: dummyAppState, idleMs: 60_000 });
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.advanceTimersByTimeAsync(0);
     expect(held2.hadOpen()).toBe(true);
     expect(held2.lastApi()).toEqual({ major: 2, minor: 18 });
     expect(held2.queryClient.getQueryState(homeAppQueryKey('dashboards'))?.dataUpdatedAt).toBe(1);
@@ -262,7 +261,7 @@ describe('held Home box warm pool, fast-start seeding, and encrypted start cache
     // Re-opening after refusal finds no persisted snapshot on disk.
     const fake3 = makeFakeConnection(box);
     const held3 = holdHomeBox(box, () => fake3.connection, { appState: dummyAppState, idleMs: 0 });
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.advanceTimersByTimeAsync(0);
     expect(held3.queryClient.getQueryData(homeAppQueryKey('dashboards'))).toBeUndefined();
     held3.release();
     dropHomeBox(box);

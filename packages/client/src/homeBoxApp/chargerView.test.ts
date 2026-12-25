@@ -34,9 +34,10 @@ const LOCALES = ['en', 'nl'] as const;
 const zone = { timeZone: 'Europe/Amsterdam', now: NOW };
 const en = { locale: 'en', ...zone };
 
+// The clock and tariff never change. The charger has its own mutable state for every read.
+const quarters = createFakeHomeEnergy({ now: () => NOW, prices: 'contract' }).quarters();
 function read(setup: FakeChargerSetup): HomeCharger {
-  const energy = createFakeHomeEnergy({ now: () => NOW, prices: 'contract' });
-  const fake = createFakeCharger({ now: () => NOW, setup, prices: energy.quarters });
+  const fake = createFakeCharger({ now: () => NOW, setup, prices: () => quarters });
   const answer = fake.answer('charger', {});
   if (!answer?.ok) throw new Error('no charger');
   const { charger } = ChargerOutput.parse(answer.output);
@@ -68,38 +69,41 @@ describe('the version', () => {
 });
 
 describe('every state, in both languages', () => {
-  const homes = ['all', 'prices', 'market', 'none'] as const;
-  it.each(FAKE_CHARGER_STORIES.flatMap((story) => homes.map((home) => [story, home] as const)))(
-    '%s in a home with %s',
-    (story, home) => {
-      const c = read({ story, home });
-      for (const locale of LOCALES) {
-        const v = chargerView(c, around, { ...zone, locale });
-        const texts = said({ ...v, scene: null }).concat(
-          chargerSceneShapes(v.scene).map((s) => s.key),
-          said(chargerPowerChart(c, { ...zone, locale })),
-          said(chargerNoPower(c, null, { ...zone, locale })),
-          said(chargerProgress(c.plan, locale)),
-        );
-        for (const t of texts) {
-          expect(t).not.toBe('');
-          expect(t).not.toMatch(/undefined|null|NaN|Invalid|\{\w+\}|homeCharger\./);
-        }
-        expect(v.facts.length).toBeLessThanOrEqual(4);
-        expect(v.tabs.map((t) => t.tab)).toContain(v.tab);
-      }
-    },
-  );
-
-  it('says the same thing in other words in Dutch', () => {
-    for (const story of FAKE_CHARGER_STORIES) {
-      const c = read({ story });
-      const [a, b] = LOCALES.map((locale) => chargerView(c, around, { ...zone, locale }));
-      expect(a?.stage).toBe(b?.stage);
-      expect(a?.chip.text).not.toBe(b?.chip.text);
-      expect(a?.lead.line).not.toBe(b?.lead.line);
-      expect(a?.facts.map((f) => f.key)).toEqual(b?.facts.map((f) => f.key));
-    }
+  // Every phase on a metered home. Vary the meters where they change the view: sources and
+  // costs during a charge, planning, solar availability and the choices with and without a car.
+  it.each([
+    ...FAKE_CHARGER_STORIES.map((story) => [story, 'all'] as const),
+    ['charging', 'prices'],
+    ['battery', 'none'],
+    ['waiting', 'prices'],
+    ['waiting', 'market'],
+    ['waiting', 'none'],
+    ['sun', 'none'],
+    ['ready', 'market'],
+    ['full', 'none'],
+    ['nocar', 'none'],
+  ] as const)('%s in a home with %s', (story, home) => {
+    const c = read({ story, home });
+    const [a, b] = LOCALES.map((locale) => {
+      const v = chargerView(c, around, { ...zone, locale });
+      const texts = said({ ...v, scene: null }).concat(
+        chargerSceneShapes(v.scene).map((s) => s.key),
+        said(chargerPowerChart(c, { ...zone, locale })),
+        said(chargerNoPower(c, null, { ...zone, locale })),
+        said(chargerProgress(c.plan, locale)),
+      );
+      expect(
+        texts.filter((text) => !text || /undefined|null|NaN|Invalid|\{\w+\}|homeCharger\./.test(text)),
+        locale,
+      ).toEqual([]);
+      expect(v.facts.length).toBeLessThanOrEqual(4);
+      expect(v.tabs.map((t) => t.tab)).toContain(v.tab);
+      return v;
+    });
+    expect(a?.stage).toBe(b?.stage);
+    expect(a?.chip.text).not.toBe(b?.chip.text);
+    expect(a?.lead.line).not.toBe(b?.lead.line);
+    expect(a?.facts.map((f) => f.key)).toEqual(b?.facts.map((f) => f.key));
   });
 });
 

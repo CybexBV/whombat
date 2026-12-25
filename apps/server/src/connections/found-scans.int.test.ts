@@ -4,13 +4,8 @@
  */
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { useTestServer } from '../test/harness';
-import { scanBurrow } from './discover';
+import * as discovery from './discover';
 import { FOUND_EVERY_MS, FOUND_RETRY_MS, FoundScans } from './found-scans';
-
-vi.mock('./discover', async (original) => ({
-  ...(await original<typeof import('./discover')>()),
-  scanBurrow: vi.fn(),
-}));
 
 const t = useTestServer({ seed: true });
 
@@ -21,11 +16,16 @@ describe('automatic scans', () => {
     if (restore) t.services.clock = restore;
   });
 
-  it('tries a failed scan again within minutes, and a good one only a day later', async () => {
+  it('tries a failed scan again within minutes, and a good one only a day later', async ({
+    onTestFinished,
+  }) => {
     restore = realClock();
     let now = Date.parse('2026-11-30T09:00:00Z');
     t.services.clock = () => new Date(now);
-    const scan = vi.mocked(scanBurrow);
+    const scan = vi.spyOn(discovery, 'scanBurrow');
+    onTestFinished(() => {
+      scan.mockRestore();
+    });
     scan.mockRejectedValueOnce(new Error('network gone')).mockResolvedValue(null);
     const scans = new FoundScans(t.services);
     const calls = () => scan.mock.calls.filter(([, viewer]) => viewer.burrowId === t.burrowId).length;

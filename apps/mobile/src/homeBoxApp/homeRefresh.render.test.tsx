@@ -14,17 +14,20 @@ import {
   memoryOwnHomeBoxStore,
 } from '@whombat/client/home-box-app';
 import { createFakeHomeApp, type FakeHomeApp } from '@whombat/client/home-box-app/fake';
+import { homeAppQueryKey } from '@whombat/client/home-box-app/react';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
-import type { ReactNode } from 'react';
+import { Profiler, type ReactNode, useLayoutEffect } from 'react';
+import { act } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../data/BurrowProvider';
 import { FIXTURE_BURROW } from '../data/config';
 import { HomeBoxStart } from '../screens/homeBox/dashboards/DashboardScreen';
 import { HomeScreen } from '../screens/homeBox/HomeScreen';
+import { deferred } from '../test/deferred';
+import { advancePhoneClock, startPhoneClock, until } from '../test/phoneClock';
 import { renderOnPhone } from '../test/render';
 import { type HomeDevice, HomeDeviceContext } from './device';
 import { dropAllHeldHomeBoxes } from './held';
-import { useHomeBoxScope } from './here';
 import { HomeBoxScope } from './scope';
 import { memoryHomeIdentityStore } from './stores';
 
@@ -32,8 +35,7 @@ const ctl = vi.hoisted(() => ({
   conn: null as unknown,
   fake: null as unknown,
   saved: null as string | null,
-  /** How long reading the saved copy takes. */
-  loadMs: 40,
+  load: Promise.resolve(),
   saving: true,
 }));
 
@@ -51,7 +53,7 @@ vi.mock('./startCache', async (original) => {
     clearHomeStartSnapshot: async () => {},
     onHomeStartCacheWipe: () => () => {},
     loadHomeStartSnapshot: async (box: string) => {
-      await new Promise((r) => setTimeout(r, ctl.loadMs));
+      await ctl.load;
       return ctl.saved ? ha.readHomeStartSnapshot(JSON.parse(ctl.saved), box, Date.now()) : null;
     },
     saveHomeStartSnapshot: async (
@@ -189,7 +191,6 @@ vi.mock('./entries', () => ({
   },
 }));
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const H = homeHouseholdWords('en');
 const W = homeBoxWords('en');
 /** The household tabs' offline notice, without its time. */
@@ -221,12 +222,9 @@ const nav = () =>
     replace: () => {},
   }) as never;
 
-const watch: { qc: QueryClient | null; phase: () => string } = { qc: null, phase: () => '?' };
-function Probe() {
+function Probe({ observe }: { observe: (qc: QueryClient) => () => void }) {
   const qc = useQueryClient();
-  const here = useHomeBoxScope();
-  watch.qc = qc;
-  watch.phase = () => here?.connection.state().phase ?? '?';
+  useLayoutEffect(() => observe(qc), [observe, qc]);
   return null;
 }
 
@@ -287,17 +285,13 @@ function slow(inner: HomeConnection) {
   };
 }
 
-async function mount(device: HomeDevice, page: ReactNode) {
-  return renderOnPhone(
+function inside(device: HomeDevice, page: ReactNode) {
+  return (
     <HomeDeviceContext.Provider value={device}>
       <BurrowProvider slug={FIXTURE_BURROW} mode="fixtures" clock={() => new Date()} renderState={() => null}>
-        <HomeBoxScope box={(ctl.fake as FakeHomeApp).box}>
-          <Probe />
-          {page}
-        </HomeBoxScope>
+        <HomeBoxScope box={(ctl.fake as FakeHomeApp).box}>{page}</HomeBoxScope>
       </BurrowProvider>
-    </HomeDeviceContext.Provider>,
-    { inner: createFixtureFetch() },
+    </HomeDeviceContext.Provider>
   );
 }
 
@@ -305,88 +299,104 @@ const has = (frame: string[], text: string) => frame.some((t) => t.includes(text
 /** The start dashboard (the fake home's “Family”), first on the screen. */
 const dash = (texts: string[]) => texts[0] === 'Family';
 
-async function until(test: () => boolean, ms = 3000) {
-  const end = Date.now() + ms;
-  while (!test()) {
-    if (Date.now() > end) throw new Error('timed out');
-    await sleep(20);
-  }
-}
-
 /**
- * Visits `page` once with the session open (the saved copy is made then), then opens the app on it again: what the
+ * Visits the page once with the session open (the saved copy is made then), then opens the app on it again: what the
  * screen shows, frame by frame, until a while after the session opens (or fails), and the reads that failed meanwhile.
  */
 async function again(
-  page: () => ReactNode,
+  tab: 'energy' | undefined,
   settled: (texts: string[]) => boolean,
   end: 'open' | 'fail' = 'open',
   minor?: number,
 ) {
+  startPhoneClock();
   const fake = createFakeHomeApp({ minor, as: 'owner', dashboards: 'family', household: 'ready' });
   ctl.fake = fake;
   ctl.saved = null;
   ctl.saving = true;
+  ctl.load = Promise.resolve();
   const device = phone();
   ctl.conn = fake.connection;
-  const visits: [ReactNode, (texts: string[]) => boolean][] = [
-    [start(), dash],
-    [page(), settled],
-  ];
-  for (const [visit, done] of visits) {
-    const first = await mount(device, visit);
-    await until(() => done(first.texts()));
-    // Past the saved copy's debounce, so it is written.
-    await sleep(700);
-    await first.unmount();
-    dropAllHeldHomeBoxes();
+  async function visit(element: ReactNode, done: (texts: string[]) => boolean) {
+    const first = await renderOnPhone(inside(device, element), { inner: createFixtureFetch() });
+    try {
+      await until(first, () => done(first.texts()), 3000);
+      // Let the held box debounce the last read and save it before the app closes.
+      await advancePhoneClock(700);
+    } finally {
+      await first.unmount();
+      dropAllHeldHomeBoxes();
+    }
   }
+  // An Energy tab needs the dashboard saved too, so the app knows which Home to open.
+  if (tab) await visit(start(), dash);
+  await visit(start(tab), settled);
   const saved = ctl.saved ? (JSON.parse(ctl.saved) as HomeStartSnapshot) : null;
   ctl.saving = false;
 
   const conn = slow(fake.connection);
   ctl.conn = conn.wrapped;
-  watch.qc = null;
   const frames: string[][] = [];
   const failed: string[] = [];
-  const act = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
-  // Real time, so each frame the phone would draw is seen (act() would fold them into one).
-  act.IS_REACT_ACT_ENVIRONMENT = false;
-  let watched: QueryClient | null = null;
-  let off = () => {};
-  const view = await mount(device, page());
+  const read = deferred();
+  ctl.load = read.promise;
+  const watch: { qc?: QueryClient } = {};
+  const observe = (qc: QueryClient) => {
+    watch.qc = qc;
+    return qc.getQueryCache().subscribe((e) => {
+      if (e.type === 'updated' && e.action.type === 'error')
+        failed.push(`${JSON.stringify(e.query.queryKey.slice(2))} while ${conn.wrapped.state().phase}`);
+    });
+  };
+  // Let React commit between timer callbacks. A single act around the whole delay can batch a wrong page away.
+  const observeFor = async (ms: number) => {
+    for (let elapsed = 0; elapsed < ms; elapsed += 20) await advancePhoneClock(Math.min(20, ms - elapsed));
+  };
   const note = () => {
-    if (watch.qc && watch.qc !== watched) {
-      watched = watch.qc;
-      off();
-      off = watched.getQueryCache().subscribe((e) => {
-        if (e.type === 'updated' && e.action.type === 'error')
-          failed.push(`${JSON.stringify(e.query.queryKey.slice(2))} while ${watch.phase()}`);
-      });
-    }
     const now = view.texts();
     if (now.join('|') !== frames.at(-1)?.join('|')) frames.push(now);
   };
-  const poll = setInterval(note, 4);
+  const view = await renderOnPhone(null, { inner: createFixtureFetch() });
   try {
-    await sleep(400);
+    await view.rerender(
+      inside(
+        device,
+        <>
+          <Probe observe={observe} />
+          <Profiler id="page" onRender={note}>
+            {start(tab)}
+          </Profiler>
+        </>,
+      ),
+    );
+    await until(view, () => !!watch.qc);
+    const dashboards = () => watch.qc?.getQueryState(homeAppQueryKey('dashboards'))?.dataUpdatedAt;
+    expect(dashboards() ?? 0).toBe(0);
+    await act(async () => read.resolve());
+    await observeFor(400);
+    expect(dashboards()).toBe(1);
+    if (!tab) expect(dash(view.texts())).toBe(true);
     const connecting = frames.length;
-    if (end === 'open') conn.open();
-    else conn.fail();
-    await sleep(600);
-    note();
+    await act(async () => {
+      if (end === 'open') conn.open();
+      else conn.fail();
+    });
+    await observeFor(600);
+    if (end === 'open') {
+      await until(view, () => settled(view.texts()), 3000);
+      if (!tab) expect(dashboards()).toBeGreaterThan(1);
+    } else {
+      expect(dashboards()).toBe(1);
+    }
     return { saved, frames, connecting, failed, calls: conn.calls };
   } finally {
-    clearInterval(poll);
-    off();
     await view.unmount();
-    act.IS_REACT_ACT_ENVIRONMENT = true;
   }
 }
 
 describe('a Home page opened again while Home connects', () => {
   it('shows the start dashboard from the saved copy at once, and reads it once when Home opens', async () => {
-    const run = await again(() => start(), dash);
+    const run = await again(undefined, dash);
     expect(run.saved?.start.dashboards).toBeDefined();
     const drawn = run.frames.filter((f) => f.length > 0);
     // Nothing but the start dashboard: never Home as it was, nor a page saying the Home box is out of reach.
@@ -397,7 +407,7 @@ describe('a Home page opened again while Home connects', () => {
 
   it('keeps a household tab saved, not offline and with its tabs, while Home connects and reads it again', async () => {
     const energy = (texts: string[]) => texts.includes(H.energy.cost);
-    const run = await again(() => start('energy'), energy, 'open', 47);
+    const run = await again('energy', energy, 'open', 47);
     const drawn = run.frames.filter((f) => f.length > 0);
     expect(drawn.some(energy)).toBe(true);
     for (const frame of drawn) {
@@ -413,10 +423,7 @@ describe('a Home page opened again while Home connects', () => {
 
   it('waits for the session before asking for current prices on a saved Energy tab', async () => {
     const p = homeEnergyPricesWords('en');
-    const run = await again(
-      () => start('energy'),
-      (texts) => texts.includes(p.now),
-    );
+    const run = await again('energy', (texts) => texts.includes(p.now));
     const connecting = run.frames.slice(0, run.connecting);
     expect(connecting.some((frame) => frame.includes(p.title) && frame.includes(p.loading))).toBe(true);
     for (const frame of run.frames) {
@@ -431,7 +438,7 @@ describe('a Home page opened again while Home connects', () => {
   }, 20_000);
 
   it('keeps the start dashboard when Home can’t be reached', async () => {
-    const run = await again(() => start(), dash, 'fail');
+    const run = await again(undefined, dash, 'fail');
     expect(run.frames.filter((f) => f.length > 0).every(dash)).toBe(true);
     expect(dash(run.frames.at(-1) ?? [])).toBe(true);
   }, 20_000);

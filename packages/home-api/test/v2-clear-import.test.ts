@@ -12,8 +12,10 @@ it('requires a Home API 2.23 owner session even for the import removal preview',
   const name = 'migration.clearImport';
   expect(HOME_CLEAR_IMPORT_MINOR).toBe(23);
   expect(HOME_CALLS[name].changes).toBe('home_records');
-  for (const role of ['member', 'admin'] as const)
-    expect(askerRefusal(name, { who: 'person', role })).toMatchObject({ code: 'not_allowed', need: 'owner' });
+  expect(askerRefusal(name, { who: 'person', role: 'member' })).toEqual({
+    code: 'not_allowed',
+    need: 'owner',
+  });
   expect(askerRefusal(name, { who: 'agent', role: 'owner', jobs: ['agents'] })).toMatchObject({
     code: 'not_allowed',
   });

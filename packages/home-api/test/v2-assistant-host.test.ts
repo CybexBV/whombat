@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  ASSISTANT_HOST_EXAMPLES,
-  ASSISTANT_HOST_REFS,
-  ASSISTANT_HOST_REFUSED,
-  CALL_EXAMPLES,
-} from '../src/v2/examples.js';
+import { ASSISTANT_HOST_EXAMPLES, ASSISTANT_HOST_REFS } from '../src/v2/examples.js';
 import {
   ASSISTANT_HOST_AUTHORIZE_PER_HOUR,
   ASSISTANT_HOST_CALL_NAMES,
@@ -29,8 +24,8 @@ import {
   HOME_CALL_NAMES,
   HOME_CALLS,
   homeAnswerOutput,
-  readCall,
 } from '../src/v2/index.js';
+import { expectHomeCallAt } from './v2-call-checks.js';
 
 const CALL = 'assistant.host';
 const AT = HOME_ASSISTANT_HOST_MINOR;
@@ -60,7 +55,7 @@ describe('Home API 2.47: the assistant on the Home box', () => {
     expect(
       HOME_CALL_NAMES.filter((n) => HOME_CALLS[n].since === AT && n.startsWith('assistant.host')),
     ).toEqual([...ASSISTANT_HOST_CALL_NAMES]);
-    expect(CALL_EXAMPLES[CALL]).toBe(ASSISTANT_HOST_EXAMPLES.available);
+    expect(HOME_CALLS[CALL]).not.toHaveProperty('needFor');
     expect(HOME_CALLS[CALL]).toMatchObject({
       answeredBy: 'home_box',
       need: 'owner',
@@ -87,15 +82,7 @@ describe('Home API 2.47: the assistant on the Home box', () => {
   });
 
   it('is unknown to an older app, an older Home box and a Whombat', () => {
-    for (const { input } of examples) {
-      expect(readCall('home_box', CALL, input, BEFORE, AT)).toEqual({
-        ok: false,
-        error: { code: 'unknown_call', call: CALL },
-      });
-      expect(readCall('home_box', CALL, input, AT, BEFORE).ok).toBe(false);
-      expect(readCall('whombat', CALL, input, AT, AT).ok).toBe(false);
-      expect(readCall('home_box', CALL, input, AT, AT).ok).toBe(true);
-    }
+    expectHomeCallAt(CALL, AT, ASSISTANT_HOST_EXAMPLES);
   });
 
   it('answers every example as the contract says, each to its own input', () => {
@@ -124,14 +111,6 @@ describe('Home API 2.47: the assistant on the Home box', () => {
         AssistantHostOutput.parse(ASSISTANT_HOST_EXAMPLES.route.output),
       ),
     ).toBe(false);
-  });
-
-  it('refuses every input the examples refuse, and takes no code', () => {
-    for (const { input, why } of ASSISTANT_HOST_REFUSED) {
-      const read = readCall('home_box', CALL, input, AT, AT);
-      expect(read.ok, why).toBe(false);
-      if (!read.ok) expect(read.error.code, why).toBe('invalid_input');
-    }
   });
 
   it('keeps a status to its fixed words: no code, no claim secret, nothing the host added', () => {

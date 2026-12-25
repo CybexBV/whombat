@@ -6,7 +6,6 @@ import {
   LEDGER_ROWS,
   LEDGER_SUMMARY,
   LEDGER_SUMMARY_UNFROZEN,
-  MIGRATION_LEDGER_REFUSED,
 } from '../src/v2/examples.js';
 import {
   answerForMinor,
@@ -55,6 +54,7 @@ import {
   migrationLedgerView,
   readCall,
 } from '../src/v2/index.js';
+import { expectHomeCallAt } from './v2-call-checks.js';
 
 const CALL = 'migration.ledger';
 const NOW = Date.parse('2026-12-17T09:30:30+01:00');
@@ -93,23 +93,10 @@ describe('Home API 2.24: the migration ledger', () => {
     expect(HOME_CALL_NAMES.filter((n) => HOME_CALLS[n].since === HOME_MIGRATION_LEDGER_MINOR)).toEqual([
       CALL,
     ]);
-    expect(CALL_EXAMPLES[CALL]).toBe(LEDGER_EXAMPLES.summary);
   });
 
   it('is unknown to an older app or an older Home box, which keep migration.status', () => {
-    for (const input of [...readInputs, ...changes]) {
-      expect(readCall('home_box', CALL, input, before, HOME_MIGRATION_LEDGER_MINOR)).toEqual({
-        ok: false,
-        error: { code: 'unknown_call', call: CALL },
-      });
-      expect(readCall('home_box', CALL, input, HOME_MIGRATION_LEDGER_MINOR, before).ok).toBe(false);
-      expect(
-        readCall('whombat', CALL, input, HOME_MIGRATION_LEDGER_MINOR, HOME_MIGRATION_LEDGER_MINOR).ok,
-      ).toBe(false);
-      expect(
-        readCall('home_box', CALL, input, HOME_MIGRATION_LEDGER_MINOR, HOME_MIGRATION_LEDGER_MINOR).ok,
-      ).toBe(true);
-    }
+    expectHomeCallAt(CALL, HOME_MIGRATION_LEDGER_MINOR, LEDGER_EXAMPLES);
     expect(readCall('home_box', 'migration.status', {}, before, before).ok).toBe(true);
     expect(
       migrationLedgerView(before, LEDGER_EXAMPLES.summary.output, NOW, { ...owner, connected: true }),
@@ -165,18 +152,9 @@ describe('Home API 2.24: the migration ledger', () => {
     expect(parses({ status: 'refused', why: 'route', revision: 7 })).toBe(true);
   });
 
-  it('reads every example, and every answer fits its schema', () => {
-    for (const [name, example] of Object.entries(LEDGER_EXAMPLES)) {
-      const read = readCall(
-        'home_box',
-        CALL,
-        example.input,
-        HOME_MIGRATION_LEDGER_MINOR,
-        HOME_MIGRATION_LEDGER_MINOR,
-      );
-      expect(read.ok, name).toBe(true);
-      expect(() => homeAnswerOutput(CALL, example.output), name).not.toThrow();
-    }
+  it('reads every example answer with its schema', () => {
+    for (const [name, { output }] of Object.entries(LEDGER_EXAMPLES))
+      expect(() => homeAnswerOutput(CALL, output), name).not.toThrow();
     for (const action of reads)
       expect(Object.values(LEDGER_EXAMPLES).some((e) => e.input.action === action)).toBe(true);
     for (const row of Object.values(LEDGER_ROWS))
@@ -186,17 +164,6 @@ describe('Home API 2.24: the migration ledger', () => {
   });
 
   it('refuses inputs that name Home Assistant’s ids, skip the revision, repeat a choice or set a stage', () => {
-    for (const { input, why } of MIGRATION_LEDGER_REFUSED) {
-      const read = readCall(
-        'home_box',
-        CALL,
-        input,
-        HOME_MIGRATION_LEDGER_MINOR,
-        HOME_MIGRATION_LEDGER_MINOR,
-      );
-      expect(read.ok, why).toBe(false);
-      if (!read.ok) expect(read.error.code, why).toBe('invalid_input');
-    }
     const choose = LEDGER_EXAMPLES.essentialSet.input;
     const many = Array.from({ length: MIGRATION_LEDGER_CHOICES_MAX + 1 }, (_, i) => ({
       task: ref('lt', i),

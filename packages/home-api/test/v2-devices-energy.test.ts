@@ -139,8 +139,6 @@ describe('Home API 2.8: devices and energy', () => {
 
     // Switching the voice bridge on/off or opening pairing is owner-only.
     expect(askerRefusal('voice.set', person('member'))).toEqual({ code: 'not_allowed', need: 'owner' });
-    expect(askerRefusal('voice.set', person('admin'))).toEqual({ code: 'not_allowed', need: 'owner' });
-    expect(askerRefusal('voice.set', person('owner'))).toBeNull();
   });
 
   it('refuses 2.8 calls on askers or boxes below 2.8', () => {

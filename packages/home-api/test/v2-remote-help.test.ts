@@ -40,8 +40,6 @@ const REMOTE_HELP_CALLS = [
   'remoteHelp.visits',
 ] as const;
 
-const person = (role: 'owner' | 'admin' | 'member') => ({ who: 'person', role }) as const;
-
 describe('Home API 2.7: remote help', () => {
   it('is 2.7, after discovery, and its six calls are the owner’s on the Home box', () => {
     expect(HOME_API.major).toBe(2);
@@ -53,8 +51,6 @@ describe('Home API 2.7: remote help', () => {
     for (const name of REMOTE_HELP_CALLS) {
       expect(HOME_CALLS[name].answeredBy, name).toBe('home_box');
       expect(HOME_CALLS[name].screens || HOME_CALLS[name].agents, name).toBe(false);
-      expect(askerRefusal(name, person('owner')), name).toBeNull();
-      expect(askerRefusal(name, person('admin')), name).toEqual({ code: 'not_allowed', need: 'owner' });
       expect(askerRefusal(name, { who: 'agent', role: 'owner', jobs: ['agents'] })?.code, name).toBe(
         'not_allowed',
       );

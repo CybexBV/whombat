@@ -6,12 +6,10 @@ import {
   GROUP_REFS,
   GROUP_ROWS,
   GROUP_TOKENS,
-  GROUPS_REFUSED,
   GROUPS_SUMMARY,
 } from '../src/v2/examples.js';
 import {
   answerForMinor,
-  askerRefusal,
   GROUP_CONFIRM_SECONDS,
   GROUP_DETAIL_MEMBERS_MAX,
   GROUP_DETAIL_RULES_MAX,
@@ -49,19 +47,17 @@ import {
   homeJsonBytes,
   LOCAL_GROUP_MEMBERS_MAX,
   LOCAL_GROUPS_MAX,
-  readCall,
   SETUP_CONFIRM_SECONDS,
 } from '../src/v2/index.js';
+import { expectHomeCallAt, expectOwnerOnly } from './v2-call-checks.js';
 
 const CALL = 'groups';
 const NOW = Date.parse('2026-12-17T10:00:30+01:00');
 const before = HOME_GROUPS_MINOR - 1;
-const person = (role: 'owner' | 'admin' | 'member') => ({ who: 'person', role }) as const;
 const owner = { role: 'owner', route: 'home_network', connected: true } as const;
 const BASE32 = 'abcdefghijklmnopqrstuvwxyz234567';
 /** A made-up reference of the Home box's own kind, distinct for each `i` below 1024. */
 const ref = (prefix: string, i: number) => `${prefix}_${'a'.repeat(14)}${BASE32[i >> 5]}${BASE32[i & 31]}`;
-const inputs = Object.values(GROUP_EXAMPLES).map((e) => e.input);
 const read = (data: unknown) => GroupsOutput.safeParse(data);
 
 describe('Home API 2.26: groups', () => {
@@ -70,19 +66,10 @@ describe('Home API 2.26: groups', () => {
     expect(HOME_API.major).toBe(2);
     expect(HOME_API.minor).toBeGreaterThanOrEqual(HOME_GROUPS_MINOR);
     expect(HOME_CALL_NAMES.filter((n) => HOME_CALLS[n].since === HOME_GROUPS_MINOR)).toEqual([CALL]);
-    expect(CALL_EXAMPLES[CALL]).toBe(GROUP_EXAMPLES.summary);
   });
 
   it('is unknown to an older app or an older Home box, and to a Whombat', () => {
-    for (const input of inputs) {
-      expect(readCall('home_box', CALL, input, before, HOME_GROUPS_MINOR)).toEqual({
-        ok: false,
-        error: { code: 'unknown_call', call: CALL },
-      });
-      expect(readCall('home_box', CALL, input, HOME_GROUPS_MINOR, before).ok).toBe(false);
-      expect(readCall('whombat', CALL, input, HOME_GROUPS_MINOR, HOME_GROUPS_MINOR).ok).toBe(false);
-      expect(readCall('home_box', CALL, input, HOME_GROUPS_MINOR, HOME_GROUPS_MINOR).ok).toBe(true);
-    }
+    expectHomeCallAt(CALL, HOME_GROUPS_MINOR, GROUP_EXAMPLES);
   });
 
   it('changes no older call’s answer: an app at 2.25 hears exactly what it did', () => {
@@ -96,23 +83,8 @@ describe('Home API 2.26: groups', () => {
   });
 
   it('is the owner’s alone, reads too, and never a shared screen’s or an assistant’s', () => {
-    const spec = HOME_CALLS[CALL];
-    expect(spec).toMatchObject({ answeredBy: 'home_box', need: 'owner', screens: false, agents: false });
-    expect(spec.changes).toBe('rules');
-    expect('needFor' in spec).toBe(false);
-    for (const input of inputs) {
-      expect(askerRefusal(CALL, person('owner'), input)).toBeNull();
-      for (const role of ['admin', 'member'] as const)
-        expect(askerRefusal(CALL, person(role), input)).toEqual({ code: 'not_allowed', need: 'owner' });
-      expect(askerRefusal(CALL, { who: 'screen', jobs: ['screens'] }, input)).toEqual({
-        code: 'not_allowed',
-        need: 'owner',
-      });
-      expect(askerRefusal(CALL, { who: 'agent', role: 'owner', jobs: ['agents'] }, input)).toEqual({
-        code: 'not_allowed',
-        need: 'owner',
-      });
-    }
+    expectOwnerOnly(CALL);
+    expect(HOME_CALLS[CALL].changes).toBe('rules');
   });
 
   it('comes only by the home network or the box’s own Link, never a Whombat’s relay', () => {
@@ -130,15 +102,6 @@ describe('Home API 2.26: groups', () => {
       const parsed = read(output);
       expect(parsed.success, `${name}: ${parsed.error?.message}`).toBe(true);
       expect(() => homeAnswerOutput(CALL, output)).not.toThrow();
-    }
-  });
-
-  it('refuses inputs that would carry Home Assistant’s ids, too many members or no revision', () => {
-    expect(GROUPS_REFUSED.length).toBeGreaterThanOrEqual(12);
-    for (const { call, input } of GROUPS_REFUSED) {
-      const got = readCall('home_box', call, input, HOME_GROUPS_MINOR, HOME_GROUPS_MINOR);
-      expect(got.ok, JSON.stringify(input)).toBe(false);
-      if (!got.ok) expect(got.error.code).toBe('invalid_input');
     }
   });
 

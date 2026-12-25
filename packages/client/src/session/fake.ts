@@ -318,7 +318,11 @@ export interface FakeAppliance {
     /** What the next `welcome` says about the box's edition (`welcome.edition`; undefined: says none). */
     edition(value: Edition | undefined): void;
     expireEvents(keep?: number): void;
-    goaway(reason: 'rekey' | 'update' | 'shutdown' | 'overload', retryAfterMs?: number): void;
+    goaway(
+      reason: 'rekey' | 'update' | 'shutdown' | 'overload',
+      retryAfterMs?: number,
+      closeAfter?: Promise<void>,
+    ): void;
     /**
      * Every open connection stops carrying anything, both ways, without closing: what a bad network path does to a
      * connection (open-speed.md AP-4401). New connections work.
@@ -1601,10 +1605,12 @@ export function createFakeAppliance(options: FakeApplianceOptions): FakeApplianc
       expireEvents(keep = 0) {
         while (events.length > keep) events.shift();
       },
-      goaway(reason, retryAfterMs = 0) {
+      goaway(reason, retryAfterMs = 0, closeAfter) {
         for (const s of [...sessions]) {
           s.send({ t: 'goaway', reason, retryAfterMs });
-          setTimeout(() => s.drop(reason === 'rekey' ? 'rekey' : 'busy'), 20);
+          const close = () => s.drop(reason === 'rekey' ? 'rekey' : 'busy');
+          if (closeAfter) void closeAfter.then(close);
+          else setTimeout(close, 20);
         }
       },
       stall() {

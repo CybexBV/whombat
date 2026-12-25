@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateKeyPairFromSeed, privateKeyToProtobuf } from '@libp2p/crypto/keys';
 import { describe, expect, it } from 'vitest';
+import { bundleForTest } from '../../../scripts/vitest-bundle.js';
 import {
   deserializeIdentity,
   fingerprint,
@@ -74,8 +75,9 @@ describe('key stores', () => {
   it('concurrent processes creating the same key all end up with the identity on disk (review L-4)', async () => {
     const { spawn } = await import('node:child_process');
     const { fileURLToPath } = await import('node:url');
-    const worker = fileURLToPath(new URL('./fixtures/keystore-worker.ts', import.meta.url));
-    const tsx = fileURLToPath(new URL('../../../node_modules/.bin/tsx', import.meta.url));
+    const worker = await bundleForTest(
+      fileURLToPath(new URL('./fixtures/keystore-worker.ts', import.meta.url)),
+    );
     // Two races of six processes each, side by side: each in a fresh directory, so a lost race shows up quickly.
     const race = async () => {
       const base = await mkdtemp(join(tmpdir(), 'wb-keystore-race-'));
@@ -86,7 +88,7 @@ describe('key stores', () => {
         let isReady: () => void = () => {};
         ready.push(new Promise<void>((r) => (isReady = r)));
         return new Promise<string>((resolve, reject) => {
-          const p = spawn(tsx, [worker, dir, go], { stdio: ['ignore', 'pipe', 'pipe'] });
+          const p = spawn(process.execPath, [worker, dir, go], { stdio: ['ignore', 'pipe', 'pipe'] });
           let out = '';
           let err = '';
           p.stdout.on('data', (d) => {
@@ -96,7 +98,8 @@ describe('key stores', () => {
           p.stderr.on('data', (d) => {
             err += d;
           });
-          p.on('exit', (code) =>
+          p.once('error', reject);
+          p.once('close', (code) =>
             code === 0 ? resolve(out.slice('ready\n'.length)) : reject(new Error(err)),
           );
         });

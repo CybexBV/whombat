@@ -71,7 +71,6 @@ describe('Home API 2.28: operation reviews', () => {
     const spec = HOME_CALLS[CALL];
     expect(spec).toMatchObject({ answeredBy: 'home_box', need: 'admin', screens: false, agents: false });
     expect(spec.changes).toBe('nothing');
-    expect(CALL_EXAMPLES[CALL]).toBe(OPERATION_REVIEW_EXAMPLES.first);
   });
 
   it('is unknown to an older app or an older Home box', () => {

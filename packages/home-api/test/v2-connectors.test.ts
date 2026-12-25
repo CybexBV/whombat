@@ -153,10 +153,11 @@ describe('Home API 2.9: device connectors and the builder', () => {
       expect(spec.screens, name).toBe(false);
       const need = OWNER_ONLY.has(name) ? 'owner' : 'admin';
       expect(askerRefusal(name, person('member')), name).toEqual({ code: 'not_allowed', need });
-      expect(askerRefusal(name, person('admin')), name).toEqual(
-        need === 'owner' ? { code: 'not_allowed', need: 'owner' } : null,
-      );
-      expect(askerRefusal(name, person('owner')), name).toBeNull();
+      // The roles test checks the owner and admin for every owner-only call.
+      if (need === 'admin') {
+        expect(askerRefusal(name, person('admin')), name).toBeNull();
+        expect(askerRefusal(name, person('owner')), name).toBeNull();
+      }
     }
   });
 

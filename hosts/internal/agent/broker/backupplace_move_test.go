@@ -96,14 +96,19 @@ type moveFixture struct {
 
 const moveClient = "whombat-home-4hxx"
 
-func newMoveFixture(t *testing.T) *moveFixture {
+func makeUserShares(t *testing.T, dir string) {
 	t.Helper()
-	u, f := unraidPlace(t)
 	for _, s := range []string{"Media", "system", "appdata"} {
-		if err := os.MkdirAll(filepath.Join(f.m.userShares, s), 0o777); err != nil {
+		if err := os.MkdirAll(filepath.Join(dir, s), 0o777); err != nil {
 			t.Fatal(err)
 		}
 	}
+}
+
+func newMoveFixture(t *testing.T) *moveFixture {
+	t.Helper()
+	u, f := unraidPlace(t)
+	makeUserShares(t, f.m.userShares)
 	rfs := &recordFS{}
 	f.m.fs = rfs
 	mf := &moveFixture{u: u, f: f, fs: rfs, repo: map[string]string{
@@ -193,11 +198,11 @@ func (mf *moveFixture) checkGone(t *testing.T, root string) {
 }
 
 func TestPlaceLocationRoots(t *testing.T) {
-	mf := newMoveFixture(t)
-	m := mf.f.m
+	m := &placeManager{isUnraid: func() bool { return true }, userShares: t.TempDir()}
+	makeUserShares(t, m.userShares)
 	for id, want := range map[string]string{
-		proto.PlaceShareName: mf.f.root,
-		"Media":              mf.mediaRoot(),
+		proto.PlaceShareName: filepath.Join(m.userShares, proto.PlaceShareName),
+		"Media":              filepath.Join(m.userShares, "Media", "whombat"),
 		"appdata":            filepath.Join(m.userShares, "appdata", "whombat"),
 	} {
 		if got, err := m.locationRoot(id); err != nil || got != want {
@@ -216,19 +221,20 @@ func TestPlaceLocationRoots(t *testing.T) {
 		t.Errorf("the dedicated share's folder = %q", got)
 	}
 	// A Linux server has one location.
-	l := newPlaceFixture(t)
-	if r, err := l.m.locationRoot("srv"); err != nil || r != l.root {
+	l := &placeManager{isUnraid: func() bool { return false }, root: t.TempDir()}
+	if r, err := l.locationRoot("srv"); err != nil || r != l.root {
 		t.Errorf("srv = %q %v", r, err)
 	}
-	if _, err := l.m.locationRoot(proto.PlaceShareName); err == nil {
+	if _, err := l.locationRoot(proto.PlaceShareName); err == nil {
 		t.Error("whombat-backups on Linux")
 	}
-	if l.m.locationOf(l.root) != "srv" {
+	if l.locationOf(l.root) != "srv" {
 		t.Error("the Linux root isn't srv")
 	}
 }
 
 func TestPlaceEnsureInShare(t *testing.T) {
+	t.Parallel()
 	u, f := unraidPlace(t)
 	ctx := context.Background()
 	media := filepath.Join(f.m.userShares, "Media")
@@ -280,6 +286,7 @@ func TestPlaceEnsureInShare(t *testing.T) {
 }
 
 func TestPlaceMove(t *testing.T) {
+	t.Parallel()
 	mf := newMoveFixture(t)
 	f := mf.f
 	ctx := context.Background()
@@ -341,7 +348,9 @@ func TestPlaceMove(t *testing.T) {
 }
 
 func TestPlaceMoveFailures(t *testing.T) {
+	t.Parallel()
 	t.Run("copy differs", func(t *testing.T) {
+		t.Parallel()
 		mf := newMoveFixture(t)
 		oldSrv := mf.f.d.ctr("whombat-backup-" + moveClient)
 		mf.fs.copyHook = func(src, dst string) error {
@@ -361,6 +370,7 @@ func TestPlaceMoveFailures(t *testing.T) {
 		}
 	})
 	t.Run("new app doesn't answer", func(t *testing.T) {
+		t.Parallel()
 		mf := newMoveFixture(t)
 		mf.f.m.readyWait = 20 * time.Millisecond
 		failing := true
@@ -385,6 +395,7 @@ func TestPlaceMoveFailures(t *testing.T) {
 		mf.checkGone(t, mf.f.root)
 	})
 	t.Run("other backups there", func(t *testing.T) {
+		t.Parallel()
 		mf := newMoveFixture(t)
 		writeFile(t, filepath.Join(mf.mediaRoot(), moveClient, "config"), "another repository")
 		_, err := mf.ensure("Media")
@@ -397,6 +408,7 @@ func TestPlaceMoveFailures(t *testing.T) {
 		}
 	})
 	t.Run("an interrupted copy is reused", func(t *testing.T) {
+		t.Parallel()
 		mf := newMoveFixture(t)
 		// A move that died after the rename: a full copy in the new place,
 		// the containers still on the old root.

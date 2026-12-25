@@ -10,7 +10,8 @@ import { UNCERTAIN_EXECUTION } from '../approvals/engine';
 import { decideApproval } from '../commands/approvals';
 import { sendMessage } from '../commands/messages';
 import { approvals, automationRuns, automations, dispatches, events, pullRequests } from '../db/schema/index';
-import { OutboundError, type OutboundInit, type OutboundResponse } from '../lib/outbound';
+import * as outbound from '../lib/outbound';
+import { OutboundError, type OutboundResponse } from '../lib/outbound';
 import { IDS, useAutomationWorld } from '../test/automations';
 import {
   controlAutomationRun,
@@ -25,27 +26,6 @@ import { STEP_IN_FLIGHT_MS, stepsInFlight } from './store';
 import { settleUntilQuiet } from './testing/settle';
 import { NO_WEBHOOK_TRIGGER_TEXT } from './webhook-trigger';
 
-// A stand-in for the receiver of `http_callback` steps: when a test sets `answer`, the engine's call gets it instead
-// of going out, and every call's headers are kept. Everything else calls out as usual.
-const receiver = vi.hoisted(() => ({
-  answer: null as null | ((init: OutboundInit) => Promise<OutboundResponse>),
-  calls: [] as Record<string, string>[],
-}));
-vi.mock('../lib/outbound', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../lib/outbound')>();
-  return {
-    ...real,
-    outboundRequest: (
-      url: string,
-      init: OutboundInit,
-      policy?: Parameters<typeof real.outboundRequest>[2],
-    ) => {
-      if (!receiver.answer) return real.outboundRequest(url, init, policy);
-      receiver.calls.push({ ...init.headers });
-      return receiver.answer(init);
-    },
-  };
-});
 const answered = (status: number): Promise<OutboundResponse> =>
   Promise.resolve({ status, headers: {}, body: Buffer.from('{}') });
 
@@ -798,39 +778,39 @@ describe('calls to a URL', () => {
   }
 
   it('retries carry the same idempotency key as the first try', async () => {
-    receiver.calls = [];
     const statuses = [429, 409, 200];
-    receiver.answer = () => answered(statuses.shift() ?? 200);
+    const receiver = vi
+      .spyOn(outbound, 'outboundRequest')
+      .mockImplementation(() => answered(statuses.shift() ?? 200));
     try {
       const id = await callAutomation('Same key', 2);
       const runId = await start(id);
       await callUntilSettled(runId);
       const run = await w.run(runId);
       expect(run.steps[0]?.state).toBe('succeeded');
-      expect(receiver.calls).toHaveLength(3);
-      const keys = new Set(receiver.calls.map((h) => h['idempotency-key']));
+      expect(receiver).toHaveBeenCalledTimes(3);
+      const keys = new Set(receiver.mock.calls.map(([, init]) => init.headers?.['idempotency-key']));
       expect(keys.size).toBe(1);
       expect([...keys][0]).toContain(runId);
     } finally {
-      receiver.answer = null;
+      receiver.mockRestore();
     }
   });
 
   it('a 5xx after the call went out is uncertain for a person, never sent again on its own', async () => {
-    receiver.calls = [];
-    receiver.answer = () => answered(500);
+    const receiver = vi.spyOn(outbound, 'outboundRequest').mockImplementation(() => answered(500));
     try {
       const id = await callAutomation('Server error', 3);
       const runId = await start(id);
       await callUntilSettled(runId);
       const run = await w.run(runId);
-      expect(receiver.calls).toHaveLength(1);
+      expect(receiver).toHaveBeenCalledTimes(1);
       expect(run.status).toBe('needs_review');
       expect(run.steps[0]?.state).toBe('uncertain');
       expect(run.steps[0]?.error).toContain('500');
 
       // “Try it again” is the same operation: the receiver sees the same key and can tell.
-      receiver.answer = () => answered(200);
+      receiver.mockImplementation(() => answered(200));
       await w.ok(IDS.mara, reviewAutomationStep, {
         number: run.number,
         stepId: 'call',
@@ -838,31 +818,34 @@ describe('calls to a URL', () => {
       });
       await callUntilSettled(runId);
       expect((await w.run(runId)).steps[0]?.state).toBe('succeeded');
-      expect(receiver.calls).toHaveLength(2);
-      expect(receiver.calls[1]?.['idempotency-key']).toBe(receiver.calls[0]?.['idempotency-key']);
+      expect(receiver).toHaveBeenCalledTimes(2);
+      expect(receiver.mock.calls[1]?.[1].headers?.['idempotency-key']).toBe(
+        receiver.mock.calls[0]?.[1].headers?.['idempotency-key'],
+      );
     } finally {
-      receiver.answer = null;
+      receiver.mockRestore();
     }
   });
 
   it('no answer (a timeout, a dropped connection) is uncertain; refused before connecting is a failed try', async () => {
-    receiver.calls = [];
-    receiver.answer = () => Promise.reject(new OutboundError('timeout', 'The request timed out.'));
+    const receiver = vi
+      .spyOn(outbound, 'outboundRequest')
+      .mockRejectedValue(new OutboundError('timeout', 'The request timed out.'));
     try {
       const runId = await start(await callAutomation('No answer', 3));
       await callUntilSettled(runId);
-      expect(receiver.calls).toHaveLength(1);
+      expect(receiver).toHaveBeenCalledTimes(1);
       expect((await w.run(runId)).steps[0]?.state).toBe('uncertain');
 
-      receiver.calls = [];
-      receiver.answer = () =>
-        Promise.reject(new OutboundError('private_address', 'That address is private.'));
+      receiver
+        .mockClear()
+        .mockRejectedValue(new OutboundError('private_address', 'That address is private.'));
       const refused = await start(await callAutomation('Refused', 1));
       await callUntilSettled(refused);
-      expect(receiver.calls).toHaveLength(2);
+      expect(receiver).toHaveBeenCalledTimes(2);
       expect((await w.run(refused)).steps[0]?.state).toBe('failed');
     } finally {
-      receiver.answer = null;
+      receiver.mockRestore();
     }
   });
 });

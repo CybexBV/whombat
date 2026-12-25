@@ -86,3 +86,26 @@ tests. Coverage (`pnpm test:coverage`, unit and integration together) went from 
 | TS-20 | **Public CI on GitHub runs a failing test once more before it counts, as fast-test does**: Vitest's `retry: 1` and `scripts/ci/go-test-once-more.sh` for the Go jobs; one that passes only then is a warning on the run's page. The nightly full suite on The Beast keeps a single run. | `land` lands what passed fast-test with its retry, so GitHub failed `main` for flakes fast-test let through (36 of 100 runs by 2026-12-15) and mailed every pusher; a red `main` now means a test that fails twice. |
 | TS-21 | **A page's test file ends after its last timers ran** (`apps/web/src/test/setup.ts`, `packages/client/src/test/cleanup.ts`): once everything is closed it waits for one timer of 0 ms. | Closing sets such timers itself (Radix gives the focus back, TanStack Query tells its last news). When a worker's last page went first, one of them threw and failed the run with every test passed: two of four runs on a busy evening. |
 | TS-22 | **A public CI job fetches only what it reads** (2026-12-24). The job that picks the others fetches the history without the files and only `scripts/ci`; a job of one folder (`appliance-*`, `fixed-hashes`) checks out that folder and what its tests read. `check-docs` runs for a change of words only: where the `check` jobs run, they cover it. The short jobs (`check-lint`, `contracts`, `appliance-harness`, `appliance-console`, `fixed-hashes`) wait for `file-sizes`, whatever its result, so the long ones get their machines first: GitHub's free plan runs 20 jobs at once, and a push starts more. The jobs on the whole workspace keep the whole checkout and install the packages afresh: a checkout without the pictures took 13 seconds instead of 16, and a pnpm store kept between runs saved 1.5 of 22 seconds. | Every job waited for a first job that spent 20 of its 24 seconds on hundreds of megabytes of pictures, and each folder's job fetched them too. On every push `check-docs` repeated a part of `check-lint`. |
+
+## Repeated work in the test suite
+
+| # | Decision | Why |
+|---|---|---|
+| TS-23 | Check Home API routing, version gates and roles once per call when they are independent of the input. Keep every distinct valid request, malformed example, historical extension and input-dependent permission. | The receiver and minimum versions are checked before parsing. A call extended at a later version can still depend on the input, as can permissions for shared targets and calls with a per-input rule. |
+| TS-24 | Prefer a scoped spy for a single replaceable operation. Restore it at the end of the test or file. Keep isolated workers for module replacements, fresh heaps and module resets. | A whole-module mock makes Vitest reload the server and its dependencies even when a test only needs to control one request. |
+| TS-25 | The central catalog check owns key, placeholder, empty message and plural parity, including the server’s Dutch forms. Package tests cover what people read and how a message is chosen. | Running the same checks over thousands of messages in multiple packages added little evidence. The central check runs for catalog edits and in the workspace suite. |
+
+### What the December 25 audit kept
+
+The starting point was 29,749 unit and 4,648 database cases. Half could not be justified as duplicates.
+The shared Home API table covers 453 malformed requests. Removing a local loop required matching its call and
+input there and checking that the schema itself refused it before version-specific rules. Seven media scene inputs
+are unique to their own test. Positive requests at earlier versions, refusals at specific paths, and permissions
+that read the request stay separate. Web and phone tests often have matching names but drive different controls.
+The charger's 19 combinations reached every display code range the other 21 did in a V8 trace of both languages.
+
+On the build server the six focused phone files took 39.61 s before and 11.68 s with controlled clocks.
+Seven focused Go package runs with the race detector (three repetitions each) took 89.73 s summed before and
+30.77 s after. These are focused measurements, not estimates of a whole run. The pull request records the full
+comparison. Splitting the workspace across four simultaneous Vitest processes took 337 s, close to the fastest
+single run (344 s), and exposed a timeout in the SSH folder test. Keep one scheduler.

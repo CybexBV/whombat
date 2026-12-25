@@ -489,6 +489,8 @@ describe('its commands, run by a shell over SSH', () => {
       client.once('error', reject);
       client.connect({ host: '127.0.0.1', port: fake.port, username: 'root', privateKey: key.private });
     });
+    // Each command opens a channel and immediately sends its input. Avoid waiting for delayed TCP acknowledgements.
+    client.setNoDelay(true);
   });
 
   afterAll(async () => {

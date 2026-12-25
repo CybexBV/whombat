@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  APP_SENSOR_EXAMPLES,
-  APP_SENSOR_MARA,
-  APP_SENSOR_REFS,
-  APP_SENSOR_REFUSED,
-  CALL_EXAMPLES,
-} from '../src/v2/examples.js';
+import { APP_SENSOR_EXAMPLES, APP_SENSOR_MARA, APP_SENSOR_REFS, CALL_EXAMPLES } from '../src/v2/examples.js';
 import {
   APP_SENSOR_BINDINGS_MAX,
   APP_SENSOR_CLOCK_SKEW_SECONDS,
@@ -33,8 +27,8 @@ import {
   HOME_PRESENCE_MINOR,
   homeAnswerOutput,
   homeJsonBytes,
-  readCall,
 } from '../src/v2/index.js';
+import { expectHomeCallAt } from './v2-call-checks.js';
 
 const CALL = 'app.sensors';
 const at = HOME_APP_SENSORS_MINOR;
@@ -53,7 +47,6 @@ const charging = (on: boolean, ms: number): AppSensorReading => ({
   charging: on,
   at: iso(ms),
 });
-const inputs = Object.values(APP_SENSOR_EXAMPLES).map((e) => e.input);
 
 describe('Home API 2.27: app sensors', () => {
   it('is one call for everyone on the Home box in their own session, never a screen’s or an assistant’s', () => {
@@ -65,28 +58,20 @@ describe('Home API 2.27: app sensors', () => {
       changes: 'people',
       since: HOME_APP_SENSORS_MINOR,
     });
-    expect(CALL_EXAMPLES[CALL]).toBe(APP_SENSOR_EXAMPLES.mine);
-    for (const input of inputs) {
-      for (const role of ['owner', 'admin', 'member'] as const)
-        expect(askerRefusal(CALL, { who: 'person', role }, input)).toBeNull();
-      expect(askerRefusal(CALL, { who: 'agent', role: 'owner', jobs: ['agents'] }, input)).toMatchObject({
-        code: 'not_allowed',
-      });
-      expect(askerRefusal(CALL, { who: 'screen', jobs: ['screens'] }, input)).toMatchObject({
-        code: 'not_allowed',
-      });
-    }
+    expect(HOME_CALLS[CALL]).not.toHaveProperty('needFor');
+    const { input } = CALL_EXAMPLES[CALL];
+    for (const role of ['owner', 'admin', 'member'] as const)
+      expect(askerRefusal(CALL, { who: 'person', role }, input)).toBeNull();
+    expect(askerRefusal(CALL, { who: 'agent', role: 'owner', jobs: ['agents'] }, input)).toMatchObject({
+      code: 'not_allowed',
+    });
+    expect(askerRefusal(CALL, { who: 'screen', jobs: ['screens'] }, input)).toMatchObject({
+      code: 'not_allowed',
+    });
   });
 
   it('is unknown to an older app or Home box, and changes no older answer', () => {
-    for (const input of inputs) {
-      expect(readCall('home_box', CALL, input, before, at)).toEqual({
-        ok: false,
-        error: { code: 'unknown_call', call: CALL },
-      });
-      expect(readCall('home_box', CALL, input, at, before).ok).toBe(false);
-      expect(readCall('home_box', CALL, input, at, at).ok).toBe(true);
-    }
+    expectHomeCallAt(CALL, at, APP_SENSOR_EXAMPLES);
     expect(HOME_PRESENCE_MINOR).toBeLessThan(at);
     for (const call of ['presence', 'notify.devices'] as const) {
       const answer = homeAnswerOutput(call, CALL_EXAMPLES[call].output);
@@ -94,19 +79,12 @@ describe('Home API 2.27: app sensors', () => {
     }
   });
 
-  it('reads every example, and every answer fits its schema', () => {
-    for (const [name, example] of Object.entries(APP_SENSOR_EXAMPLES)) {
-      expect(readCall('home_box', CALL, example.input, at, at).ok, name).toBe(true);
-      expect(() => homeAnswerOutput(CALL, example.output), name).not.toThrow();
-    }
+  it('reads every example answer with its schema', () => {
+    for (const [name, { output }] of Object.entries(APP_SENSOR_EXAMPLES))
+      expect(() => homeAnswerOutput(CALL, output), name).not.toThrow();
   });
 
-  it('refuses another person or phone, made-up names, locations, network names and open-ended consent', () => {
-    for (const { input, why } of APP_SENSOR_REFUSED) {
-      const read = readCall('home_box', CALL, input, at, at);
-      expect(read.ok, why).toBe(false);
-      if (!read.ok) expect(read.error.code, why).toBe('invalid_input');
-    }
+  it('accepts only battery sensors and the four consent periods', () => {
     expect([...APP_SENSOR_KINDS]).toEqual(['battery_level', 'battery_charging']);
     expect([...APP_SENSOR_TERMS_DAYS]).toEqual([1, 7, 30, 90]);
     for (const days of APP_SENSOR_TERMS_DAYS)

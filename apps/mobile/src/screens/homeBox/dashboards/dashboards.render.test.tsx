@@ -34,11 +34,12 @@ import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import type { ComponentProps, ReactNode } from 'react';
 import { Alert, AppState } from 'react-native';
 import { act, type ReactTestInstance } from 'react-test-renderer';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { BurrowProvider } from '../../../data/BurrowProvider';
 import { FIXTURE_BURROW } from '../../../data/config';
 import { type HomeBoxHere, HomeBoxHereProvider } from '../../../homeBoxApp/here';
 import { deferred } from '../../../test/deferred';
+import { advancePhoneClock, startPhoneClock, until } from '../../../test/phoneClock';
 import { renderOnPhone } from '../../../test/render';
 import { Text } from '../../../theme/Text';
 import { RoomsTab } from '../RoomsTab';
@@ -74,6 +75,8 @@ vi.mock('../../../ui/headers', async () => {
 vi.mock('../../../ui/places', () => ({ PlacesButton: () => null }));
 vi.mock('../../../ui/screenBottom', () => ({ useBottomRoom: () => 0 }));
 vi.mock('../../../all/host', () => ({ useAllSnapshots: () => [], useAllWhombats: () => null }));
+
+beforeEach(startPhoneClock);
 
 const W = homeDashboardWords('en');
 const HOME_WHOMBAT = { device: 'home-whombat', name: 'Home Whombat' };
@@ -118,22 +121,12 @@ async function drawIn(here: HomeBoxHere, page: ReactNode) {
     </HomeBoxHereProvider>,
     { inner: createFixtureFetch() },
   );
-  await screen.settle();
+  onTestFinished(screen.unmount);
+  await advancePhoneClock(0);
   return screen;
 }
 
 type Drawn = Awaited<ReturnType<typeof drawIn>>;
-
-/** The made-up Home box answers after a moment, as a real one does: waits for it. */
-async function until(screen: Drawn, check: () => boolean, ms = 5000) {
-  for (let waited = 0; waited < ms && !check(); waited += 50) {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
-    await screen.settle();
-  }
-  if (!check()) throw new Error(`still waiting: ${screen.texts().join(' | ')}`);
-}
 
 const hasButton = (screen: Drawn, label: string) => screen.buttons().some((b) => b.label === label);
 
@@ -173,7 +166,6 @@ describe('the start dashboard on the phone', () => {
     );
     await until(screen, () => screen.texts().includes(made.name));
     expect(screen.texts()).toContain(here.name);
-    await screen.unmount();
   });
 
   it('only reads rooms ahead when both the app and start screen are visible', async () => {
@@ -181,10 +173,12 @@ describe('the start dashboard on the phone', () => {
     const call = vi.spyOn(here.app, 'call');
     const warmed = () =>
       call.mock.calls.some(([name, arg]) => name === 'dashboard' && 'page' in arg && arg.page === 'kitchen');
+    navigation.addListener.mockClear();
     const app = vi.spyOn(AppState, 'addEventListener');
     const screen = await drawStart(here);
     try {
       await until(screen, () => hasButton(screen, W.top.edit));
+      await until(screen, () => screen.all('View').some((n) => n.props.testID === 'dash-room-kitchen'));
       const event = (name: string) =>
         navigation.addListener.mock.calls.findLast(([type]) => type === name)?.[1]();
       const change = app.mock.calls.findLast(([type]) => type === 'change')?.[1];
@@ -192,25 +186,21 @@ describe('the start dashboard on the phone', () => {
       await act(async () => {
         event('blur');
       });
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 750));
-      });
+      await advancePhoneClock(750);
       expect(warmed()).toBe(false);
       await act(async () => {
         change('background');
         event('focus');
       });
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 750));
-      });
+      await advancePhoneClock(750);
       expect(warmed()).toBe(false);
       await act(async () => {
         change('active');
       });
-      await until(screen, warmed);
+      await advancePhoneClock(750);
+      expect(warmed()).toBe(true);
     } finally {
       app.mockRestore();
-      await screen.unmount();
     }
   });
 
@@ -391,7 +381,6 @@ describe('a room while its dashboard page is on the way', () => {
     await until(screen, () => switches().some((n) => !n.props.disabled));
     expect(screen.texts()).not.toContain(W.page.loading);
     expect(screen.texts()).toContain('Blinds');
-    await screen.unmount();
   });
 
   it('keeps kitchen switches and scenes available while checking a successful scene press', async () => {
@@ -400,12 +389,11 @@ describe('a room while its dashboard page is on the way', () => {
     await until(screen, () => !!scene() && switches().some((n) => !n.props.disabled));
     await act(async () => scene()?.props.onPress({}));
     await until(screen, () => qc.getQueryState(key)?.fetchStatus === 'fetching');
-    await screen.settle();
+    await advancePhoneClock(0);
     expect(switches().some((n) => !n.props.disabled)).toBe(true);
     expect(scene()?.props.disabled).toBe(false);
     await act(async () => reply.resolve());
     await until(screen, () => qc.getQueryState(key)?.fetchStatus === 'idle');
-    await screen.unmount();
   });
 
   it('keeps confirmed switches available while a background refresh is in flight', async () => {
@@ -415,7 +403,7 @@ describe('a room while its dashboard page is on the way', () => {
     await act(async () => {
       void qc.refetchQueries({ queryKey: key, exact: true });
     });
-    await screen.settle();
+    await advancePhoneClock(0);
     expect(qc.getQueryState(key)?.fetchStatus).toBe('fetching');
     expect(active()).toBe(true);
     await act(async () => reply.resolve());
@@ -424,10 +412,9 @@ describe('a room while its dashboard page is on the way', () => {
     await act(async () => {
       await qc.invalidateQueries({ queryKey: key, exact: true, refetchType: 'none' });
     });
-    await screen.settle();
+    await advancePhoneClock(0);
     expect(qc.getQueryState(key)?.fetchStatus).toBe('idle');
     expect(active()).toBe(false);
-    await screen.unmount();
   });
 
   it('keeps Home/Away available to a member when the box is only watching', async () => {
@@ -448,7 +435,6 @@ describe('a room while its dashboard page is on the way', () => {
       </QueryClientProvider>,
     );
     await until(screen, () => screen.buttons().some((b) => b.label.includes('Change the mode')));
-    await screen.unmount();
   });
 
   it('keeps cached controls disabled during a stale page refresh and after it fails', async () => {
@@ -458,7 +444,7 @@ describe('a room while its dashboard page is on the way', () => {
     await act(async () =>
       reply.reject(new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() })),
     );
-    await screen.settle();
+    await advancePhoneClock(0);
     expect(qc.getQueryState(key)?.status).toBe('error');
     expect(switches().length).toBeGreaterThan(0);
     expect(switches().every((n) => n.props.disabled)).toBe(true);
@@ -469,19 +455,20 @@ describe('a room while its dashboard page is on the way', () => {
     await act(async () => {
       patchDashboardReadings(qc, [{ value: sensor.value, reading: null }]);
     });
-    await screen.settle();
+    await advancePhoneClock(0);
     expect(qc.getQueryData(key)).not.toBe(before);
     expect(qc.getQueryState(key)?.status).toBe('error');
     expect(switches().length).toBeGreaterThan(0);
     expect(switches().every((n) => n.props.disabled)).toBe(true);
-    await screen.unmount();
   });
 });
 
 describe('All off and a page of many lights on the phone', () => {
   it('asks with how many are on, then has the Home box switch its lights off', async () => {
     const alert = vi.spyOn(Alert, 'alert');
+    onTestFinished(() => alert.mockRestore());
     const here = hereFor('owner', 'family');
+    const call = vi.spyOn(here.app, 'call');
     const screen = await drawStart(here);
     const chip = () => screen.buttons().find((b) => b.label.startsWith(W.chips.allOff));
     // Wait until the home overview loads the light count into the chip's spoken label.
@@ -493,17 +480,14 @@ describe('All off and a page of many lights on the phone', () => {
     const yes = actions?.find((a) => a.text === W.lightsOff.yes);
     if (!yes?.onPress) throw new Error('no Switch off');
     await act(async () => yes.onPress?.());
-    // The Home box switched every light off.
-    const lightsOn = async () =>
-      ((await here.app.call('dashboard', { id: FAKE_DASHBOARD_IDS.family })) as DashboardView).lights.filter(
-        (l) => l.on,
-      ).length;
-    for (let waited = 0; waited < 5000 && (await lightsOn()) > 0; waited += 50)
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      });
-    expect(await lightsOn()).toBe(0);
-    alert.mockRestore();
+    // Wait for the command to finish, then read the lights back from the box once.
+    await until(screen, () =>
+      call.mock.calls.some(
+        ([name], i) => name === 'lights.off' && call.mock.settledResults[i]?.type === 'fulfilled',
+      ),
+    );
+    const dashboard = await here.app.call('dashboard', { id: FAKE_DASHBOARD_IDS.family });
+    expect((dashboard as DashboardView).lights.filter((l) => l.on)).toHaveLength(0);
   });
 
   it('draws all 96 lights of a page as rows of a list', async () => {
@@ -620,7 +604,8 @@ describe('Manage dashboards on the phone', () => {
     if (!make) throw new Error('no Make it my start');
     await make.press();
     const startNow = async () => ((await here.app.call('dashboards', {})) as DashboardsList).start;
-    for (let n = 0; n < 50 && (await startNow()) === FAKE_DASHBOARD_IDS.family; n++) await screen.settle();
+    for (let n = 0; n < 50 && (await startNow()) === FAKE_DASHBOARD_IDS.family; n++)
+      await advancePhoneClock(5);
     expect(await startNow()).not.toBe(FAKE_DASHBOARD_IDS.family);
   });
 });
@@ -672,7 +657,7 @@ describe('the phone editor', () => {
       const button = screen.buttons().find((b) => b.label === label);
       if (!button) throw new Error(label);
       await button.press();
-      await screen.settle();
+      await advancePhoneClock(0);
     };
     const card = (kind: string) =>
       screen.all('View').find((n) => n.props.testID === `widget-preview-${kind}`);
@@ -727,7 +712,7 @@ describe('the phone editor', () => {
     const count = removes().length;
     expect(count).toBeGreaterThan(1);
     await removes()[0]?.press();
-    await screen.settle();
+    await advancePhoneClock(0);
     expect(removes().length).toBe(count - 1);
     await screen
       .buttons()
@@ -816,6 +801,10 @@ describe('the phone editor', () => {
     const read = async () =>
       (await here.app.call('dashboard', { id: FAKE_DASHBOARD_IDS.family })) as DashboardView;
     const navigation = navigationStub();
+    // The sheet cancels its pending frame on unmount. Restore the globals after the screen closes.
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
     const screen = await drawIn(
       here,
       <DashboardEditPage
@@ -834,13 +823,13 @@ describe('the phone editor', () => {
       .buttons()
       .find((b) => b.label.startsWith(layoutFor))
       ?.press();
-    await screen.settle();
+    await advancePhoneClock(0);
     expect(screen.buttons().filter((b) => b.label === always)).toHaveLength(1);
     await screen
       .buttons()
       .find((b) => b.label === always)
       ?.press();
-    await screen.settle();
+    await advancePhoneClock(0);
     // The menu's sheet picks once it is down: the next frame, here at once.
     vi.stubGlobal('requestAnimationFrame', (run: () => void) => run());
     vi.stubGlobal('cancelAnimationFrame', vi.fn());
@@ -848,8 +837,7 @@ describe('the phone editor', () => {
       .buttons()
       .find((b) => b.label === W.edit.when.lights_on)
       ?.press();
-    await screen.settle();
-    vi.unstubAllGlobals();
+    await advancePhoneClock(0);
     expect(hasButton(screen, `${W.edit.showWhen}: ${W.edit.when.lights_on}`)).toBe(true);
     expect(screen.texts()).toContain(W.edit.showWhenHint);
     await screen
@@ -880,7 +868,7 @@ describe('the phone editor’s Find', () => {
       const node = screen.all('Pressable').find((n) => match(String(n.props.accessibilityLabel ?? '')));
       if (!node) throw new Error('nothing to tap');
       await act(async () => node.props.onPress?.({}));
-      await screen.settle();
+      await advancePhoneClock(0);
     };
     await tap((l) => l === W.edit.addSection);
     await tap((l) => l.startsWith(`${W.kinds.chips.name}. `));
@@ -898,7 +886,7 @@ describe('the phone editor’s Find', () => {
     const type = async (text: string) => {
       const field = screen.all('TextInput').find((n) => n.props.accessibilityLabel === W.edit.find);
       await act(async () => field?.props.onChangeText?.(text));
-      await screen.settle();
+      await advancePhoneClock(0);
     };
     await type(roomName.toLocaleUpperCase());
     expect(ticks()).not.toContain(W.edit.lightsOn);

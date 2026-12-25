@@ -2,11 +2,12 @@
  * SABnzbd's page and card from recorded answers (SD-22): the queue, the pause and the speed, failed downloads, warnings
  * and news servers, the disk, and what each button sends. Pure, with a fake connection fetch for the buttons.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { Services } from '../../../services';
 import { forgetKindReads } from '../read';
 import { seenFromView } from '../registry';
 import { slotProblems } from '../slots';
+import { answerConnection } from '../testing/http';
 import {
   failingServer,
   nextSpeed,
@@ -30,29 +31,19 @@ import {
 import { type FakeAnswer, type FakeCall, fixture, rowOf } from './testing';
 import type { Button } from './ui';
 
-const http = vi.hoisted(() => ({
+const http = {
   answer: (_call: { url: URL }): { status?: number; json?: unknown } => ({ json: { status: true } }),
   calls: [] as { method: string; url: URL; body: string | null }[],
-}));
-vi.mock('../../../connections/http', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../../../connections/http')>();
-  return {
-    ...real,
-    signedConnectionFetch: async (
-      _s: unknown,
-      _r: unknown,
-      req: { method: string; url: string; body?: unknown },
-    ) => {
-      const call = {
-        method: req.method,
-        url: new URL(req.url),
-        body: typeof req.body === 'string' ? req.body : null,
-      };
-      http.calls.push(call);
-      const a = http.answer(call);
-      return { status: a.status ?? 200, headers: {}, body: Buffer.from(JSON.stringify(a.json ?? null)) };
-    },
+};
+answerConnection(async (req) => {
+  const call = {
+    method: req.method,
+    url: new URL(req.url),
+    body: typeof req.body === 'string' ? req.body : null,
   };
+  http.calls.push(call);
+  const a = http.answer(call);
+  return { status: a.status ?? 200, headers: {}, body: Buffer.from(JSON.stringify(a.json ?? null)) };
 });
 
 const now = new Date('2026-10-21T19:50:00Z');

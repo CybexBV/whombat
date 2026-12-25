@@ -14,7 +14,7 @@ import { dashRoutinesWords } from '../i18n/messages/dashRoutines';
 import type { HomeAppApi } from './api';
 import type { DashHoldChoice } from './dashRoutines';
 import { type DashRoutinesPlace, useDashHolds } from './dashRoutinesReact';
-import { makeHomeBoxQueryClient } from './react';
+import { homeAppQueryKey, makeHomeBoxQueryClient } from './reactBase';
 
 const O = { locale: 'en', timeZone: 'Europe/Amsterdam' } as const;
 const w = dashRoutinesWords('en').holds;
@@ -94,7 +94,9 @@ function setup(
   const chosen = () => calls.filter((c) => c.call === 'targets.choose');
   const reviewed = () => calls.filter((c) => c.call === 'targets.review');
   const reads = () => calls.filter((c) => c.call === 'targets').length;
-  return { app, place, hook, calls, chosen, reviewed, reads, qc, shown };
+  // Reading every query also retries unrelated workflow calls this target-only box doesn't serve.
+  const reread = () => qc.refetchQueries({ queryKey: homeAppQueryKey('targets', { all: true }) });
+  return { app, place, hook, calls, chosen, reviewed, reads, reread, shown };
 }
 
 const accept = (confirm: boolean) => (input: { request: string; target: string; revision: number }) => ({
@@ -228,7 +230,7 @@ describe('Temporary changes in React: only what Home reviewed, on Home’s clock
     const row = await held(h);
     expect(row.extend).not.toBeNull();
     clock = 'untrusted';
-    await act(async () => h.qc.refetchQueries());
+    await act(async () => h.reread());
     await waitFor(() => expect(h.hook.result.current.rows[0]?.extend).toBeNull());
     expect(h.hook.result.current.rows[0]?.resume).not.toBeNull();
     await act(async () => h.hook.result.current.press(row, row.extend as never));
@@ -244,7 +246,7 @@ describe('Temporary changes in React: only what Home reviewed, on Home’s clock
     await act(async () => h.hook.result.current.press(row, row.extend as never));
     await waitFor(() => expect(h.hook.result.current.ask).not.toBeNull());
     clock = 'untrusted';
-    await act(async () => h.qc.refetchQueries());
+    await act(async () => h.reread());
     await waitFor(() => expect(h.hook.result.current.rows[0]?.extend).toBeNull());
     await act(async () => h.hook.result.current.confirm());
     await waitFor(() => expect(h.hook.result.current.notice).toBe(w.notice.stale));
@@ -389,7 +391,7 @@ describe('Temporary changes in React: a confirmation only while it still holds',
     await waitFor(() => expect(h.hook.result.current.ask).not.toBeNull());
     const asked = h.hook.result.current.ask?.key;
     bump = 1;
-    await act(async () => h.qc.refetchQueries());
+    await act(async () => h.reread());
     // The same row, now with Home's newer revision, and still offering Extend.
     const revision = (choice: DashHoldChoice | null | undefined) =>
       choice?.source === 'target' ? choice.request.revision : null;
@@ -409,7 +411,7 @@ describe('Temporary changes in React: a confirmation only while it still holds',
     await act(async () => h.hook.result.current.press(row, row.extend as never));
     await waitFor(() => expect(h.hook.result.current.ask).not.toBeNull());
     h.hook.rerender({ ...h.place });
-    await act(async () => h.qc.refetchQueries());
+    await act(async () => h.reread());
     expect(h.hook.result.current.ask).not.toBeNull();
     expect(h.hook.result.current.notice).toBeNull();
     await act(async () => h.hook.result.current.confirm());

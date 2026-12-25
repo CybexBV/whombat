@@ -4,12 +4,10 @@ import {
   CALL_EXAMPLES,
   EQUIPMENT_REQUEST,
   EQUIPMENT_REVIEW_EXAMPLES,
-  EQUIPMENT_REVIEW_REFUSED,
   RULE_BURST_EXAMPLE,
 } from '../src/v2/examples.js';
 import {
   answerForMinor,
-  askerRefusal,
   EQUIPMENT_CHOICES_MAX,
   EQUIPMENT_MODELS_MAX,
   EQUIPMENT_REVIEW_DEVICES,
@@ -45,14 +43,12 @@ import {
   RuleBurst,
   RuleDetail,
   RuleRow,
-  readCall,
 } from '../src/v2/index.js';
+import { expectHomeCallAt, expectOwnerOnly } from './v2-call-checks.js';
 
 const CALL = 'equipment.review';
 const before = HOME_EQUIPMENT_MINOR - 1;
 const NOW = Date.parse('2026-12-17T10:00:00+01:00');
-const person = (role: 'owner' | 'admin' | 'member') => ({ who: 'person', role }) as const;
-const inputs = [...Object.values(EQUIPMENT_REVIEW_EXAMPLES).map((e) => e.input), { action: 'list' }] as const;
 const request: EquipmentReviewRequest = {
   ...EQUIPMENT_REQUEST,
   identity: { ...EQUIPMENT_REQUEST.identity },
@@ -72,19 +68,10 @@ describe('Home API 2.37: the owner’s equipment review', () => {
     expect(HOME_RULE_BURST_MINOR).toBe(HOME_EQUIPMENT_MINOR);
     expect(HOME_API.minor).toBeGreaterThanOrEqual(HOME_EQUIPMENT_MINOR);
     expect(HOME_CALL_NAMES.filter((n) => HOME_CALLS[n].since === HOME_EQUIPMENT_MINOR)).toEqual([CALL]);
-    expect(CALL_EXAMPLES[CALL]).toBe(EQUIPMENT_REVIEW_EXAMPLES.list);
   });
 
   it('is unknown to an older app or an older Home box, and to a Whombat', () => {
-    for (const input of inputs) {
-      expect(readCall('home_box', CALL, input, before, HOME_EQUIPMENT_MINOR)).toEqual({
-        ok: false,
-        error: { code: 'unknown_call', call: CALL },
-      });
-      expect(readCall('home_box', CALL, input, HOME_EQUIPMENT_MINOR, before).ok).toBe(false);
-      expect(readCall('whombat', CALL, input, HOME_EQUIPMENT_MINOR, HOME_EQUIPMENT_MINOR).ok).toBe(false);
-      expect(readCall('home_box', CALL, input, HOME_EQUIPMENT_MINOR, HOME_EQUIPMENT_MINOR).ok).toBe(true);
-    }
+    expectHomeCallAt(CALL, HOME_EQUIPMENT_MINOR, EQUIPMENT_REVIEW_EXAMPLES);
   });
 
   it('changes no older call’s answer: an app at 2.36 hears exactly what it did', () => {
@@ -99,23 +86,8 @@ describe('Home API 2.37: the owner’s equipment review', () => {
   });
 
   it('is the owner’s alone, a change of devices, and never an admin’s, a shared screen’s or an assistant’s', () => {
-    const spec = HOME_CALLS[CALL];
-    expect(spec).toMatchObject({ answeredBy: 'home_box', need: 'owner', screens: false, agents: false });
-    expect(spec.changes).toBe('devices');
-    expect('needFor' in spec).toBe(false);
-    for (const input of inputs) {
-      expect(askerRefusal(CALL, person('owner'), input)).toBeNull();
-      for (const role of ['admin', 'member'] as const)
-        expect(askerRefusal(CALL, person(role), input)).toEqual({ code: 'not_allowed', need: 'owner' });
-      expect(askerRefusal(CALL, { who: 'screen', jobs: ['screens'] }, input)).toEqual({
-        code: 'not_allowed',
-        need: 'owner',
-      });
-      expect(askerRefusal(CALL, { who: 'agent', role: 'owner', jobs: ['agents'] }, input)).toEqual({
-        code: 'not_allowed',
-        need: 'owner',
-      });
-    }
+    expectOwnerOnly(CALL);
+    expect(HOME_CALLS[CALL].changes).toBe('devices');
   });
 
   it('comes only by the home network: never a Whombat’s relay or the box’s own Link', () => {
@@ -153,13 +125,7 @@ describe('Home API 2.37: the owner’s equipment review', () => {
     }
   });
 
-  it('refuses a register, a bound, an address, a defaulted field or any other action before reading it', () => {
-    expect(EQUIPMENT_REVIEW_REFUSED.length).toBeGreaterThanOrEqual(10);
-    for (const { call, input } of EQUIPMENT_REVIEW_REFUSED) {
-      const read = readCall('home_box', call, input, HOME_EQUIPMENT_MINOR, HOME_EQUIPMENT_MINOR);
-      expect(read.ok, JSON.stringify(input)).toBe(false);
-      if (!read.ok) expect(read.error.code).toBe('invalid_input');
-    }
+  it('requires every preview field and refuses other actions', () => {
     // Nothing is defaulted: each field of the request is required.
     for (const key of ['device', 'revision', 'profile', 'identity', 'writes'] as const) {
       const { [key]: _gone, ...rest } = request;

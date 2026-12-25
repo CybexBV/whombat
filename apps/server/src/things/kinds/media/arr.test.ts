@@ -3,9 +3,10 @@
  * SABnzbd, the calendar, health checks in their words, imports that fail, the disk, and Search for missing.
  */
 import type { ThingPagePanel } from '@whombat/core';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { Services } from '../../../services';
 import { slotProblems } from '../slots';
+import { answerConnection } from '../testing/http';
 import {
   type ArrInput,
   type ArrSnapshot,
@@ -33,24 +34,14 @@ import {
 } from './arr';
 import { fixture, rowOf } from './testing';
 
-const http = vi.hoisted(() => ({ calls: [] as { method: string; url: URL; body: string | null }[] }));
-vi.mock('../../../connections/http', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../../../connections/http')>();
-  return {
-    ...real,
-    signedConnectionFetch: async (
-      _s: unknown,
-      _r: unknown,
-      req: { method: string; url: string; body?: unknown },
-    ) => {
-      http.calls.push({
-        method: req.method,
-        url: new URL(req.url),
-        body: typeof req.body === 'string' ? req.body : null,
-      });
-      return { status: 201, headers: {}, body: Buffer.from('{"name":"MissingEpisodeSearch","id":42}') };
-    },
-  };
+const http = { calls: [] as { method: string; url: URL; body: string | null }[] };
+answerConnection(async (req) => {
+  http.calls.push({
+    method: req.method,
+    url: new URL(req.url),
+    body: typeof req.body === 'string' ? req.body : null,
+  });
+  return { status: 201, headers: {}, body: Buffer.from('{"name":"MissingEpisodeSearch","id":42}') };
 });
 
 // A minute after the recorded answers.

@@ -28,21 +28,9 @@ import { rootAnswer } from '../managed/root-socket';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { financeVatKit } from '../test/finance-vat';
 import { useTestServer } from '../test/harness';
+import * as payments from './booking/pays-item';
 import { financeApproveProposal, financeBankPayItem, financeBookPair } from './commands/booking';
 import { TODO_SCAN } from './todo';
-
-// The payment's part of a tap fails on demand, after the invoice's booking went through.
-const failPayment = vi.hoisted(() => ({ on: false }));
-vi.mock('./booking/pays-item', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./booking/pays-item')>();
-  return {
-    ...actual,
-    payBankLineItem: async (...args: Parameters<typeof actual.payBankLineItem>) => {
-      if (failPayment.on) throw new Error('the payment step failed');
-      return actual.payBankLineItem(...args);
-    },
-  };
-});
 
 const t = useTestServer({ seed: true });
 const kit = financeVatKit(t);
@@ -299,7 +287,9 @@ describe('payment pairs in To do', () => {
       counterpartyName: 'Voorbeeld Catering B.V.',
       description: 'Factuur CT-88',
     });
-    failPayment.on = true;
+    const payment = vi
+      .spyOn(payments, 'payBankLineItem')
+      .mockRejectedValue(new Error('the payment step failed'));
     try {
       await expect(
         t.commit(IDS.mara, financeBookPair, {
@@ -309,8 +299,9 @@ describe('payment pairs in To do', () => {
           idempotencyKey: key(),
         }),
       ).rejects.toThrow();
+      expect(payment).toHaveBeenCalledOnce();
     } finally {
-      failPayment.on = false;
+      payment.mockRestore();
     }
     const [still] = await db().select().from(financeProposals).where(eq(financeProposals.id, draft.id));
     expect(still).toMatchObject({ status: 'draft', entryId: null });

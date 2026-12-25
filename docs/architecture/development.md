@@ -61,6 +61,9 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
 - The apps' fakes answer through the real contract: the client checks every answer against its schema in tests, and a
   web or phone test fails when the app had to leave part of a fake's answer out
   ([fake-contracts.md](../decisions/fake-contracts.md)).
+- Tests can replace a single HTTP operation with a scoped spy that is restored before the next test or file.
+  Child processes such as the scripted Hermes use one bundle per worker, entry and set of replacements in the run’s temporary folder.
+  The workspace i18n tests check all catalogs together. The same validator runs on catalog edits.
 - Workspace Vitest configs share workers across files (`withSharedWorkers` in `scripts/vitest-project.ts`: `isolate: false` with `scripts/vitest-shared-cleanup.ts`, while files that call `vi.mock`/`vi.doMock`/`vi.unmock`/`vi.resetModules` run in an `isolated` sibling project under the same parent name). On a developer's machine and cached build-server runs, Vitest also keeps the modules it transformed between runs (`withModuleCache`, keyed by the packages' `exports`, tsconfigs and files a config loads) and starts the files that took longest last time first; pure CI (`CI=true` without `FAST_TEST_CACHE_DIR`) does neither, so a check there depends on no earlier run. Everywhere the root run keeps together what can share a worker: a project's files, and in it those of one test environment (`scripts/vitest-sequencer.ts`).
 - The browser journeys (`pnpm e2e:managed`, `e2e:box`) use fake boxes; the managed ones run on a bundled development
   build of the page served by `vite preview`, not the dev server

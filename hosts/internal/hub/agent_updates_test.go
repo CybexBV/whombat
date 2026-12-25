@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -474,29 +475,36 @@ func TestAgentUpdateSetting(t *testing.T) {
 	waitFor(t, "updated", 3*time.Second, func() bool { return f.info("basalt").ReasonCode == updUpToDate })
 }
 
-// TestAgentRoundSchedule: the first round after the start grace, a
-// minute (here: a moment) after an older agent connected, then every
-// interval.
 func TestAgentRoundSchedule(t *testing.T) {
-	f := newUpdFixture(t, false, func(c *Config) { c.AgentUpdateKick = 300 * time.Millisecond })
+	// Hold the clock still until the older agent has reported. A busy hub
+	// can otherwise run the round between the hello and the first report.
+	start := time.Now()
+	var clock atomic.Pointer[time.Time]
+	clock.Store(&start)
+	f := newUpdFixture(t, false, func(c *Config) {
+		c.Now = func() time.Time { return *clock.Load() }
+		c.HeartbeatTimeout = 2 * time.Minute // keep the agent online over the jump
+	})
 	next := func() time.Duration {
 		s := f.e.h.agentUpdates()
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		return time.Until(s.next)
+		return s.next.Sub(*clock.Load())
 	}
-	waitFor(t, "the loop", 3*time.Second, func() bool { d := next(); return d > 59*time.Minute && d <= time.Hour })
+	waitFor(t, "the loop", 3*time.Second, func() bool { return next() == time.Hour })
 	f.add("basalt", updOld, "k1", nil)
-	if d := next(); d > 300*time.Millisecond {
+	if d := next(); d != time.Minute {
 		t.Fatalf("not brought forward: %s", d)
 	}
+	due := start.Add(time.Minute)
+	clock.Store(&due)
 	waitFor(t, "the round after basalt connected", 5*time.Second, func() bool { return f.updates("basalt") == 1 })
-	if d := next(); d < 14*time.Minute || d > 15*time.Minute {
+	if d := next(); d != 15*time.Minute {
 		t.Fatalf("next round in %s", d)
 	}
 	// An agent on the build's version doesn't bring it forward.
 	f.add("granite", updBuild, "k1", nil)
-	if d := next(); d < 14*time.Minute {
+	if d := next(); d != 15*time.Minute {
 		t.Fatalf("brought forward by an up-to-date agent: %s", d)
 	}
 }

@@ -4,11 +4,12 @@
  */
 import { readFileSync } from 'node:fs';
 import { ThingPageNotice, ThingPagePanel } from '@whombat/core';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { Services } from '../../../services';
 import { rowOf } from '../media/testing';
 import { forgetKindReads } from '../read';
 import { slotProblems } from '../slots';
+import { answerConnection } from '../testing/http';
 import {
   FRIGATE_CHECKS,
   type FrigateCtx,
@@ -26,20 +27,14 @@ import {
   parseSummary,
 } from './frigate';
 
-const httpMock = vi.hoisted(() => ({
+const httpMock = {
   handler: null as ((path: string) => { status: number; body: unknown }) | null,
-}));
+};
 
-vi.mock('../../../connections/http', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../../../connections/http')>();
-  return {
-    ...real,
-    signedConnectionFetch: async (_s: unknown, _r: unknown, req: { url: string }) => {
-      const path = new URL(req.url).pathname;
-      const res = httpMock.handler?.(path) ?? { status: 404, body: {} };
-      return { status: res.status, headers: {}, body: Buffer.from(JSON.stringify(res.body)) };
-    },
-  };
+answerConnection(async (req) => {
+  const path = new URL(req.url).pathname;
+  const res = httpMock.handler?.(path) ?? { status: 404, body: {} };
+  return { status: res.status, headers: {}, body: Buffer.from(JSON.stringify(res.body)) };
 });
 
 const fixture = <T>(name: string): T =>

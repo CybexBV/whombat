@@ -35,7 +35,6 @@ import {
   RulesHelpersOutput,
   RulesWorkshopInput,
   RulesWorkshopOutput,
-  readCall,
   rulesHelperReadingKind,
   rulesHelpersAvailable,
   rulesHelpersRouteAllowed,
@@ -44,10 +43,10 @@ import {
   workshopHelperRow,
   workshopKeepsSpec,
 } from '../src/v2/index.js';
+import { expectHomeCallAt } from './v2-call-checks.js';
 
 const CALL = 'rules.helpers';
 const before = HOME_RULES_HELPERS_MINOR - 1;
-const inputs = Object.values(RULES_HELPERS_EXAMPLES).map((e) => e.input);
 const read = (data: unknown) => RulesHelpersOutput.safeParse(data);
 const rows = Object.values(IMPORTED_HELPER_ROWS);
 const counter = GUESTS_TONIGHT.spec;
@@ -57,26 +56,13 @@ describe('Home API 2.29: counters, numbers without a unit and imported helpers',
     expect(HOME_RULES_HELPERS_MINOR).toBe(29);
     expect(HOME_API.minor).toBeGreaterThanOrEqual(HOME_RULES_HELPERS_MINOR);
     expect(HOME_CALLS[CALL].since).toBe(HOME_RULES_HELPERS_MINOR);
-    expect(CALL_EXAMPLES[CALL]).toBe(RULES_HELPERS_EXAMPLES.imported);
     expect(rulesHelpersAvailable(before)).toBe(false);
     expect(rulesHelpersAvailable(HOME_RULES_HELPERS_MINOR)).toBe(true);
     expect(rulesHelpersAvailable(Number.NaN)).toBe(false);
   });
 
   it('is unknown to an older app or an older Home box, and to a Whombat', () => {
-    for (const input of inputs) {
-      expect(readCall('home_box', CALL, input, before, HOME_RULES_HELPERS_MINOR)).toEqual({
-        ok: false,
-        error: { code: 'unknown_call', call: CALL },
-      });
-      expect(readCall('home_box', CALL, input, HOME_RULES_HELPERS_MINOR, before).ok).toBe(false);
-      expect(readCall('whombat', CALL, input, HOME_RULES_HELPERS_MINOR, HOME_RULES_HELPERS_MINOR).ok).toBe(
-        false,
-      );
-      expect(readCall('home_box', CALL, input, HOME_RULES_HELPERS_MINOR, HOME_RULES_HELPERS_MINOR).ok).toBe(
-        true,
-      );
-    }
+    expectHomeCallAt(CALL, HOME_RULES_HELPERS_MINOR, RULES_HELPERS_EXAMPLES);
   });
 
   it('is the owner’s and admins’, as the workshop, never a member’s, a shared screen’s or an assistant’s', () => {
@@ -87,16 +73,16 @@ describe('Home API 2.29: counters, numbers without a unit and imported helpers',
       agents: false,
     });
     expect(HOME_CALLS[CALL].changes).toBe('rules');
-    for (const input of inputs) {
-      for (const role of ['owner', 'admin'] as const)
-        expect(askerRefusal(CALL, { who: 'person', role }, input)).toBeNull();
-      expect(askerRefusal(CALL, { who: 'person', role: 'member' }, input)).toEqual({
-        code: 'not_allowed',
-        need: 'admin',
-      });
-      expect(askerRefusal(CALL, { who: 'agent', role: 'owner', jobs: ['agents'] }, input)).toBeTruthy();
-      expect(askerRefusal(CALL, { who: 'screen', jobs: ['screens'] }, input)).toBeTruthy();
-    }
+    expect(HOME_CALLS[CALL]).not.toHaveProperty('needFor');
+    const { input } = CALL_EXAMPLES[CALL];
+    for (const role of ['owner', 'admin'] as const)
+      expect(askerRefusal(CALL, { who: 'person', role }, input)).toBeNull();
+    expect(askerRefusal(CALL, { who: 'person', role: 'member' }, input)).toEqual({
+      code: 'not_allowed',
+      need: 'admin',
+    });
+    expect(askerRefusal(CALL, { who: 'agent', role: 'owner', jobs: ['agents'] }, input)).toBeTruthy();
+    expect(askerRefusal(CALL, { who: 'screen', jobs: ['screens'] }, input)).toBeTruthy();
     expect([...RULES_HELPERS_ROUTES]).toEqual(['home_network', 'own_link']);
     expect(rulesHelpersRouteAllowed('whombat')).toBe(false);
     expect(rulesHelpersRouteAllowed('own_link')).toBe(true);

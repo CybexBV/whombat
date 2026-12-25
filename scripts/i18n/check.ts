@@ -95,7 +95,17 @@ function checkMessageValue(
 
   const enPlural = enVal as PluralMessage;
   const trPlural = trVal as PluralMessage;
-  const enVars = extractPlaceholders(enPlural.other);
+  // Check optional forms too, including a key explicitly present with no text.
+  for (const [locale, plural] of [
+    ['en', enPlural],
+    [lang, trPlural],
+  ] as const) {
+    for (const [cat, text] of Object.entries(plural)) {
+      if (typeof text !== 'string' || !text.trim())
+        errors.push(`${label} [${locale}.${cat}]: empty plural form`);
+    }
+  }
+  const enVars = extractPlaceholders(enPlural.other ?? '');
   const enCats = requiredPluralCategories('en');
   for (const cat of enCats) {
     const text = enPlural[cat];
@@ -108,12 +118,22 @@ function checkMessageValue(
     checkPluralFormKeepsWords(`${label} [en.${cat}]`, enVars, extractPlaceholders(text), errors);
   }
   const trCats = requiredPluralCategories(lang);
+  if (label.startsWith('server:') && lang === 'nl') {
+    for (const cat of Object.keys(trPlural)) {
+      if (cat !== 'one' && cat !== 'other') errors.push(`${label} [nl]: unexpected plural form "${cat}"`);
+    }
+    if (!sameSet(extractPlaceholders(enPlural), extractPlaceholders(trPlural))) {
+      errors.push(`${label} [nl]: different placeholders across plural forms`);
+    }
+  }
   for (const cat of trCats) {
     const text = trPlural[cat];
     if (typeof text !== 'string' || !text.trim()) {
       errors.push(`${label} [${lang}]: missing plural form "${cat}"`);
-      continue;
     }
+  }
+  for (const [cat, text] of Object.entries(trPlural)) {
+    if (typeof text !== 'string' || !text.trim()) continue;
     if (/\bTODO\b/i.test(text)) errors.push(`${label} [${lang}.${cat}]: contains TODO marker`);
     const vars = extractPlaceholders(text);
     for (const v of vars) {
@@ -141,7 +161,10 @@ export function validateCatalogs(
     totalKeys += enKeys.length;
     for (const key of enKeys) {
       const enVal = entry.en[key];
-      if (enVal === undefined) continue;
+      if (enVal === undefined) {
+        errors.push(`${entry.name}:${key} [en]: undefined message`);
+        continue;
+      }
       const hashKey = `${entry.name}:${key}`;
       const currentHash = sourceHash(enVal);
       hashes[hashKey] = currentHash;
@@ -173,6 +196,8 @@ export function validateCatalogs(
       for (const k of enKeys) {
         const enVal = entry.en[k];
         const trVal = catalog[k];
+        if (trVal === undefined && trSet.has(k))
+          errors.push(`${entry.name}:${k} [${lang}]: undefined message`);
         if (enVal === undefined || trVal === undefined) continue;
         checkMessageValue(`${entry.name}:${k}`, enVal, trVal, lang, errors);
       }

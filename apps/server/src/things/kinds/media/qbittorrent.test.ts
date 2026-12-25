@@ -2,9 +2,10 @@
  * qBittorrent's page, checks, actions (v5 + v4 fallback) and activity from documented WebUI API v2 fixtures.
  */
 import { ThingPageNotice, ThingPagePanel } from '@whombat/core';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { Services } from '../../../services';
 import { slotProblems } from '../slots';
+import { answerConnection } from '../testing/http';
 import {
   downloadedPoint,
   downloadedWeek,
@@ -23,27 +24,17 @@ import {
 } from './qbittorrent';
 import { fixture, rowOf } from './testing';
 
-const http = vi.hoisted(() => ({
+const http = {
   calls: [] as { method: string; url: URL; body?: string }[],
   v4Only: false,
-}));
-vi.mock('../../../connections/http', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../../../connections/http')>();
-  return {
-    ...real,
-    signedConnectionFetch: async (
-      _s: unknown,
-      _r: unknown,
-      req: { method: string; url: string; body?: string },
-    ) => {
-      const url = new URL(req.url);
-      http.calls.push({ method: req.method, url, body: req.body });
-      if (http.v4Only && (url.pathname.endsWith('/stop') || url.pathname.endsWith('/start'))) {
-        return { status: 404, headers: {}, body: Buffer.from('Not Found') };
-      }
-      return { status: 200, headers: {}, body: Buffer.from('') };
-    },
-  };
+};
+answerConnection(async (req) => {
+  const url = new URL(req.url);
+  http.calls.push({ method: req.method, url, body: req.body?.toString() });
+  if (http.v4Only && (url.pathname.endsWith('/stop') || url.pathname.endsWith('/start'))) {
+    return { status: 404, headers: {}, body: Buffer.from('Not Found') };
+  }
+  return { status: 200, headers: {}, body: Buffer.from('') };
 });
 
 const now = new Date('2026-10-21T19:46:00Z');

@@ -1,22 +1,8 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { domainBoundaryViolations } from '../../../../scripts/domain-boundaries';
 
 describe('domain table ownership boundaries', () => {
-  it('enforces software work, monitoring, and host integration table boundaries across server production code', () => {
-    const root = join(import.meta.dirname, '..');
-    const violations = readdirSync(root, { recursive: true, encoding: 'utf8' }).flatMap((entry) => {
-      const path = entry.replaceAll('\\', '/');
-      if (!/\.tsx?$/.test(path) || /\.test\.tsx?$|^(?:db|test)\/|(?:^|\/)testing(?:[./-])/.test(path)) {
-        return [];
-      }
-      return domainBoundaryViolations(path, readFileSync(join(root, entry), 'utf8'));
-    });
-    expect(violations).toEqual([]);
-  });
-
   it('catches foreign Drizzle imports and raw SQL references while allowing owning modules and type-only imports', () => {
     // Foreign Drizzle imports (named, aliased, namespace)
     expect(

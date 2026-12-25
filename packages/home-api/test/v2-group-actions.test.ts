@@ -9,7 +9,6 @@ import {
 } from '../src/v2/examples.js';
 import {
   answerForMinor,
-  askerRefusal,
   GROUP_ACTION_CONFIRM_SECONDS,
   GROUP_ACTION_SKIPS_MAX,
   GROUP_ACTION_WRITES_MAX,
@@ -47,11 +46,10 @@ import {
   RuleDo,
   readCall,
 } from '../src/v2/index.js';
+import { expectHomeCallAt, expectOwnerOnly } from './v2-call-checks.js';
 
 const CALL = 'groups.actions';
 const before = HOME_GROUP_ACTIONS_MINOR - 1;
-const person = (role: 'owner' | 'admin' | 'member') => ({ who: 'person', role }) as const;
-const inputs = Object.values(GROUP_ACTION_EXAMPLES).map((e) => e.input);
 const read = (data: unknown) => GroupActionsOutput.safeParse(data);
 const NOW = Date.parse('2026-12-17T19:30:10+01:00');
 const BASE32 = 'abcdefghijklmnopqrstuvwxyz234567';
@@ -119,23 +117,10 @@ describe('Home API 2.29: group actions', () => {
       CALL,
       'rules.helpers',
     ]);
-    expect(CALL_EXAMPLES[CALL]).toBe(GROUP_ACTION_EXAMPLES.preview);
   });
 
   it('is unknown to an older app or an older Home box, and to a Whombat', () => {
-    for (const input of inputs) {
-      expect(readCall('home_box', CALL, input, before, HOME_GROUP_ACTIONS_MINOR)).toEqual({
-        ok: false,
-        error: { code: 'unknown_call', call: CALL },
-      });
-      expect(readCall('home_box', CALL, input, HOME_GROUP_ACTIONS_MINOR, before).ok).toBe(false);
-      expect(readCall('whombat', CALL, input, HOME_GROUP_ACTIONS_MINOR, HOME_GROUP_ACTIONS_MINOR).ok).toBe(
-        false,
-      );
-      expect(readCall('home_box', CALL, input, HOME_GROUP_ACTIONS_MINOR, HOME_GROUP_ACTIONS_MINOR).ok).toBe(
-        true,
-      );
-    }
+    expectHomeCallAt(CALL, HOME_GROUP_ACTIONS_MINOR, GROUP_ACTION_EXAMPLES);
   });
 
   it('changes no older call’s answer: an app at 2.28 hears exactly what it did', () => {
@@ -149,23 +134,8 @@ describe('Home API 2.29: group actions', () => {
   });
 
   it('is the owner’s alone, reads too, and never a shared screen’s or an assistant’s', () => {
-    const spec = HOME_CALLS[CALL];
-    expect(spec).toMatchObject({ answeredBy: 'home_box', need: 'owner', screens: false, agents: false });
-    expect(spec.changes).toBe('devices');
-    expect('needFor' in spec).toBe(false);
-    for (const input of inputs) {
-      expect(askerRefusal(CALL, person('owner'), input)).toBeNull();
-      for (const role of ['admin', 'member'] as const)
-        expect(askerRefusal(CALL, person(role), input)).toEqual({ code: 'not_allowed', need: 'owner' });
-      expect(askerRefusal(CALL, { who: 'screen', jobs: ['screens'] }, input)).toEqual({
-        code: 'not_allowed',
-        need: 'owner',
-      });
-      expect(askerRefusal(CALL, { who: 'agent', role: 'owner', jobs: ['agents'] }, input)).toEqual({
-        code: 'not_allowed',
-        need: 'owner',
-      });
-    }
+    expectOwnerOnly(CALL);
+    expect(HOME_CALLS[CALL].changes).toBe('devices');
   });
 
   it('comes only by the home network or the box’s own Link, and an app offers it only where it may', () => {

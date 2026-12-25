@@ -51,7 +51,7 @@ import {
   PIHOLE_version,
 } from '../things/kinds/home/fixtures/pihole';
 import { quietOf } from '../things/quiet/wire';
-import { EN, NL, tServer } from './catalog';
+import { tServer } from './catalog';
 import {
   clearPhraseMemo,
   localizePhrase,
@@ -61,22 +61,6 @@ import {
   phraseMemoHolds,
   phraseMemoStats,
 } from './phrases';
-
-const SLOTS = /\{(\w+)\}/g;
-const slotsOf = (v: unknown): string[] =>
-  [...new Set(JSON.stringify(v).matchAll(SLOTS))].map((m) => m[1] ?? '').sort();
-
-describe('the catalog', () => {
-  it('has every English key in Dutch, with the same placeholders and plural forms', () => {
-    expect(Object.keys(NL).sort()).toEqual(Object.keys(EN).sort());
-    for (const [key, en] of Object.entries(EN)) {
-      const nl = (NL as Record<string, unknown>)[key];
-      expect(nl, key).toBeTruthy();
-      expect([...new Set(slotsOf(nl))], key).toEqual([...new Set(slotsOf(en))]);
-      if (typeof en !== 'string') expect(Object.keys(nl as object).sort(), key).toEqual(['one', 'other']);
-    }
-  });
-});
 
 describe('Home', () => {
   it('says the backup items in Dutch and leaves English as it was', () => {

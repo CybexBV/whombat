@@ -102,21 +102,7 @@ it('claims the fresh home on the phone and opens it empty, as a Home box on the 
     expect((await api.call('devices', { limit: 50 })).rows).toEqual([]);
     expect((await api.call('rules', { limit: 50 })).total).toBe(0);
     expect((await api.call('me', {})).ways.map((w) => w.kind)).toEqual(['phone']);
-  } finally {
-    connection.close();
-  }
-});
 
-it('reads the fresh home’s household on the phone as an empty home’s, with nothing of Linden Lane', async () => {
-  const phone = {
-    own: memoryOwnHomeBoxStore(),
-    identity: memoryHomeIdentityStore(),
-    phoneName: () => 'Test phone',
-  };
-  const fresh = demoFreshHome(phone);
-  await fresh.claimed;
-  const { connection, state, api } = await openFresh(fresh, phone);
-  try {
     // It speaks the household views, so the Home tab reads targets across the house and Home's plans.
     const minor = state.phase === 'open' ? state.api.minor : 0;
     expect(householdSpoken(minor)).toBe(true);

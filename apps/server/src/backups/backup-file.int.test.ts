@@ -71,23 +71,8 @@ import { createVaultEntry } from '../vault/commands';
 import { vaultSecretAad } from '../vault/store';
 import { readBackupBody } from './body';
 import { COLLECTORS } from './make';
+import * as restoreJob from './restore/job';
 import { backupsFor } from './service';
-
-/**
- * Holds a started restore while `gate.hold` is pending. A small restore finishes in milliseconds, so without it a
- * restore started a moment after another one ends is rightly let through, and “one at a time” can't be seen.
- */
-const gate = vi.hoisted(() => ({ hold: null as Promise<void> | null }));
-vi.mock('./restore/job', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./restore/job')>();
-  return {
-    ...actual,
-    runRestore: async (job: Parameters<typeof actual.runRestore>[0]) => {
-      await gate.hold;
-      return actual.runRestore(job);
-    },
-  };
-});
 
 const workspaces = mkdtempSync(join(tmpdir(), 'whombat-backup-ws-'));
 const t = useTestServer({ seed: true, app: true, env: { WHOMBAT_WORKSPACES: workspaces } });
@@ -750,13 +735,22 @@ describe('one restore at a time (backup-options.md)', () => {
     // The same upload twice, and another one beside them: only one restore starts. The one that starts keeps running
     // until all three are answered.
     let release = () => {};
-    gate.hold = new Promise<void>((resolve) => {
+    const hold = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const answers = await Promise.all([start(one.id), start(one.id), start(two.id)]).finally(() => {
-      release();
-      gate.hold = null;
+    const run = restoreJob.runRestore;
+    const job = vi.spyOn(restoreJob, 'runRestore').mockImplementation(async (request) => {
+      await hold;
+      return run(request);
     });
+    let answers: Awaited<ReturnType<typeof start>>[];
+    try {
+      answers = await Promise.all([start(one.id), start(one.id), start(two.id)]);
+      expect(job).toHaveBeenCalledOnce();
+    } finally {
+      release();
+      job.mockRestore();
+    }
     const started = answers.filter((a) => a.status === 201);
     expect(started, JSON.stringify(answers.map((a) => a.body))).toHaveLength(1);
     for (const refused of answers.filter((a) => a.status !== 201))

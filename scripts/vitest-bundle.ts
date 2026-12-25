@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 //
 // `node --import tsx <file>` transpiles the file's whole import graph in the child on every start: over a second on
 // an idle machine and five or more with the cores busy, which made those tests slow and their start-up waits flaky.
-// esbuild bundles the same graph once per test file in a fraction of a second, and the bundle starts in about a tenth
+// esbuild bundles the same graph once per worker in a fraction of a second, and the bundle starts in about a tenth
 // of a second. A release ships its processes bundled the same way.
 
 interface EsbuildLike {
@@ -86,9 +86,12 @@ const bundles = new Map<string, Promise<string>>();
  * replaces modules by name with the given source.
  */
 export function bundleForTest(entry: string, stubs: Record<string, string> = {}): Promise<string> {
-  let bundle = bundles.get(entry);
+  // Some files give their children a private TMPDIR and remove it before the worker runs its next file.
+  const root = process.env.WHOMBAT_TEST_TMP_ROOT ?? tmpdir();
+  const key = JSON.stringify([root, entry, stubs]);
+  let bundle = bundles.get(key);
   if (!bundle) {
-    const outfile = join(mkdtempSync(join(tmpdir(), 'wb-bundle-')), `${basename(entry, extname(entry))}.mjs`);
+    const outfile = join(mkdtempSync(join(root, 'wb-bundle-')), `${basename(entry, extname(entry))}.mjs`);
     bundle = loadEsbuild()
       .build({
         entryPoints: [entry],
@@ -102,8 +105,12 @@ export function bundleForTest(entry: string, stubs: Record<string, string> = {})
         plugins: [stubbed(stubs), sourceUrls],
         logLevel: 'error',
       })
-      .then(() => outfile);
-    bundles.set(entry, bundle);
+      .then(() => outfile)
+      .catch((error: unknown) => {
+        bundles.delete(key);
+        throw error;
+      });
+    bundles.set(key, bundle);
   }
   return bundle;
 }

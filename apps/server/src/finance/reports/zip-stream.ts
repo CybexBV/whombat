@@ -257,14 +257,20 @@ function zip64Extra(values: readonly bigint[]): Buffer {
  */
 export async function* streamZip(
   entries: AsyncIterable<ZipStreamEntry> | Iterable<ZipStreamEntry>,
-  options: { now?: Date; signal?: AbortSignal; timeZone?: string; pieceBytes?: number } = {},
+  options: {
+    now?: Date;
+    signal?: AbortSignal;
+    timeZone?: string;
+    pieceBytes?: number;
+    zip64At?: number;
+  } = {},
 ): AsyncGenerator<Uint8Array> {
   yield* inPieces(zipParts(entries, options), options.pieceBytes ?? ZIP_PIECE_BYTES);
 }
 
 async function* zipParts(
   entries: AsyncIterable<ZipStreamEntry> | Iterable<ZipStreamEntry>,
-  options: { now?: Date; signal?: AbortSignal; timeZone?: string },
+  options: { now?: Date; signal?: AbortSignal; timeZone?: string; zip64At?: number },
 ): AsyncGenerator<Uint8Array> {
   const defaultNow = options.now ?? new Date();
   const signal = options.signal;
@@ -400,12 +406,20 @@ async function* zipParts(
     yield emit(header);
   }
 
-  const centralDirSize = offset - centralDirOffset;
-  const entryCount = BigInt(central.length);
-  const needZip64Eocd = central.length >= MAX_U16 || centralDirSize >= MAX_U32 || centralDirOffset >= MAX_U32;
+  yield* zipEndRecords(central.length, offset - centralDirOffset, centralDirOffset, options.zip64At);
+}
 
-  if (needZip64Eocd) {
-    const zip64EocdOffset = offset;
+/** A lower entry limit lets a small archive exercise the same ZIP64 path through independent readers. */
+export function* zipEndRecords(
+  count: number,
+  centralDirSize: bigint,
+  centralDirOffset: bigint,
+  zip64At = MAX_U16,
+): Generator<Buffer> {
+  const entryCount = BigInt(count);
+  const legacyCount = count >= MAX_U16 || count >= zip64At ? MAX_U16 : count;
+  if (legacyCount === MAX_U16 || centralDirSize >= MAX_U32 || centralDirOffset >= MAX_U32) {
+    const zip64EocdOffset = centralDirOffset + centralDirSize;
     const z64 = Buffer.allocUnsafe(56);
     z64.writeUInt32LE(ZIP64_EOCD_SIG, 0);
     z64.writeBigUInt64LE(44n, 4); // size of remaining zip64 EOCD record
@@ -417,26 +431,26 @@ async function* zipParts(
     z64.writeBigUInt64LE(entryCount, 32);
     z64.writeBigUInt64LE(centralDirSize, 40);
     z64.writeBigUInt64LE(centralDirOffset, 48);
-    yield emit(z64);
+    yield z64;
 
     const loc = Buffer.allocUnsafe(20);
     loc.writeUInt32LE(ZIP64_LOCATOR_SIG, 0);
     loc.writeUInt32LE(0, 4); // disk with zip64 EOCD
     loc.writeBigUInt64LE(zip64EocdOffset, 8);
     loc.writeUInt32LE(1, 16); // total disks
-    yield emit(loc);
+    yield loc;
   }
 
   const eocd = Buffer.allocUnsafe(22);
   eocd.writeUInt32LE(EOCD_SIG, 0);
   eocd.writeUInt16LE(0, 4); // disk number
   eocd.writeUInt16LE(0, 6); // disk with central dir
-  eocd.writeUInt16LE(central.length >= MAX_U16 ? MAX_U16 : central.length, 8);
-  eocd.writeUInt16LE(central.length >= MAX_U16 ? MAX_U16 : central.length, 10);
+  eocd.writeUInt16LE(legacyCount, 8);
+  eocd.writeUInt16LE(legacyCount, 10);
   eocd.writeUInt32LE(centralDirSize >= MAX_U32 ? 0xffffffff : Number(centralDirSize), 12);
   eocd.writeUInt32LE(centralDirOffset >= MAX_U32 ? 0xffffffff : Number(centralDirOffset), 16);
   eocd.writeUInt16LE(0, 20); // comment length
-  yield emit(eocd);
+  yield eocd;
 }
 
 /** Convenience helper to wrap a UTF-8 string as a single-chunk iterable for `streamZip`. */

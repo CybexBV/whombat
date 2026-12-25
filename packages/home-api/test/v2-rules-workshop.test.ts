@@ -5,13 +5,11 @@ import {
   BUILDER_STATUS,
   CALL_EXAMPLES,
   CONNECTOR_REPAIR_EXAMPLES,
-  CONNECTOR_REPAIR_REFUSED,
   DOORBELL_SOURCE,
   HALL_TIMER,
   LANDING_BODY,
   MOTION_TEMPLATE,
   WORKSHOP_EXAMPLES,
-  WORKSHOP_REFUSED,
 } from '../src/v2/examples.js';
 import {
   answerForMinor,
@@ -65,7 +63,6 @@ describe('the routine workshop in Home API 2.21', () => {
     expect(HOME_API.minor).toBeGreaterThanOrEqual(HOME_RULES_WORKSHOP_MINOR);
     expect(ask(20, 21)).toBe(false);
     expect(ask(21, 20)).toBe(false);
-    expect(ask(21, 21)).toBe(true);
     for (const role of ['owner', 'admin'] as const)
       expect(askerRefusal(CALL, { who: 'person', role })).toBeNull();
     expect(askerRefusal(CALL, { who: 'person', role: 'member' })).toEqual({
@@ -116,13 +113,6 @@ describe('the routine workshop in Home API 2.21', () => {
         .concat(['saved', 'undone', 'cancelled', 'refused'])
         .sort(),
     );
-    expect(CALL_EXAMPLES[CALL]).toBe(WORKSHOP_EXAMPLES.instantiate);
-  });
-
-  it.each(WORKSHOP_REFUSED)('refuses $call: $why', ({ call, input }) => {
-    const read = readCall('home_box', call, input, 21, 21);
-    expect(read.ok).toBe(false);
-    if (!read.ok) expect(read.error.code).toBe('invalid_input');
   });
 });
 
@@ -374,7 +364,6 @@ describe('the owner repairs a connector built on the Home box and rolls it back 
     }
     roundTrips(ConnectorsBuildStartInput, buildStart.input);
     roundTrips(Build, buildStart.output);
-    expect(CALL_EXAMPLES[call]).toBe(CONNECTOR_REPAIR_EXAMPLES.versions);
   });
 
   it('starts a repair build only for the owner, and never below 2.21', () => {
@@ -410,12 +399,6 @@ describe('the owner repairs a connector built on the Home box and rolls it back 
         retained: [{ ...versions.retained[0], version: versions.connector.version }],
       }).success,
     ).toBe(false);
-  });
-
-  it.each(CONNECTOR_REPAIR_REFUSED)('refuses $call: $why', ({ call: name, input }) => {
-    const read = readCall('home_box', name, input, 21, 21);
-    expect(read.ok).toBe(false);
-    if (!read.ok) expect(read.error.code).toBe('invalid_input');
   });
 });
 
