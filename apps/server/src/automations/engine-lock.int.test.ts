@@ -26,9 +26,9 @@ async function lockHolder(): Promise<number | null> {
 
 describe('the automations engine’s lock (CS-11)', () => {
   it('steps down when its session ends; one engine takes over without overlap', async () => {
-    // Match the production ratio. A 20 ms check interval gave a terminated Postgres session just
-    // 40 ms to report its loss before the new holder could act, less than one busy database round trip.
-    const options = { lockCheckMs: 250, lockRetryMs: 250 };
+    // Give Postgres time to report the dead session, but let the standby retry before the next check.
+    // With equal intervals the old holder can step down first even if the new one skips its handover wait.
+    const options = { lockCheckMs: 250, lockRetryMs: 50 };
     const a = new AutomationEngine(t.services, options);
     const b = new AutomationEngine(t.services, options);
     const attempts = vi.spyOn(lock, 'takeLock');
@@ -41,7 +41,7 @@ describe('the automations engine’s lock (CS-11)', () => {
     a.start();
     await expect.poll(() => a.isActive, { timeout: 5_000 }).toBe(true);
     b.start();
-    await expect.poll(refused, { timeout: 5000 }).toBeGreaterThan(0);
+    await expect.poll(refused, { timeout: 5_000 }).toBeGreaterThan(0);
     expect(b.isActive).toBe(false);
     const holder = await lockHolder();
     expect(holder).not.toBeNull();
@@ -59,7 +59,7 @@ describe('the automations engine’s lock (CS-11)', () => {
       await expect.poll(() => a.isActive || b.isActive, { timeout: 5_000, interval: 5 }).toBe(true);
       // Observe a real losing attempt after takeover, not a sleep in which neither engine may have run.
       const before = refused();
-      await expect.poll(refused, { timeout: 5000 }).toBeGreaterThan(before);
+      await expect.poll(refused, { timeout: 5_000 }).toBeGreaterThan(before);
     } finally {
       clearInterval(sampler);
     }
