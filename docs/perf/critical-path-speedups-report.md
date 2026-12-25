@@ -86,7 +86,8 @@ PERF_DATABASE_URL="postgres://whombat@/whombat?host=/path/to/pgsock" \
 # 5. Fast smoke check (2 rounds, --quick) on specific CPU paths
 pnpm exec tsx scripts/perf/run.ts --path 03,07,09 --rounds 2 --quick --skip-pg --skip-go
 
-# 6. Automated 13-path coverage & correctness check (what .github/workflows/critical-path-speedups.yml runs)
+# 6. Automated 13-path coverage & correctness check (.github/workflows/critical-path-speedups.yml runs it in five parts
+# side by side, with --only and --part-out, and merges them with --merge)
 PERF_DATABASE_URL="postgres://whombat@/whombat?host=/path/to/pgsock" \
   pnpm exec tsx scripts/perf/check-coverage.ts --json /tmp/critical-path-coverage.json --rounds 1
 ```
