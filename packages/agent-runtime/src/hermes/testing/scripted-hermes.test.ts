@@ -3,17 +3,16 @@
  * stdio bridge to a stub server, sessions across processes (on the provider they began with) and Stop. The provider's
  * own handling of resumes, follow-ups and permission cards is hermes.test.ts's, against the fake ACP agent.
  */
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DispatchContext } from '@whombat/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { bundleForTest } from '../../../../../scripts/vitest-bundle.js';
 import type { TurnEvent, TurnInput } from '../../contract';
 import { base } from '../../testing/contexts';
 import { type StubMcpServer, startStubMcpServer } from '../../testing/stub-mcp-server';
 import { HERMES_SESSION_PREFIX, HermesProvider } from '../provider';
-import { CANNED_REPLY, SCRIPTED_HERMES } from './index';
+import { CANNED_REPLY, scriptedHermesLauncher } from './index';
 import { STORYLINE } from './scripted-story';
 
 const NOW = 'It is Wednesday 23 Sep 2026, 11:22 in Europe/Amsterdam; times in messages are in that zone.';
@@ -26,15 +25,7 @@ let provider: HermesProvider;
 beforeAll(async () => {
   stub = await startStubMcpServer();
   dir = mkdtempSync(join(tmpdir(), 'wb-scripted-hermes-'));
-  // The scripted Hermes runs bundled: unbundled, each process loads the storyline's fixtures through tsx before its
-  // first tool, a second or more per process and several on a busy machine. In the bundle they are already there, so
-  // the loader it registers for them is a stand-in.
-  const script = await bundleForTest(SCRIPTED_HERMES, {
-    'tsx/esm/api': 'export const register = () => () => {};',
-  });
-  bin = join(dir, 'hermes');
-  writeFileSync(bin, `#!/bin/sh\nexec '${process.execPath}' '${script}' "$@" --think-ms 20 --tick-ms 5\n`);
-  chmodSync(bin, 0o755);
+  bin = await scriptedHermesLauncher(dir, { thinkMs: 20, tickMs: 5 });
   provider = new HermesProvider({
     kind: 'claude',
     bin,

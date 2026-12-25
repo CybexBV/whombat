@@ -94,6 +94,11 @@ function planSteps(recipe: Recipe, changes: Array<[string, string]>) {
 }
 
 const recipe = JSON.parse(readFileSync(join(ROOT, '.fast-test.json'), 'utf8')) as Recipe;
+// A one-off run adds the command running this very test to its temporary recipe. The runner reserves
+// that name. Keep checking every repository step, including any new one without a path filter.
+recipe.steps = recipe.steps.filter(
+  (step) => step.name !== 'one-off' || !step.run.includes('fast-test: the one-off command did not start'),
+);
 
 describe('.fast-test.json routing', () => {
   it('avoids full when protocol source and generated contract vectors/conformance change together', () => {
