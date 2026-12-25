@@ -13,7 +13,7 @@ export const PROMPT_TITLE_MAX = 60;
 /** Room for a prompt with its guard rails; the agent's brief carries it whole. */
 export const PROMPT_TEXT_MAX = 3000;
 /** How many prompts a Whombat keeps, the shipped ones included. */
-export const PROMPTS_MAX = 60;
+export const PROMPTS_MAX = 70;
 /** The projects a prompt remembers running on, the latest first. */
 export const PROMPT_RUNS_MAX = 12;
 /** One line under the title on what the prompt does. */
@@ -308,6 +308,18 @@ const STARTER_PROMPT_KEYS: readonly {
   { key: 'challenge-idea', group: 'big', asks: true, badges: ['council'] },
   { key: 'swarm', group: 'big', asks: true, badges: ['swarm'] },
   { key: 'delusional', group: 'big', asks: true, badges: ['subagents'] },
+  // The upkeep set: work that is measured or proven step by step. The first three and `keep-history` report first and
+  // change nothing until the person answers with the numbers from their list.
+  { key: 'audit-redundant', group: 'clean', badges: ['swarm'] },
+  { key: 'review-tests', group: 'clean', badges: ['swarm'] },
+  { key: 'triage', group: 'clean', badges: ['swarm'] },
+  { key: 'speedup-10x', group: 'speed', badges: ['subagents'] },
+  { key: 'lower-costs', group: 'speed', badges: ['subagents'] },
+  { key: 'faster-ci', group: 'speed', badges: [] },
+  { key: 'tool-calls', group: 'docs', badges: [] },
+  { key: 'more-agents', group: 'docs', badges: [] },
+  { key: 'mistake-tests', group: 'docs', badges: [] },
+  { key: 'keep-history', group: 'docs', badges: [] },
 ];
 
 /** The shipped prompts in a locale: their titles and the words a thread is given. */

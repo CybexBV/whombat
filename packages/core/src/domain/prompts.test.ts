@@ -11,6 +11,7 @@ import {
   PROMPT_SWARM_LINES,
   PROMPT_TEXT_MAX,
   PROMPT_TITLE_MAX,
+  PROMPTS_MAX,
   PromptId,
   promptBadgesIn,
   promptBadgesShown,
@@ -23,6 +24,7 @@ import {
   STARTER_PROMPTS,
   starterPromptId,
   starterPromptOf,
+  starterPrompts,
 } from './prompts.js';
 
 describe('the shipped prompts', () => {
@@ -31,10 +33,16 @@ describe('the shipped prompts', () => {
     expect(new Set(ids).size).toBe(ids.length);
     for (const s of STARTER_PROMPTS) {
       expect(PromptId.safeParse(starterPromptId(s.key)).success).toBe(true);
-      expect(s.title.length).toBeLessThanOrEqual(PROMPT_TITLE_MAX);
-      expect(s.text.length).toBeLessThanOrEqual(PROMPT_TEXT_MAX);
       expect(starterPromptOf(starterPromptId(s.key))).toBe(s);
     }
+    // Dutch words run longer than the English ones.
+    for (const s of [...STARTER_PROMPTS, ...starterPrompts('nl')]) {
+      expect(s.title.length, s.key).toBeLessThanOrEqual(PROMPT_TITLE_MAX);
+      expect(s.description.length, s.key).toBeLessThanOrEqual(PROMPT_DESCRIPTION_MAX);
+      expect(s.text.length, s.key).toBeLessThanOrEqual(PROMPT_TEXT_MAX);
+    }
+    // Shipping more must not take the person's own room.
+    expect(PROMPTS_MAX - STARTER_PROMPTS.length).toBeGreaterThanOrEqual(30);
     expect(starterPromptOf('starter-nothing')).toBeNull();
     expect(starterPromptOf('prm_abcdefghijkl')).toBeNull();
   });
@@ -42,7 +50,6 @@ describe('the shipped prompts', () => {
   it('each say what they do, sit in a group and name the skills their words ask for', () => {
     for (const s of STARTER_PROMPTS) {
       expect(s.description.length, s.key).toBeGreaterThan(0);
-      expect(s.description.length, s.key).toBeLessThanOrEqual(PROMPT_DESCRIPTION_MAX);
     }
     const of = (key: string) => starterPromptOf(starterPromptId(key));
     expect(of('swarm')).toMatchObject({ group: 'big', skills: ['delusional-mode', 'swarm', 'council'] });
