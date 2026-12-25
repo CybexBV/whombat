@@ -11,7 +11,7 @@ import { preloadedStorage } from './stores';
 import { watchAppUpdates } from './watchAppUpdates';
 
 vi.mock('../product', () => ({ IS_HOME: true, PRODUCT: 'home', APP_ID: 'com.whombat.home' }));
-vi.mock('./env', () => ({ PHONE_PLATFORM: 'android' }));
+vi.mock('./env', () => ({ PHONE_PLATFORM: 'android', phoneClient: () => ({ buildNumber: 1_000_001 }) }));
 
 const home: AndroidDownload = {
   app: 'home',
@@ -87,4 +87,21 @@ it('follows saved homes after loading, switches both checks and drops a forgotte
   expect(storage.getItem('whombat.home-beta')).toBe('[]');
   expect(check.state()).toMatchObject({ published: null, failed: true });
   watch.mockRestore();
+});
+
+it('the version a small update brought isn’t announced as a whole app', () => {
+  const storage = preloadedStorage({ read: () => null, write: vi.fn(), remove: vi.fn() });
+  const mark = vi.spyOn(WhombatUpdater, 'markUpdateSeen').mockImplementation(() => {});
+  const seen = vi.spyOn(WhombatUpdater, 'updateSeen');
+  // This build can't remember it, a newer one was shown already, and an older one was.
+  for (const [was, marked] of [
+    [null, 0],
+    [1_000_001, 0],
+    [1_000_000, 1],
+  ] as const) {
+    seen.mockReturnValue(was);
+    watchAppUpdates(storage, 'https://example.com');
+    expect(mark).toHaveBeenCalledTimes(marked);
+  }
+  expect(mark).toHaveBeenCalledWith(1_000_001);
 });

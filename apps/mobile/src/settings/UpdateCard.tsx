@@ -7,18 +7,18 @@
  * newest. The same row sits under “This app” in the VERSION card (AP-2972).
  */
 
-import type { AndroidDownload } from '@whombat/client/managed';
 import { Linking } from 'react-native';
 import { useI18n } from '../i18n';
 import { installView } from '../managed/appInstall';
 import { useManaged } from '../managed/context';
 import { managedCopy } from '../managed/copy';
+import type { AppUpdate } from '../managed/smallUpdate';
 import { Card, Row } from '../managed/ui';
 import { useAppInstall } from '../managed/useAppInstall';
 import { useAppUpdate } from '../managed/useAppUpdate';
 import { Button } from '../ui/primitives';
 
-export function UpdateRow({ update, first = false }: { update: AndroidDownload; first?: boolean }) {
+export function UpdateRow({ update, first = false }: { update: AppUpdate; first?: boolean }) {
   const { rawLocale } = useI18n();
   const managedCopyHere = managedCopy(rawLocale);
 

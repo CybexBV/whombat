@@ -118,6 +118,30 @@ export function verifyAndroidManifest(tree, product) {
 }
 
 /**
+ * The app takes small updates for its own native part only, from our server, signed with our key, and never by itself:
+ * a published app with any of these wrong could not be put right with a small update. `resources` is what
+ * `aapt dump --values resources` prints; the name of the native part is a text in it.
+ */
+export function verifySmallUpdates(tree, resources, { runtime, url, certificate }) {
+  const values = new Map();
+  for (const { tag, parent, name, value } of elements(tree))
+    if (tag === 'meta-data' && parent?.tag === 'application') values.set(name, value);
+  const setting = (key) => values.get(`expo.modules.updates.${key}`);
+  if (setting('EXPO_UPDATE_URL') !== url) throw new Error('The APK asks another server for small updates');
+  if (setting('EXPO_UPDATES_CHECK_ON_LAUNCH') !== 'NEVER')
+    throw new Error('The APK would take small updates by itself');
+  if (values.has('expo.modules.updates.CODE_SIGNING_ALLOW_UNSIGNED_MANIFESTS'))
+    throw new Error('The APK would take unsigned small updates');
+  // aapt prints the text's line ends as they are, or escaped.
+  const flat = (text) => text?.replace(/\\r|\\n|\s/g, '');
+  const start = tree.indexOf('expo.modules.updates.CODE_SIGNING_CERTIFICATE');
+  if (start < 0 || !flat(tree.slice(start, start + 8000)).includes(flat(certificate)))
+    throw new Error('The APK trusts another key for small updates');
+  const name = /:string\/expo_runtime_version: t=0x03[^\n]*\n\s*\(string8?\) "([^"]*)"/.exec(resources)?.[1];
+  if (name !== runtime) throw new Error(`The APK names its native part ${name ?? 'nothing'}, not ${runtime}`);
+}
+
+/**
  * Expo's app loader starts the app's code without a screen (a location event after an update). Only the manifest names
  * its class, so R8 can remove it from the code: `dex` is the APK's classes, which must still hold it by that name.
  */

@@ -109,6 +109,10 @@ Whombat Team.
 - The Whombat Android app follows the channel: a phone with a Whombat on Beta gets every new app build, otherwise only
   the app that comes with each Production release. The phone notices when its Whombat opens or switches channel. The
   Whombat Home app follows its own homes' channels, on its own.
+- On Beta most new versions of the Android app are small (about 11 MB): after **Update** the app fetches it and starts
+  again by itself in seconds, without Android's installer. A bigger one goes through Android's installer as before.
+  Either way nothing changes until the person taps Update, and the app takes only what Whombat signed. A version that
+  doesn't start goes back to the one before by itself.
 
 ## Where it is
 

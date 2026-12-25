@@ -136,6 +136,9 @@ export const SETTINGS_EN = {
   'managed2.copy.signInKicker': 'SIGN IN',
   'managed2.copy.availableMeta': '{version} · {mb} MB · Download and install it over this app.',
   'managed2.copy.newLead': 'Version {version} ({mb} MB) is ready. It takes a minute, and you stay signed in.',
+  'managed2.copy.smallMeta': '{version} · {mb} MB · A few seconds, then the app restarts.',
+  'managed2.copy.newLeadSmall':
+    'Version {version} ({mb} MB) is ready. It takes a few seconds, and you stay signed in.',
   'managed2.bluetooth.typed': '{typed} of {total} typed',
   'managed2.bluetooth.deviceActions': 'Device actions',
   'managed2.machine.forgetFailed': 'Couldn’t forget {ssid}',
@@ -315,6 +318,9 @@ export const SETTINGS_NL: Record<keyof typeof SETTINGS_EN, MessageValue> = {
   'managed2.partNeedsNewerApp': 'Voor een deel van deze pagina heb je een nieuwere versie van de app nodig.',
   'managed2.copy.signInKicker': 'INLOGGEN',
   'managed2.copy.availableMeta': '{version} · {mb} MB · Download en installeer het over deze app heen.',
+  'managed2.copy.smallMeta': '{version} · {mb} MB · Een paar seconden, dan start de app opnieuw.',
+  'managed2.copy.newLeadSmall':
+    'Versie {version} ({mb} MB) staat klaar. Het duurt een paar seconden en je blijft ingelogd.',
   'managed2.copy.newLead':
     'Versie {version} ({mb} MB) staat klaar. Het duurt een minuut, en je blijft ingelogd.',
   'managed2.bluetooth.typed': '{typed} van {total} getypt',

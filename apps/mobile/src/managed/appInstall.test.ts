@@ -6,6 +6,7 @@ import {
   type Foreground,
   type InstallState,
   installView,
+  type SmallInstall,
   type Updater,
 } from './appInstall';
 import { managedCopy } from './copy';
@@ -44,7 +45,16 @@ function world({ allowed = true, active = true } = {}) {
     install: vi.fn(async (_path: string) => {}),
     failureCode: (e: unknown) => (e as { code: string }).code,
   } satisfies Updater;
-  const installer = createAppInstaller(updater, foreground);
+  const small = {
+    fetch: vi.fn<SmallInstall['fetch']>(async (u, onProgress) =>
+      onProgress({ received: u.size, total: u.size }),
+    ),
+    restart: vi.fn(async () => {}),
+    giveUp: vi.fn(),
+    calm: vi.fn(() => true),
+    lookAgain: vi.fn(),
+  } satisfies SmallInstall;
+  const installer = createAppInstaller(updater, foreground, small);
   const steps: InstallState['step'][] = [];
   installer.subscribe(() => {
     const step = installer.get().step;
@@ -55,7 +65,7 @@ function world({ allowed = true, active = true } = {}) {
     phone.active = true;
     returnToApp();
   };
-  return { installer, updater, phone, steps, back };
+  return { installer, updater, phone, steps, back, small };
 }
 
 describe('the app updates itself (AP-813)', () => {
@@ -213,5 +223,53 @@ describe('what the update buttons say', () => {
     expect(downloadPercent(999, 1000)).toBe(99);
     expect(downloadPercent(1000, 1000)).toBe(100);
     expect(downloadPercent(0, 0)).toBe(0);
+  });
+});
+
+describe('a small update', () => {
+  const update = { ...apk(), size: 11_000_000, url: '', small: true as const };
+
+  it('comes in and starts the app again, without Android’s installer', async () => {
+    const w = world();
+    await w.installer.start(update);
+    expect(w.steps).toEqual(['downloading', 'restarting']);
+    expect(w.small.restart).toHaveBeenCalledTimes(1);
+    expect(w.updater.download).not.toHaveBeenCalled();
+    expect(w.updater.install).not.toHaveBeenCalled();
+  });
+
+  it('waits for “Restart” while somebody types, or is in another app', async () => {
+    for (const away of [false, true]) {
+      const w = world({ active: !away });
+      w.small.calm.mockReturnValue(away);
+      await w.installer.start(update);
+      expect(w.installer.get()).toEqual({ step: 'fetched', versionCode: update.versionCode });
+      expect(installView(w.installer.get(), update, 'Update').label).toBe('Restart');
+      w.back();
+      expect(w.small.restart).not.toHaveBeenCalled();
+      await w.installer.start(update);
+      expect(w.small.restart).toHaveBeenCalledTimes(1);
+      expect(w.small.fetch).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('that fails twice makes room for the whole app of that version', async () => {
+    const w = world();
+    w.small.fetch.mockRejectedValue(new Error('no'));
+    await w.installer.start(update);
+    expect(w.installer.get()).toMatchObject({ step: 'failed', reason: 'network' });
+    expect(w.small.giveUp).not.toHaveBeenCalled();
+    await w.installer.start(update);
+    expect(w.small.giveUp).toHaveBeenCalledWith(update);
+    expect(w.small.lookAgain).toHaveBeenCalledTimes(1);
+    await w.installer.start(apk());
+    expect(w.updater.install).toHaveBeenCalledTimes(1);
+  });
+
+  it('says what to do when the app can’t start itself again', async () => {
+    const w = world();
+    w.small.restart.mockRejectedValue(new Error('no'));
+    await w.installer.start(update);
+    expect(installView(w.installer.get(), update, 'Update').note).toContain('open it again');
   });
 });

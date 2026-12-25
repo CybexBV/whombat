@@ -16,8 +16,10 @@ type Config = {
   locales: { en: string; nl: string };
   plugins: (string | [string, Record<string, unknown>])[];
   version: string;
+  updates: Record<string, unknown>;
   android: {
     package: string;
+    runtimeVersion?: string;
     adaptiveIcon: { backgroundColor: string };
     versionCode: number;
     intentFilters: {
@@ -33,11 +35,12 @@ type Config = {
     entitlements?: Record<string, unknown>;
   };
 };
-function readConfig(product?: string, ui?: string): Config {
+function readConfig(product?: string, ui?: string, runtime?: string): Config {
   const file = require.resolve('../../app.config.cjs');
   try {
     vi.stubEnv('EXPO_PUBLIC_WHOMBAT_PRODUCT', product);
     vi.stubEnv('EXPO_PUBLIC_WHOMBAT_UI_URL', ui);
+    vi.stubEnv('WHOMBAT_ANDROID_RUNTIME', runtime);
     delete require.cache[file];
     return require(file);
   } finally {
@@ -497,5 +500,27 @@ describe('Home or Away and live location from the phone', () => {
     const names = plugins.map((p) => (Array.isArray(p) ? p[0] : p));
     expect(names).not.toContain('expo-background-task');
     expect(ios.entitlements?.['com.apple.developer.usernotifications.time-sensitive']).toBeUndefined();
+  });
+});
+
+describe('small updates', () => {
+  it('only a published Android build takes them: signed, for its own app and never by itself', () => {
+    for (const { product, app } of variants) {
+      expect(app.updates).toEqual({ enabled: false });
+      expect(app.android.runtimeVersion).toBeUndefined();
+      const published = readConfig(product, undefined, `${product}-a`);
+      expect(published.android.runtimeVersion).toBe(`${product}-a`);
+      expect(published.updates).toMatchObject({
+        url: `https://api.whombat.com/v1/downloads/android-small?app=${product}`,
+        checkAutomatically: 'NEVER',
+        codeSigningCertificate: './certs/small-updates.pem',
+        codeSigningMetadata: { keyid: 'main', alg: 'rsa-v1_5-sha256' },
+      });
+    }
+  });
+
+  it('the iPhone apps have no updater', () => {
+    const { ios } = require('../../package.json').expo.autolinking;
+    expect(ios.exclude).toContain('expo-updates');
   });
 });

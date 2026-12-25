@@ -9,12 +9,16 @@
  * download that finished in the background to the installer, from the installer (cancelled, or still asking) to
  * “Install”. A successful update replaces this process, so nothing here sees it. Pure: the native updater and the
  * foreground are injected, so the steps are unit-tested.
+ *
+ * A small update (smallUpdate.ts) needs no installer: once it is in, the app starts again with it, or waits for
+ * “Restart” while the person types or is in another app.
  */
 import type { AndroidDownload } from '@whombat/client/managed';
 import { isOwnDownload } from './appUpdate';
 import { managedCopy } from './copy';
+import type { AppUpdate, SmallUpdates } from './smallUpdate';
 
-export type InstallFailure = 'network' | 'verify' | 'signature' | 'failed';
+export type InstallFailure = 'network' | 'verify' | 'signature' | 'failed' | 'restart';
 
 export type AllowPage = 'setting' | 'details' | 'none';
 
@@ -30,6 +34,9 @@ export type InstallState =
   | { step: 'ready'; versionCode: number; path: string }
   /** Android's installer is open. */
   | { step: 'installing'; versionCode: number; path: string }
+  /** A small update is in; “Restart” starts the app with it. */
+  | { step: 'fetched'; versionCode: number }
+  | { step: 'restarting'; versionCode: number }
   | { step: 'failed'; versionCode: number; reason: InstallFailure };
 
 export interface Updater {
@@ -51,16 +58,28 @@ export interface Foreground {
   onActive(listener: () => void): () => void;
 }
 
+/** Small updates, and what the installer has to know around one. */
+export interface SmallInstall extends Pick<SmallUpdates, 'fetch' | 'restart' | 'giveUp'> {
+  /** Nobody is typing, so the app may start again. */
+  calm(): boolean;
+  /** The small update of this version wouldn't come in twice: look for another way to get it. */
+  lookAgain(): void;
+}
+
 export interface AppInstaller {
   get(): InstallState;
   subscribe(listener: () => void): () => void;
-  /** “Update” (and “Install”, “Allow installs”, “Try again”): downloads when needed, then on to the installer. */
-  start(apk: AndroidDownload): Promise<void>;
+  /** “Update” (and what the button says after it): downloads when needed, then on to the installer or the restart. */
+  start(update: AppUpdate): Promise<void>;
 }
 
 const IDLE: InstallState = { step: 'idle' };
 
-export function createAppInstaller(updater: Updater, foreground: Foreground): AppInstaller {
+export function createAppInstaller(
+  updater: Updater,
+  foreground: Foreground,
+  small: SmallInstall,
+): AppInstaller {
   let state: InstallState = IDLE;
   let stagedDigest: string | null = null;
   /** The download finished while the app was in the background: Android won't show the installer from there. */
@@ -97,6 +116,37 @@ export function createAppInstaller(updater: Updater, foreground: Foreground): Ap
     }
   };
 
+  let smallFailures = 0;
+  const restart = async (versionCode: number): Promise<void> => {
+    set({ step: 'restarting', versionCode });
+    try {
+      await small.restart();
+    } catch {
+      set({ step: 'failed', versionCode, reason: 'restart' });
+    }
+  };
+  const startSmall = async (update: AppUpdate): Promise<void> => {
+    const { versionCode } = update;
+    if (state.step === 'fetched' && state.versionCode === versionCode) return restart(versionCode);
+    set({ step: 'downloading', versionCode, received: 0, total: update.size });
+    try {
+      await small.fetch(update, ({ received, total }) => {
+        if (state.step === 'downloading') set({ ...state, received, total });
+      });
+    } catch {
+      smallFailures += 1;
+      set({ step: 'failed', versionCode, reason: 'network' });
+      // Not a bad connection, then: the whole app of this version still works.
+      if (smallFailures >= 2) {
+        small.giveUp(update);
+        small.lookAgain();
+      }
+      return;
+    }
+    if (foreground.active() && small.calm()) return restart(versionCode);
+    set({ step: 'fetched', versionCode });
+  };
+
   foreground.onActive(() => {
     const s = state;
     if (s.step === 'installing') set({ step: 'ready', versionCode: s.versionCode, path: s.path });
@@ -112,7 +162,8 @@ export function createAppInstaller(updater: Updater, foreground: Foreground): Ap
     },
     async start(apk) {
       const s = state;
-      if (s.step === 'downloading' || s.step === 'installing') return;
+      if (s.step === 'downloading' || s.step === 'installing' || s.step === 'restarting') return;
+      if (apk.small) return startSmall(apk);
       if (!isOwnDownload(apk)) {
         set({ step: 'failed', versionCode: apk.versionCode, reason: 'verify' });
         return;
@@ -168,7 +219,7 @@ export interface InstallView {
 /** What the update buttons show for this step; `idleLabel` is “Update” on the card, “Update the app” elsewhere. */
 export function installView(
   state: InstallState,
-  apk: AndroidDownload,
+  apk: AppUpdate,
   idleLabel: string,
   locale?: string,
 ): InstallView {
@@ -179,7 +230,7 @@ export function installView(
       return {
         label: idleLabel,
         busy: false,
-        meta: COPY.update.availableMeta(apk.version, apk.size),
+        meta: (apk.small ? COPY.update.smallMeta : COPY.update.availableMeta)(apk.version, apk.size),
         note: null,
       };
     case 'downloading':
@@ -199,6 +250,14 @@ export function installView(
         label: COPY.update.ready,
         busy: s.step === 'installing',
         meta: COPY.update.readyMeta(apk.version),
+        note: null,
+      };
+    case 'fetched':
+    case 'restarting':
+      return {
+        label: COPY.update.restart,
+        busy: s.step === 'restarting',
+        meta: COPY.update.restartMeta(apk.version),
         note: null,
       };
     case 'failed':

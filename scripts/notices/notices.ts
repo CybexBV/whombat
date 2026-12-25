@@ -148,6 +148,12 @@ const PATCHES: { file: string; what: string; licence: string; text?: string }[] 
     licence: 'MIT, Copyright (c) 2023 Evan Bacon (the MIT License text under T3 Code above)',
   },
   {
+    file: 'expo-updates@57.0.29.patch',
+    what: 'expo-updates 57.0.29 (small updates of the Android apps)',
+    licence:
+      'MIT, Copyright (c) 2015-present 650 Industries, Inc. (aka Expo) (the MIT License text under T3 Code above)',
+  },
+  {
     file: 'react-native-screens@4.26.2.patch',
     what: 'react-native-screens 4.26.2 (the iPhone app’s tab bar badges)',
     licence:

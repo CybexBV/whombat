@@ -158,6 +158,7 @@ themselves are listed under Dependencies.
 |---|---|---|
 | `patches/@bsky.app__react-native-uitextview@2.7.1.patch` | react-native-uitextview 2.7.1 (the iPhone app’s message text) | MIT, Copyright (c) 2024-25 Bluesky PBC (the MIT License text under T3 Code above) |
 | `patches/expo-share-intent@8.0.1.patch` | expo-share-intent 8.0.1 (the mobile app’s Share to Whombat) | MIT, Copyright (c) 2023 Evan Bacon (the MIT License text under T3 Code above) |
+| `patches/expo-updates@57.0.29.patch` | expo-updates 57.0.29 (small updates of the Android apps) | MIT, Copyright (c) 2015-present 650 Industries, Inc. (aka Expo) (the MIT License text under T3 Code above) |
 | `patches/react-native-screens@4.26.2.patch` | react-native-screens 4.26.2 (the iPhone app’s tab bar badges) | MIT, Copyright (c) 2018 Software Mansion <swmansion.com> (the MIT License text under T3 Code above) |
 | `patches/react-native-reanimated@4.5.1.patch` | react-native-reanimated 4.5.1 (animations that keep their final position) | MIT, Copyright (c) 2016 Software Mansion <swmansion.com> (the MIT License text under T3 Code above) |
 | `patches/postgres@3.4.9.patch` | postgres.js 3.4.9 (<https://github.com/porsager/postgres>) | Unlicense |
@@ -459,13 +460,13 @@ Every licence below allows distributing Whombat under AGPL-3.0-only (`pnpm notic
 
 | Licence | Packages | Next to the AGPL |
 |---|---|---|
-| MIT | 771 | permissive |
+| MIT | 777 | permissive |
 | ISC | 64 | permissive |
 | Apache-2.0 | 26 | compatible with GPL-3.0 and the AGPL; attribution and NOTICE files required |
 | BSD-3-Clause | 25 | permissive |
 | BSD-2-Clause | 11 | permissive |
+| BlueOak-1.0.0 | 7 | permissive |
 | Unlicense | 7 | permissive |
-| BlueOak-1.0.0 | 6 | permissive |
 | MPL-2.0 | 3 | file-level copyleft: changes to those files stay MPL-2.0; combining them with the AGPL is allowed (MPL-2.0 section 3.3; none is marked “Incompatible With Secondary Licenses”) |
 | 0BSD | 2 | permissive |
 | OFL-1.1 | 2 | fonts, used as fonts and never relicensed |
@@ -591,7 +592,7 @@ Corrected from the package's own files:
 | @expo/metro-file-map | 57.0.3 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/metro-file-map#readme> |
 | @expo/osascript | 2.7.1 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/osascript#readme> |
 | @expo/package-manager | 1.13.1 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/package-manager#readme> |
-| @expo/plist | 0.8.1 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/plist#readme> |
+| @expo/plist | 0.8.1, 0.8.2 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/plist#readme> |
 | @expo/prebuild-config | 57.0.16 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/prebuild-config#readme> |
 | @expo/require-utils | 57.0.5, 57.0.7 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/require-utils#readme> |
 | @expo/router-server | 57.0.10 | MIT | <https://docs.expo.dev/routing/introduction/> |
@@ -614,6 +615,7 @@ Corrected from the package's own files:
 | @hono/node-server | 2.1.1 | MIT | <https://github.com/honojs/node-server> |
 | @iconify/types | 2.0.0 | MIT | <https://github.com/iconify/iconify> |
 | @iconify/utils | 3.1.7 | MIT | <https://iconify.design/docs/libraries/utils/> |
+| @isaacs/nonrecursive-glob-match | 1.1.10 | BlueOak-1.0.0 | <https://github.com/isaacs/nonrecursive-glob-match#readme> |
 | @isaacs/ttlcache | 1.4.1 | ISC | <https://github.com/isaacs/ttlcache#readme> |
 | @jest/schemas | 29.6.3 | MIT | <https://github.com/jestjs/jest#readme> |
 | @jest/types | 29.6.3 | MIT | <https://github.com/jestjs/jest#readme> |
@@ -795,7 +797,7 @@ Corrected from the package's own files:
 | ansi-regex | 4.1.1, 5.0.1 | MIT | <https://github.com/chalk/ansi-regex#readme> |
 | ansi-styles | 3.2.1, 4.3.0, 5.2.0 | MIT | <https://github.com/chalk/ansi-styles#readme> |
 | any-signal | 4.2.0 | Apache-2.0 OR MIT | <https://github.com/jacobheun/any-signal#readme> |
-| arg | 5.0.2 | MIT | <https://github.com/vercel/arg#readme> |
+| arg | 4.1.3, 5.0.2 | MIT | <https://github.com/vercel/arg#readme> |
 | argparse | 2.0.1 | Python-2.0 | <https://github.com/nodeca/argparse#readme> |
 | aria-hidden | 1.2.6 | MIT | <https://github.com/theKashey/aria-hidden#readme> |
 | asap | 2.0.6 | MIT | <https://github.com/kriskowal/asap#readme> |
@@ -826,7 +828,7 @@ Corrected from the package's own files:
 | boolbase | 1.0.0 | ISC | <https://github.com/fb55/boolbase> |
 | bplist-creator | 0.1.0 | MIT | <https://github.com/nearinfinity/node-bplist-creator#readme> |
 | bplist-parser | 0.3.1, 0.3.2 | MIT | <https://github.com/nearinfinity/node-bplist-parser> |
-| brace-expansion | 5.0.12 | MIT | <https://github.com/juliangruber/brace-expansion#readme> |
+| brace-expansion | 5.0.12, 5.1.6 | MIT | <https://github.com/juliangruber/brace-expansion#readme> |
 | braces | 3.0.3 | MIT | <https://github.com/micromatch/braces> |
 | browserslist | 4.29.0 | MIT | <https://github.com/browserslist/browserslist#readme> |
 | bser | 2.1.1 | Apache-2.0 | <https://facebook.github.io/watchman/docs/bser.html> |
@@ -959,6 +961,7 @@ Corrected from the package's own files:
 | expo-crypto | 57.0.3 | MIT | <https://docs.expo.dev/versions/latest/sdk/crypto/> |
 | expo-device | 57.0.2 | MIT | <https://docs.expo.dev/versions/latest/sdk/device/> |
 | expo-document-picker | 57.0.2 | MIT | <https://docs.expo.dev/versions/latest/sdk/document-picker/> |
+| expo-eas-client | 57.0.5 | MIT | <https://github.com/expo/expo/tree/main/packages/expo-eas-client> |
 | expo-file-system | 57.0.7 | MIT | <https://docs.expo.dev/versions/latest/sdk/filesystem/> |
 | expo-font | 57.0.4 | MIT | <https://docs.expo.dev/versions/latest/sdk/font/> |
 | expo-haptics | 57.0.3 | MIT | <https://docs.expo.dev/versions/latest/sdk/haptics/> |
@@ -966,9 +969,11 @@ Corrected from the package's own files:
 | expo-image-loader | 57.0.1 | MIT | <https://github.com/expo/expo/tree/main/packages/expo-image-loader> |
 | expo-image-manipulator | 57.0.20 | MIT | <https://docs.expo.dev/versions/latest/sdk/imagemanipulator/> |
 | expo-image-picker | 57.0.19 | MIT | <https://docs.expo.dev/versions/latest/sdk/imagepicker/> |
+| expo-json-utils | 57.0.2 | MIT | <https://docs.expo.dev> |
 | expo-keep-awake | 57.0.2 | MIT | <https://docs.expo.dev/versions/latest/sdk/keep-awake/> |
 | expo-linking | 57.0.10 | MIT | <https://docs.expo.dev/versions/latest/sdk/linking> |
 | expo-location | 57.0.24 | MIT | <https://docs.expo.dev/versions/latest/sdk/location/> |
+| expo-manifests | 57.0.2 | MIT | <https://docs.expo.dev/versions/latest/sdk/manifests/> |
 | expo-modules-autolinking | 57.0.13 | MIT | <https://github.com/expo/expo/tree/main/packages/expo-modules-autolinking#readme> |
 | expo-modules-core | 57.0.18 | MIT | <https://github.com/expo/expo/tree/main/packages/expo-modules-core> |
 | expo-modules-jsi | 57.1.0 | MIT | <https://github.com/expo/expo/tree/main/packages/expo-modules-jsi> |
@@ -979,8 +984,11 @@ Corrected from the package's own files:
 | expo-sharing | 57.0.21 | MIT | <https://docs.expo.dev/versions/latest/sdk/sharing/> |
 | expo-splash-screen | 57.0.9 | MIT | <https://docs.expo.dev/versions/latest/sdk/splash-screen/> |
 | expo-status-bar | 57.0.1 | MIT | <https://docs.expo.dev/versions/latest/sdk/status-bar/> |
+| expo-structured-headers | 57.0.1 | MIT | <https://github.com/expo/expo/tree/main/packages/expo-structured-headers> |
 | expo-system-ui | 57.0.4 | MIT | <https://docs.expo.dev/versions/latest/sdk/system-ui> |
 | expo-task-manager | 57.0.24 | MIT | <https://docs.expo.dev/versions/latest/sdk/task-manager/> |
+| expo-updates | 57.0.29 | MIT | <https://docs.expo.dev/versions/latest/sdk/updates/> |
+| expo-updates-interface | 57.0.2 | MIT | <https://docs.expo.dev> |
 | expo-web-browser | 57.0.3 | MIT | <https://docs.expo.dev/versions/latest/sdk/webbrowser/> |
 | exponential-backoff | 3.1.3 | Apache-2.0 | <https://github.com/coveooss/exponential-backoff#readme> |
 | express | 5.2.1 | MIT | <https://expressjs.com/> |
@@ -1014,7 +1022,7 @@ Corrected from the package's own files:
 | get-nonce | 1.0.1 | MIT | <https://github.com/theKashey/get-nonce> |
 | get-proto | 1.0.1 | MIT | <https://github.com/ljharb/get-proto#readme> |
 | getenv | 2.0.0 | MIT | <https://github.com/ctavan/node-getenv> |
-| glob | 13.0.6 | BlueOak-1.0.0 | <https://github.com/isaacs/node-glob#readme> |
+| glob | 13.0.6, 14.0.9 | BlueOak-1.0.0 | <https://github.com/isaacs/node-glob#readme> |
 | gopd | 1.2.0 | MIT | <https://github.com/ljharb/gopd#readme> |
 | graceful-fs | 4.2.11 | ISC | <https://github.com/isaacs/node-graceful-fs#readme> |
 | hachure-fill | 0.5.2 | MIT | <https://github.com/pshihn/hachure-fill#readme> |
@@ -1103,8 +1111,8 @@ Corrected from the package's own files:
 | lodash.throttle | 4.1.1 | MIT | <https://lodash.com/> |
 | log-symbols | 2.2.0 | MIT | <https://github.com/sindresorhus/log-symbols#readme> |
 | loose-envify | 1.4.0 | MIT | <https://github.com/zertosh/loose-envify> |
-| lru-cache | 5.1.1, 10.4.3 | ISC | <https://github.com/isaacs/node-lru-cache#readme> |
 | lru-cache | 11.5.3 | BlueOak-1.0.0 | <https://github.com/isaacs/node-lru-cache#readme> |
+| lru-cache | 5.1.1, 10.4.3 | ISC | <https://github.com/isaacs/node-lru-cache#readme> |
 | lucide-react | 1.47.0 | ISC | <https://lucide.dev> |
 | lucide-react-native | 1.47.0 | ISC | <https://lucide.dev> |
 | mailparser | 3.9.46 | MIT | <https://github.com/nodemailer/mailparser#readme> |
@@ -1139,7 +1147,7 @@ Corrected from the package's own files:
 | mime-types | 2.1.35, 3.0.2 | MIT | <https://github.com/jshttp/mime-types#readme> |
 | mimic-fn | 1.2.0 | MIT | <https://github.com/sindresorhus/mimic-fn#readme> |
 | minimalistic-assert | 1.0.1 | ISC | <https://github.com/calvinmetcalf/minimalistic-assert> |
-| minimatch | 10.2.6 | BlueOak-1.0.0 | <https://github.com/isaacs/minimatch#readme> |
+| minimatch | 10.2.6, 11.0.22 | BlueOak-1.0.0 | <https://github.com/isaacs/minimatch#readme> |
 | minimist | 1.2.8 | MIT | <https://github.com/minimistjs/minimist> |
 | minipass | 7.1.3 | BlueOak-1.0.0 | <https://github.com/isaacs/minipass#readme> |
 | mkdirp | 1.0.4 | MIT | <https://github.com/isaacs/node-mkdirp#readme> |
@@ -1181,7 +1189,7 @@ Corrected from the package's own files:
 | path-data-parser | 0.1.0 | MIT | <https://github.com/pshihn/path-data-parser#readme> |
 | path-key | 3.1.1 | MIT | <https://github.com/sindresorhus/path-key#readme> |
 | path-parse | 1.0.7 | MIT | <https://github.com/jbgutierrez/path-parse#readme> |
-| path-scurry | 2.0.2 | BlueOak-1.0.0 | <https://github.com/isaacs/path-scurry#readme> |
+| path-scurry | 2.0.2, 3.0.3 | BlueOak-1.0.0 | <https://github.com/isaacs/path-scurry#readme> |
 | path-to-regexp | 8.4.2 | MIT | <https://github.com/pillarjs/path-to-regexp#readme> |
 | pdfjs-dist | 5.7.284 | Apache-2.0 | <https://mozilla.github.io/pdf.js/> |
 | peberminta | 0.10.0 | MIT | <https://github.com/mxxii/peberminta> |
