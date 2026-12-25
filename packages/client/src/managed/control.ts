@@ -82,8 +82,8 @@ export type {
 };
 
 /**
- * The account's Link and its boxes. `leftOut`: how many more boxes the account has of a kind this app doesn't know yet
- * (`withoutUnknownKinds`); absent when it knows them all.
+ * The account's Link and its boxes. `leftOut`: how many more boxes on Link the account has of a kind this app doesn't
+ * know yet (`withoutUnknownKinds`), without those whose Link ended; absent when there are none.
  */
 export type LinkAccount = LinkAccountAnswer & { leftOut?: number };
 
@@ -738,22 +738,29 @@ function parsed<T>(
   return r.data;
 }
 
-/** Whether control named a kind of box that this app doesn't know yet. No kind is a Whombat; anything but text is wrong. */
+/**
+ * Whether control named a kind of box that this app doesn't know yet. No kind is a Whombat; an empty one, or anything but
+ * text, is a wrong answer.
+ */
 function unknownKind(kind: unknown): boolean {
-  return typeof kind === 'string' && !BoxKind.safeParse(kind).success;
+  return typeof kind === 'string' && kind !== '' && !BoxKind.safeParse(kind).success;
 }
 
 /**
- * Control's answer without the boxes in `list` whose kind (`key`) this app doesn't know yet, and how many those are. An
- * installed app outlives the kinds it knows: one box it can't show must not cost the person the rest of the list.
+ * Control's answer without the boxes in `list` whose kind (`key`) this app doesn't know yet, and how many of those are
+ * still on Link. An installed app outlives the kinds it knows: one box it can't show must not cost the person the rest.
  * Everything else about the answer stays as strict as the contract.
  */
 function withoutUnknownKinds(body: unknown, list: string, key: string): { body: unknown; leftOut: number } {
   const all = (body as Record<string, unknown> | null | undefined)?.[list];
   if (!Array.isArray(all)) return { body, leftOut: 0 };
-  const known = all.filter((b) => !unknownKind((b as Record<string, unknown> | null | undefined)?.[key]));
-  if (known.length === all.length) return { body, leftOut: 0 };
-  return { body: { ...(body as object), [list]: known }, leftOut: all.length - known.length };
+  const of = (b: unknown, member: string) => (b as Record<string, unknown> | null | undefined)?.[member];
+  const unknown = all.filter((b) => unknownKind(of(b, key)));
+  if (unknown.length === 0) return { body, leftOut: 0 };
+  return {
+    body: { ...(body as object), [list]: all.filter((b) => !unknown.includes(b)) },
+    leftOut: unknown.filter((b) => of(b, 'state') !== 'ended').length,
+  };
 }
 
 function linkAccountOf(answer: unknown): LinkAccount {

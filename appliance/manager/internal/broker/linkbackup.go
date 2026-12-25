@@ -18,6 +18,7 @@ package broker
 import (
 	"time"
 
+	"github.com/CybexBV/whombat/appliance/internal/linkspaces"
 	"github.com/CybexBV/whombat/contracts/go/device"
 	"github.com/CybexBV/whombat/contracts/go/local"
 )
@@ -39,7 +40,8 @@ var linkBackupRoutes = map[string]shareRoute{
 		need: needKnown, refusals503: []string{"unavailable"},
 		parseReq: func(b []byte) (any, error) { return local.ParseRuntimeLinkBackupAccessRequest(b) },
 		checkResp: func(b []byte) error {
-			_, err := local.ParseRuntimeLinkBackupAccessResponse(b)
+			// The backup service leaves out the same spaces when it reads the answer.
+			_, err := local.ParseRuntimeLinkBackupAccessResponse(linkspaces.Known(b))
 			return err
 		},
 	},

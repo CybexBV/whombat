@@ -569,6 +569,10 @@ describe('the account site’s calls', () => {
     const only = await answering({ plan: plan(), boxes: [later] }).linkAccount?.();
     expect(only?.boxes).toEqual([]);
     expect(only?.leftOut).toBe(1);
+    // One whose Link ended is no part of the plan, as with the kinds this app knows.
+    const ended = await answering({ plan: plan(), boxes: [{ ...later, state: 'ended' }] }).linkAccount?.();
+    expect(ended?.boxes).toEqual([]);
+    expect(ended).not.toHaveProperty('leftOut');
   });
   it('an answer with only known kinds says nothing was left out, and stays as strict', async () => {
     const all = await answering({ plan: plan(), boxes: [box(), box({ kind: 'homebox' })] }).linkAccount?.();
@@ -576,6 +580,7 @@ describe('the account site’s calls', () => {
     for (const wrong of [
       { ...box(), kind: 7 },
       { ...box(), kind: null },
+      { ...box(), kind: '' },
       { ...box(), since: 'soon' },
       'no box',
     ])

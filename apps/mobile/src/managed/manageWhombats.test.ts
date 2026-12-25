@@ -277,6 +277,7 @@ describe('the page', () => {
     expect(nothingToList(null, [], [])).toBe(false);
     expect(nothingToList(NO_LINK_ACCOUNT, [org({ state: 'retired' })], [])).toBe(true);
     expect(nothingToList(account([box()]), [], [])).toBe(false);
+    expect(nothingToList({ ...NO_LINK_ACCOUNT, leftOut: 1 }, [], [])).toBe(false);
     expect(nothingToList(NO_LINK_ACCOUNT, [], [rec()])).toBe(false);
     expect(nothingToList(NO_LINK_ACCOUNT, [], [rec({ enrolled: false })])).toBe(true);
   });

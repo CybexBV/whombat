@@ -268,7 +268,8 @@ export function lastOpenedOf(joinedLast: string | null, accountLast: string | nu
 }
 
 /**
- * Nothing to list yet (no Link box, nothing in the organization but retired ones, no Whombat this phone is let in to):
+ * Nothing to list yet (no Link box, none this app left out either, nothing in the organization but retired ones, no
+ * Whombat this phone is let in to):
  * the page looks for one on this network first, to claim it straight away.
  */
 export function nothingToList(
@@ -278,7 +279,10 @@ export function nothingToList(
 ): boolean {
   if (!account || !hosted) return false;
   return (
-    account.boxes.length === 0 && hosted.every((a) => a.state === 'retired') && !known.some((k) => k.enrolled)
+    account.boxes.length === 0 &&
+    !account.leftOut &&
+    hosted.every((a) => a.state === 'retired') &&
+    !known.some((k) => k.enrolled)
   );
 }
 
