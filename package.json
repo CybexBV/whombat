@@ -11,7 +11,7 @@
   "scripts": {
     "check": "concurrently --max-processes ${CHECK_JOBS:-4} --group --kill-others-on-fail --names lint,notices,types,tests \"biome check --error-on-warnings . && bash scripts/check-forbidden.sh && tsx scripts/file-size/sizes.ts && tsx scripts/decision-rows/rows.ts && tsx scripts/table-ownership.ts\" \"pnpm notices --check\" \"pnpm typecheck\" \"pnpm test\"",
     "ci:check": "python3 scripts/ci/check.py run",
-    "typecheck": "pnpm -r --no-sort --workspace-concurrency=${TYPECHECK_JOBS:-2} typecheck && tsc -p tsconfig.json",
+    "typecheck": "pnpm -r --no-sort --workspace-concurrency=${TYPECHECK_JOBS:-2} typecheck --checkers 1 && tsc -p tsconfig.json --checkers 2",
     "lint": "biome check --error-on-warnings . && bash scripts/check-forbidden.sh && tsx scripts/file-size/sizes.ts && tsx scripts/decision-rows/rows.ts && tsx scripts/table-ownership.ts",
     "format": "biome check --write .",
     "dev": "node --import tsx scripts/dev.ts",

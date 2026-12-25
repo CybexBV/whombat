@@ -107,10 +107,10 @@ jobs:
     timeout-minutes: 25
     env:
       CI: 'true'
-      # A hosted runner has 4 cores and 16 GB. TypeScript 7 already uses all 4 cores per package, and
-      # running two large packages at once (apps/server ~11 GiB + apps/web ~7.4 GiB) exceeds 16 GB
-      # (~18.7 GiB peak) and stalls in swap; one package at a time stays near 11 GiB.
-      TYPECHECK_JOBS: '1'
+      # A hosted runner has 4 cores and 16 GB. `pnpm typecheck` gives each package one checker: TypeScript's own four
+      # check the shared code four times over, and one package then took 12 GB. Two at once leave 5 GB free; three are
+      # hardly faster and leave one.
+      TYPECHECK_JOBS: '2'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
