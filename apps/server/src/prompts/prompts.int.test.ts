@@ -102,11 +102,13 @@ describe('the person’s prompts', () => {
     // The title as shipped stays the shipped one's.
     expect(kept).toMatchObject({ title: null, text: 'Only look, change nothing.' });
 
+    // The list can be larger than the answer to a change may be, so it is read apart.
+    const ids = async () => (await call('list')).body.prompts.map((p: Json) => p.id);
     const removed = await call('remove', { promptId: 'starter-bugs' });
-    expect(removed.body.prompts.map((p: Json) => p.id)).not.toContain('starter-bugs');
-    expect(
-      (await call('remove', { promptId: made.body.prompt.id })).body.prompts.map((p: Json) => p.id),
-    ).not.toContain(made.body.prompt.id);
+    expect(removed.body).toEqual({ prompts: [], listLeftOut: true });
+    await call('remove', { promptId: made.body.prompt.id });
+    expect(await ids()).not.toContain('starter-bugs');
+    expect(await ids()).not.toContain(made.body.prompt.id);
     expect(
       (
         await call(
@@ -117,7 +119,8 @@ describe('the person’s prompts', () => {
       ).status,
     ).toBe(404);
 
-    const back = await call('restore', {}, {});
+    expect((await call('restore', {}, {})).body).toEqual({ prompts: [], listLeftOut: true });
+    const back = await call('list');
     expect(back.body.prompts.map((p: Json) => p.id)).toEqual(STARTER_PROMPTS.map((s) => `starter-${s.key}`));
     expect(back.body.prompts[0]).toMatchObject({ text: audit?.text, ownIt: false, edited: false });
   });

@@ -34,6 +34,17 @@ export const PromptsResponse = z.object({
 });
 export type PromptsResponse = z.infer<typeof PromptsResponse>;
 
+/**
+ * The answer to removing a prompt and to bringing back the shipped ones. The whole list with its words can be larger
+ * than the answer to a change may be (64 KiB, never compressed), so it is left out: `prompts` is empty and the apps read
+ * `prompts.list` again. A Whombat from before this sends the list, without `listLeftOut`.
+ */
+export const PromptsChangedResponse = z.object({
+  prompts: z.array(Prompt),
+  listLeftOut: z.boolean().optional(),
+});
+export type PromptsChangedResponse = z.infer<typeof PromptsChangedResponse>;
+
 /** A prompt's words as the person keeps them. */
 export const SavePromptBody = z.strictObject({
   title: z.string().trim().min(1).max(PROMPT_TITLE_MAX),
@@ -185,7 +196,7 @@ export const promptEndpoints = {
     summary:
       'Remove a prompt from the list. One Whombat shipped stays away until the shipped prompts are brought back.',
     params: B.extend({ promptId: PromptId }),
-    response: PromptsResponse,
+    response: PromptsChangedResponse,
   }),
   restore: endpoint({
     id: 'prompts.restore',
@@ -195,7 +206,7 @@ export const promptEndpoints = {
       'Bring back the prompts Whombat shipped, as shipped: the removed ones return and changed ones get their words back. The caller’s own prompts stay.',
     params: B,
     body: z.strictObject({}),
-    response: PromptsResponse,
+    response: PromptsChangedResponse,
   }),
   projects: endpoint({
     id: 'prompts.projects',

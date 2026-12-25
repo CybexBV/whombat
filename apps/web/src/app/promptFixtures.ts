@@ -116,6 +116,8 @@ export function createPromptFixtures(options: PromptWorldOptions = {}) {
   }
 
   const list = () => json({ prompts, t3Connected: t3 !== 'not_connected', goOn: true, sameAi: true });
+  /** Removing and bringing back answer without the list, as the box does. */
+  const changed = () => json({ prompts: [], listLeftOut: true });
 
   async function handle(req: Request, inner: (req: Request) => Promise<Response>): Promise<Response | null> {
     const path = new URL(req.url, 'http://fixtures.local').pathname;
@@ -149,7 +151,7 @@ export function createPromptFixtures(options: PromptWorldOptions = {}) {
         })),
         ...own,
       ];
-      return list();
+      return changed();
     }
     if (route === 'POST ') {
       const b = await body<SavePromptBody>(req);
@@ -242,7 +244,7 @@ export function createPromptFixtures(options: PromptWorldOptions = {}) {
       if (at < 0) return json({ error: { code: 'not_found', message: 'That prompt is gone.' } }, 404);
       if (req.method === 'DELETE') {
         prompts = prompts.filter((p) => p.id !== id);
-        return list();
+        return changed();
       }
       if (req.method === 'PUT') {
         const b = await body<SavePromptBody>(req);

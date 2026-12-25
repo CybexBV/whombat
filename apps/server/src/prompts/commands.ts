@@ -212,7 +212,7 @@ export const savePrompt = defineCommand({
 export const removePrompt = defineCommand({
   name: 'prompts.remove',
   schema: z.object({ promptId: PromptId }),
-  async apply(tx, ctx, input): Promise<Prompt[]> {
+  async apply(tx, ctx, input): Promise<null> {
     personOnly(ctx.actor.kind);
     const found = await findPrompt(tx, ctx.burrow.id, input.promptId);
     if (found.kind === 'own') await tx.delete(prompts).where(eq(prompts.id, found.row.id));
@@ -221,14 +221,14 @@ export const removePrompt = defineCommand({
       const row = found.row ?? (await starterRow(tx, ctx.burrow.id, found.starter, ctx.now));
       await tx.update(prompts).set({ hidden: true, updatedAt: ctx.now }).where(eq(prompts.id, row.id));
     }
-    return listPrompts(tx, ctx.burrow.id);
+    return null;
   },
 });
 
 export const restorePrompts = defineCommand({
   name: 'prompts.restore',
   schema: z.object({}),
-  async apply(tx, ctx): Promise<Prompt[]> {
+  async apply(tx, ctx): Promise<null> {
     personOnly(ctx.actor.kind);
     // Each shipped prompt as shipped again: its words, settings and place in the list; where it ran stays.
     for (const starter of STARTER_PROMPTS)
@@ -247,7 +247,7 @@ export const restorePrompts = defineCommand({
           updatedAt: ctx.now,
         })
         .where(and(eq(prompts.burrowId, ctx.burrow.id), eq(prompts.starterKey, starter.key)));
-    return listPrompts(tx, ctx.burrow.id);
+    return null;
   },
 });
 
