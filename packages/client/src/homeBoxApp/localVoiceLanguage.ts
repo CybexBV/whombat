@@ -1,3 +1,4 @@
+import { deviceKind, normal } from './localVoiceNames';
 import { quantity, scheduleOf, secondsOf, type VoiceSchedule } from './localVoiceSchedule';
 
 export type VoiceAction =
@@ -13,6 +14,8 @@ export interface VoiceRequest {
   intent: VoiceAction;
   duration?: number | 'ask' | 'home';
   single?: boolean;
+  /** A subset, a device in the same room, the same request elsewhere, or the other of two choices. */
+  scope?: 'selection' | 'room' | 'repeat' | 'other';
   schedule?: VoiceSchedule;
 }
 
@@ -22,22 +25,57 @@ export type VoiceInput =
   | { kind: 'charger'; why: boolean; past: boolean; subject: string }
   | { kind: 'target'; request: VoiceRequest };
 
-export function normal(s: string) {
-  return s.normalize('NFC').trim().toLowerCase().replace(/’/g, "'").replace(/\s+/g, ' ');
-}
-
 export const subjectOf = (s: string) =>
   s
-    .replace(/^(?:in |on |at |bij )?(?:the |de |het )?/, '')
-    .replace(/^(?:it|het|them|this one|that one|die|deze|hem|ze|dat|dit|daar|there|those|them all)$/, '');
+    .replace(/^(?:in |on |at |bij )?(?:the |de |het |'t )?/, '')
+    .replace(
+      /^(?:it|het|them|this one|that one|die|deze|hem|hij|ze|zij|dat|dit|daar|there|those|them all|all of them|ze allemaal|die allemaal)$/,
+      '',
+    );
 
 const negative =
-  /\b(?:don'?t|never|not|isn'?t|no|without|niet|geen|nooit|zonder|behalve|maar|tenzij|except|unless|but|instead of|and|or|then|en|of|daarna|als|if|when)\b/;
+  /\b(?:(?:don|doesn|didn|isn|won|wouldn|shouldn|couldn|aren|can)[' ]?t|never|not|no|without|niet|geen|nooit|nee|zonder|behalve|maar|tenzij|except|unless|but|instead of|and|or|then|en|of|daarna|als|if|when)\b/;
 export const risky =
   /\b(?:alarm|garagedoor|gate|door|(?:garage|voor|achter)?deur|poort|hek|lock|unlock|slot|ontgrendel|disarm|camera|valve|kraan|oven|kookplaat|gas|plug|socket|stopcontact|stekk(?:er|ers)|charger|laadpaal)\b/;
-const correction = /^(?:no|actually|sorry|i meant|i mean|nee|toch|ik bedoel|liever)[ ,]+/;
+const correction = /^(?:no|actually|sorry|i meant|i mean|nee|toch|ik bedoel(?:de)?|liever)[ ,]+/;
 const polite =
-  /^(?:(?:hey |hi |ok |hé )?(?:whombat|home)[ ,]+)?(?:(?:can|could|would) you |(?:kan|kun|wil|zou) je |please |graag )?(?:please |even )?/;
+  /^(?:(?:hey |hi |ok |hé )?(?:whombat|home|computer)[ ,]+)?(?:please[ ,]+|graag[ ,]+)?(?:(?:can|could|would|will) you |(?:kan|kun|wil|zou) (?:je|jij) )?(?:(?:please|even|misschien|alsjeblieft) )?/;
+
+const positions = new Map<string, number>();
+for (const words of [
+  'first second third fourth fifth sixth seventh eighth',
+  'eerste tweede derde vierde vijfde zesde zevende achtste',
+  'one two three four five six seven eight',
+  'een twee drie vier vijf zes zeven acht',
+  '1 2 3 4 5 6 7 8',
+]) {
+  words.split(' ').forEach((word, i) => {
+    positions.set(word, i);
+  });
+}
+positions.set('last', -1);
+positions.set('laatste', -1);
+
+/** A room reference and “the ones in…” have different scopes. Neither can start a conversation. */
+function scoped(request: VoiceRequest): VoiceRequest {
+  const { subject } = request;
+  const subset =
+    /^(?:(?:only|just|alleen) (?:the |de |het )?)?(one|ones|those|die|deze|them|ze|hem|it) (?:in |on |bij )(.+)$/.exec(
+      subject,
+    );
+  if (subset?.[2])
+    return {
+      ...request,
+      subject: subjectOf(subset[2]),
+      scope: 'selection',
+      single: !/^(?:ones|those|them|ze)$/.test(subset[1] ?? ''),
+    };
+  const room = /^(?:(.+?) (?:in there|there|in that room|daar|in die kamer)|daar (?:de |het )?(.+))$/.exec(
+    subject,
+  );
+  if (room) return { ...request, subject: room[1] ?? room[2] ?? '', scope: 'room' };
+  return request;
+}
 
 function charging(text: string, previous: boolean): VoiceInput | null {
   if (
@@ -46,7 +84,7 @@ function charging(text: string, previous: boolean): VoiceInput | null {
     return null;
   const follow =
     previous &&
-    /^(?:why|why not|why did (?:it|you) stop|waarom|waarom niet|waarom (?:stopte (?:hij|die)|is (?:hij|die) gestopt)|when will it (?:start|charge)(?: again)?|wanneer (?:begint|laadt) (?:hij|die)(?: weer)?|is it charging|laadt (?:hij|die) (?:al|op))$/.test(
+    /^(?:why|why not|why did (?:it|you) stop|waarom|waarom niet|waarom (?:stopte (?:hij|die)|is (?:hij|die) gestopt)|when will it (?:start|charge)(?: again)?|wanneer (?:begint|laadt) (?:hij|die)(?: weer)?|is it charging|laadt (?:hij|die)(?: al| op| nog| nu| weer)*)$/.test(
       text,
     );
   const past = /\b(?:stop(?:ped)?|gestopt|stopten?|onderbroken)\b/.test(text);
@@ -62,13 +100,14 @@ function charging(text: string, previous: boolean): VoiceInput | null {
 }
 
 function read(text: string): VoiceRequest | undefined {
+  text = text.replace(/^(?:tell me |zeg (?:me )?eens |me vertellen )/, '');
   const past = /^(?:why did (?:you|home)|waarom (?:heb je|heeft home)) (.+)$/.exec(text);
   if (past?.[1]) {
     const action = command(past[1].replace(/ (aan|uit)ge(?:zet|daan|schakeld)$/, ' $1'));
     if (action) return { subject: action.subject, intent: { action: 'why' } };
   }
   const lights =
-    /^(?:which|welke) (.+?) (?:(?:are|staan) )?(?:(?:still|nog) )?(on|off|aan|uit|aanstaan|uitstaan|branden)( in .+)?$/.exec(
+    /^(?:which(?: of the)?|what|welke|are (?:there )?any|staan er(?: nog)?) (.+?) (?:(?:are|staan|zijn) )?(?:er )?(?:(?:still|nog|nu) )?(on|off|aan|uit|aanstaan|uitstaan|branden)(?: now| nu)?( in .+)?$/.exec(
       text,
     );
   if (lights?.[1] && lights[2])
@@ -76,26 +115,35 @@ function read(text: string): VoiceRequest | undefined {
       subject: subjectOf(lights[1] + (lights[3] ?? '')),
       intent: { action: 'state', power: /^(?:on|aan|aanstaan|branden)$/.test(lights[2]) },
     };
+  const lit =
+    /^(?:welke (.+?) branden|branden er(?: nog)? (.+?)|waar (?:brandt|staat) (?:er )?(?:nog )?(?:licht|een lamp)(?: aan)?|where are (?:the )?lights (?:still )?on)(?: er)?(?: nog)?( in .+)?$/.exec(
+      text,
+    );
+  if (lit)
+    return {
+      subject: subjectOf((lit[1] ?? lit[2] ?? 'lights') + (lit[3] ?? '')),
+      intent: { action: 'state', power: true },
+    };
   const temp =
-    /^(?:how (?:warm|hot|cold) is it|what(?:'s| is) the temperature|hoe (?:warm|koud) is het|wat is de temperatuur)(?: (.*))?$/.exec(
+    /^(?:how (?:warm|hot|cold) (?:is (?:it|the)|it is)|what(?:'s| is) (?:the )?(?:current )?(?:temperature|temp)|hoe (?:warm|koud) (?:is (?:het|'t|de)|het is)|hoeveel graden is (?:het|'t)|wat is de (?:huidige )?temperatuur|temperature in|temperatuur in)(?: (?:now |nu |momenteel )?(.+?))?(?: now| nu)?$/.exec(
       text,
     );
   if (temp) return { subject: subjectOf(temp[1] ?? ''), intent: { action: 'temperature' } };
   const why =
-    /^(?:why|waarom)(?: (?:is|are|was|were|did|staat|staan|brandt|branden|ging|gaan|blijft|zitten|zit) (.+))?$/.exec(
+    /^(?:why|waarom)(?: (?:is|are|was|were|did|staat|staan|brandt|branden|ging|gaan|blijft|zitten|zit|zijn) (.+))?$/.exec(
       text,
     );
   const state =
-    /^(?:is|are|staat|staan|zit|zitten|brand(?:t|en)|what(?:'s| is) (?:the )?(?:state|status) of|how bright (?:is|are)|wat is de (?:stand|status) van|hoe fel (?:is|zijn)|which|welke) (.+)$/.exec(
+    /^(?:is|are|staat|staan|zijn|zit|zitten|brand(?:t|en)|what(?:'s| is) (?:the )?(?:state|status) of|what(?:'s| is)(?= .+ set to$)|how bright (?:is|are)|wat is de (?:stand|status) van|hoe fel (?:is|zijn|staat|staan)|hoe staat het met|which|welke) (.+)$/.exec(
       text,
     );
   if (!why && !state) return;
   const raw = (why?.[1] ?? state?.[1] ?? '')
+    .replace(/ (?:now|nu|nog|still|op dit moment|right now)$/, '')
     .replace(
-      / (?:turn |go |nog |still )?(?:(?:are|is|staan|staat) )?(?:on|off|open|closed|aan|uit|dicht|gesloten|branden|brandt|aanstaan|uitstaan|set to|ingesteld)(?: now| nu)?$/,
+      / (?:(?:are|is|staan|staat) )?(?:turn |go |nog |still |al |nu |currently |switched |turned )?(?:on|off|open|closed|aan|uit|dicht|gesloten|branden|brandt|aanstaan|uitstaan|set to|ingesteld)(?= in |$)/,
       '',
-    )
-    .replace(/^(?:the |de |het )?(.+) (?:are|staan|staat) (?:on|off|aan|uit) in (.+)$/, '$1 in $2');
+    );
   return { subject: subjectOf(raw), intent: { action: why ? 'why' : 'state' } };
 }
 
@@ -120,11 +168,22 @@ function setting(text: string, previous?: VoiceAction): VoiceAction | undefined 
 }
 
 function command(text: string, last?: VoiceRequest): VoiceRequest | undefined {
-  const splitVerb = /^(.+?) (aan|uit)(?:zetten|doen|schakelen)$/.exec(text);
+  // Dutch “even” and “willen” occur on either side of the noun. Keep the rest of the subject intact.
+  text = text
+    .replace(/^(turn|switch|doe|zet|schakel) (.+?) (on|off|aan|uit) in (.+)$/, '$1 $2 in $4 $3')
+    .replace(/^(doe|zet|schakel|open|sluit|maak|dim) (?:even|eens|alsjeblieft) /, '$1 ')
+    .replace(
+      / (?:even |eens |alsjeblieft )?(?:willen |kunnen )?(?=(?:aan|uit)(?: ?(?:zetten|doen|schakelen))?$|(?:open|dicht|omhoog|omlaag|openen|sluiten)$|(?:dimmen |op |naar |tot ))/,
+      ' ',
+    )
+    .replace(/^(.+) (openen|sluiten)$/, (_, name, verb) => (verb === 'openen' ? 'open ' : 'sluit ') + name)
+    .replace(/^(.+) dimmen (op|tot|naar) /, 'dim $1 $2 ')
+    .replace(/^(.+) (op|naar) (.+) (?:in ?stellen|zetten)$/, 'zet $1 $2 $3');
+  const splitVerb = /^(.+?) (aan|uit) ?(?:zetten|doen|schakelen)$/.exec(text);
   if (splitVerb?.[1])
     return { subject: subjectOf(splitVerb[1]), intent: { action: 'power', value: splitVerb[2] === 'aan' } };
   const power = /^(?:turn|switch|put) (on|off) (.+)$/.exec(text);
-  const toggle = /^(?:(?:turn|switch|put|doe|zet|schakel|maak) )?(.+) (on|off|aan|uit)$/.exec(text);
+  const toggle = /^(?:(?:turn|switch|put|set|doe|zet|schakel|maak) )?(.+) (on|off|aan|uit)$/.exec(text);
   if (power || toggle)
     return {
       subject: subjectOf(power?.[2] ?? toggle?.[1] ?? ''),
@@ -134,18 +193,24 @@ function command(text: string, last?: VoiceRequest): VoiceRequest | undefined {
     return { subject: '', intent: { action: 'power', value: /^(?:on|aan)$/.test(text) } };
   const level = /^(set|turn|dim|zet|stel|maak) (.+?) (?:to|at|op|naar|in op|tot) (.+)$/.exec(text);
   if (level?.[2] && level[3]) {
-    const intent = setting(level[3]);
+    const subject = subjectOf(level[2]);
+    const intent = setting(level[3], subject ? undefined : last?.intent);
     if (!intent || (level[1] === 'dim' && intent.action !== 'percent')) return;
     return {
-      subject: subjectOf(level[2]),
+      subject,
       intent:
         level[1] === 'dim' && intent.action === 'percent'
           ? { action: 'brightness', value: intent.value }
           : intent,
     };
   }
+  const direct = /^(?:make it|maak het|set it to|stel in op) (.+?)( in .+)?$/.exec(text);
+  if (direct?.[1]) {
+    const intent = setting(direct[1], last?.intent);
+    if (intent) return { subject: subjectOf(direct[2]?.trim() ?? ''), intent };
+  }
   const blind = /^(open|raise|close|lower|shut|sluit|stop) (.+)$/.exec(text);
-  const blindNl = /^(?:doe|zet|maak|trek) (.+) (open|dicht|omhoog|omlaag)$/.exec(text);
+  const blindNl = /^(?:(?:doe|zet|maak|trek) )?(.+) (open|dicht|omhoog|omlaag)$/.exec(text);
   if (blind || blindNl) {
     const verb = blind?.[1] ?? blindNl?.[2] ?? '';
     return {
@@ -157,7 +222,7 @@ function command(text: string, last?: VoiceRequest): VoiceRequest | undefined {
     };
   }
   const climate =
-    /^(?:(?:make|maak) (.+?) )?(?:(a little|a bit|iets|een beetje|(?:[\p{L}\d.,-]+) (?:degrees?|graden|graad)) )?(warmer|cooler|colder|kouder|koeler|brighter|dimmer|feller|donkerder)(?: (.+))?$/u.exec(
+    /^(?:(?:make|maak|zet) (.+?) )?(?:(a little|a bit|iets|een beetje|(?:[\p{L}\d.,-]+) (?:degrees?|graden|graad|%|percent|procent)) )?(warmer|cooler|colder|kouder|koeler|brighter|dimmer|feller|donkerder)(?: (.+))?$/u.exec(
       text,
     );
   if (climate?.[3]) {
@@ -165,8 +230,9 @@ function command(text: string, last?: VoiceRequest): VoiceRequest | undefined {
     if (target && climate[4]) return;
     const light = /^(brighter|dimmer|feller|donkerder)$/.test(climate[3]);
     const amount = climate[2]?.split(' ')[0];
-    const n = !amount || /^(?:a|iets|een)$/.test(amount) ? (light ? 10 : 1) : quantity(amount);
-    if (!n || (light && /degrees?|graad|graden/.test(climate[2] ?? ''))) return;
+    const n =
+      !amount || /^(?:a |iets|een beetje)/.test(climate[2] ?? '') ? (light ? 10 : 1) : quantity(amount);
+    if (!n || (light ? /degrees?|graad|graden/ : /%|percent|procent/).test(climate[2] ?? '')) return;
     return {
       subject: target || subjectOf(climate[4] ?? ''),
       intent: {
@@ -187,7 +253,10 @@ function command(text: string, last?: VoiceRequest): VoiceRequest | undefined {
     );
   if (resume) return { subject: subjectOf(resume[1] ?? ''), intent: { action: 'resume' } };
   if (last) {
-    const value = setting(text.replace(/^(?:to |op |naar )/, ''), last.intent);
+    const changed = text
+      .replace(/^(?:make that |doe maar |to |op |naar )/, '')
+      .replace(/^maak er (.+) van$/, '$1');
+    const value = setting(changed, last.intent);
     if (value) return { ...last, subject: '', intent: value };
   }
   return;
@@ -203,10 +272,18 @@ export function parseVoice(
   let text = normal(raw)
     .replace(/[.?!]+$/, '')
     .replace(/\b([ap])\.m$/, '$1m')
+    .replace(/^(?:uhm?|umm?|ehm?|euh)[ ,]+/, '')
     .replace(polite, '')
-    .replace(/,? (?:please|thanks|alsjeblieft|graag|dank je)$/, '');
+    .replace(/,? (?:please|thanks|thank you|alsjeblieft|alstublieft|graag|dank je|dankjewel)$/, '')
+    .replace(/ for me$/, '')
+    .replace(/^(zet|doe|schakel) (ze|hem|die|het) maar (aan|uit)$/, '$1 $2 $3')
+    .replace(/\bper cent\b/g, 'percent')
+    .replace(
+      /\b(een|twee|drie|vier|vijf|zes|zeven|acht|negen) en (twintig|dertig|veertig|vijftig|zestig|zeventig|tachtig|negentig)\b/g,
+      '$1en$2',
+    );
   if (!text || /[;!?]|[.](?!\d)/.test(text)) return null;
-  if (/^(?:cancel|stop|never mind|forget it|no|nee|annuleer|laat maar|vergeet het)$/.test(text))
+  if (/^(?:cancel|stop|never mind|forget it|no|nee|annuleer|laat maar|doe maar niet|vergeet het)$/.test(text))
     return { kind: 'cancel' };
   if (/^(?:yes|ok|okay|sure|confirm|go ahead|do it|ja|akkoord|bevestig|doe maar|voer uit)$/.test(text))
     return { kind: 'spokenYes' };
@@ -217,34 +294,29 @@ export function parseVoice(
   )
     return { kind: 'activate' };
   const corrected = correction.test(text);
-  if (!last && /^(?:no|nee)[ ,]/.test(text)) return null;
+  if (!last && !charger && /^(?:no|nee)[ ,]/.test(text)) return null;
+  if (/^(?:no|nee) (?!i mean(?:t)? |ik bedoel(?:de)? |liever |toch |in )/.test(text)) return null;
   text = text
     .replace(correction, '')
-    .replace(/^(?:i meant|ik bedoel) /, '')
+    .replace(/^(?:i mean(?:t)?|ik bedoel(?:de)?|liever|toch)[ ,]+/, '')
     .replace(/ (?:instead|dan)$/, '');
-  const ordinal =
-    /^(?:(?:the|de|het|number|nummer) )?(first|second|third|fourth|last|eerste|tweede|derde|vierde|laatste|[1-8])(?: one)?$/.exec(
-      text,
-    );
-  if (choosing && ordinal?.[1]) {
-    const idx = [
-      'first',
-      'second',
-      'third',
-      'fourth',
-      'last',
-      'eerste',
-      'tweede',
-      'derde',
-      'vierde',
-      'laatste',
-    ].indexOf(ordinal[1]);
-    return { kind: 'pick', index: idx < 0 ? Number(ordinal[1]) - 1 : idx % 5 === 4 ? -1 : idx % 5 };
+  if (choosing) {
+    const word = text
+      .replace(/^(?:the|de|het|number|nummer|option|optie) /, '')
+      .replace(/ (?:one|option|optie)$/, '');
+    const index = positions.get(word);
+    if (index !== undefined) return { kind: 'pick', index };
   }
+  if (last && /^(?:the other one|(?:de|die) andere)$/.test(text))
+    return { kind: 'target', request: { ...last, subject: '', scope: 'other' } };
   const refinement =
-    /^(?:and |what about |how about |en |hoe zit het met |ook |same (?:in |for )|hetzelfde in )/;
-  const extra = !!last && refinement.test(text);
-  if (extra) text = text.replace(refinement, '');
+    /^(?:and |en )?(?:(?:what|how) about |hoe zit (?:het|dat) met |ook |(?:do )?(?:the )?same (?:in |for )|do (?:that|it) (?:in |for )|(?:doe )?(?:hetzelfde|dat)(?: ook)? in |dan )/;
+  const extra = !!(last || charger) && (refinement.test(text) || /^(?:and|en) /.test(text));
+  if (extra)
+    text = text
+      .replace(refinement, '')
+      .replace(/^(?:and|en) /, '')
+      .replace(/ (?:too|ook)$/, '');
   const charge = charging(text, charger);
   if (charge) return charge;
   if (
@@ -259,23 +331,45 @@ export function parseVoice(
     ? null
     : /^(?:(.+) )?(?:for |voor |gedurende )(.+)$/.exec(text);
   const until = /^(.*) (?:until (?:bedtime|bed time|i go to bed)|tot (?:bedtijd|ik naar bed ga))$/.exec(text);
-  const duration = until ? 'ask' : secondsOf(length?.[2] ?? (last?.duration === 'ask' ? text : ''));
+  const duration = until ? 'ask' : secondsOf(length?.[2] ?? (last?.duration ? text : ''));
   if (length && !duration) return null;
   if (duration) text = until?.[1] ?? length?.[1] ?? '';
   const question = read(text);
-  if (question) return duration || schedule ? null : { kind: 'target', request: question };
+  if (question) {
+    if (duration || schedule || (!last && /\b(?:there|daar)$/.test(text))) return null;
+    return { kind: 'target', request: scoped(question) };
+  }
+  if (!last && /\b(?:there|daar|that room|die kamer)\b/.test(text)) return null;
   if (
-    negative.test(text.replace(/ (?:and a half|en een half|en half|of an hour)\b/, '')) ||
+    negative.test(text.replace(/ (?:and a half|en een half|en half|of an hour|of them)\b/, '')) ||
     /[,](?!\d)/.test(text)
   )
     return null;
   if (risky.test(text))
     return charger ? { kind: 'charger', why: false, past: false, subject: subjectOf(text) } : null;
-  const parsed = command(text, last);
-  let request = parsed;
+  let request = command(text, last);
   if (!request && last && !text && (duration || schedule)) request = { ...last, subject: '' };
-  if (!request && last && text && !duration && !schedule && (extra || !raw.trim().endsWith('?')))
-    request = { ...last, subject: subjectOf(text) };
+  if (
+    !request &&
+    last &&
+    text &&
+    !duration &&
+    !schedule &&
+    (extra || corrected || choosing || !raw.trim().endsWith('?'))
+  ) {
+    const subject = subjectOf(text);
+    if (!subject) return null;
+    request = { ...last, subject, scope: 'repeat' };
+    // “And the blinds?” after a temperature or light question asks for their state in that room.
+    const kind = deviceKind(subject);
+    if (
+      extra &&
+      kind &&
+      ((last.intent.action === 'temperature' && kind !== 'climate') ||
+        (last.intent.action === 'state' && kind !== 'light'))
+    )
+      request.intent = { action: 'state' };
+  }
   if (!request)
     return charger && text ? { kind: 'charger', why: false, past: false, subject: subjectOf(text) } : null;
   if (duration) request.duration = duration;
@@ -284,5 +378,5 @@ export function parseVoice(
   if (corrected && last?.duration && !duration) request.duration = last.duration;
   if ((corrected || extra) && last && !request.subject && !request.schedule && last.schedule)
     request.schedule = last.schedule;
-  return { kind: 'target', request };
+  return { kind: 'target', request: scoped(request) };
 }

@@ -35,6 +35,7 @@ import { EXPOSURE_PAGE_WORDS } from './exposure';
 import { FINANCE_STANDING_WORDS } from './financeStanding';
 import { GITHUB_SIGNIN_WORDS } from './github';
 import { HOME_ACCESS_WORDS } from './homeAccess';
+import { HOME_ADVICE_WORDS } from './homeAdvice';
 import { HOME_AGENT_LINK_WORDS } from './homeAgentLink';
 import { HOME_AGENT_SETUP_WORDS } from './homeAgentSetup';
 import { HOME_ALARM_WORDS } from './homeAlarm';
@@ -177,6 +178,7 @@ const AREAS = [
   HOME_ROUTINES_PAGE_WORDS,
   HOME_HEALTH_WORDS,
   HOME_DOCTOR_WORDS,
+  HOME_ADVICE_WORDS,
   HOME_RULE_EDITOR_WORDS,
   HOME_RULE_REUSE_WORDS,
   HOME_LIGHTING_REPAIR_WORDS,

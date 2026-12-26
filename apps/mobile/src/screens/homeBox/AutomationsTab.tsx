@@ -51,6 +51,7 @@ import { hitSlopFor } from '../../ui/touchTarget';
 import { HomeFlowsArea, homeFlowsHere } from './HomeFlows';
 import { HomeGroups } from './HomeGroups';
 import { HomeLightingImportsCard } from './HomeLightingRepair';
+import { HomeSuggestions } from './HomeSuggestions';
 import { HomeWorkshopTemplates, homeWorkshopHere } from './HomeWorkshop';
 import { HomeWorkshopHelpers } from './HomeWorkshopHelpers';
 import { HomeImportGapsCard, HomeSwitchReviewSheet } from './operationReview';
@@ -182,6 +183,11 @@ export function AutomationsTab({
         </View>
       ) : null}
       {rules.may ? <HomeAsk start={{ kind: 'rule' }} /> : null}
+      <HomeSuggestions
+        rules={rules}
+        o={o}
+        open={(rule) => navigation.push('HomeRule', { rule, back, homeBox })}
+      />
       {asking.failed ? <HomeRuleNote text={w.agent.failed} /> : null}
       {switching.error ? <HomeRuleNote text={w.note.failed} /> : null}
       {view.shared.map((s) => (

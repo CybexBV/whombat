@@ -877,6 +877,12 @@ Scheduling is advisory by default. An owner confirms `energy.plan.use` against t
 to enable it. A change of session or setup invalidates the review. The move reads the ledger in pages, groups the things holding back original routines and keeps the separate
 count of essential tasks. It gives no credit for a simulation.
 
+On Home API 2.64, the owner's Routines page and Automations tab read `rules.suggestions` on demand.
+The box checks consent before and after the replay. A change or dismissal uses the revision shown in that
+session. Suggestions open an ordinary `rules.draft` review. Only an explicit save creates a routine, switched off.
+Updates & backups reads `backup.verification` separately from the upload status. It preserves the date of the
+last successful restore test when the latest attempt fails. Both views drop private results on a session change.
+
 Ask Home runs its English and Dutch dialogue in the client. A typed request needs no microphone. For speech,
 the phone uses `homeRecorder` and the browser captures mono audio. The app streams short chunks of one finished
 recording through `voice.listen` on a direct home network connection. A paired browser can ask to connect

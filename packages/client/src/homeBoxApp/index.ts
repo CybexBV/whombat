@@ -87,6 +87,7 @@ export * from './accessRights';
 export * from './accessScene';
 export * from './accessSetup';
 export * from './accessView';
+export * from './advice';
 export * from './agentChoice';
 export * from './agentDiscovery';
 export * from './agentLink';

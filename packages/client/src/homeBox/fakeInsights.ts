@@ -1,5 +1,6 @@
 /** The app demo and the sealed test box share Linden Lane's examples and local choices. */
 import {
+  ADVICE_CALL_SPECS,
   base64Bytes,
   type EnergyPlanDispatch,
   HOME_VOICE_MAX_BYTES,
@@ -7,19 +8,20 @@ import {
   type HomeDoctorReport,
   type HomeEnergyPlan,
   type HomeRoute,
+  type HomeSuggestionChoice,
   type HomeVoiceListenInput,
   type HomeVoiceListenResult,
   INSIGHTS_CALL_SPECS,
   type Lang,
   voiceListenRouteAllowed,
 } from '@whombat/home-api/v2';
-import { INSIGHTS_CALL_EXAMPLES } from '@whombat/home-api/v2/examples';
+import { createAdviceExample, INSIGHTS_CALL_EXAMPLES } from '@whombat/home-api/v2/examples';
 import { randomBytes } from '../homeBoxApp/fakeBoxIds';
 import { base64url } from '../homeBoxApp/fakeWorldIdentity';
 
-type Call = keyof typeof INSIGHTS_CALL_SPECS;
+type Call = keyof typeof INSIGHTS_CALL_SPECS | keyof typeof ADVICE_CALL_SPECS;
 export function isInsightsCall(call: HomeCallName): call is Call {
-  return Object.hasOwn(INSIGHTS_CALL_SPECS, call);
+  return Object.hasOwn(INSIGHTS_CALL_SPECS, call) || Object.hasOwn(ADVICE_CALL_SPECS, call);
 }
 
 const HOUR = 3_600_000;
@@ -96,9 +98,11 @@ interface Recording {
 export function createFakeInsights(options: {
   now: () => Date;
   issue: () => boolean;
+  empty?: boolean;
   energy: () => HomeEnergyPlan['state'];
 }) {
   // Retain counts only. The demo always supplies a harmless question, never a command.
+  const advice = createAdviceExample(options.empty);
   let active: Recording | null = null;
   let revision = 0;
   let enabled = false;
@@ -154,6 +158,12 @@ export function createFakeInsights(options: {
     answer(call: Call, input: unknown, session: symbol, route: HomeRoute) {
       const now = options.now().getTime();
       switch (call) {
+        case 'rules.suggestions':
+          return advice.read((input as { language: Lang }).language);
+        case 'rules.suggestions.set':
+          return advice.change(input as HomeSuggestionChoice);
+        case 'backup.verification':
+          return advice.verification(now);
         case 'voice.listen':
           return listen(input as HomeVoiceListenInput, session, route, now);
         case 'health.doctor':

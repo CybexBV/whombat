@@ -74,6 +74,7 @@ export * from './access.js';
 export * from './access-for-minor.js';
 export * from './access-setup.js';
 export * from './access-steps.js';
+export * from './advice.js';
 export * from './alarm.js';
 export * from './alarm-for-minor.js';
 export * from './alarm-live.js';

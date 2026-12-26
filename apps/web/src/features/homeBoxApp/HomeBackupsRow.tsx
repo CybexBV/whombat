@@ -1,10 +1,16 @@
 /** The owner's own Home backups, in the same sealed session as Settings. */
 import { type HomeBoxSettings, homeBoxWords } from '@whombat/client/home-box';
-import { HOME_KIT_MAX_BYTES, homeBoxName } from '@whombat/client/home-box-app';
-import { useHomeBackupRecovery } from '@whombat/client/home-box-app/react';
+import { HOME_KIT_MAX_BYTES, homeAdviceAvailable, homeBoxName } from '@whombat/client/home-box-app';
+import {
+  useHomeBackupRecovery,
+  useHomeBackupVerification,
+  useHomePlace,
+} from '@whombat/client/home-box-app/react';
+import { CircleAlert, History, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useId, useRef } from 'react';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
+import { Icon } from '../../components/Icon';
 import { Modal, ModalTitle } from '../../components/Modal';
 import { useWebI18n } from '../../i18n/provider';
 import { saveBlob } from '../../lib/saveBlob';
@@ -47,6 +53,7 @@ export function HomeBackupsRow({
       <dd className={hb.rowText}>
         {flow.create ? w.lead : w.noKits}
         <small className={hb.rowSmall}>{last}</small>
+        <RestoreTest here={here} locale={tag} />
         {onScreen ? (
           <div className={hb.recovery} data-home-box-recovery="on_screen">
             <span>{w.onScreen}</span>
@@ -181,5 +188,52 @@ export function HomeBackupsRow({
         ) : null}
       </dd>
     </div>
+  );
+}
+
+function RestoreTest({ here, locale }: { here: HomeBoxHere; locale?: string }) {
+  const timeZone = useHomePlace(here.app, homeAdviceAvailable(here.state)).data?.timeZone;
+  const test = useHomeBackupVerification(here, { locale, timeZone });
+  if (!test) return null;
+  const { view, warn } = test;
+  const passed = view?.state === 'verified';
+  return (
+    <section className={s.test} aria-label={test.title} data-home-restore-test="">
+      <div className={s.testHead}>
+        <h3>{test.title}</h3>
+        <Button
+          size="sm"
+          variant="ghost"
+          className={s.refresh}
+          disabled={test.reading}
+          onClick={test.refresh}
+          iconStart={<Icon icon={RefreshCw} size={15} />}
+        >
+          {test.refreshLabel}
+        </Button>
+      </div>
+      <div role="status">
+        <strong className={cx(s.result, warn && hb.warn, passed && hb.ok)}>
+          <Icon icon={warn ? CircleAlert : passed ? ShieldCheck : History} size={17} />
+          {test.label}
+        </strong>
+        {view ? (
+          <>
+            <span className={hb.rowSmall}>{view.detail}</span>
+            {view.times.length ? (
+              <dl className={s.times}>
+                {view.times.map(({ label, when }) => (
+                  <div key={label}>
+                    <dt>{label}</dt>
+                    <dd>{when}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : null}
+            {view.noSuccess ? <span className={hb.rowSmall}>{view.noSuccess}</span> : null}
+          </>
+        ) : null}
+      </div>
+    </section>
   );
 }

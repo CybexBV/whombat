@@ -573,6 +573,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
   let controlPaused = startPaused;
   const insights = createFakeInsights({
     now,
+    empty: !!options.empty,
     issue: () => !options.empty && (healthOverride?.devices?.notResponding ?? 1) > 0,
     energy: () => {
       if (

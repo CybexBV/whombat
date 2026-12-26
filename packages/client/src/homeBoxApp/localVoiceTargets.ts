@@ -172,21 +172,41 @@ export async function voiceTargets(
   if (request.schedule && (turn.minor < HOME_ASSISTANT_CHOICE_MINOR || turn.role === 'member'))
     return problem(w.noRoutine);
   const house = await voiceHouse(turn);
-  const { picked, multiple } = selectVoice(house, request, last);
-  const context: VoiceContext = { request, refs: picked.map((p) => p.ref) };
+  const { picked, multiple, suggestion } = selectVoice(house, request, last);
+  const refs = picked.map((p) => p.ref);
+  const context: VoiceContext = { request: { ...request, scope: undefined }, refs };
   const { intent, schedule, duration } = request;
   if (!picked.length) return problem(w.noMatch);
   if (!uniqueLabels(picked.map((p) => p.label))) return problem(w.duplicates);
+  // “The other one” requires a real selection from a pair. It never means the next device in the house.
+  if (refs.length === 1 && !suggestion) {
+    if (request.scope === 'other') context.other = last?.refs?.[0];
+    else if (
+      last?.picking &&
+      last.refs?.length === 2 &&
+      (request.scope === 'selection' || request.scope === 'repeat')
+    )
+      context.other = last.refs.find((r) => r.id !== refs[0]?.id);
+    else if (!request.subject && refs[0]?.id === last?.refs?.[0]?.id) context.other = last?.other;
+  }
   if (picked.length > MAX_TARGETS && (!isQuestion(intent) || !multiple))
     return { kind: 'clarify', text: w.many, context: { ...context, picking: true } };
-  if (picked.length > 1 && !multiple) {
+  if (suggestion || (picked.length > 1 && !multiple)) {
     return {
       kind: 'clarify',
-      text: w.specify,
-      context: { ...context, picking: true },
+      text: suggestion ? w.suggest : w.specify,
+      context: { ...context, picking: true, suggestion },
       choices: picked.map((p) => ({
         label: p.label,
-        run: (next) => voiceTargets(next, { ...request, subject: '' }, { request, refs: [p.ref] }),
+        run: (next) =>
+          voiceTargets(
+            next,
+            { ...request, subject: '', scope: undefined },
+            {
+              refs: [p.ref],
+              other: refs.length === 2 ? refs.find((r) => r.id !== p.ref.id) : undefined,
+            },
+          ),
       })),
     };
   }
@@ -210,7 +230,7 @@ export async function voiceTargets(
         kind: 'answer',
         text: refs.length ? w.answers : intent.power ? w.noneOn : w.noneOff,
         lines,
-        context: { request, refs },
+        context: { ...context, refs },
       };
     }
     return {
@@ -249,7 +269,9 @@ export async function voiceTargets(
     steps,
     request,
     context,
-    last: last?.refs ? { refs: last.refs, request: last.request, picking: last.picking } : undefined,
+    last: last?.refs
+      ? { refs: last.refs, picking: last.picking, suggestion: last.suggestion, other: last.other }
+      : undefined,
   };
   if (schedule) {
     if (!schedule.at)

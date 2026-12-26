@@ -26,3 +26,67 @@
   white-space: normal;
   text-align: start;
 }
+
+.test {
+  margin-block: 14px;
+  max-width: 34rem;
+  padding: 8px 16px 16px;
+  border-radius: var(--radius-button);
+  background: var(--sf2);
+  overflow-wrap: anywhere;
+}
+
+.testHead,
+.result,
+.times div {
+  display: flex;
+  align-items: center;
+  gap: 2px 8px;
+}
+
+.testHead,
+.times div {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.testHead h3 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.test .refresh {
+  min-height: 44px;
+  white-space: normal;
+}
+
+.result {
+  margin-top: 4px;
+  font-weight: 600;
+}
+
+.times {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 0;
+  font-size: 0.84375rem;
+}
+
+.times dt {
+  color: var(--mut);
+}
+
+.times dd {
+  margin: 0;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 720px) {
+  .test .refresh {
+    padding-block: 16px;
+    line-height: 1.3;
+  }
+}

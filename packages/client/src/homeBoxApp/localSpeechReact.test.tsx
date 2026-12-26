@@ -52,6 +52,35 @@ function open(route: 'home_network' | 'own_link' = 'home_network') {
 }
 
 describe('Asking Home on this device', () => {
+  it('lets a resident choose a misheard name by typing without sending a command or caching the dialogue', async () => {
+    const { view, call, ask, review, writes, qc } = open();
+    act(() => view().transcript('Zet de leeslampp uit'));
+    expect(view().draft).toBe('Zet de leeslampp uit');
+    expect(call).not.toHaveBeenCalled();
+    await act(() => view().ask());
+    expect(view().reply?.kind).toBe('clarify');
+    expect(view().reply?.choices[0]).toContain('Reading lamp');
+    expect(call.mock.calls.some(([name]) => name === 'targets.review')).toBe(false);
+    await ask('I meant the reading lamp');
+    const preview = review();
+    expect(preview.lines[0]).toMatch(/reading lamp.*off/i);
+    expect(writes()).toHaveLength(0);
+    expect(qc.getQueryCache().getAll()).toHaveLength(0);
+    act(() => view().cancel());
+    await act(() => view().confirm(preview));
+    await ask('Zet hem aan');
+    expect(view().reply?.kind).toBe('problem');
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('discards an overlong wake transcript rather than cutting off a qualification', async () => {
+    const { view, call } = open();
+    act(() => view().transcript(`${'Turn off the reading lamp'.padEnd(512)}only when it gets dark`));
+    expect(view()).toMatchObject({ problem: 'invalid', draft: '', reply: null });
+    await act(() => view().ask());
+    expect(call).not.toHaveBeenCalled();
+  });
+
   it('only transcribes on request, accepts corrections and sends a reviewed follow-up just once', async () => {
     const { view, call, recorder, qc, ask, review, advance, writes } = open();
     expect(call).not.toHaveBeenCalled();

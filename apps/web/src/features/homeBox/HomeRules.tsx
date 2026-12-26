@@ -136,6 +136,7 @@ import {
   useSceneMediaNames,
 } from './HomeSceneMedia';
 import styles from './HomeSection.module.css';
+import { HomeSuggestions } from './HomeSuggestions';
 import { CheckNeededHere, OwnershipHere, RuleOwnershipNote } from './HomeTakeOver';
 import t from './HomeTakeOver.module.css';
 import {
@@ -588,6 +589,7 @@ export function RoutinesList({ w, quiet = false }: { w: Words; quiet?: boolean }
           </span>
         ) : null}
       </div>
+      <HomeSuggestions rules={r} />
       {view.shared.length ? (
         <div className={x.shared} data-home-rules-shared="">
           {view.shared.map((s) => (

@@ -300,7 +300,10 @@ describe('Backups on the open Home box', () => {
     await user.click(await button(w.check));
     await user.click(await button(w.lock));
     await user.click(await button(w.export));
-    expect(calls.mock.calls).toEqual([['backup.recovery.check', { recoveryCode: FAKE_RECOVERY_CODE }]]);
+    expect(calls.mock.calls).toEqual([
+      ['backup.verification', {}],
+      ['backup.recovery.check', { recoveryCode: FAKE_RECOVERY_CODE }],
+    ]);
     const [blob, name] = saved.mock.calls[0] ?? [];
     if (!blob || !name) throw new Error('missing encrypted file');
     const text = await new Promise<string>((resolve, reject) => {
@@ -326,11 +329,11 @@ describe('Backups on the open Home box', () => {
       userVerification: 'required',
       rpId: 'app.whombat.com',
     });
-    expect(calls.mock.calls[1]).toEqual(['backup.list', {}]);
-    expect(calls).toHaveBeenCalledTimes(2);
+    expect(calls.mock.calls[2]).toEqual(['backup.list', {}]);
+    expect(calls).toHaveBeenCalledTimes(3);
     expect(screen.queryByRole('checkbox')).toBeNull();
     await user.click(confirm);
-    expect(calls.mock.calls[2]).toEqual([
+    expect(calls.mock.calls[3]).toEqual([
       'backup.restore',
       { name: expect.stringMatching(/^home-/), recoveryCode: FAKE_RECOVERY_CODE },
     ]);
@@ -352,10 +355,18 @@ describe('Backups on the open Home box', () => {
     };
     await review();
     await user.click(await button(b.cancel));
-    expect(calls.mock.calls).toEqual([['backup.list', {}]]);
+    expect(calls.mock.calls).toEqual([
+      ['backup.verification', {}],
+      ['backup.list', {}],
+    ]);
     await review();
     await user.click(await button(b.restoreSubmit));
-    expect(calls.mock.calls.map(([call]) => call)).toEqual(['backup.list', 'backup.list', 'backup.restore']);
+    expect(calls.mock.calls.map(([call]) => call)).toEqual([
+      'backup.verification',
+      'backup.list',
+      'backup.list',
+      'backup.restore',
+    ]);
   });
 });
 

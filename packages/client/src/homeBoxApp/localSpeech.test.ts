@@ -76,6 +76,17 @@ function session(
 afterEach(() => vi.useRealTimers());
 
 describe('One utterance in the resident’s current Home session', () => {
+  it('refuses an overlong transcript without returning a partial command', async () => {
+    const local = session((input) =>
+      input.op === 'finish' ? { state: 'heard', text: `${'Dim the lamp'.padEnd(512)}later` } : undefined,
+    );
+    const bytes = wav();
+    await expect(transcribeLocalSpeech({ ...local, wav: bytes })).rejects.toMatchObject({
+      problem: 'invalid',
+    });
+    expect(bytes.every((byte) => byte === 0)).toBe(true);
+  });
+
   it('strips the WAV and sends each piece once in order, then polls without retaining samples', async () => {
     vi.useFakeTimers();
     const local = session();
