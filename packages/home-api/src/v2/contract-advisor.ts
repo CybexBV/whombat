@@ -6,7 +6,7 @@ import { EnergyContract } from './energy-prices.js';
 import { EnergyProviderPlan } from './energy-providers.js';
 
 export const HOME_CONTRACT_ADVISOR_MINOR = 67;
-const power = z.number().positive().max(1000);
+const power = z.number().min(0.001).max(1000);
 const kwh = z.number().nonnegative().max(1_000_000);
 const charge = z.number().nonnegative().max(100_000);
 const rate = EnergyContract.shape.importMarkupPerKwh;
@@ -34,16 +34,14 @@ const Offer = z.strictObject({
 
 export const ContractAdvisorInput = z
   .strictObject({
-    from: Day,
+    from: Day.refine((day) => day >= '2000-01-01'),
     until: Day,
     offers: z.array(Offer).min(2).max(6),
     // Year-to-date gross meter counters before the first day of this replay.
     priorImport: kwh.optional(),
     priorExport: kwh.optional(),
     solarOnly: z.boolean().optional(),
-    battery: z
-      .strictObject({ capacity: power, power, efficiency: z.number().positive().max(100) })
-      .optional(),
+    battery: z.strictObject({ capacity: power, power, efficiency: z.number().min(0.01).max(100) }).optional(),
     ev: z
       .strictObject({
         daily: power,
@@ -95,12 +93,13 @@ const Result = z.strictObject({
   name: z.string().min(1).max(130),
   measured: Scenario,
   battery: Scenario.optional(),
+  batteryGrid: Scenario.optional(),
   evImmediate: Scenario.optional(),
   evSmart: Scenario.optional(),
 });
 export const ContractAdvisorOutput = z
   .strictObject({
-    from: Day,
+    from: Day.refine((day) => day >= '2000-01-01'),
     until: Day,
     expected: z
       .int()
