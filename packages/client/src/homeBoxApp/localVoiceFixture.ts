@@ -110,7 +110,9 @@ export function setup(locale = 'en', role: HomeRole = 'owner', minor = 63) {
   const sent: HomeCallInput<'targets.choose'>[] = [];
   const drafts: HomeCallInput<'rules.draft'>[] = [];
   const writes = () =>
-    calls.filter((name) => ['targets.choose', 'rules.draft', 'rules.save', 'rules.switch'].includes(name));
+    calls.filter((name) =>
+      ['targets.choose', 'rules.draft', 'rules.save', 'rules.switch', 'rules.prevent'].includes(name),
+    );
   const options: {
     after?: (name: HomeCallName, output: unknown, input: unknown) => unknown;
     open: boolean;

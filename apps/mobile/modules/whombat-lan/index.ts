@@ -41,7 +41,7 @@ export type LanFailure = 'denied' | 'unavailable' | 'failed';
 export type LanBrowse = { ok: true; boxes: LanHomeBox[] } | { ok: false; reason: LanFailure };
 
 /** A service as the native side found it. */
-interface LanService {
+export interface LanService {
   name: string;
   host?: string | null;
   addresses: string[];
@@ -51,6 +51,8 @@ interface LanService {
 
 interface NativeWhombatLan {
   browse(serviceType: string, timeoutMs: number): Promise<LanService[]>;
+  /** Android only: `browse` with every address, IPv6 too. */
+  browseAll?(serviceType: string, timeoutMs: number): Promise<LanService[]>;
 }
 
 function nativeLan(): NativeWhombatLan | null {
@@ -77,6 +79,16 @@ export async function browseHomeBoxes(options: { timeoutMs?: number } = {}): Pro
     return { ok: false, reason: lanErrorReason(error) };
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/** Every service of one type on the home network, with all its addresses (Android); none when it can't look. */
+export async function browseServices(type: string, timeoutMs: number): Promise<LanService[]> {
+  try {
+    const services = await nativeLan()?.browseAll?.(type, timeoutMs);
+    return Array.isArray(services) ? services : [];
+  } catch {
+    return [];
   }
 }
 

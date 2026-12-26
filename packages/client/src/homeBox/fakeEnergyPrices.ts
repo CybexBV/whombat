@@ -1,5 +1,7 @@
 /** Made-up market data only. No demo price, contract or meter reading goes over the internet. */
 import {
+  ContractAdvisorInput,
+  ContractAdvisorOutput,
   ENERGY_PRICE_SOURCE,
   ENERGY_PRICE_TIME_ZONE,
   ENERGY_PRICE_ZONE,
@@ -22,10 +24,15 @@ import {
   energyProviderSelectionMatches,
   energyProviderTaxForDay,
   HOME_API,
+  HOME_CONTRACT_ADVISOR_MINOR,
   HOME_ENERGY_PROVIDERS_MINOR,
   type HomeError,
 } from '@whombat/home-api/v2';
-import { ENERGY_PRICE_CALL_EXAMPLES, ENERGY_PROVIDER_CALL_EXAMPLES } from '@whombat/home-api/v2/examples';
+import {
+  CONTRACT_ADVISOR_CALL_EXAMPLES,
+  ENERGY_PRICE_CALL_EXAMPLES,
+  ENERGY_PROVIDER_CALL_EXAMPLES,
+} from '@whombat/home-api/v2/examples';
 import { homeShiftDay } from '../homeBoxApp/energy';
 import { homeEnergyContractOn } from '../homeBoxApp/energyContract';
 import {
@@ -208,10 +215,49 @@ export function createFakeEnergyPrices(now: () => Date, preset: FakePricePreset 
   ):
     | {
         ok: true;
-        output: EnergyContractOutput | EnergyPricesOutput | EnergyProvidersOutput | EnergyProviderSetOutput;
+        output:
+          | ContractAdvisorOutput
+          | EnergyContractOutput
+          | EnergyPricesOutput
+          | EnergyProvidersOutput
+          | EnergyProviderSetOutput;
       }
     | { ok: false; error: HomeError }
     | null {
+    if (call === 'energy.advisor') {
+      if (minor < HOME_CONTRACT_ADVISOR_MINOR) return { ok: false, error: { code: 'unknown_call', call } };
+      const request = ContractAdvisorInput.safeParse(input);
+      if (!request.success) return invalid();
+      const { offers, from, until, battery, ev } = request.data;
+      const example = CONTRACT_ADVISOR_CALL_EXAMPLES['energy.advisor'].output;
+      const expected =
+        (homeEnergyPriceMidnight(homeShiftDay(until, 1)) - homeEnergyPriceMidnight(from)) / QUARTER;
+      const results = offers.map(({ terms }, index) => {
+        const measured = example.results[index % 2 === 0 ? 0 : 1].measured;
+        const name =
+          terms.kind === 'fixed'
+            ? terms.name
+            : (catalogue.plans.find((p) => p.id === terms.id)?.supplier ?? terms.id);
+        return {
+          name,
+          measured,
+          ...(battery && { battery: measured, batteryGrid: measured }),
+          ...(ev && { evImmediate: measured, evSmart: measured }),
+        };
+      });
+      return {
+        ok: true,
+        output: ContractAdvisorOutput.parse({
+          ...example,
+          from,
+          until,
+          expected,
+          measured: expected,
+          unconfirmedBand: request.data.priorImport === undefined && !from.endsWith('-01-01'),
+          results,
+        }),
+      };
+    }
     if (call === 'energy.prices') return { ok: true, output: prices(input) };
     if (call === 'energy.contract') return { ok: true, output: EnergyContractOutput.parse(settings) };
     if (call === 'energy.contract.set') {

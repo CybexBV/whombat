@@ -3,6 +3,7 @@
  * its countdown, each device as it joins, named and put in a room), a Matter device (its pairing code, the steps as they
  * happen and what went wrong in plain words), and a Philips Hue Bridge on a box without the guided way.
  */
+
 import { formatHomeKind, type HomeViewOptions } from '@whombat/client/home-box';
 import {
   type DiscoveredDevice,
@@ -34,6 +35,7 @@ import { useHuePageExit } from '../HomeHueGuide';
 import { AddressField } from './AddressField';
 import s from './Connect.module.css';
 import { ConnectedCard } from './Connected';
+import { DeviceGuide } from './DeviceGuide';
 import d from './DeviceSetup.module.css';
 import { Busy, Button, Note, StepCard, useConnectFrame, useConnectWords } from './frame';
 
@@ -118,7 +120,18 @@ export function ZigbeeSetup({ here, rooms, o, close }: DeviceSetupProps) {
         title={joined.length > 1 ? words.found.addedAll(joined.length) : undefined}
         close={close}
         data={{ 'data-home-zigbee': 'done' }}
-      />
+      >
+        {joined.map((j) => (
+          <DeviceGuide
+            key={j.device}
+            here={here}
+            device={j.device}
+            name={j.name}
+            locale={o.locale}
+            auto={joined.length === 1}
+          />
+        ))}
+      </ConnectedCard>
     );
   const st = status.data;
   const ready = !!st?.adapterFound && st.on;
@@ -332,6 +345,7 @@ export function MatterSetup({ here, rooms, o, item, close }: DeviceSetupProps) {
   if (commission.isSuccess && commission.data)
     return (
       <ConnectedCard name={commission.data.device.name} close={close} data={{ 'data-home-matter': 'done' }}>
+        <DeviceGuide here={here} device={commission.data.device.id} locale={o.locale} auto />
         <Button
           onClick={() => {
             commission.reset();
@@ -467,6 +481,7 @@ export function HuePair({ here, o, item, close }: DeviceSetupProps) {
             {out.devices.map((x) => (
               <li key={x.id}>
                 {[x.name, x.roomName ?? formatHomeKind(x.kind, o.locale)].filter(Boolean).join(' · ')}
+                <DeviceGuide here={here} device={x.id} locale={o.locale} auto={out.devices.length === 1} />
               </li>
             ))}
           </ul>

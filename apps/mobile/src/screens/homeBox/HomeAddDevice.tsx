@@ -4,6 +4,7 @@
  * button pressed, then its lights) and a Matter device (its pairing code typed or its QR code scanned with the camera,
  * the steps as they happen and what went wrong in plain words). Owners and admins.
  */
+
 import { type HomeViewOptions, homeList } from '@whombat/client/home-box';
 import { useHomeOverview } from '@whombat/client/home-box/react';
 import {
@@ -34,6 +35,8 @@ import { AddressInput, useAddressInput } from '../../homeBoxApp/AddressInput';
 import { StepCard, useStagePage } from '../../homeBoxApp/connectorStage';
 import { ConnectorDone, useConnectorDoors } from '../../homeBoxApp/HomeConnectorDone';
 import type { HomeBoxHere } from '../../homeBoxApp/here';
+import { PhoneMatterPart } from '../../homeBoxApp/PhoneMatterPart';
+import { usePhoneMatter } from '../../homeBoxApp/phoneMatter';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { FormField } from '../../ui/formField';
@@ -41,6 +44,7 @@ import { Camera, Check, ChevronRight, Circle, CircleAlert } from '../../ui/icons
 import { Button } from '../../ui/primitives';
 import { Touchable } from '../../ui/Touchable';
 import { WaitMark } from './controls';
+import { DeviceGuide } from './DeviceGuide';
 import { EverydayMatterGuide } from './Everyday';
 import { HomeBrandMark } from './HomeBrandMark';
 import { HomeCard, HomeSmallButton } from './parts';
@@ -332,6 +336,7 @@ function NameRoomCard({
             )
           }
         />
+        <DeviceGuide here={here} device={device} locale={o.locale} />
       </View>
     </HomeCard>
   );
@@ -379,7 +384,18 @@ function HueFlow({
         }
         doors={doors}
         close={close}
-      />
+      >
+        {out.devices.map((d) => (
+          <DeviceGuide
+            key={d.id}
+            here={here}
+            device={d.id}
+            locale={o.locale}
+            name={d.name}
+            auto={out.devices.length === 1}
+          />
+        ))}
+      </ConnectorDone>
     );
   }
   if (st.phase === 'press_button')
@@ -447,8 +463,10 @@ function MatterFlow({ here, rooms, o, close }: FlowProps) {
   const page = useStagePage();
   const doors = useConnectorDoors(here, w.matter.title);
   const submitting = useRef(false);
+  // A new device the phone sets up itself: its code goes the same way as a typed one, with the same steps and result.
+  const phone = usePhoneMatter(here, async (input) => (await commission.mutateAsync(input)).device);
   const start = async (raw: string) => {
-    if (submitting.current || here.connection.state() !== here.state) return;
+    if (submitting.current || phone.busy || here.connection.state() !== here.state) return;
     const checked = matterCodeCheck(raw);
     if (!checked.ok) {
       setInvalid(true);
@@ -456,6 +474,7 @@ function MatterFlow({ here, rooms, o, close }: FlowProps) {
     }
     setInvalid(false);
     setCode('');
+    phone.clear();
     submitting.current = true;
     const input = {
       code: checked.code,
@@ -473,20 +492,22 @@ function MatterFlow({ here, rooms, o, close }: FlowProps) {
     }
   };
 
-  if (commission.isSuccess && commission.data) {
-    const { device } = commission.data;
+  const device = (commission.isSuccess && commission.data?.device) || phone.added;
+  if (device) {
     return (
       <ConnectorDone
         page={page}
-        title={w.matter.added.replace('{name}', device.name)}
+        title={w.matter.added.replace('{name}', phone.name ?? device.name)}
         doors={doors}
         close={close}
       >
+        <DeviceGuide here={here} device={device.id} locale={o.locale} auto />
         <Button
           variant="secondary"
           label={w.matter.another}
           onPress={() => {
             commission.reset();
+            phone.clear();
             setCode('');
             setName('');
           }}
@@ -499,8 +520,8 @@ function MatterFlow({ here, rooms, o, close }: FlowProps) {
     <StepCard
       enter
       title={w.matter.title}
-      step={commission.isPending ? 'check' : 'sign_in'}
-      busy={commission.isPending}
+      step={commission.isPending || phone.busy ? 'check' : 'sign_in'}
+      busy={commission.isPending || phone.busy}
       testID="add-matter"
     >
       {view && (commission.isPending || view.failed) ? <MatterSteps view={view} /> : null}
@@ -515,9 +536,25 @@ function MatterFlow({ here, rooms, o, close }: FlowProps) {
         </Text>
       ) : null}
       {commission.isPending ? null : (
+        <PhoneMatterPart
+          phone={phone}
+          locale={o.locale}
+          onStart={() => {
+            if (here.connection.state() !== here.state) return;
+            commission.reset();
+            setCode('');
+            setInvalid(false);
+            void phone.start(
+              { ...(name.trim() ? { name: name.trim() } : {}), ...(room ? { room } : {}) },
+              o.locale,
+            );
+          }}
+        />
+      )}
+      {commission.isPending || phone.busy ? null : (
         <>
           <Button
-            variant="primary"
+            variant={phone.status === 'ready' ? 'secondary' : 'primary'}
             size="md"
             icon={Camera}
             label={w.matter.scan}

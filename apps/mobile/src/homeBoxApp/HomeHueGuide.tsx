@@ -1,4 +1,5 @@
 /** A guide belongs to the open Home session. Pairing and placing its devices are separate decisions. */
+
 import {
   type ConnectorDirectoryAction,
   type ConnectorDirectoryFamily,
@@ -14,6 +15,7 @@ import type { HomeConnectorStep } from '@whombat/core';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AppState, type TextInput, View } from 'react-native';
 import { useI18n, useMobileT } from '../i18n';
+import { DeviceGuide } from '../screens/homeBox/DeviceGuide';
 import { HomeHeading } from '../screens/homeBox/parts';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
@@ -127,7 +129,18 @@ export function HomeHueGuide({ here, action, family, go = false, close }: Props)
           g.reset();
           g.close();
         }}
-      />
+      >
+        {g.added.map((d) => (
+          <DeviceGuide
+            key={d.id}
+            here={here}
+            device={d.id}
+            name={d.name}
+            locale={rawLocale}
+            auto={g.added.length === 1}
+          />
+        ))}
+      </ConnectorDone>
     );
   const title = phase === 'confirm' || phase === 'connected' || phase === 'cancelled' ? w[phase] : w.title;
   return (

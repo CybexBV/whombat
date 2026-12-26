@@ -46,6 +46,7 @@ interface State {
   guide: Guide | null;
   recovery: 'start' | 'resume' | 'retry' | null;
   review: HueGuideReview | null;
+  added?: readonly { id: string; name: string }[];
   question: ConnectorQuestionStart | null;
 }
 
@@ -351,7 +352,13 @@ function hueForm(
       }
       return;
     }
-    publish({ guide: answer, busy: null, review: null, question: null, recovery: null });
+    const added =
+      answer.state === 'done'
+        ? (state.review?.devices ?? [])
+            .filter((row) => answer.devices.includes(row.id))
+            .map((row) => ({ id: row.id, name: row.name }))
+        : [];
+    publish({ guide: answer, busy: null, review: null, question: null, recovery: null, added });
     if (answer.state === 'failed') failed(answer.problem, answer.recovery);
     if (answer.state === 'step' && stop) {
       if (action === 'check' && answer.revision === previous?.revision && answer.step.kind === 'press_button')
@@ -395,6 +402,7 @@ function hueForm(
       phase,
       recovery,
       review,
+      added: phase === 'done' ? (shown.added ?? []) : [],
       target: guide?.target ?? null,
       until: guide?.state === 'step' ? guide.until : null,
       instruction:

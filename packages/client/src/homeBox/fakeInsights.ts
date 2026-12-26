@@ -4,6 +4,7 @@ import {
   base64Bytes,
   type EnergyPlanDispatch,
   HOME_VOICE_MAX_BYTES,
+  type HomeCallInput,
   type HomeCallName,
   type HomeDoctorReport,
   type HomeEnergyPlan,
@@ -14,15 +15,27 @@ import {
   type HomeWarmupInput,
   INSIGHTS_CALL_SPECS,
   type Lang,
+  PREVENTION_CALL_SPECS,
   voiceListenRouteAllowed,
 } from '@whombat/home-api/v2';
-import { createAdviceExample, INSIGHTS_CALL_EXAMPLES } from '@whombat/home-api/v2/examples';
+import {
+  createAdviceExample,
+  createPreventionExample,
+  INSIGHTS_CALL_EXAMPLES,
+} from '@whombat/home-api/v2/examples';
 import { randomBytes } from '../homeBoxApp/fakeBoxIds';
 import { base64url } from '../homeBoxApp/fakeWorldIdentity';
 
-type Call = keyof typeof INSIGHTS_CALL_SPECS | keyof typeof ADVICE_CALL_SPECS;
+type Call =
+  | keyof typeof INSIGHTS_CALL_SPECS
+  | keyof typeof ADVICE_CALL_SPECS
+  | keyof typeof PREVENTION_CALL_SPECS;
 export function isInsightsCall(call: HomeCallName): call is Call {
-  return Object.hasOwn(INSIGHTS_CALL_SPECS, call) || Object.hasOwn(ADVICE_CALL_SPECS, call);
+  return (
+    Object.hasOwn(INSIGHTS_CALL_SPECS, call) ||
+    Object.hasOwn(ADVICE_CALL_SPECS, call) ||
+    Object.hasOwn(PREVENTION_CALL_SPECS, call)
+  );
 }
 
 const HOUR = 3_600_000;
@@ -104,6 +117,7 @@ export function createFakeInsights(options: {
 }) {
   // Retain counts only. The demo always supplies a harmless question, never a command.
   const advice = createAdviceExample(options.empty);
+  const prevention = createPreventionExample();
   let active: Recording | null = null;
   let revision = 0;
   let enabled = false;
@@ -156,9 +170,15 @@ export function createFakeInsights(options: {
 
   return {
     /** Both dispatchers have checked the minor, role and input before calling. */
-    answer(call: Call, input: unknown, session: symbol, route: HomeRoute) {
+    answer(call: Call, input: unknown, session: symbol, route: HomeRoute, owner: boolean) {
       const now = options.now().getTime();
       switch (call) {
+        case 'rules.explain':
+          return prevention.explain(input as HomeCallInput<'rules.explain'>, session, owner, now);
+        case 'rules.prevention':
+          return owner && prevention.preview(input as HomeCallInput<'rules.prevention'>, session, now);
+        case 'rules.prevent':
+          return owner && prevention.save(input as HomeCallInput<'rules.prevent'>, session, now);
         case 'rules.suggestions':
           return advice.read((input as { language: Lang }).language);
         case 'rules.suggestions.set':

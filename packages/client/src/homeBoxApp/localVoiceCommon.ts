@@ -37,6 +37,7 @@ export interface VoiceContext {
   chargers?: { device: string; name: string }[];
   chargeQuestion?: Extract<VoiceInput, { kind: 'charger' }>;
   activate?: VoiceNext;
+  prevent?: VoiceNext;
 }
 
 export type VoiceNext = (turn: VoiceTurn) => Promise<VoiceResponse>;
@@ -47,6 +48,7 @@ export interface VoiceResponse {
   lines?: string[];
   expiresAt?: number;
   context?: VoiceContext;
+  advisor?: true;
   choices?: { label: string; run: VoiceNext }[];
   confirm?: { label: string; run: VoiceNext };
 }

@@ -6,6 +6,7 @@
  * box switches (1.2), a card Set it here under the tiles carries what can be set, with its range and who set it last,
  * and while an owner paused control the page starts with the pause card.
  */
+
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   type HomeDevicePageView,
@@ -40,6 +41,7 @@ import { ThemedRefreshControl } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { AccessDevice, AccessPartOf } from './access/AccessDevice';
 import { HomePauseCard, HomeValueControlRow, useHomeControls } from './controls';
+import { DeviceGuide } from './DeviceGuide';
 import { HistoryRangeSwitch, RangeHistoryChart, useHomeEnergyScope } from './EnergyPeriod';
 import { EverydayNowPart, EverydayRepairPart } from './Everyday';
 import { HomeBrandMark } from './HomeBrandMark';
@@ -183,6 +185,9 @@ export function HomeDeviceScreen({ navigation, route }: Props) {
               })}
             />
             <HomeUnreachableLine box={box} o={o} />
+            {inBox && !door && !device.data?.device.partOf ? (
+              <DeviceGuide here={inBox} device={route.params.device} locale={o.locale} />
+            ) : null}
             <HealthLine health={device.data?.health ?? device.data?.device.health} o={o} />
             {device.data ? (
               <EverydayRepairPart

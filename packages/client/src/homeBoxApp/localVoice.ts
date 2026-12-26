@@ -8,6 +8,7 @@ import type { HomeAppApi } from './api';
 import { problem, type VoiceResponse, type VoiceTurn, voiceWords } from './localVoiceCommon';
 import { voiceCharger } from './localVoiceEvidence';
 import { parseVoice } from './localVoiceLanguage';
+import { voiceIncident } from './localVoicePrevention';
 import { voiceTargets } from './localVoiceTargets';
 
 export interface LocalVoiceReply {
@@ -16,6 +17,7 @@ export interface LocalVoiceReply {
   lines: string[];
   choices: string[];
   confirm: string | null;
+  advisor?: true;
   expiresAt: number;
 }
 
@@ -60,6 +62,12 @@ async function respond(turn: VoiceTurn, input: Input, previous?: VoiceResponse):
       return problem(w.noVoiceYes);
     case 'activate':
       return last?.activate ? last.activate(turn) : problem(w.noActivation);
+    case 'prevent':
+      return last?.prevent ? last.prevent(turn) : problem(w.incident.noIncident);
+    case 'explain':
+    case 'checks':
+    case 'advisor':
+      return voiceIncident(turn, parsed);
     case 'pick': {
       const choice = previous?.choices?.at(parsed.index);
       return choice ? choice.run(turn) : problem(w.noMatch);
@@ -108,6 +116,7 @@ export function createLocalVoice(
       lines: response.lines ?? [],
       choices: response.choices?.map((choice) => choice.label) ?? [],
       confirm: response.confirm?.label ?? null,
+      ...(response.advisor ? { advisor: true as const } : {}),
       expiresAt,
     };
     Object.freeze(reply.lines);
@@ -139,6 +148,7 @@ export function createLocalVoice(
           name === 'targets.choose' ||
           name === 'rules.draft' ||
           name === 'rules.save' ||
+          name === 'rules.prevent' ||
           name === 'rules.switch'
         )
           sent = true;

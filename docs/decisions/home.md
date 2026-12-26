@@ -782,3 +782,12 @@ whole.
 | # | Decision | Why |
 |---|---|---|
 | HOM-366 | Ask Home can ask the box when a named room could be warm. It sends a room name, a target in °C, a local time and a language. The answer can include an estimate or say why Home cannot make one. It leaves all settings alone. | A deadline asks for a prediction. An immediate thermostat change could heat the wrong room at the wrong time. |
+
+## Personal reviews and setup (Home API 2.67)
+
+| # | Decision | Why |
+|---|---|---|
+| HOM-369 | Ask Home can explain a recent command in English or Dutch. Only a matching request, device reply and unchanged routine can lead to a lighting review. The owner chooses whether to save the case alone or also apply a simulated daily quiet hour. Home replays saved cases after edits, keeps them off backups and discards them with the owner's grant. | A nearby event is weak evidence. Separate confirmation and replay protect other routines and preserve the original question after readings expire. |
+| HOM-370 | Owners and admins can compare two to six Dutch electricity offers using complete past days, metered imports and exports and applicable taxes. Missing costs and measurements stay visible. Battery and charging scenarios are separate from the measured ranking. | A quote, a gap in history or a different way of charging must never silently become part of the current bill or control a device. |
+| HOM-371 | The Home phone app can use the phone's Matter setup over Bluetooth. A fresh code goes to the same person's box through ordinary network commissioning. A person can still use a code from another app. | The phone can join a nearby device to Wi-Fi or Thread without giving Home the network password or making the phone its permanent controller. |
+| HOM-372 | On the home network an owner can check duplicate connections, place equipment and test a light routine before turning it on. Replacing compatible equipment requires a paused home and a fresh review. The original logical references survive. The new hardware needs its own permissions. | A suggested name or room cannot prove physical identity. A failed transfer must leave control paused and preserve the original setup. |

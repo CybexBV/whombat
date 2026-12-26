@@ -116,7 +116,14 @@ ${permissions
         A: android:exported(0x01010010)=(type 0x12)0x0
       E: provider (line=4)
         A: android:name(0x01010003)="com.canhub.cropper.CropFileProvider"
-        A: android:exported(0x01010010)=(type 0x12)0x0
+        A: android:exported(0x01010010)=(type 0x12)0x0${
+          home
+            ? `
+      E: service (line=4)
+        A: android:name(0x01010003)="com.whombat.matter.WhombatMatterService"
+        A: android:exported(0x01010010)=(type 0x12)0xffffffff`
+            : ''
+        }
       E: receiver (line=5)
         A: android:name(0x01010003)="com.whombat.live.Whombat${home ? 'Home' : 'Status'}WidgetProvider"
         E: intent-filter (line=6)
@@ -531,13 +538,18 @@ esac`,
     };
     const ApplicationPath = `Applications/${scheme}.app`;
     const app = `archive/Products/${ApplicationPath}`;
+    const matterGroup = `TEAM.${bundle}.matter`;
     const info = {
       ...identity,
       CFBundleURLTypes: [{ CFBundleURLSchemes: [home ? 'whombat-home' : 'whombat', bundle] }],
       WhombatLiveProduct: product,
       ...JSON.parse(read(`apps/mobile/locales/${home ? 'home-' : ''}en.json`)).ios,
       ...(home
-        ? { NSBonjourServices: ['_whombat-homebox._tcp'], UIBackgroundModes: ['location', 'fetch'] }
+        ? {
+            NSBonjourServices: ['_whombat-homebox._tcp', '_matter._tcp', '_matterc._udp', '_matterd._udp'],
+            UIBackgroundModes: ['location', 'fetch'],
+            WhombatMatterKeychainGroup: matterGroup,
+          }
         : { NSSupportsLiveActivities: true, NSSupportsLiveActivitiesFrequentUpdates: true }),
     };
     const archive = (id: string) =>
@@ -547,6 +559,10 @@ esac`,
     expect(check().stderr).toContain('Archive does not match');
     archive(bundle);
     const signed = {
+      ...(home && {
+        'com.apple.developer.team-identifier': 'TEAM',
+        'keychain-access-groups': [`TEAM.${bundle}`, matterGroup],
+      }),
       'aps-environment': 'development',
       'com.apple.developer.associated-domains': [
         'applinks:app.whombat.com',
@@ -584,6 +600,34 @@ esac`,
     write(`${app}/entitlements`, JSON.stringify(signed));
     const widget = `${app}/PlugIns/WhombatLiveWidget.appex`;
     if (home) {
+      expect(check().stderr).toContain('app extensions');
+      const matter = `${app}/PlugIns/WhombatHomeMatter.appex`;
+      write(
+        `${matter}/Info.plist`,
+        JSON.stringify({
+          CFBundleIdentifier: `${bundle}.WhombatHomeMatter`,
+          WhombatMatterKeychainGroup: matterGroup,
+          NSExtension: { NSExtensionPointIdentifier: 'com.apple.matter.support.extension.device-setup' },
+        }),
+      );
+      const reach = (groups: string[]) =>
+        write(
+          `${matter}/entitlements`,
+          JSON.stringify({
+            'com.apple.developer.team-identifier': 'TEAM',
+            'keychain-access-groups': groups,
+          }),
+        );
+      // The extension may read the shared group only, and the app must not save its own keys there.
+      reach([`TEAM.${bundle}`, matterGroup]);
+      expect(check().stderr).toContain('Keychain groups');
+      reach([matterGroup]);
+      write(
+        `${app}/entitlements`,
+        JSON.stringify({ ...signed, 'keychain-access-groups': [matterGroup, `TEAM.${bundle}`] }),
+      );
+      expect(check().stderr).toContain('comes first');
+      write(`${app}/entitlements`, JSON.stringify(signed));
       write(`${widget}/Info.plist`, '{}');
       expect(check().stderr).toContain('app extensions');
       rmSync(join(root, widget), { recursive: true });

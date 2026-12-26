@@ -111,6 +111,10 @@ export function verifyAndroidManifest(tree, product) {
       throw new Error(`${product} APK registers ${name}`);
   }
   if (home && picker.size) throw new Error(`home APK lacks ${[...picker.keys()].join(', ')}`);
+  // Google Play services hands a new Matter device to this service, so Home's has to be open to it.
+  const matter = nodes.filter((n) => n.name === 'com.whombat.matter.WhombatMatterService');
+  if (matter.length !== (home ? 1 : 0) || matter.some((n) => n.tag !== 'service' || n.private))
+    throw new Error(`Wrong Matter service in the ${product} APK`);
 }
 
 /**

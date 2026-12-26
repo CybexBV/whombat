@@ -36,6 +36,7 @@ import { Icon } from '../../components/Icon';
 import { useWebI18n } from '../../i18n/provider';
 import { pressWhenSeen } from '../../lib/pressWhenSeen';
 import { AccessDevice, AccessPartOf } from '../homeAccess/AccessDevice';
+import { DeviceGuide } from '../homeBoxApp/connect/DeviceGuide';
 import { useHomeApi, useHomeBase, useHomeBoxHere } from '../homeBoxApp/context';
 import { HomeAsk } from '../homeBoxApp/HomeQuestion';
 import { DeviceVoiceCard, homeVoiceShown } from '../homeBoxApp/HomeVoice';
@@ -622,6 +623,9 @@ export function DevicePageView({
               initialRoom={q.data.device.room}
             />
             {/* No assistant ever opens, closes or locks one. */}
+            {here && !door && !q.data.device.partOf ? (
+              <DeviceGuide here={here} device={q.data.device.id} locale={o.locale} />
+            ) : null}
             {homeVoiceShown(here) && !door && !q.data.device.partOf ? (
               <DeviceVoiceCard here={here} device={q.data.device} o={o} />
             ) : null}

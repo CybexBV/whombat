@@ -1,0 +1,23 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <queries>
+    <package android:name="com.google.android.gms" />
+  </queries>
+  <application>
+    <!-- Play services binds to this once a new Matter device is on the home network. It has to be exported for that;
+         Google's own binder refuses every caller that Google didn't sign, and the service takes a device only while
+         the person is adding one from the app. -->
+    <service
+      android:name="com.whombat.matter.WhombatMatterService"
+      android:exported="true" />
+    <!-- Never started: it tells Play services that this app uses its optional Home part. -->
+    <service
+      android:name="com.google.android.gms.metadata.ModuleDependencies"
+      android:enabled="false"
+      android:exported="false">
+      <intent-filter>
+        <action android:name="com.google.android.gms.metadata.MODULE_DEPENDENCIES" />
+      </intent-filter>
+      <meta-data android:name="home:0:preferred" android:value="" />
+    </service>
+  </application>
+</manifest>

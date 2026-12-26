@@ -861,7 +861,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     const person = home.people.find((p) => p.person === who.person);
     if (!person?.ways.some((w) => w.way === who.way)) return { ok: false, error: { code: 'removed' } };
     if (isInsightsCall(call)) {
-      const output = insights.answer(call, input, who.setupSession, who.route);
+      const output = insights.answer(call, input, who.setupSession, who.route, person.role === 'owner');
       return output ? { ok: true, output } : { ok: false, error: { code: 'expired' } };
     }
     if (isMediaCall(call))

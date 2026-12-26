@@ -343,5 +343,6 @@ export {
  * 2.64 adds opt-in routine suggestions and backup verification for the owner.
  * 2.65 lets the owner read the latest local Beta rehearsal.
  * 2.66 estimates when to warm a room for a given local time. No schedule is saved.
+ * 2.67 explains recorded choices, previews and checks fixes, compares electricity plans and guides device replacement.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 66 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 67 };

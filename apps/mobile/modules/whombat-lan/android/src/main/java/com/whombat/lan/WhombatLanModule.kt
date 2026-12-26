@@ -24,6 +24,8 @@ import java.util.concurrent.Executor
  * `browse(type, timeoutMs)` resolves with `[{name, host, addresses, port, txt}]` (IPv4 addresses only: the box is
  * reached by its address on the home network) or rejects with `unavailable` (no Wi-Fi or no discovery service) or
  * `failed`. Android doesn't ask the person for this, so `denied` never comes from here.
+ *
+ * `browseAll(type, timeoutMs)` is the same with every address, IPv6 too: a Matter device on Thread has no other.
  */
 class WhombatLanModule : Module() {
   private val context: Context
@@ -34,6 +36,10 @@ class WhombatLanModule : Module() {
 
     AsyncFunction("browse") { serviceType: String, timeoutMs: Int, promise: Promise ->
       LanBrowse(context, serviceType, timeoutMs, promise).start()
+    }
+
+    AsyncFunction("browseAll") { serviceType: String, timeoutMs: Int, promise: Promise ->
+      LanBrowse(context, serviceType, timeoutMs, promise, ipv4Only = false).start()
     }
   }
 }
@@ -47,6 +53,7 @@ internal class LanBrowse(
   private val type: String,
   timeoutMs: Int,
   private val promise: Promise,
+  private val ipv4Only: Boolean = true,
 ) {
   private val main = Handler(Looper.getMainLooper())
   private val onMain = Executor { main.post(it) }
@@ -67,7 +74,7 @@ internal class LanBrowse(
   /** Android 14+: the callbacks that keep a service resolved, unregistered when the browse ends. */
   private val callbacks = ArrayList<Any>()
 
-  /** The services with an IPv4 address, by name, in the order they were found. */
+  /** The services with an address, by name, in the order they were found. */
   private val results = LinkedHashMap<String, Map<String, Any?>>()
 
   fun start() {
@@ -194,15 +201,15 @@ internal class LanBrowse(
   }
 
   private fun record(info: NsdServiceInfo, addresses: List<InetAddress>) {
-    val ipv4 = addresses.filterIsInstance<Inet4Address>().mapNotNull { it.hostAddress }
-    if (ipv4.isEmpty()) return
+    val usable = addresses.filter { !ipv4Only || it is Inet4Address }.mapNotNull { it.hostAddress }
+    if (usable.isEmpty()) return
     val txt = HashMap<String, String>()
     info.attributes?.forEach { (key, value) -> txt[key] = value?.toString(Charsets.UTF_8) ?: "" }
     results[info.serviceName] = mapOf(
       "name" to info.serviceName,
       // The box's host name needs Android 15's API; the address is what the app uses.
       "host" to null,
-      "addresses" to ipv4,
+      "addresses" to usable,
       "port" to info.port,
       "txt" to txt,
     )

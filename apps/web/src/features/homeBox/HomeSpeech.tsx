@@ -1,6 +1,6 @@
 /** Ask Home stays in this personal sheet. The restricted wall has neither the opener nor the dialogue. */
 import { fillWords, HOME_SPEECH_TEXT_LIMIT, localSpeechAllowed } from '@whombat/client/home-box-app';
-import { useLocalSpeech } from '@whombat/client/home-box-app/react';
+import { type SpeechAdvisor, useLocalSpeech, useSpeechAdvisor } from '@whombat/client/home-box-app/react';
 import { Check, CircleCheck, Mic, ShieldCheck, Square } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../../components/Icon';
@@ -8,6 +8,7 @@ import { useWebI18n } from '../../i18n/provider';
 import type { HomeBoxHere } from '../homeBoxApp/context';
 import { HomeRoomMic } from '../homeBoxApp/HomeRoomMic';
 import { createWebRecorder, webRecorderSupported } from '../voice/webRecorder';
+import { HomeContractAdvisor } from './HomeContractAdvisor';
 import s from './HomeSpeech.module.css';
 import { HomeSpeechLan } from './HomeSpeechLan';
 import { Button, Sheet } from './householdParts';
@@ -19,7 +20,13 @@ export function HomeSpeech({ here, onClose }: { here: HomeBoxHere; onClose: () =
   const [roomActive, setRoomActive] = useState(false);
   const source = local ?? here;
   const recorder = useMemo(() => (webRecorderSupported() ? createWebRecorder() : null), []);
-  const speech = useLocalSpeech({ app: source.app, state: source.state, locale: tag, recorder });
+  const speech = useLocalSpeech({
+    box: source.box,
+    app: source.app,
+    state: source.state,
+    locale: tag,
+    recorder,
+  });
   const { phase, reply, question, draft, problem, heard, busy, microphone } = speech;
   const { words: w, status, field, preview, cancel } = speech;
   const canAsk = !!draft.trim() && !busy && !roomActive;
@@ -62,7 +69,7 @@ export function HomeSpeech({ here, onClose }: { here: HomeBoxHere; onClose: () =
               {w.stop}
             </Button>
           ) : null}
-          {!busy && !roomActive && !preview ? (
+          {!busy && !roomActive && !preview && !speech.advisor ? (
             <Button primary disabled={!canAsk} onClick={speech.ask}>
               {w.submit}
             </Button>
@@ -71,6 +78,7 @@ export function HomeSpeech({ here, onClose }: { here: HomeBoxHere; onClose: () =
       }
     >
       <div className={s.body} data-speech-phase={phase}>
+        {speech.advisor ? <AskContract visit={speech.advisor} /> : null}
         {question && !draft ? (
           <div className={s.question}>
             <span>{question}</span>
@@ -111,6 +119,11 @@ export function HomeSpeech({ here, onClose }: { here: HomeBoxHere; onClose: () =
                 {choice}
               </Button>
             ))}
+            {speech.compare ? (
+              <Button primary onClick={speech.compare.open}>
+                {speech.compare.label}
+              </Button>
+            ) : null}
             {preview ? (
               <div className={s.actions}>
                 <Button onClick={speech.cancel}>{w.cancel}</Button>
@@ -136,7 +149,7 @@ export function HomeSpeech({ here, onClose }: { here: HomeBoxHere; onClose: () =
             <span role="timer">{fillWords(w.time, { seconds: String(speech.seconds) })}</span>
           </div>
         ) : null}
-        {!busy && !roomActive ? (
+        {!busy && !roomActive && !speech.advisor ? (
           <>
             {microphone && !draft ? (
               <Button icon={Mic} className={s.mic} primary={!reply} onClick={speech.start}>
@@ -162,6 +175,19 @@ export function HomeSpeech({ here, onClose }: { here: HomeBoxHere; onClose: () =
                 onChange={(event) => speech.edit(event.currentTarget.value)}
               />
             </label>
+            {!question && !draft
+              ? speech.examples.map((example) => (
+                  <Button
+                    key={example}
+                    onClick={() => {
+                      speech.edit(example);
+                      input.current?.focus();
+                    }}
+                  >
+                    {example}
+                  </Button>
+                ))
+              : null}
             {(question || draft) && !preview ? (
               <div className={s.actions}>
                 <button type="button" className={s.clear} onClick={cancel}>
@@ -176,7 +202,7 @@ export function HomeSpeech({ here, onClose }: { here: HomeBoxHere; onClose: () =
             ) : null}
           </>
         ) : null}
-        {microphone ? (
+        {microphone && !speech.advisor ? (
           <HomeRoomMic
             here={source}
             locale={tag}
@@ -187,11 +213,23 @@ export function HomeSpeech({ here, onClose }: { here: HomeBoxHere; onClose: () =
         ) : null}
         {/* Keep a connected session alive. Drop an unfinished connection if the person starts typing. */}
         {recorder && !localSpeechAllowed(here.state) && (local || showLan) ? (
-          <div hidden={!showLan}>
+          <div hidden={!showLan || !!speech.advisor}>
             <HomeSpeechLan here={here} onLocal={setLocal} />
           </div>
         ) : null}
       </div>
     </Sheet>
+  );
+}
+
+function AskContract({ visit }: { visit: SpeechAdvisor }) {
+  const { form, message, back } = useSpeechAdvisor(visit);
+  return form ? (
+    <HomeContractAdvisor state={form} />
+  ) : (
+    <>
+      <p role="status">{message}</p>
+      <Button onClick={visit.close}>{back}</Button>
+    </>
   );
 }

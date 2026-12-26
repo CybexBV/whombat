@@ -1,0 +1,24 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.whombat'
+version = '0.1.0'
+
+android {
+  namespace "com.whombat.matter"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+  }
+}
+
+dependencies {
+  // Google Play services sets a Matter device up over Bluetooth and hands it to WhombatMatterService.
+  implementation 'com.google.android.gms:play-services-home:16.0.0'
+  // Asks Play services to fetch its Home part on a phone that doesn't have it yet.
+  implementation 'com.google.android.gms:play-services-base:18.5.0'
+  // The app's own React Native: the task that keeps timers running while Google's screen is in front.
+  compileOnly 'com.facebook.react:react-android'
+}

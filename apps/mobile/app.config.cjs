@@ -174,7 +174,10 @@ module.exports = {
       NSAppTransportSecurity: { NSAllowsArbitraryLoads: allowCleartext, NSAllowsLocalNetworking: true },
       ...permissions,
       // iOS allows discovery only for the Bonjour services listed here.
-      ...(home ? { NSBonjourServices: ['_whombat-homebox._tcp'] } : {}),
+      // The Home box, and the three kinds iOS's own Matter setup needs (modules/whombat-matter).
+      ...(home
+        ? { NSBonjourServices: ['_whombat-homebox._tcp', '_matter._tcp', '_matterc._udp', '_matterd._udp'] }
+        : {}),
       CFBundleAllowMixedLocalizations: true,
       ITSAppUsesNonExemptEncryption: false,
     },
@@ -283,6 +286,8 @@ module.exports = {
       './modules/whombat-live/app.plugin.cjs',
       { product, iosStatusWidget: IOS_APP_GROUP_ENABLED, iosAppGroup: IOS_APP_GROUP },
     ],
+    // Setting up a new Matter device with the phone: iOS runs that part in an extension of the app.
+    ...(home ? ['./modules/whombat-matter/app.plugin.cjs'] : []),
     [
       'expo-camera',
       {

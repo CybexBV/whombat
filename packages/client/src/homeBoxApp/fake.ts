@@ -1255,6 +1255,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         call === 'energy.prices' ||
         call === 'energy.contract' ||
         call === 'energy.contract.set' ||
+        call === 'energy.advisor' ||
         call === 'energy.providers' ||
         call === 'energy.provider.set' ||
         call === 'charger' ||
@@ -1290,7 +1291,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       if (needFor) need(needFor(parsed.data));
       if (isInsightsCall(call)) {
         if (!youWays().some((way) => way.thisOne)) return refuse({ code: 'removed' });
-        const output = insights.answer(call, parsed.data, setupSession, route);
+        const output = insights.answer(call, parsed.data, setupSession, route, role() === 'owner');
         if (!output) return refuse({ code: 'expired' });
         return homeAnswerOutput(call, output) as HomeCallOutput<N>;
       }

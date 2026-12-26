@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { INSIGHTS_CALL_EXAMPLES, VOICE_LISTEN_EXAMPLES as voice } from '../src/v2/examples.js';
+import {
+  INSIGHTS_CALL_EXAMPLES,
+  PREVENTION_CALL_EXAMPLES,
+  VOICE_LISTEN_EXAMPLES as voice,
+} from '../src/v2/examples.js';
 import {
   AppFrame,
   askerRefusal,
@@ -167,5 +171,22 @@ describe('Home API 2.63', () => {
     expect(HomeVoiceListenResult.safeParse({ state: 'heard', text: 'a'.repeat(512) }).success).toBe(true);
     for (const text of [' ', 'a'.repeat(513)])
       expect(HomeVoiceListenResult.safeParse({ state: 'heard', text }).success).toBe(false);
+  });
+});
+
+describe('Home API 2.67 personal explanations', () => {
+  it('reserves simulation, keeping, removing and applying for the owner', () => {
+    for (const call of ['rules.explain', 'rules.prevention', 'rules.prevent'] as const) {
+      expectHomeCallAt(call, 67, { example: PREVENTION_CALL_EXAMPLES[call] });
+      if (call !== 'rules.explain') expectOwnerOnly(call);
+      expect(askerRefusal(call, { who: 'screen', jobs: ['screens'] })).not.toBeNull();
+      expect(askerRefusal(call, { who: 'agent', role: 'owner', jobs: ['agents'] })).not.toBeNull();
+    }
+    expect(askerRefusal('rules.explain', { who: 'person', role: 'member' })).toBeNull();
+    const confirm = HOME_CALLS['rules.prevent'];
+    expect(confirm.changes).toBe('rules');
+    const { review } = PREVENTION_CALL_EXAMPLES['rules.prevent'].input;
+    expect(confirm.input.safeParse({ op: 'apply', review, rule: 'another' }).success).toBe(false);
+    expect(confirm.input.safeParse({ op: 'apply', id: review }).success).toBe(false);
   });
 });

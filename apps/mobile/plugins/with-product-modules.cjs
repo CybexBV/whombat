@@ -2,7 +2,7 @@
 // each native build which modules to leave out, even when it runs later without the build environment.
 const { withPodfile, withRunOnce, withSettingsGradle } = require('expo/config-plugins');
 
-const homeOnly = ['expo-location', 'expo-task-manager', 'whombat-lan', 'whombat-battery'];
+const homeOnly = ['expo-location', 'expo-task-manager', 'whombat-lan', 'whombat-battery', 'whombat-matter'];
 const workOnly = ['expo-share-intent'];
 
 function replaceCall(source, pattern, replacement, file) {
