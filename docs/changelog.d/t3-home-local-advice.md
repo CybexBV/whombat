@@ -1,3 +1,0 @@
-- [Home] Turn on private routine suggestions to see repeated choices, spot clashing routines and check what a new schedule would have done last week.
-- [Home] In Updates & backups, see when Home last restored a test copy of your backup and which copy passed.
-- [Home] Ask Home understands more Dutch and English phrases, including corrections and follow-up questions about your devices.
