@@ -257,8 +257,8 @@ export type RootStackParamList = DashParams & {
   Internet: { back?: string } | undefined;
   /** Known security problems in what the person runs (Whombat security-watch.md), from the end of Servers. */
   Security: { back?: string } | undefined;
-  /** The dependency map and recurring problems, or one item on the map by its id. */
-  Infrastructure: { node?: string; tab?: 'map' | 'problems'; back?: string } | undefined;
+  /** The dependency map, shared dependencies and recurring problems, or one item by its id. */
+  Infrastructure: { node?: string; tab?: 'map' | 'risks' | 'problems'; back?: string } | undefined;
   /** The audit log (MQ-03): filters as the web's `?actor=&kind=&who=&open=`, strings checked by the screen. */
   AuditLog: { actor?: string; kind?: string; who?: string; open?: string } | undefined;
   /**
@@ -1063,7 +1063,8 @@ function placeScreenUrl(pathname: string, query: Map<string, string>): string | 
     const node = query.get('node');
     const page = `${APP_SCHEME}://infrastructure`;
     if (node && node.length <= 2048) return `${page}?node=${encodeURIComponent(node)}`;
-    return query.get('tab') === 'problems' ? `${page}?tab=problems` : page;
+    const tab = query.get('tab');
+    return tab === 'problems' || tab === 'risks' ? `${page}?tab=${tab}` : page;
   }
   return m[2] === 'servers' ? serverAskUrl(query) : `${APP_SCHEME}://${m[2]}`;
 }

@@ -1,23 +1,37 @@
 /** Keep only what is in progress. A missing state is different from a confirmed idle one. */
 import type { InfrastructureActivity } from '@whombat/core';
 import { num, rec, str } from '../things/words';
+import type { Reason } from './activity-gaps';
 
 type Kind = InfrastructureActivity['kind'];
 type Use = { kind: Kind; guest?: string; taskId?: string; batchStarted?: number };
-export type Reading = { uses: Use[]; partial: boolean };
+export type Reading = { uses: Use[]; gaps: Reason[] };
 type Row = Record<string, unknown>;
 
+export function missing(reason: Reason): Reading {
+  return { uses: [], gaps: [reason] };
+}
+
 /** null means idle, undefined means unknown. Keep confirmed activity even in a partial reply. */
-function rows(raw: unknown, classify: (row: Row) => Kind | Use | null | undefined, total?: unknown): Reading {
+function rows(
+  raw: unknown,
+  classify: (row: Row) => Kind | Use | { reason: Reason } | null | undefined,
+  total?: unknown,
+  limit?: number,
+): Reading {
+  if (!Array.isArray(raw)) return missing('incomplete');
   const uses: Use[] = [];
-  if (!Array.isArray(raw)) return { uses, partial: true };
-  let partial = total != null && num(total) !== raw.length;
+  const gaps = new Set<Reason>();
+  if (limit && raw.length >= limit && (total == null || (num(total) ?? 0) > raw.length)) gaps.add('limit');
+  else if (total != null && num(total) !== raw.length) gaps.add('incomplete');
   for (const item of raw) {
     const kind = classify(rec(item));
-    if (kind === undefined) partial = true;
-    else if (kind) uses.push(typeof kind === 'string' ? { kind } : kind);
+    if (kind === undefined) gaps.add('incomplete');
+    else if (typeof kind === 'string') uses.push({ kind });
+    else if (kind && 'reason' in kind) gaps.add(kind.reason);
+    else if (kind) uses.push(kind);
   }
-  return { uses, partial };
+  return { uses, gaps: [...gaps] };
 }
 
 function taskKind(type: string): Kind {
@@ -38,7 +52,7 @@ function taskKind(type: string): Kind {
 function proxmox(body: Row, pbs: boolean): Reading {
   // For a running job neither endpoint usually sends status or endtime. A schedule has no task id or start.
   const seen = new Set<string>();
-  const result = rows(
+  return rows(
     body.data,
     (job) => {
       if (job.endtime != null && job.endtime !== 0) return null;
@@ -51,9 +65,8 @@ function proxmox(body: Row, pbs: boolean): Reading {
       return pbs ? taskKind(type) : { kind: taskKind(type), taskId: id };
     },
     body.total,
+    pbs ? 100 : undefined,
   );
-  if (pbs && Array.isArray(body.data) && body.data.length >= 100 && body.total == null) result.partial = true;
-  return result;
 }
 
 /** One bounded response from the service. Only counts from this reading leave the server. */
@@ -88,20 +101,31 @@ export function connectionActivity(catalog: string, raw: unknown, now: number): 
         // A disconnected player may still have a current item. Jellyfin reports progress as it plays.
         if (session.LastPlaybackCheckIn != null) {
           const age = now - Date.parse(String(session.LastPlaybackCheckIn));
-          if (!(age >= -30_000 && age <= 120_000)) return undefined;
+          if (age > 120_000) return { reason: 'stale' };
+          if (!(age >= -30_000)) return undefined;
         }
         return 'streaming';
       });
     case 'unifi_protect':
       // Many integration API versions give connectivity and settings only.
+      if (
+        Array.isArray(raw) &&
+        raw.length &&
+        raw.every((item) => {
+          const camera = rec(item);
+          return camera.state === 'CONNECTED' && camera.isRecording == null;
+        })
+      )
+        return missing('unsupported');
       return rows(raw, (camera) => {
+        if (camera.state && camera.state !== 'CONNECTED') return undefined;
         if (camera.isRecording === false) return null;
-        if (camera.isRecording !== true || (camera.state && camera.state !== 'CONNECTED')) return undefined;
-        return 'recording';
+        return camera.isRecording === true ? 'recording' : undefined;
       });
     case 'homeassistant':
       return rows(Array.isArray(raw) ? raw.map((state) => ({ state })) : null, (camera) => {
         if (camera.state === 'recording') return 'recording';
+        if (camera.state === 'unavailable') return { reason: 'unavailable' };
         if (camera.state === 'idle' || camera.state === 'streaming') return null;
         return undefined;
       });
@@ -116,6 +140,13 @@ export function connectionActivity(catalog: string, raw: unknown, now: number): 
         return 'task';
       });
     case 'synology': {
+      // DSM answers with HTTP 200 even when the API is missing or the account cannot use it.
+      if (body.success === false) {
+        const code = num(rec(body.error).code);
+        if (code === 105 || code === 106 || code === 107) return missing('permission');
+        if (code !== null && code >= 101 && code <= 104) return missing('unsupported');
+        return missing('unavailable');
+      }
       const data = rec(body.data);
       return rows(
         body.success === true ? data.task_list : null,
@@ -137,20 +168,23 @@ export function connectionActivity(catalog: string, raw: unknown, now: number): 
           return slot.status === 'Downloading' ? 'transfer' : null;
         },
         queue.noofslots_total,
+        100,
       );
     }
-    case 'qbittorrent': {
-      const result = rows(raw, (torrent) => {
-        const down = num(torrent.dlspeed);
-        const up = num(torrent.upspeed);
-        if (down === null || up === null) return undefined;
-        return down > 0 || up > 0 ? 'transfer' : null;
-      });
-      if (Array.isArray(raw) && raw.length >= 100) result.partial = true;
-      return result;
-    }
+    case 'qbittorrent':
+      return rows(
+        raw,
+        (torrent) => {
+          const down = num(torrent.dlspeed);
+          const up = num(torrent.upspeed);
+          if (down === null || up === null) return undefined;
+          return down > 0 || up > 0 ? 'transfer' : null;
+        },
+        undefined,
+        100,
+      );
     default:
-      return { uses: [], partial: true };
+      return missing('unsupported');
   }
 }
 
@@ -158,15 +192,16 @@ export function connectionActivity(catalog: string, raw: unknown, now: number): 
 export function hostActivity(platform: string, raw: unknown): Reading {
   const items = rec(raw).items;
   const uses: Use[] = [];
-  if (!Array.isArray(items)) return { uses, partial: true };
+  if (!Array.isArray(items)) return missing('incomplete');
   const seen = new Set<string>();
-  let partial = platform === 'pve' && items.length >= 50;
+  const gaps = new Set<Reason>();
+  if (platform === 'pve' && items.length >= 50) gaps.add('limit');
   for (const item of items) {
     const task = rec(item);
     const id = str(task.id);
     const type = str(task.type);
     if (!id || !type || !str(task.status)) {
-      partial = true;
+      gaps.add('incomplete');
       continue;
     }
     if (task.status !== 'running' || task.ended != null || seen.has(id)) continue;
@@ -182,7 +217,7 @@ export function hostActivity(platform: string, raw: unknown): Reading {
         uses.push({ kind: 'task', batchStarted: Date.parse(String(task.started)) });
       } else {
         uses.push({ kind: 'task' });
-        partial = true;
+        gaps.add('incomplete');
       }
       continue;
     }
@@ -192,31 +227,28 @@ export function hostActivity(platform: string, raw: unknown): Reading {
       ...(guest ? { guest: `${platform}:${guest}` } : {}),
     });
   }
-  return { uses, partial };
+  return { uses, gaps: [...gaps] };
 }
 
 /** Only one Compose task can run per server. Require a report from after its start, as an earlier
  * report can still name the previous task's containers. The hub rounds the report age down to seconds. */
-export function batchDocker(serverId: string, detail: unknown, started: number, now: number): Row | null {
+export function batchDocker(serverId: string, detail: unknown, started: number, now: number): Row | Reason {
   const { server, workloads } = rec(detail);
   const info = rec(server);
   const agent = rec(info.agent);
   const age = num(agent.last_sync_s_ago);
   const skew = num(agent.clock_skew_s);
   const docker = rec(rec(workloads).docker);
+  if (info.id !== serverId) return 'incomplete';
+  if (info.status === 'offline' || agent.connected === false) return 'offline';
+  if (agent.connected !== true || age === null || age < 0 || skew === null || !Number.isFinite(started))
+    return 'incomplete';
+  if (age > 30 || now - (age + 1) * 1000 < started - skew * 1000) return 'stale';
   if (
-    info.id !== serverId ||
-    info.status === 'offline' ||
-    agent.connected !== true ||
-    age === null ||
-    age < 0 ||
-    age > 30 ||
-    skew === null ||
-    !(now - (age + 1) * 1000 >= started - skew * 1000) ||
     docker.error ||
     (Array.isArray(info.collectors) &&
       info.collectors.some((c) => rec(c).name === 'docker' && rec(c).ok === false))
   )
-    return null;
+    return 'unavailable';
   return docker;
 }

@@ -14,7 +14,7 @@ export async function history(db: Db, burrowId: string, now: Date, thing?: strin
   const from = new Date(now.getTime() - MONTH_MS);
   const rows = await incidentsSince(db, burrowId, from, thing, RECENT_LIMIT);
   const servers = new Map<string, string>();
-  if (rows.length < 3) return { patterns: [], servers };
+  if (rows.length < 3) return { patterns: [], servers, recent: [] };
   const ids = new Set<string>();
   for (const row of rows) {
     const parsed = parseThingId(row.thingId);
@@ -35,7 +35,7 @@ export async function history(db: Db, burrowId: string, now: Date, thing?: strin
           .where(and(eq(catalogConnections.burrowId, burrowId), inArray(catalogConnections.id, [...ids])))
       : [],
   ]);
-  if (!burrow) return { patterns: [], servers };
+  if (!burrow) return { patterns: [], servers, recent: [] };
   const changed = new Map<string, Date>();
   for (const row of connections) {
     const key = thingId('connection', row.id);
@@ -50,7 +50,8 @@ export async function history(db: Db, burrowId: string, now: Date, thing?: strin
     const change = changed.get(r.thingId);
     return !change || r.startedAt >= change;
   });
-  return { patterns: patternGroups(recent, now, burrow.timeZone), servers };
+  // Other things may have failed alongside a pattern fewer than three times. Keep those observations too.
+  return { patterns: patternGroups(recent, now, burrow.timeZone), servers, recent };
 }
 
 export async function recurringForThing(

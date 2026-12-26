@@ -533,6 +533,7 @@ export const LookDispatchContext = z.object({
     lastAt: true,
     active: true,
     hour: true,
+    shared: true,
   })
     .extend({
       occurrences: RecurringProblem.shape.occurrences.max(6),

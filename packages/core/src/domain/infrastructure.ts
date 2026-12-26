@@ -36,14 +36,74 @@ export const InfrastructureEdge = z.object({
 });
 export type InfrastructureEdge = z.infer<typeof InfrastructureEdge>;
 
+/** Missing nodeId means the missing information couldn't be tied to one part of the map. */
+export const InfrastructureGap = z.object({
+  nodeId: NodeId.optional(),
+  area: z.enum([
+    'host',
+    'guest',
+    'storage',
+    'network',
+    'placement',
+    'connection',
+    'device',
+    'activity',
+    'backup',
+    'inventory',
+  ]),
+  reason: z.enum([
+    'unavailable',
+    'stale',
+    'timeout',
+    'permission',
+    'ambiguous',
+    'unsupported',
+    'incomplete',
+    'limit',
+    'unlinked',
+    'offline',
+  ]),
+  lastAt: Timestamp.optional(),
+});
+export type InfrastructureGap = z.infer<typeof InfrastructureGap>;
+
+const Count = z.number().int().nonnegative();
+
+/** Counts are for a possible interruption. The map doesn't prove whether failover works. */
+export const InfrastructureRisk = z.object({
+  nodeId: NodeId,
+  affectedCount: Count,
+  serviceCount: Count,
+  workloadCount: Count,
+  examples: z.array(NodeId).max(3),
+  gapCount: Count,
+});
+export type InfrastructureRisk = z.infer<typeof InfrastructureRisk>;
+
 export const InfrastructureGraph = z.object({
   nodes: z.array(InfrastructureNode),
   edges: z.array(InfrastructureEdge),
   /** A source was unavailable, incomplete or stale. Absence of a link or of activity isn't proof of safety. */
   partial: z.boolean(),
+  gaps: z.array(InfrastructureGap).optional(),
   at: Timestamp,
 });
 export type InfrastructureGraph = z.infer<typeof InfrastructureGraph>;
+
+const RelatedChange = z.object({ words: Fact, count: z.number().int().positive(), lastAt: Timestamp });
+
+/** Counts refer to distinct episodes of the problem. A dependency today may have changed since then. */
+export const InfrastructureClue = z.object({
+  nodeId: NodeId,
+  name: Name,
+  kind: InfrastructureNode.shape.kind,
+  episodes: Count,
+  lastAt: Timestamp,
+  peers: z.array(z.object({ thingId: NodeId, name: Name, count: z.number().int().positive() })),
+  changes: z.array(RelatedChange),
+  incidents: Count,
+});
+export type InfrastructureClue = z.infer<typeof InfrastructureClue>;
 
 export const RecurringProblem = z.object({
   thingId: NodeId,
@@ -59,7 +119,8 @@ export const RecurringProblem = z.object({
   occurrences: z.array(Timestamp),
   /** A repeated hour on the box's local clock. */
   hour: z.number().int().min(0).max(23).optional(),
-  changes: z.array(z.object({ words: Fact, count: z.number().int().positive(), lastAt: Timestamp })),
+  changes: z.array(RelatedChange),
+  shared: z.array(InfrastructureClue).optional(),
   fixes: z.array(z.object({ words: Fact, at: Timestamp })),
   followUp: z
     .object({
@@ -75,6 +136,7 @@ export type RecurringProblem = z.infer<typeof RecurringProblem>;
 
 export const InfrastructureView = InfrastructureGraph.extend({
   problems: z.array(RecurringProblem),
+  risks: z.array(InfrastructureRisk).optional(),
   changeWindow: ChangeWindow,
   timeZone: z.string().min(1).max(128),
 });

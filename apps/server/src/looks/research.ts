@@ -939,9 +939,15 @@ export const retryResearch = defineCommand({
       background: !row.askedById,
     });
     if (!woken) return null;
+    // A peer may have been muted or removed since the failed turn. A retry can check the current map.
+    const lines = row.lines.map((line) => {
+      if (!line.recurring?.shared) return line;
+      const { shared: _shared, ...recurring } = line.recurring;
+      return { ...line, recurring };
+    });
     await tx
       .update(lookResearches)
-      .set({ state: 'looking', stateAt: ctx.now, dispatchId: woken.dispatchId })
+      .set({ state: 'looking', stateAt: ctx.now, dispatchId: woken.dispatchId, lines })
       .where(eq(lookResearches.id, row.id));
     await ctx.emit({
       type: 'look.research_retried',
@@ -1189,6 +1195,16 @@ export async function lookContextOf(
             ...(pattern.hour !== undefined ? { hour: pattern.hour } : {}),
             occurrences: pattern.occurrences.slice(0, 6),
             changes: pattern.changes.slice(0, 3).map((c) => ({ ...c, words: c.words.slice(0, 300) })),
+            ...(!acting && pattern.shared?.length
+              ? {
+                  shared: pattern.shared.slice(0, 3).map((clue) => ({
+                    ...clue,
+                    name: clue.name.slice(0, 120),
+                    peers: clue.peers.slice(0, 3).map((peer) => ({ ...peer, name: peer.name.slice(0, 120) })),
+                    changes: clue.changes.slice(0, 3).map((c) => ({ ...c, words: c.words.slice(0, 240) })),
+                  })),
+                }
+              : {}),
             fixes: pattern.fixes.slice(0, 3).map((f) => ({ ...f, words: f.words.slice(0, 300) })),
           },
         }

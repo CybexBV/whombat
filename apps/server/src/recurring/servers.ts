@@ -15,9 +15,11 @@ import { within } from '../things/part-of';
 import { hostsServing } from '../things/runs-on';
 import { type Backup, backupIntervals } from './evidence';
 
+type Line = Pick<RecurringProblem, 'thingId' | 'check' | 'subject'>;
+
 /** An unavailable watch list can't establish permission to surface a server problem. */
 export function serverWatched(
-  p: Pick<RecurringProblem, 'thingId' | 'check' | 'subject'>,
+  p: Line,
   offs: readonly Pick<HostWatchOff, 'rule' | 'entity'>[] | undefined,
   held: readonly Pick<HostAlert, 'rule' | 'entity' | 'serverId'>[],
 ): boolean {
@@ -54,12 +56,14 @@ export async function serverEvidence(
   burrowId: string,
   things: readonly string[],
   now: Date,
-  options: { backups?: boolean } = {},
+  options: { backups?: boolean; backupThings?: readonly string[] } = {},
 ) {
   const wanted = new Set(things.filter((t) => t.startsWith('server:')));
+  const backupThings = options.backups === false ? [] : (options.backupThings ?? things);
+  const targets = new Set(backupThings.filter((t) => t.startsWith('server:')));
   const rules = new Map<string, HostWatchOff[]>();
-  const maintenance = new Set<string>();
-  const hosts = wanted.size ? await hostsServing(services, burrowId) : null;
+  const active = new Set<string>();
+  const hosts = wanted.size || targets.size ? await hostsServing(services, burrowId) : null;
   const fleet = hosts ? await within(hosts.fleetRaw(), 600, null) : null;
   const held = arr(fleet?.alerts)
     .map(toHostAlert)
@@ -67,34 +71,43 @@ export async function serverEvidence(
   const jobs: Promise<Backup[]>[] = [];
   if (hosts && fleet) {
     const switches: Promise<void>[] = [];
+    const platforms = new Map<string, { id: string; platform: string }>();
     for (const item of arr(fleet.servers)) {
       const card = obj(item);
       const id = str(card.id);
       if (!id) continue;
       const server = thingId('server', id);
-      if (!wanted.delete(server)) continue;
-      if (card.maintenance) maintenance.add(server);
-      switches.push(
-        within(hosts.watchRaw(id), 600, null).then((offs) => {
-          if (offs) rules.set(server, offs);
-        }),
-      );
+      if (!wanted.has(server) && !targets.has(server)) continue;
+      if (!card.maintenance) active.add(server);
+      if (wanted.delete(server)) {
+        switches.push(
+          within(hosts.watchRaw(id), 600, null).then((offs) => {
+            if (offs) rules.set(server, offs);
+          }),
+        );
+      }
       const platform = card.detail_view === 'proxmox' ? 'pve' : card.detail_view;
       if (
         !card.maintenance &&
-        options.backups !== false &&
-        jobs.length < 4 &&
+        targets.has(server) &&
         card.agent_connected === true &&
         (platform === 'pve' || platform === 'incus' || platform === 'libvirt')
       )
-        jobs.push(pastBackups(hosts, id, platform, now).catch(() => []));
+        platforms.set(server, { id, platform });
+    }
+    // The subject and its own host get the first slots. A peer's unrelated jobs are never requested.
+    for (const server of targets) {
+      const target = platforms.get(server);
+      if (target) jobs.push(pastBackups(hosts, target.id, target.platform, now).catch(() => []));
+      if (jobs.length >= 4) break;
     }
     await Promise.all(switches);
   }
+  const available = (thing: string) => !thing.startsWith('server:') || active.has(thing);
   return {
     backups: (await Promise.all(jobs)).flat(),
-    watched: (p: RecurringProblem) =>
-      !maintenance.has(p.thingId) && serverWatched(p, rules.get(p.thingId), held),
+    available,
+    watched: (p: Line) => available(p.thingId) && serverWatched(p, rules.get(p.thingId), held),
     /** A missing answer or a quiet alert can wait. Only an explicit switch ends a follow-up. */
     disabled(p: RecurringProblem) {
       const offs = rules.get(p.thingId);

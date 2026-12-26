@@ -1,0 +1,3 @@
+- Infrastructure explains missing readings and what to check, and restart warnings focus on what could be affected.
+- Open Risks in Infrastructure to see which services rely on the same machines, storage or network equipment.
+- When a problem keeps coming back, Whombat checks what else failed around the same time and shows what they share.

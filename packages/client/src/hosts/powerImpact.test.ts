@@ -69,15 +69,41 @@ describe('power confirmation', () => {
     expect(lines[0]?.text).toContain('Office (1 backup)');
     expect(lines).not.toContainEqual({ text: infrastructureText().noAffected });
   });
-  it('does not imply a missing machine or a partial read is quiet', () => {
+  it('keeps stale data on another guest out of the question but explains a missing service reading', () => {
+    const stale = { nodeId: 'server:nas/guest/vm%3A12', area: 'guest', reason: 'stale' } as const;
+    const map = { ...view, partial: true, gaps: [stale] };
+    expect(powerImpact(map, [player])).toEqual(powerImpact(view, [player]));
+    const denied = { nodeId: 'connection:films', area: 'connection', reason: 'permission' } as const;
+    const lines = powerImpact({ ...map, gaps: [stale, denied] }, [player], 'nl-NL');
+    const t = infrastructureText('nl-NL');
+    expect(lines).toContainEqual({ label: 'Films', text: `${t.gapReason(denied)} ${t.gapAction(denied)}` });
+    expect(lines.map((line) => line.text).join(' ')).not.toContain('Photos');
+  });
+  it('warns about a missing machine even alongside known targets on an otherwise complete map', () => {
     const t = infrastructureText();
-    expect(powerImpact(view, [{ ...host, guestId: 'unknown' }]).map((l) => l.text)).toEqual([
-      t.partial,
-      t.windowHint,
-      t.observed(at, view.timeZone),
-    ]);
-    const partial = powerImpact({ ...view, partial: true }, [player]);
-    expect(partial[0]?.text).toContain('Films');
-    expect(partial).toContainEqual({ text: t.partial });
+    const unknown = { ...host, guestId: 'unknown' };
+    const lines = powerImpact(view, [unknown]).map((l) => l.text);
+    expect(lines[0]).toContain(t.missing);
+    expect(lines.slice(1)).toEqual([t.windowHint, t.observed(at, view.timeZone)]);
+    const mixed = powerImpact(view, [player, unknown]).map((l) => l.text);
+    expect(mixed[0]).toContain('Films');
+    expect(mixed).toContain(lines[0]);
+  });
+  it('never reports a quiet machine on an old partial map or with an unscoped gap', () => {
+    const t = infrastructureText();
+    const isolated = { ...view, partial: true, edges: [] };
+    const legacy = { area: 'inventory', reason: 'incomplete' } as const;
+    const timeout = { area: 'network', reason: 'timeout' } as const;
+    const timedOut = { ...isolated, gaps: [timeout] };
+    for (const [map, gap] of [
+      [isolated, legacy],
+      [timedOut, timeout],
+    ] as const) {
+      const lines = powerImpact(map, [host]).map((l) => l.text);
+      expect(lines).toContain(`${t.gapReason(gap)} ${t.gapAction(gap)}`);
+      expect(lines).not.toContain(t.noActivity);
+      expect(lines).not.toContain(t.noAffected);
+    }
+    expect(powerImpact(isolated, [photos])[0]?.text).toContain('3 cameras');
   });
 });

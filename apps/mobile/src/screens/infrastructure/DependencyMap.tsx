@@ -1,5 +1,5 @@
 /** Only the directory is filtered. Following a link always uses the complete graph returned by the box. */
-import { isBrandMark, type MarkLike } from '@whombat/brand';
+import type { MarkLike } from '@whombat/brand';
 import {
   type InfrastructureRow,
   type infrastructureDetail,
@@ -18,25 +18,14 @@ import { useI18n } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { MonoLabel } from '../../ui/assistant';
-import { BrandMark } from '../../ui/BrandMark';
-import {
-  Activity,
-  ArrowDown,
-  ArrowUp,
-  Box,
-  CalendarClock,
-  CircuitBoard,
-  HardDrive,
-  Monitor,
-  Network,
-  Plug,
-  Server,
-} from '../../ui/icons';
+import { Activity, ArrowDown, ArrowUp, CalendarClock, Network } from '../../ui/icons';
 import { RowChevron } from '../../ui/ListRow';
 import { Button, Chip, QuietText, Section, SectionLabel } from '../../ui/primitives';
 import { levelTextColor, StatusMark } from '../../ui/statusMark';
 import { Touchable } from '../../ui/Touchable';
 import { SearchField } from '../SearchScreen';
+import { DependencyPaths } from './DependencyPaths';
+import { NodeTile } from './NodeLink';
 
 type Words = ReturnType<typeof infrastructureText>;
 type Marks = ReadonlyMap<string, MarkLike | null>;
@@ -46,58 +35,14 @@ export interface Page {
   T: Words;
   view: InfrastructureView;
   marks: Marks;
+  nodes: ReadonlyMap<string, InfrastructureNode>;
+  uncertain: boolean;
+  currentId?: string;
   head: ReactElement;
   refreshControl: ReactElement<RefreshControlProps>;
   contentContainerStyle: { paddingBottom: number };
   select: (node: InfrastructureNode) => void;
   ask: (item: InfrastructureNode | RecurringProblem) => void;
-}
-
-const GLYPHS = {
-  server: Server,
-  vm: Monitor,
-  container: Box,
-  storage: HardDrive,
-  network: Network,
-  device: CircuitBoard,
-  service: Plug,
-};
-
-export function NodeTile({
-  node,
-  marks,
-  large = false,
-}: {
-  node?: InfrastructureNode;
-  marks: Marks;
-  large?: boolean;
-}) {
-  const theme = useTheme();
-  const mark =
-    (node?.thingId && marks.get(node.thingId)) ||
-    (node?.catalogId && isBrandMark(node.catalogId) ? node.catalogId : null);
-  const Glyph = node ? GLYPHS[node.kind] : Network;
-  const size = large ? 44 : 40;
-  return (
-    <View
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      style={{
-        width: size,
-        height: size,
-        borderRadius: large ? 12 : 11,
-        backgroundColor: theme.colors.sf2,
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
-    >
-      {mark ? (
-        <BrandMark mark={mark} size={size - 18} />
-      ) : (
-        <Glyph size={size - 20} strokeWidth={1.75} color={theme.colors.ink2} />
-      )}
-    </View>
-  );
 }
 
 function Status({ row }: { row: InfrastructureRow }) {
@@ -175,7 +120,7 @@ function NodeRow({
 }
 
 export function DependencyMap(page: Page) {
-  const { view, T, head, refreshControl, contentContainerStyle } = page;
+  const { view, T, head, nodes, refreshControl, contentContainerStyle } = page;
   const theme = useTheme();
   const { rawLocale } = useI18n();
   const [query, setQuery] = useState('');
@@ -185,18 +130,17 @@ export function DependencyMap(page: Page) {
   const active = useMemo(() => rows.filter((r) => r.activity), [rows]);
   // Show one direct link even for things that only have incoming links, such as a gateway.
   const links = useMemo(() => {
-    const names = new Map(view.nodes.map((n) => [n.id, n.name]));
     const lines = new Map<string, string>();
     const incoming = new Map<string, string>();
     for (const edge of view.edges) {
-      const name = names.get(edge.to);
-      const source = names.get(edge.from);
+      const name = nodes.get(edge.to)?.name;
+      const source = nodes.get(edge.from)?.name;
       if (!name || !source || edge.to === edge.from) continue;
       if (!lines.has(edge.from)) lines.set(edge.from, `${T.relation[edge.kind]} ${name}`);
       if (!incoming.has(edge.to)) incoming.set(edge.to, `${T.usedBy} ${source}`);
     }
     return { lines, incoming };
-  }, [T, view]);
+  }, [T, nodes, view.edges]);
   return (
     <FlatList
       data={inUse ? active : rows}
@@ -246,7 +190,13 @@ export function DependencyMap(page: Page) {
         </>
       }
       ListEmptyComponent={
-        <QuietText>{!view.nodes.length ? T.empty : search.trim() ? T.noResults : T.noActivity}</QuietText>
+        !view.nodes.length ? (
+          <QuietText>{T.empty}</QuietText>
+        ) : search.trim() ? (
+          <QuietText>{T.noResults}</QuietText>
+        ) : page.uncertain ? null : (
+          <QuietText>{T.noActivity}</QuietText>
+        )
       }
     />
   );
@@ -290,6 +240,8 @@ export function NodeDetails({ detail, onOpen, ...page }: Page & { detail: Detail
     <FlatList
       contentContainerStyle={contentContainerStyle}
       refreshControl={refreshControl}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
       data={entries}
       keyExtractor={({ node: n, group, edge }) => JSON.stringify([group, n.id, edge?.kind, edge?.evidence])}
       ListHeaderComponent={
@@ -302,10 +254,12 @@ export function NodeDetails({ detail, onOpen, ...page }: Page & { detail: Detail
                 {T.observed(node.observedAt, view.timeZone)}
               </Text>
             ) : null}
-            <Text size={14} weight={500} lh={1.4}>
-              {!linked ? T.noLinks : affected.length ? T.affectedCount(affected.length) : T.noAffected}
-            </Text>
-            {!active.length ? (
+            {affected.length || !page.uncertain ? (
+              <Text size={14} weight={500} lh={1.4}>
+                {!linked ? T.noLinks : affected.length ? T.affectedCount(affected.length) : T.noAffected}
+              </Text>
+            ) : null}
+            {!active.length && !page.uncertain ? (
               <Text size={14} color={theme.colors.mut}>
                 {T.noActivity}
               </Text>
@@ -371,6 +325,11 @@ export function NodeDetails({ detail, onOpen, ...page }: Page & { detail: Detail
             ) : (
               <NodeRow row={row} page={page} link={link} evidence={edge && T.evidence[edge.evidence]} />
             )}
+            {group === 'affected' ? (
+              <View style={{ paddingHorizontal: 18 }}>
+                <DependencyPaths page={page} from={[other]} to={node} />
+              </View>
+            ) : null}
             {last && count > PREVIEW ? (
               <Button
                 label={more}

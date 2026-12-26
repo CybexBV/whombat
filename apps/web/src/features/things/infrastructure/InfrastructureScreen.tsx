@@ -27,6 +27,7 @@ import things from '../Things.module.css';
 import { DependencyMap } from './DependencyMap';
 import styles from './Infrastructure.module.css';
 import { RecurringProblems } from './RecurringProblems';
+import { Risks } from './Risks';
 
 export function InfrastructureScreen({ burrow }: { burrow: string }) {
   // The router also keeps members out. Don't mount either read if the open account changes.
@@ -45,6 +46,7 @@ function InfrastructurePage({ burrow }: { burrow: string }) {
   const now = useNow(30_000);
   const { supported, data, isError, isPaused, isFetching, refetch } = useInfrastructure(burrow);
   const view = supported ? data : undefined;
+  const stale = isError || isPaused;
   const refresh = () => void refetch({ cancelRefetch: false });
   return (
     <div className={things.scroll}>
@@ -80,13 +82,13 @@ function InfrastructurePage({ burrow }: { burrow: string }) {
           <EmptyNote>{T.older}</EmptyNote>
         ) : view ? (
           <>
-            {isError || isPaused || view.partial ? (
+            {stale || (view.partial && !view.gaps?.length) ? (
               <p className={styles.notice} role="status">
                 <StatusMark level="needsLook" />
-                <span>{isError || isPaused ? T.stale : T.partial}</span>
+                <span>{stale ? T.stale : T.partial}</span>
               </p>
             ) : null}
-            <Explore burrow={burrow} view={view} now={now} />
+            <Explore burrow={burrow} view={view} now={now} stale={stale} />
           </>
         ) : isError || isPaused ? (
           <ErrorNote message={T.failed} retryLabel={T.retry} onRetry={refresh} />
@@ -106,12 +108,22 @@ interface Draft {
   fill: { text: string; key: number };
 }
 
-function Explore({ burrow, view, now }: { burrow: string; view: InfrastructureView; now: number }) {
+function Explore({
+  burrow,
+  view,
+  now,
+  stale,
+}: {
+  burrow: string;
+  view: InfrastructureView;
+  now: number;
+  stale: boolean;
+}) {
   const { t } = useWebI18n();
   const T = useLocaleWords(infrastructureText);
   const search = useRouterState({ select: (s) => s.location.search }) as Record<string, unknown>;
   const update = useSearchUpdate();
-  const tab = search.tab === 'problems' ? 'problems' : 'map';
+  const tab = search.tab === 'problems' || (search.tab === 'risks' && view.risks) ? search.tab : 'map';
   const node = typeof search.node === 'string' ? search.node : undefined;
   const focus = useRef<string | null>(null);
   const choose = (id: string) => {
@@ -131,17 +143,21 @@ function Explore({ burrow, view, now }: { burrow: string; view: InfrastructureVi
     const text = 'occurrences' in item ? T.fixQuestion(item) : T.question(item);
     setDraft({ name: item.name, subject: infrastructureAskSubject(item), fill: { text, key: Date.now() } });
   };
-  const page = { view, T, marks, choose, ask };
+  const byId = useMemo(() => new Map(view.nodes.map((node) => [node.id, node])), [view.nodes]);
+  const page = { view, T, marks, byId, choose, ask };
   return (
     <>
-      <Tabs<'map' | 'problems'>
+      <Tabs<'map' | 'risks' | 'problems'>
         tabs={[
           { key: 'map', label: T.map },
+          ...(view.risks
+            ? [{ key: 'risks' as const, label: T.risks, meta: view.risks.length || undefined }]
+            : []),
           { key: 'problems', label: T.recurring, meta: view.problems.length || undefined },
         ]}
         value={tab}
         onChange={(next) =>
-          void update((prev) => ({ ...prev, tab: next === 'problems' ? next : undefined }), { replace: true })
+          void update((prev) => ({ ...prev, tab: next === 'map' ? undefined : next }), { replace: true })
         }
         label={T.title}
         idPrefix="infrastructure-tab"
@@ -157,8 +173,10 @@ function Explore({ burrow, view, now }: { burrow: string; view: InfrastructureVi
       >
         {tab === 'problems' ? (
           <RecurringProblems {...page} now={now} />
+        ) : tab === 'risks' ? (
+          <Risks {...page} />
         ) : (
-          <DependencyMap {...page} selected={node} focus={focus} />
+          <DependencyMap {...page} selected={node} focus={focus} stale={stale} />
         )}
       </div>
       {draft ? (

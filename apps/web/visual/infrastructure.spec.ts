@@ -14,6 +14,24 @@ for (const theme of THEMES) {
     await expect(screen.locator('#infrastructure-affected')).toContainText('Plex');
     await settle(page);
     await page.screenshot({ path: resolve(OUT, `infrastructure-${theme}.png`) });
+    const panel = screen.getByRole('tabpanel');
+    await panel.getByRole('button', { name: /^Missing readings/ }).click();
+    await expect(panel).toContainText('Backups');
+    await expect(panel).toContainText('k3s-master');
+    await settle(page);
+    await page.screenshot({ path: resolve(OUT, `infrastructure-gaps-${theme}.png`) });
+    await screen.getByRole('tab', { name: /^Risks/ }).click();
+    await panel.getByRole('button', { name: 'Show why · Media', exact: true }).click();
+    await expect(panel.getByRole('list', { name: 'Depends on' }).first()).toBeVisible();
+    const sharedStorage = panel
+      .getByRole('listitem')
+      .filter({ has: page.getByRole('button', { name: 'Show why · Media', exact: true }) });
+    await sharedStorage.locator('summary').click();
+    await expect(sharedStorage).toContainText('k3s-master');
+    await expect(sharedStorage).not.toContainText('out of date');
+    await settle(page);
+    await page.screenshot({ path: resolve(OUT, `infrastructure-risks-${theme}.png`) });
+    await screen.getByRole('tab', { name: 'Dependency map' }).click();
     const search = screen.getByRole('searchbox');
     await search.fill('AgentDVR');
     await search.press('Enter');
@@ -21,9 +39,13 @@ for (const theme of THEMES) {
     await screen.getByRole('region', { name: 'Depends on' }).getByRole('button', { name: /Media/ }).click();
     await expect(screen.getByRole('heading', { level: 2, name: 'Media' })).toBeVisible();
     await screen.getByRole('tab', { name: /Recurring problems/ }).click();
-    const panel = screen.getByRole('tabpanel');
     await expect(panel).toContainText('pve-02');
     await expect(panel).toContainText('Follow-up');
+    const common = panel.getByRole('region', { name: 'Possible common causes' });
+    await expect(common).toContainText('Jellyfin');
+    await common.getByRole('button', { name: /Show why/ }).click();
+    await expect(common.getByRole('list', { name: 'Depends on' })).toHaveCount(2);
+    await common.scrollIntoViewIfNeeded();
     await settle(page);
     await page.screenshot({ path: resolve(OUT, `recurring-${theme}.png`) });
     await panel.getByRole('button', { name: 'Dependency map' }).first().click();
@@ -35,6 +57,8 @@ for (const theme of THEMES) {
     await page.getByRole('menuitem', { name: 'Restart pve-02' }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toContainText('1 backup');
+    await expect(dialog).toContainText('k3s-master');
+    await expect(dialog).not.toContainText('out of date');
     await expect(dialog).toContainText('02:00–04:00');
     await settle(page);
     await page.screenshot({ path: resolve(OUT, `infrastructure-restart-${theme}.png`) });

@@ -269,13 +269,29 @@ export async function rootAnswer(
     const view = InfrastructureView.parse(await infrastructureView(services, burrow));
     const counts = (kinds: string[]) =>
       Object.fromEntries([...new Set(kinds)].map((k) => [k, kinds.filter((x) => x === k).length]));
+    const gaps = view.gaps ?? [];
+    const risks = view.risks ?? [];
+    const kinds = new Map(view.nodes.map((node) => [node.id, node.kind]));
     return ok({
       at: view.at,
       partial: view.partial,
       nodes: counts(view.nodes.map((n) => n.kind)),
       links: counts(view.edges.map((e) => e.kind)),
       busy: view.nodes.filter((n) => n.activities.length).length,
+      gaps: {
+        byArea: counts(gaps.map((gap) => gap.area)),
+        byReason: counts(gaps.map((gap) => gap.reason)),
+        unscoped: gaps.filter((gap) => !gap.nodeId).length,
+        items: new Set(gaps.flatMap((gap) => gap.nodeId ?? [])).size,
+      },
+      risks: {
+        ranked: risks.length,
+        byKind: counts(risks.flatMap((risk) => kinds.get(risk.nodeId) ?? [])),
+        mostServices: risks[0]?.serviceCount ?? 0,
+        withGaps: risks.filter((risk) => risk.gapCount).length,
+      },
       problems: view.problems.length,
+      sharedProblems: view.problems.filter((p) => p.shared?.length).length,
       followUps: counts(view.problems.flatMap((p) => (p.followUp ? [p.followUp.state] : []))),
     });
   }

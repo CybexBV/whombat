@@ -1,24 +1,27 @@
 /** Keep the follow-up in sight. The dates and what changed nearby are evidence the owner can unfold. */
 import { infrastructureHref } from '@whombat/client';
 import type { InfrastructureNode, RecurringProblem } from '@whombat/core';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { FlatList, View } from 'react-native';
 import { useNowLabel } from '../../data/BurrowProvider';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { MonoLabel } from '../../ui/assistant';
-import { ChevronDown, ChevronUp, MessageCircle } from '../../ui/icons';
+import { MessageCircle } from '../../ui/icons';
 import { RowChevron } from '../../ui/ListRow';
 import { Button, QuietText, Section } from '../../ui/primitives';
 import { StatusMark } from '../../ui/statusMark';
 import { Touchable } from '../../ui/Touchable';
-import { NodeTile, type Page } from './DependencyMap';
+import type { Page } from './DependencyMap';
+import { DependencyPaths } from './DependencyPaths';
+import { Disclosure } from './Disclosure';
+import { NodeLink, NodeTile } from './NodeLink';
 
 type ProblemsPage = Page & { openThread: (id: string) => void; open: (node: InfrastructureNode) => void };
 
 export function RecurringProblems(page: ProblemsPage) {
   const { view, T, head, refreshControl, contentContainerStyle } = page;
-  const nodes = useMemo(
+  const byThing = useMemo(
     () => new Map(view.nodes.map((node) => [node.thingId ?? node.id, node])),
     [view.nodes],
   );
@@ -30,18 +33,18 @@ export function RecurringProblems(page: ProblemsPage) {
       ListHeaderComponent={head}
       ListEmptyComponent={<QuietText>{T.noProblems}</QuietText>}
       keyExtractor={(p) => JSON.stringify([p.thingId, p.check, p.subject, p.nature])}
-      renderItem={({ item }) => <ProblemCard problem={item} page={page} node={nodes.get(item.thingId)} />}
+      renderItem={({ item }) => <ProblemCard problem={item} page={page} byThing={byThing} />}
     />
   );
 }
 
 function ProblemCard({
   problem: p,
-  node,
+  byThing,
   page,
 }: {
   problem: RecurringProblem;
-  node?: InfrastructureNode;
+  byThing: ReadonlyMap<string, InfrastructureNode>;
   page: ProblemsPage;
 }) {
   const theme = useTheme();
@@ -49,11 +52,9 @@ function ProblemCard({
     view: { timeZone },
     T,
   } = page;
-  const [expanded, setExpanded] = useState(false);
+  const node = byThing.get(p.thingId);
   const thread = p.threadRootId;
   const action = thread ? T.openThread : T.investigate;
-  const more = expanded ? T.showLess : T.showMore;
-  const Chevron = expanded ? ChevronUp : ChevronDown;
   const follow = p.followUp;
   const checked = useNowLabel((now) =>
     follow?.checkedAt ? T.checked(follow.checkedAt, now, timeZone) : null,
@@ -129,21 +130,10 @@ function ProblemCard({
           </View>
         ) : null}
         {p.occurrences.length || p.changes.length || p.fixes.length ? (
-          <Touchable
-            onPress={() => setExpanded(!expanded)}
-            accessibilityState={{ expanded }}
-            accessibilityLabel={`${more}, ${p.name}, ${p.words}`}
-            style={row}
-            feedback="wash"
-            ringRadius={10}
-          >
-            <Text size={14.5} weight={500} style={{ flex: 1 }} color={theme.colors.brand}>
-              {more}
-            </Text>
-            <Chevron size={18} color={theme.colors.brand} />
-          </Touchable>
+          <Disclosure label={T.showMore} less={T.showLess} context={`${p.name}, ${p.words}`}>
+            <Evidence problem={p} page={page} />
+          </Disclosure>
         ) : null}
-        {expanded ? <Evidence problem={p} page={page} /> : null}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           <Button
             variant="secondary"
@@ -163,22 +153,88 @@ function ProblemCard({
             />
           ) : null}
         </View>
+        {p.shared?.length ? (
+          <SharedEvidence page={page} subjectId={p.thingId} clues={p.shared} byThing={byThing} />
+        ) : null}
       </View>
     </Section>
   );
 }
 
-function Evidence({
-  problem: p,
-  page: {
-    T,
-    view: { timeZone },
-  },
+function SharedEvidence({
+  page,
+  subjectId,
+  clues,
+  byThing,
 }: {
-  problem: RecurringProblem;
   page: Page;
+  subjectId: string;
+  clues: NonNullable<RecurringProblem['shared']>;
+  byThing: ReadonlyMap<string, InfrastructureNode>;
 }) {
   const theme = useTheme();
+  const {
+    T,
+    view: { timeZone },
+  } = page;
+  return (
+    <View style={{ gap: 6 }}>
+      <MonoLabel>{T.shared}</MonoLabel>
+      <Text size={13.5} lh={1.4} color={theme.colors.mut}>
+        {T.sharedHint}
+      </Text>
+      {clues.map((clue) => {
+        const dependency = page.nodes.get(clue.nodeId);
+        const sources = [subjectId, ...clue.peers.map((peer) => peer.thingId)].flatMap(
+          (id) => byThing.get(id) ?? [],
+        );
+        const summary = T.clueSummary(clue);
+        return (
+          <View
+            key={clue.nodeId}
+            style={{ gap: 6, borderTopColor: theme.colors.line, borderTopWidth: 1, paddingTop: 8 }}
+          >
+            <NodeLink
+              page={page}
+              node={dependency}
+              label={clue.name}
+              detail={`${T.kind[clue.kind]} · ${T.date(clue.lastAt, timeZone)}`}
+            />
+            {summary ? (
+              <Text size={14} lh={1.4} color={theme.colors.ink2}>
+                {summary}
+              </Text>
+            ) : null}
+            {clue.peers.map((peer) => (
+              <NodeLink
+                key={peer.thingId}
+                page={page}
+                node={byThing.get(peer.thingId)}
+                label={T.cluePeer(peer)}
+              />
+            ))}
+            {clue.incidents ? (
+              <Text size={14} lh={1.4} color={theme.colors.ink2}>
+                {T.clueIncident(clue.incidents)}
+              </Text>
+            ) : null}
+            {clue.changes.length ? <Changes changes={clue.changes} page={page} /> : null}
+            {dependency && sources.length ? (
+              <DependencyPaths page={page} from={sources} to={dependency} />
+            ) : null}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+function Evidence({ problem: p, page }: { problem: RecurringProblem; page: Page }) {
+  const theme = useTheme();
+  const {
+    T,
+    view: { timeZone },
+  } = page;
   return (
     <View style={{ gap: 14, paddingBottom: 8 }}>
       {p.occurrences.length ? (
@@ -191,18 +247,7 @@ function Evidence({
       ) : null}
       {p.changes.length ? (
         <View style={{ gap: 6 }}>
-          <MonoLabel>{T.changes}</MonoLabel>
-          {p.changes.map((c) => (
-            <View key={`${c.lastAt}:${c.words}`} style={{ gap: 2 }}>
-              <Text size={14.5} lh={1.4} color={theme.colors.ink2}>
-                {c.words}
-              </Text>
-              <Text
-                size={13}
-                color={theme.colors.mut}
-              >{`${T.times(c.count)} · ${T.date(c.lastAt, timeZone)}`}</Text>
-            </View>
-          ))}
+          <Changes changes={p.changes} page={page} />
           <Text size={13.5} lh={1.4} color={theme.colors.mut}>
             {T.correlation}
           </Text>
@@ -223,6 +268,30 @@ function Evidence({
           ))}
         </View>
       ) : null}
+    </View>
+  );
+}
+
+function Changes({ changes, page }: { changes: RecurringProblem['changes']; page: Page }) {
+  const theme = useTheme();
+  const {
+    T,
+    view: { timeZone },
+  } = page;
+  return (
+    <View style={{ gap: 6 }}>
+      <MonoLabel>{T.changes}</MonoLabel>
+      {changes.map((c) => (
+        <View key={`${c.lastAt}:${c.words}`} style={{ gap: 2 }}>
+          <Text size={14.5} lh={1.4} color={theme.colors.ink2}>
+            {c.words}
+          </Text>
+          <Text
+            size={13}
+            color={theme.colors.mut}
+          >{`${T.times(c.count)} · ${T.date(c.lastAt, timeZone)}`}</Text>
+        </View>
+      ))}
     </View>
   );
 }

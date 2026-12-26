@@ -3,6 +3,7 @@ import { BrandMark, WhombatLogo } from '@whombat/brand/react';
 import { infrastructureHref, type infrastructureText } from '@whombat/client';
 import type { InfrastructureNode, InfrastructureView, RecurringProblem } from '@whombat/core';
 import {
+  ArrowRight,
   ArrowUpRight,
   Box,
   Boxes,
@@ -12,11 +13,13 @@ import {
   Database,
   Monitor,
   Router,
+  Search,
   Server,
 } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, type Ref, useState } from 'react';
 import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
+import { Input } from '../../../components/Input';
 import { AppLink } from '../parts';
 import styles from './Infrastructure.module.css';
 
@@ -24,14 +27,69 @@ export interface Page {
   view: InfrastructureView;
   T: ReturnType<typeof infrastructureText>;
   marks: ReadonlyMap<string, MarkLike | null>;
+  byId: ReadonlyMap<string, InfrastructureNode>;
   choose: (id: string) => void;
   ask: (item: InfrastructureNode | RecurringProblem) => void;
 }
 
-export function DetailsLink({ node, T }: { node: InfrastructureNode; T: Page['T'] }) {
+export function SearchField({
+  T,
+  value,
+  onChange,
+  clear,
+  enter,
+  input,
+}: {
+  T: Page['T'];
+  value: string;
+  onChange: (value: string) => void;
+  clear: () => void;
+  enter: () => void;
+  input?: Ref<HTMLInputElement>;
+}) {
+  return (
+    <div className={styles.search}>
+      <Icon icon={Search} size={17} />
+      <Input
+        ref={input}
+        aria-label={T.search}
+        placeholder={T.search}
+        value={value}
+        type="search"
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') clear();
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing) enter();
+        }}
+      />
+    </div>
+  );
+}
+
+export function MapLink({
+  page,
+  node,
+  children,
+}: {
+  page: Page;
+  node: InfrastructureNode;
+  children?: ReactNode;
+}) {
+  return (
+    <button className={styles.mapLink} type="button" onClick={() => page.choose(node.id)}>
+      {children ?? node.name} <Icon icon={ArrowRight} size={14} />
+    </button>
+  );
+}
+
+export function DetailsLink({ node, T, named }: { node: InfrastructureNode; T: Page['T']; named?: boolean }) {
   const href = infrastructureHref(node);
   return href ? (
-    <AppLink href={href} className={styles.link}>
+    <AppLink
+      href={href}
+      className={styles.link}
+      aria-label={named ? `${T.details} · ${node.name}` : undefined}
+    >
       {T.details} <Icon icon={ArrowUpRight} />
     </AppLink>
   ) : null;
