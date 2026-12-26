@@ -44,6 +44,22 @@ export const HOME_ADVICE_WORDS = treeCatalogs(
       saveFailed: 'Home couldn’t save this draft. Check the latest suggestions and review it again.',
       saveUnknown: 'Home didn’t confirm the save. Check your routines before trying again.',
     },
+    rehearsal: {
+      title: 'Beta update test',
+      version: 'Tested {version}',
+      changed: { one: '1 routine would change', other: '{count} routines would change' },
+      coverage: 'Home compared {checked} of {rules} active routines.',
+      removed: { one: '1 command omitted', other: '{count} commands omitted' },
+      heating: { one: '1 omitted for heating', other: '{count} omitted for heating' },
+      added: { one: '1 command added', other: '{count} commands added' },
+      same: 'No differences found in the routines checked',
+      none: 'No active routines',
+      unchecked: 'No routines could be compared',
+      explain:
+        'Home replays the last seven days on copies. The test sends no commands and does not delay an update for approval.',
+      incomplete: 'Some history or routines could not be fully checked.',
+      unavailable: 'Home couldn’t finish the test',
+    },
     backup: {
       title: 'Restore test',
       detail: 'Home tests a separate copy. Your home stays as it is.',
@@ -117,6 +133,22 @@ export const HOME_ADVICE_WORDS = treeCatalogs(
         'Home kon dit concept niet bewaren. Bekijk de laatste suggesties en controleer de routine opnieuw.',
       saveUnknown:
         'Home heeft het bewaren niet bevestigd. Kijk eerst bij je routines voor je het opnieuw probeert.',
+    },
+    rehearsal: {
+      title: 'Test van de bèta-update',
+      version: 'Versie {version} getest',
+      changed: { one: '1 routine zou veranderen', other: '{count} routines zouden veranderen' },
+      coverage: 'Home heeft {checked} van de {rules} actieve routines vergeleken.',
+      removed: { one: '1 opdracht weggelaten', other: '{count} opdrachten weggelaten' },
+      heating: { one: '1 weggelaten voor de verwarming', other: '{count} weggelaten voor de verwarming' },
+      added: { one: '1 opdracht toegevoegd', other: '{count} opdrachten toegevoegd' },
+      same: 'Geen verschillen in de vergeleken routines',
+      none: 'Geen actieve routines',
+      unchecked: 'Geen routines kunnen vergelijken',
+      explain:
+        'Home speelt de laatste zeven dagen na op kopieën. De test stuurt geen opdrachten en de update wacht niet op goedkeuring.',
+      incomplete: 'Home kon sommige metingen of routines niet volledig controleren.',
+      unavailable: 'Home kon de test niet afronden',
     },
     backup: {
       title: 'Hersteltest',

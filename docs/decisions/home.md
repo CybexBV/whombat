@@ -770,3 +770,9 @@ whole.
 | HOM-362 | After uploading an encrypted backup, Home retrieves that exact primary copy and tries a restore in isolation, with no device connections. The owner sees which backup passed, when it passed and the latest attempt, including failures. | A successful upload alone does not tell the owner whether Home can read the stored copy. |
 | HOM-363 | Ask Home can use household names, corrections and follow-up questions in Dutch and English. Ambiguous names need a choice. A changed request needs a new review. | A correction must never confirm the action it replaces. |
 | HOM-364 | Home can use measured demand, solar output and temperature changes to improve its plan. It compares metered grid cost with the first published estimate for the same periods. Missing readings stay visible. The owner's scheduling choice and the equipment limits still apply. | Replacing a forecast after seeing the meter would hide planning errors. |
+
+## Local Beta comparison (Home API 2.65)
+
+| # | Decision | Why |
+|---|---|---|
+| HOM-365 | Before installing a Beta, a supporting box replays the last seven days on copies with both versions. Only the owner sees counts, coverage and the time of the check. A missing or partial test stays visible. The test sends no commands and requires no approval. | The same observations can expose a changed routine or a missed heating command. They cannot establish that a device would respond. A gap in history should never prevent an update. |

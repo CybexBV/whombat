@@ -6,6 +6,7 @@ import {
   useHomeBackupRecovery,
   useHomeBackupVerification,
   useHomePlace,
+  useHomeRehearsal,
 } from '@whombat/client/home-box-app/react';
 import { HOSTED_APP_RP_ID } from '@whombat/protocol/session';
 import { ScrollView, Switch, View } from 'react-native';
@@ -25,6 +26,7 @@ export function BackupsPart({ here }: { here: HomeBoxHere }) {
   const device = useHomeDevice();
   const settings = useHomeBoxSettings(here.api);
   const timeZone = useHomePlace(here.app, homeAdviceAvailable(here.state)).data?.timeZone;
+  const rehearsal = useHomeRehearsal(here, { locale: rawLocale, timeZone });
   const verification = useHomeBackupVerification(here, { locale: rawLocale, timeZone });
   const flow = useHomeBackupRecovery({
     app: here.app,
@@ -48,7 +50,8 @@ export function BackupsPart({ here }: { here: HomeBoxHere }) {
             <Text size={13} lh={1.4} color={theme.colors.mut}>
               {last}
             </Text>
-            <RestoreTest test={verification} />
+            <CheckResult test={verification} />
+            <CheckResult test={rehearsal} update />
             {settings.data.backups.recovery === 'on_screen' ? (
               <>
                 <Text size={14} lh={1.5} color={theme.colors.ink2}>
@@ -161,7 +164,13 @@ export function BackupsPart({ here }: { here: HomeBoxHere }) {
   );
 }
 
-function RestoreTest({ test }: { test: ReturnType<typeof useHomeBackupVerification> }) {
+function CheckResult({
+  test,
+  update,
+}: {
+  test: ReturnType<typeof useHomeBackupVerification> | ReturnType<typeof useHomeRehearsal>;
+  update?: boolean;
+}) {
   const { colors, radii } = useTheme();
   if (!test) return null;
   const { view, warn } = test;
@@ -170,7 +179,7 @@ function RestoreTest({ test }: { test: ReturnType<typeof useHomeBackupVerificati
   const color = warn ? colors.warnText : passed ? colors.okText : colors.ink2;
   return (
     <View
-      testID="home-restore-test"
+      testID={update ? 'home-update-test' : 'home-restore-test'}
       style={{ backgroundColor: colors.sf2, borderRadius: radii.button, padding: 14, gap: 6 }}
     >
       <View

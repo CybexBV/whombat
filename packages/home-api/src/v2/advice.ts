@@ -1,6 +1,6 @@
 /** Private, on-box suggestions and the result of the last isolated recovery check. */
 import { z } from 'zod';
-import { Count, Lang, RuleId, Timestamp } from '../common.js';
+import { Count, Lang, RuleId, Timestamp, Version } from '../common.js';
 import { type HomeCallSpec, read } from './call-spec.js';
 import { RuleDraftInput } from './rules.js';
 import { fitsHomePage } from './targets.js';
@@ -84,6 +84,39 @@ export const HomeBackupVerification = z
   );
 export type HomeBackupVerification = z.infer<typeof HomeBackupVerification>;
 
+// Only counts leave the box. Comparing two copies of a week never establishes physical delivery.
+export const HOME_REHEARSAL_MINOR = 65;
+const candidate = { version: Version, checkedAt: at };
+const rules = Count.max(1024);
+const actions = Count.max(20_000);
+export const HomeUpdateRehearsal = z
+  .discriminatedUnion('state', [
+    z.strictObject({ state: z.literal('never') }),
+    z.strictObject({ state: z.literal('unavailable'), ...candidate }),
+    z.strictObject({
+      state: z.literal('compared'),
+      ...candidate,
+      complete: z.boolean(),
+      rules,
+      checked: rules,
+      changed: rules,
+      removed: actions,
+      added: actions,
+      heatingRemoved: actions,
+    }),
+  ])
+  .refine(
+    (r) =>
+      r.state !== 'compared' ||
+      (r.checked <= r.rules &&
+        r.changed <= r.rules &&
+        r.heatingRemoved <= r.removed &&
+        (!r.complete || r.checked === r.rules) &&
+        (r.changed > 0 || (!r.added && !r.removed)) &&
+        (r.checked > 0 || (!r.added && !r.removed))),
+  );
+export type HomeUpdateRehearsal = z.infer<typeof HomeUpdateRehearsal>;
+
 const owner = { need: 'owner', since: HOME_ADVICE_MINOR } as const;
 export const ADVICE_CALL_SPECS = {
   'rules.suggestions': { ...read(z.strictObject({ language: Lang }), HomeSuggestions), ...owner },
@@ -91,6 +124,11 @@ export const ADVICE_CALL_SPECS = {
     ...read(HomeSuggestionChoice, HomeSuggestions),
     ...owner,
     changes: 'home_records',
+  },
+  'updates.rehearsal': {
+    ...read(z.strictObject({}), HomeUpdateRehearsal),
+    need: 'owner',
+    since: HOME_REHEARSAL_MINOR,
   },
   'backup.verification': { ...read(z.strictObject({}), HomeBackupVerification), ...owner },
 } as const satisfies Record<string, HomeCallSpec>;
