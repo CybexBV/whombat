@@ -659,7 +659,7 @@ function NavRow({
   );
   const right = (
     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-      <HomeSpeechButton here={here} compact={!!backTo} />
+      <HomeSpeechButton here={here} compact />
       {edit ? (
         <Touchable
           accessibilityLabel={w.top.edit}
