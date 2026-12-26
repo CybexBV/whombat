@@ -683,6 +683,7 @@ new key of its own; the apps never pass keys or sign-ins to each other.
   To see what actually happened, check the device or its activity. Home gives advice by default. The owner
   can confirm automatic scheduling when there is a complete, current forecast. Charging may stop and start
   more often and bills can rise. Switch back to advice on the same page. Equipment limits still apply.
+  This choice never enables new equipment. Devices in rehearsal keep simulating their actions.
 - When moving from Home Assistant, start with unfinished essential tasks and checks that block many routines.
   Keep Home Assistant running for anything that still depends on it. Imported routines and simulated matches
   alone never prove that equipment works independently.

@@ -19,7 +19,7 @@ export const HOME_ENERGY_PLAN_WORDS = treeCatalogs(
     advice: 'Advice only',
     adviceDetail: 'Home doesn’t use this forecast to schedule devices.',
     active: 'Predictive scheduling is on',
-    activeDetail: 'Home can adjust when devices run as forecasts change.',
+    activeDetail: 'Home can reschedule devices it already controls. Devices in rehearsal stay in rehearsal.',
     needForecast: 'To turn on scheduling, wait for a complete, up-to-date plan.',
     reviewOn: 'Review scheduling',
     reviewOff: 'Switch to advice only…',
@@ -61,7 +61,8 @@ export const HOME_ENERGY_PLAN_WORDS = treeCatalogs(
     advice: 'Alleen advies',
     adviceDetail: 'Home gebruikt deze voorspelling niet om apparaten in te plannen.',
     active: 'Voorspellend plannen staat aan',
-    activeDetail: 'Home kan de tijden waarop apparaten werken aanpassen als de voorspelling verandert.',
+    activeDetail:
+      'Home kan apparaten die het al aanstuurt op andere tijden laten werken. Apparaten in de oefenstand blijven daarin.',
     needForecast: 'Wacht op een volledig en actueel plan om voorspellend plannen aan te zetten.',
     reviewOn: 'Voorspellend plannen bekijken',
     reviewOff: 'Naar alleen advies…',
