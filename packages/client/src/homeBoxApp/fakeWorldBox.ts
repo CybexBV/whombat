@@ -274,6 +274,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   let controlPaused = false;
   const insights = createFakeInsights({
     now,
+    empty: !!home.newHome,
     issue: () => !home.newHome,
     energy: () => {
       if (home.newHome || controlPaused || moving?.migration().state === 'shadow') return 'unavailable';

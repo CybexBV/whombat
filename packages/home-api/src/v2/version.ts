@@ -339,5 +339,7 @@ export {
  * 2.63 adds the owner's health report (`health.doctor`), the household's energy plan (`energy.plan`), owner opt-in
  * to scheduling (`energy.plan.use`) and local transcription in a single app session (`voice.listen`).
  * Older versions know none of these calls.
+ *
+ * 2.64 adds opt-in routine suggestions and backup verification for the owner.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 63 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 64 };

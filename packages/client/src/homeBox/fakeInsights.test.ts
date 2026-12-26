@@ -215,3 +215,28 @@ describe('insights over a sealed app session', () => {
     }
   });
 });
+
+it('lets only a current owner enable suggestions, review one and save it off', async () => {
+  const app = createFakeHomeApp({ ...local, migration: 'not_started' }).session;
+  const no = await app.call('rules.suggestions', en);
+  expect(no).toMatchObject({ enabled: false, items: [] });
+  const enable = { ...nl, op: 'enable', revision: no.revision } as const;
+  const yes = await app.call('rules.suggestions.set', enable);
+  await expect(app.call('rules.suggestions.set', enable)).rejects.toMatchObject({
+    error: { code: 'expired' },
+  });
+  const idea = yes.items[0];
+  if (!idea?.draft) throw new Error('Expected the evening light');
+  const draft = await app.call('rules.draft', idea.draft);
+  expect(draft.willBe).toBe('off');
+  expect(await app.call('rules.save', { draft: draft.draft })).toMatchObject({ on: false });
+  expect(
+    await app.call('rules.suggestions.set', { ...nl, op: 'dismiss', id: idea.id, revision: yes.revision }),
+  ).toMatchObject({ items: [] });
+  expect(await app.call('backup.verification', {})).toMatchObject({ state: 'verified' });
+  const admin = createFakeHomeApp({ ...local, as: 'admin' }).session;
+  await expect(admin.call('rules.suggestions', en)).rejects.toMatchObject({ error: { code: 'not_allowed' } });
+  await expect(admin.call('backup.verification', {})).rejects.toMatchObject({
+    error: { code: 'not_allowed' },
+  });
+});

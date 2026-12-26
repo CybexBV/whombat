@@ -14,6 +14,7 @@
 
 import { CALL_EXAMPLES as CALLS_1, LINK_EXAMPLES as LINK_1, RECOVERY_CODE } from '../examples.js';
 import { ACCESS_EXAMPLES } from './access-examples.js';
+import { ADVICE_CALL_EXAMPLES, ADVICE_REFUSED } from './advice-examples.js';
 import { ALARM_CALL_EXAMPLES, ALARM_REFUSED } from './alarm-examples.js';
 import { ALARM_LIVE_CALL_EXAMPLES } from './alarm-live-examples.js';
 import { APP_SENSOR_CALL_EXAMPLES, APP_SENSOR_REFUSED } from './app-sensors-examples.js';
@@ -80,6 +81,7 @@ import { WORKFLOW_READY_CALL_EXAMPLES } from './workflows-ready-examples.js';
 
 export { HA_SUMMARY_EXAMPLE, RECOVERY_CODE, WIDGET_EXAMPLES } from '../examples.js';
 export * from './access-examples.js';
+export * from './advice-examples.js';
 export {
   ALARM_CALL_EXAMPLES,
   ALARM_CONFIRM,
@@ -841,6 +843,7 @@ export const CALL_EXAMPLES = {
   'connectors.address': CONNECTOR_ADDRESS_EXAMPLES.look,
   ...BRING_CALL_EXAMPLES,
   ...INSIGHTS_CALL_EXAMPLES,
+  ...ADVICE_CALL_EXAMPLES,
   'connections.setup': CONNECTIONS_SETUP_EXAMPLES.summary,
   'weather.setup': WEATHER_SETUP_EXAMPLES.status,
   'events.setup': EVENTS_SETUP_EXAMPLES.list,
@@ -1314,6 +1317,7 @@ export const OTHER_JOINS = [
 export const REFUSED = [
   ...BRING_REFUSED,
   ...INSIGHTS_REFUSED,
+  ...ADVICE_REFUSED,
   {
     call: 'boxes.add',
     input: { box: HOME_BOX.key, via: { route: 'home_network' } },

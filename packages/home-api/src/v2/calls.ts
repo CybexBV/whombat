@@ -74,6 +74,7 @@ import {
 import { HomeApiVersion } from '../version.js';
 import { HomeWidgetRef, HomeWidgetView } from '../widgets.js';
 import { ACCESS_CALL_SPECS } from './access.js';
+import { ADVICE_CALL_SPECS } from './advice.js';
 import { ALARM_CALL_SPECS } from './alarm.js';
 import { ALARM_LIVE_CALL_SPECS } from './alarm-live.js';
 import { AppSensorsInput, AppSensorsOutput, HOME_APP_SENSORS_MINOR } from './app-sensors.js';
@@ -1426,6 +1427,7 @@ const callsFrom231 = {
   /* From 2.62, a Whombat's own for its owner: what it is connected to that Home can use too (`bring-along.ts`). */
   ...BRING_CALL_SPECS,
   ...INSIGHTS_CALL_SPECS,
+  ...ADVICE_CALL_SPECS,
   ...WEATHER_SETUP_CALL_SPECS,
   ...EVENTS_SETUP_CALL_SPECS,
   ...CONNECTOR_SETUP_CALL_SPECS,
