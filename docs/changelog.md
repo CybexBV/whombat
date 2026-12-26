@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 26 December 2026
 
+- [Home] Under Updates & backups, you can see which Beta version Home tested, how many routines would change
+  and how many heating commands the new version would skip.
 - Infrastructure opens with a short summary, groups missing readings and shows what a change could interrupt
   when you choose a machine.
 - Before a restart, Whombat tells you when it’s worth waiting for a backup or other work to finish.
