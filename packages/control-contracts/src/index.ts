@@ -10,6 +10,7 @@ import { licenceApi } from './licence.js';
 import { linkApi } from './link.js';
 import { operatorApi } from './operator.js';
 import { orgApi } from './orgs.js';
+import { pagesApi } from './pages.js';
 import { pushApi } from './push.js';
 import { rolloutApi } from './rollout.js';
 import { signupApi } from './signup.js';
@@ -26,6 +27,7 @@ export * from './licence.js';
 export * from './link.js';
 export * from './operator.js';
 export * from './orgs.js';
+export * from './pages.js';
 export * from './push.js';
 export * from './rollout.js';
 export * from './signup.js';
@@ -42,5 +44,6 @@ export const controlApi = {
   signup: signupApi,
   licence: licenceApi,
   link: linkApi,
+  pages: pagesApi,
   operator: operatorApi,
 } as const;

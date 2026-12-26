@@ -1,6 +1,6 @@
 /**
  * The person's Home boxes in the web app (docs/decisions/home.md): the Home boxes this browser joined itself, each
- * reached straight at its own address through its own Whombat Link (never through another Whombat). One object per
+ * reached through its own Link or, on request, directly on the home network. One object per
  * app, so the name's menu, the Home box's pages and invites read the same list. The move from Home Assistant also asks
  * the person's own Whombats, over the app's own sessions with them, which Home Assistants they reach (`haWhombats`).
  */
@@ -10,6 +10,8 @@ import {
   assistantDiscoverable,
   type HaWhombatSource,
   type HomeBoxEntry,
+  type HomeBoxReach,
+  type HomeSealedPipe,
   haHandOverWhombats,
   homeBoxEntries,
   homeV2Lang,
@@ -24,10 +26,13 @@ import {
   type HomeInvite,
   type HomeSeen,
   homeAppApi,
+  homeConnectionOpening,
   homeRouteOpener,
   type InviteThroughOutcome,
   inviteDirectly,
   joinCodeOf,
+  localDialogueAllowed,
+  localSpeechAllowed,
   memoryOwnHomeBoxStore,
   type OwnHomeBox,
   type OwnHomeBoxStore,
@@ -41,7 +46,9 @@ import type { ApplianceSession, OpenRelayMemory, RelaySocketFactory } from '@who
 import type { WhombatPoolSnapshot } from '@whombat/client/unified';
 import type { WebSocketLike } from '@whombat/secure-channel';
 import { forgetHomeKept } from './homeKept';
+import { privateHomeAddress } from './homeLanAddress';
 import { disableHomeWebPush } from './homeNotify';
+import { onWebHomeCacheWipe } from './startCacheWipe';
 import { claimWarmWebHomeConnection, dropWarmWebHome } from './warmPool';
 
 /** An invite used straight at the Home box's own address (`invite.host`), from anywhere. */
@@ -60,6 +67,13 @@ export interface HomeBoxHub {
   entries(): readonly HomeBoxEntry[];
   /** The browser's own session with a Home box, made the first time it is asked for. */
   connection(box: string): HomeConnection | null;
+  /** Try just the address entered by the resident. A speech session stays separate and never retries over Link. */
+  connectLocal?(
+    box: string,
+    address: string,
+    purpose: 'home' | 'speech',
+    signal: AbortSignal,
+  ): Promise<HomeConnection | null>;
   /**
    * What the browser just saw of a home, from the session it already holds (none is opened for this), and when it last
    * had one open; null when it holds none and never saw it. Stable between changes; `subscribeSeen` tells when. A hub
@@ -143,6 +157,8 @@ export interface HomeBoxHubOptions {
   bring?: HomeBringSide;
   /** Opens a WebSocket to a Home box's own address (`wss://<host>/<channel>`); the browser's own unless a test's. */
   ownAddressSocket?: (url: string) => WebSocketLike;
+  /** The hosted page's dedicated socket, for an explicit connection to an already paired home only. */
+  openLan?: (address: string, signal: AbortSignal) => Promise<HomeSealedPipe>;
   /** Opens a WebSocket to Whombat's relay (the open route by the Home box's PeerId); the browser's own unless a test's. */
   relaySocket?: RelaySocketFactory;
   /** Per-box open-route relay URLs remembered from authenticated `app_welcome` frames. */
@@ -249,6 +265,124 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
     return haCache.list;
   };
 
+  const openLink = homeRouteOpener({
+    ownLink: {
+      ...(options.ownAddressSocket && { ownAddressSocket: options.ownAddressSocket }),
+      ...(options.relaySocket && { relaySocket: options.relaySocket }),
+      ...(options.openRelays && { openRelays: options.openRelays }),
+    },
+  });
+  const makeConnection = (
+    box: string,
+    local?: {
+      reach: Extract<HomeBoxReach, { route: 'home_network' }>;
+      signal: AbortSignal;
+      speech: boolean;
+    },
+  ) => {
+    // The address is good for one attempt. On a later network change a personal page resumes its usual
+    // routes. A speech-only connection has no second route, even if a caller retries it.
+    let first = local?.reach;
+    return createHomeConnection({
+      box: box as PeerIdString,
+      reach: () => {
+        if (first) {
+          const way = first;
+          first = undefined;
+          return [way];
+        }
+        return local?.speech ? [] : (read().find((e) => e.box === box)?.reach ?? []);
+      },
+      openRoute: async (target, way) => {
+        if (way.route === 'own_link') return openLink(target, way);
+        if (!local || !options.openLan || local.signal.aborted || target !== box || way !== local.reach)
+          throw new Error('Local connection cancelled');
+        return options.openLan(way.address, local.signal);
+      },
+      identity: () => options.identity.get(),
+      appKind: 'browser',
+      appVersion: options.appVersion,
+      lang,
+      keepaliveMs: WEB_HOME_KEEPALIVE_MS,
+      ...(local?.speech && { start: false }),
+      ...(options.openRelays && !local?.speech && { openRelays: options.openRelays }),
+      ...(options.now && { now: options.now }),
+    });
+  };
+
+  const connectLocal: NonNullable<HomeBoxHub['connectLocal']> = async (box, typed, purpose, signal) => {
+    const address = privateHomeAddress(typed);
+    const paired = own.list().find((b) => b.box === box);
+    const source = connections.get(box);
+    if (!address || !paired || !source || signal.aborted) return null;
+    const before = source.state();
+    const speech = purpose === 'speech';
+    if (speech && (!localDialogueAllowed(before) || before.route !== 'own_link')) return null;
+    const current = before.phase === 'open' ? homeAppApi(() => source.session()).reviewSession?.() : null;
+    const valid = () => {
+      const now = source.state();
+      return (
+        connections.get(box) === source &&
+        own.list().some((b) => b.box === box) &&
+        (before.phase === 'open'
+          ? current?.()
+          : now.phase === 'connecting' || (now.phase === 'closed' && now.why !== 'removed'))
+      );
+    };
+    if (!valid()) return null;
+
+    // Keep an existing session usable until the pinned handshake has actually succeeded. A cancelled
+    // attempt, removal, sign-out or a different session opening meanwhile can never replace it.
+    const request = new AbortController();
+    const cancel = () => request.abort();
+    const recheck = () => {
+      if (!valid()) cancel();
+    };
+    signal.addEventListener('abort', cancel);
+    const off = [source.subscribe(recheck), own.subscribe(recheck), onWebHomeCacheWipe(cancel)];
+    const local = makeConnection(box, {
+      reach: { route: 'home_network', address, handle: paired.handle },
+      signal: request.signal,
+      speech,
+    });
+    try {
+      await homeConnectionOpening(local)();
+      const state = local.state();
+      if (
+        request.signal.aborted ||
+        !valid() ||
+        state.phase !== 'open' ||
+        state.route !== 'home_network' ||
+        state.reach?.route !== 'home_network' ||
+        (before.phase === 'open' &&
+          (state.you.person !== before.you.person || state.you.role !== before.you.role)) ||
+        (speech && !localSpeechAllowed(state))
+      ) {
+        local.close();
+        return null;
+      }
+    } finally {
+      signal.removeEventListener('abort', cancel);
+      for (const unsubscribe of off) unsubscribe();
+    }
+    if (!speech) {
+      // Stop any local recording on sign-out, including when another tab signs out. Once this session
+      // ends, the connection only has the usual automatic routes.
+      const session = local.session();
+      if (session) {
+        const stop = onWebHomeCacheWipe(() => void session.close());
+        session.onState(stop);
+      }
+      connections.set(box, local);
+      source.close();
+      watch(box, local);
+      seenCache.delete(box);
+      changed();
+      for (const listener of [...seenListeners]) listener();
+    }
+    return local;
+  };
+
   const hub: HomeBoxHub = {
     subscribe(listener) {
       listeners.add(listener);
@@ -257,33 +391,14 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
       };
     },
     entries: () => read(),
+    ...(options.openLan && { connectLocal }),
     connection(box) {
       const found = connections.get(box);
       if (found) return found;
       if (!read().some((e) => e.box === box)) return null;
       const made =
         (!options.ownAddressSocket && !options.relaySocket ? claimWarmWebHomeConnection(box) : null) ??
-        createHomeConnection({
-          box: box as PeerIdString,
-          reach: () => read().find((e) => e.box === box)?.reach ?? [],
-          // A Home box opens directly via its own Link (open route first, own address as fallback).
-          openRoute: homeRouteOpener({
-            ...((options.ownAddressSocket || options.relaySocket || options.openRelays) && {
-              ownLink: {
-                ...(options.ownAddressSocket && { ownAddressSocket: options.ownAddressSocket }),
-                ...(options.relaySocket && { relaySocket: options.relaySocket }),
-                ...(options.openRelays && { openRelays: options.openRelays }),
-              },
-            }),
-          }),
-          identity: () => options.identity.get(),
-          appKind: 'browser',
-          appVersion: options.appVersion,
-          lang,
-          keepaliveMs: WEB_HOME_KEEPALIVE_MS,
-          ...(options.openRelays && { openRelays: options.openRelays }),
-          ...(options.now && { now: options.now }),
-        });
+        makeConnection(box);
       connections.set(box, made);
       ensureWakeListeners();
       watch(box, made);

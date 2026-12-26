@@ -14,11 +14,9 @@ import { type DevicePage, HOME_API as HOME_API_1 } from '@whombat/home-api';
 import {
   AppFrame,
   AppSensorsInput,
-  answerForMinor,
   askerRefusal,
   type CameraLiveInput,
   CLAIM_JOBS,
-  errorForMinor,
   type GivenRole,
   HOME_API,
   HOME_APP_PROLOGUE,
@@ -26,7 +24,6 @@ import {
   HOME_JOINS_WAITING_MAX,
   HOME_LETTERS_PROLOGUE,
   HOME_LINK_FRAME_MAX_BYTES,
-  HOME_MOVE_IN_MINOR,
   HOME_PEOPLE_MAX,
   HOME_WAYS_MAX,
   type HomeCallName,
@@ -34,7 +31,6 @@ import {
   type HomeLiveMessage,
   type HomeRole,
   type HomeRoute,
-  homeAnswerOutput,
   homeApiAgreement,
   homeInviteLink,
   homeJoinCpaceInputs,
@@ -66,6 +62,7 @@ import { createFakeHomeDashboards } from '../homeBox/fakeDashboards';
 import { createFakeHomeEnergy } from '../homeBox/fakeEnergy';
 import { createFakeEnergySetup } from '../homeBox/fakeEnergySetup';
 import { createFakeHomeHealth } from '../homeBox/fakeHealth';
+import { createFakeInsights, isInsightsCall } from '../homeBox/fakeInsights';
 import { createFakeMigration, type FakeMigration } from '../homeBox/fakeMigration';
 import { createFakeHomeModes } from '../homeBox/fakeModes';
 import { createFakeHomeQuickAccess } from '../homeBox/fakeQuickAccess';
@@ -102,6 +99,7 @@ import {
   fakeWorldHomePeople,
   fakeWorldHomeWayOf,
 } from './fakeWorld';
+import { type CallResult, fakeWorldAnswer } from './fakeWorldAnswer';
 import type { AppSessionConn, FakeWorldHomeBox, FakeWorldHomeBoxOptions } from './fakeWorldBoxTypes';
 import { fakeWorldInviteJoins, fakeWorldOtherJoins } from './fakeWorldJoiners';
 import { newHomeHouseholdAnswer } from './fakeWorldNewHousehold';
@@ -122,7 +120,6 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const LIMITS = { handshakeTimeoutMs: 10_000, maxMessageBytes: HOME_LINK_FRAME_MAX_BYTES };
 
-type CallResult = { ok: true; output: unknown } | { ok: false; error: HomeError };
 type JoinDone = Extract<JoinFrame, { t: 'join_done' }>;
 type JoinOutcome = { done: JoinDone } | { refused: Extract<JoinFrame, { t: 'join_refused' }> };
 
@@ -265,6 +262,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   const bye = (match: (conn: AppSessionConn) => boolean, reason: 'removed' | 'role_changed') => {
     for (const conn of [...sessions]) {
       if (!match(conn)) continue;
+      insights.end(conn.setupSession);
       sessions.delete(conn);
       void sendApp(conn, { t: 'bye', reason })
         .then(() => conn.channel.close())
@@ -274,6 +272,14 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   // The move is made after the made-up home, which already speaks while the move sets itself up.
   let moving: FakeMigration | null = null;
   let controlPaused = false;
+  const insights = createFakeInsights({
+    now,
+    issue: () => !home.newHome,
+    energy: () => {
+      if (home.newHome || controlPaused || moving?.migration().state === 'shadow') return 'unavailable';
+      return energy.quarters().length ? 'ready' : 'limited';
+    },
+  });
   const setup = createDemoSetup(
     iso,
     made,
@@ -853,6 +859,10 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   ): Promise<CallResult> => {
     const person = home.people.find((p) => p.person === who.person);
     if (!person?.ways.some((w) => w.way === who.way)) return { ok: false, error: { code: 'removed' } };
+    if (isInsightsCall(call)) {
+      const output = insights.answer(call, input, who.setupSession, who.route);
+      return output ? { ok: true, output } : { ok: false, error: { code: 'expired' } };
+    }
     if (isMediaCall(call))
       return { ok: true, output: media.answer(call, input, person.person, person.role, who.route) };
     if (isWorkflowCall(call)) return workflows.reply(call, input, person, who, minor);
@@ -1373,6 +1383,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
       ch?.abort(new Error('Session ended'));
     } finally {
       if (conn) {
+        insights.end(conn.setupSession);
         cameras.end(conn);
         sessions.delete(conn);
       }
@@ -1397,27 +1408,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     if (parsed.call === 'import.preview' && from?.combineLive && migration.migration().homeAssistant === null)
       return { ok: false, error: { code: 'home_assistant', problem: 'not_connected' } };
     const result = await answer(parsed.call, (parsed.input ?? {}) as Record<string, unknown>, conn, minor);
-    if (!result.ok) return { ok: false, error: errorForMinor(result.error, minor, HOME_API) };
-    // From 2.22 the preview says what it read, and what the folder added that the connection doesn't show.
-    if (parsed.call === 'import.preview' && minor >= HOME_MOVE_IN_MINOR) {
-      const files = from?.kind === 'zip';
-      const live = !files || from?.combineLive === true;
-      result.output = {
-        ...(result.output as object),
-        sources: { live, files, fromFiles: files ? { yamlEntities: 3, starts: true } : null },
-      };
-    }
-    // Every answer in Home API 2's own shape, as the app reads it.
-    try {
-      return {
-        ok: true,
-        output: answerForMinor(parsed.call, homeAnswerOutput(parsed.call, result.output), minor),
-      };
-    } catch (error) {
-      if (parsed.call !== 'presence.location' && parsed.call !== 'presence.live')
-        console.error(`The fake Home box's answer to ${parsed.call} doesn't fit Home API 2`, error);
-      return { ok: false, error: { code: 'unknown_call', call: parsed.call } };
-    }
+    return fakeWorldAnswer(parsed.call, result, minor, from);
   };
 
   /* Controls --------------------------------------------------------------------------------------------------- */

@@ -23,6 +23,7 @@ function elements(tree) {
 
 const common = [
   'CAMERA',
+  'RECORD_AUDIO',
   'INTERNET',
   'ACCESS_NETWORK_STATE',
   'ACCESS_WIFI_STATE', // NetInfo reads Wi-Fi state in both apps. Only Home takes a multicast lock.
@@ -38,12 +39,7 @@ const presence = [
   'FOREGROUND_SERVICE_LOCATION',
   'CHANGE_WIFI_MULTICAST_STATE',
 ];
-const work = [
-  'RECORD_AUDIO',
-  'POST_PROMOTED_NOTIFICATIONS',
-  'READ_EXTERNAL_STORAGE',
-  'WRITE_EXTERNAL_STORAGE',
-];
+const work = ['POST_PROMOTED_NOTIFICATIONS', 'READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE'];
 
 export function verifyAndroidManifest(tree, product) {
   const home = product === 'home';

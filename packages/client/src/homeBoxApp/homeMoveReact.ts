@@ -50,8 +50,8 @@ import {
   homeBringInFolderChoices,
   homeFolderCombinedRetry,
 } from './homeMoveFolder';
-import type { HomeMoveReach } from './homeMoveTakeOver';
 import { type HomeMoveRunMark, homeMoveTakePlan } from './homeMoveTakeOver';
+import { readMigrationDependencies } from './migrationReadinessReact';
 import { homeAppQueryKey, useHomePeople } from './reactBase';
 
 /** What `migration.clearImport` answers: a preview to confirm, or that it cleared. */
@@ -548,31 +548,13 @@ export function useHomeMoveTakeOver(app: HomeAppApi | null, wait: { ms?: number;
 
 /* What still needs Home Assistant -------------------------------------------------------------------------------- */
 
-const REACH_PAGES = 20;
-
-/** What only Home Assistant reaches, counted from every page of `migration.status`: devices, and cloud services. */
+/* Every page must agree before the move can say what would stop. */
 export function useHomeMoveReach(app: HomeAppApi | null, enabled = true) {
-  return useQuery<HomeMoveReach>({
+  return useQuery({
     queryKey: homeAppQueryKey('migration.status', { reach: true }),
-    queryFn: async () => {
+    queryFn: ({ signal }) => {
       if (!app) throw unreachable();
-      const reach: HomeMoveReach = { devices: 0, cloud: 0, connector: false };
-      let after: string | undefined;
-      for (let page = 0; page < REACH_PAGES; page++) {
-        const out = (await app.call('migration.status', after ? { after } : {})) as MigrationStatus;
-        for (const row of out.rows) {
-          if (row.state === 'native') continue;
-          if (row.reasons.includes('cloud')) reach.cloud++;
-          else {
-            reach.devices++;
-            if (row.reasons.includes('connector_possible') || row.reasons.includes('native_possible'))
-              reach.connector = true;
-          }
-        }
-        if (!out.next) break;
-        after = out.next;
-      }
-      return reach;
+      return readMigrationDependencies(app, signal);
     },
     enabled: app !== null && enabled,
     retry: retryReadOnce,

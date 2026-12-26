@@ -871,6 +871,21 @@ Whombat on a page that holds one, `webHub.ts`). A Home box's pages are at `/home
 person as that Home box knows them, their name and role there, which opens a menu with People, Theme, Language,
 Account and billing and Sign out, `HomeBoxMeMenu.tsx`; on the phone the home's Settings has the same under You). The frame holds the Home box's
 query cache, so the foot and People's red count of joins waiting (the owner's only) read the same answers as the page.
+A personal session exposes the owner's Home Doctor report and a resident's energy plan through
+`packages/client/src/homeBoxApp`. The app shows when the box last checked, including any gaps in the report.
+Scheduling is advisory by default. An owner confirms `energy.plan.use` against the current setup revision
+to enable it. A change of session or setup invalidates the review. The move reads the ledger in pages, groups the things holding back original routines and keeps the separate
+count of essential tasks. It gives no credit for a simulation.
+
+Ask Home runs its English and Dutch dialogue in the client. A typed request needs no microphone. For speech,
+the phone uses `homeRecorder` and the browser captures mono audio. The app streams short chunks of one finished
+recording through `voice.listen` on a direct home network connection. A paired browser can ask to connect
+to a private address using a dedicated worker with its own connection policy. The Home box must authenticate
+as the same home with the same person and role. Audio never queues for reconnection or goes through Link.
+The optional foreground browser microphone checks short clips on the box for a wake phrase for up to one minute.
+Both paths fill an editable draft. A separate confirmation uses the existing controls and routine checks.
+The shared wall view has no personal speech session.
+
 Your passkey opens Home boxes like Whombats (HOM-139…143, `homeBoxApp/passkey.ts`,
 `passkeyReact.ts`): one touch links or signs in Whombats and Home boxes together. The touch names the app's Whombat key
 whenever a Whombat is in the set, and each Home session gets that key's proof (`homePasskeyEndpointMessage`); a set of

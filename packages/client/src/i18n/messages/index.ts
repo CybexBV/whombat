@@ -63,7 +63,9 @@ import { HOME_CONNECTOR_STORIES_MEDIA } from './homeConnectorStoriesMedia';
 import { HOME_DASHBOARDS_WORDS } from './homeDashboards';
 import { HOME_DEVICE_SETUP_WORDS } from './homeDeviceSetup';
 import { HOME_DISCOVERY_WORDS } from './homeDiscovery';
+import { HOME_DOCTOR_WORDS } from './homeDoctor';
 import { HOME_ENERGY_WORDS } from './homeEnergy';
+import { HOME_ENERGY_PLAN_WORDS } from './homeEnergyPlan';
 import { HOME_ENERGY_PRICES_WORDS } from './homeEnergyPrices';
 import { HOME_ENERGY_SETUP_WORDS } from './homeEnergySetup';
 import { HOME_ENTITIES_WORDS } from './homeEntities';
@@ -82,9 +84,11 @@ import { HOME_KNX_DEVICES_WORDS } from './homeKnxDevices';
 import { HOME_KNX_SETUP_WORDS } from './homeKnxSetup';
 import { HOME_LEDGER_WORDS } from './homeLedger';
 import { HOME_LIGHTING_REPAIR_WORDS } from './homeLightingRepair';
+import { HOME_LOCAL_VOICE_WORDS } from './homeLocalVoice';
 import { HOME_MAINTENANCE_REVIEW_WORDS } from './homeMaintenanceReview';
 import { HOME_MEDIA_WORDS } from './homeMedia';
 import { HOME_MEDIA_SCENE_WORDS } from './homeMediaScenes';
+import { HOME_MIGRATION_READINESS_WORDS } from './homeMigrationReadiness';
 import { HOME_MODES_WORDS } from './homeModes';
 import { HOME_MOVE_WORDS } from './homeMove';
 import { HOME_MOVE_FILE_WORDS } from './homeMoveFile';
@@ -102,6 +106,7 @@ import { HOME_RULE_EDITOR_WORDS } from './homeRuleEditor';
 import { HOME_RULE_REUSE_WORDS } from './homeRuleReuse';
 import { HOME_SAFETY_WORDS } from './homeSafety';
 import { HOME_SETUP_WORDS } from './homeSetup';
+import { HOME_SPEECH_WORDS } from './homeSpeech';
 import { HOME_TEACHING_WORDS } from './homeTeaching';
 import { HOME_WEATHER_WORDS } from './homeWeather';
 import { HOME_WORKFLOWS_WORDS } from './homeWorkflows';
@@ -171,14 +176,17 @@ const AREAS = [
   HOME_RULES_WORDS,
   HOME_ROUTINES_PAGE_WORDS,
   HOME_HEALTH_WORDS,
+  HOME_DOCTOR_WORDS,
   HOME_RULE_EDITOR_WORDS,
   HOME_RULE_REUSE_WORDS,
   HOME_LIGHTING_REPAIR_WORDS,
+  HOME_LOCAL_VOICE_WORDS,
   HOME_WORKSHOP_WORDS,
   HOME_WORKSHOP_HELPERS_WORDS,
   HOME_FLOWS_WORDS,
   HOME_SETUP_WORDS,
   HOME_ENERGY_WORDS,
+  HOME_ENERGY_PLAN_WORDS,
   HOME_ENERGY_PRICES_WORDS,
   HOME_ENERGY_SETUP_WORDS,
   HOME_CHARGER_WORDS,
@@ -222,6 +230,7 @@ const AREAS = [
   HOME_NOTIFY_WORDS,
   HOME_ALERTS_WORDS,
   HOME_LEDGER_WORDS,
+  HOME_MIGRATION_READINESS_WORDS,
   HOME_GROUPS_WORDS,
   HOME_GROUP_ACTIONS_WORDS,
   HOME_CHANNELS_WORDS,
@@ -236,6 +245,7 @@ const AREAS = [
   HOME_ALARM_WORDS,
   HOME_ALARM_LIVE_WORDS,
   HOME_SAFETY_WORDS,
+  HOME_SPEECH_WORDS,
   HOME_MEDIA_WORDS,
   HOME_MEDIA_SCENE_WORDS,
   HOME_WORKFLOWS_WORDS,

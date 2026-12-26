@@ -1,0 +1,68 @@
+.wrap {
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+  min-width: 0;
+}
+
+.wrap .toggle {
+  width: 100%;
+  justify-content: flex-start;
+  padding-inline: 0;
+  color: var(--ink2);
+}
+
+.toggle svg:last-child {
+  margin-left: auto;
+}
+
+.toggle[aria-expanded="true"] svg:last-child {
+  transform: rotate(180deg);
+}
+
+.wrap .toggle,
+.wrap .action {
+  min-height: 44px;
+  white-space: normal;
+}
+
+.panel {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-button-large);
+  background: var(--sf2);
+  color: var(--ink2);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.panel p {
+  margin: 0;
+}
+
+.row,
+.status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.status {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.status svg {
+  flex: none;
+  color: var(--warn-text);
+}
+
+.time {
+  margin-left: auto;
+  font: 500 0.875rem var(--font-mono);
+}
+
+.panel .action {
+  background: var(--sf);
+}

@@ -18,13 +18,16 @@ import {
   type HomeApiVersion,
   type HomeBoxAppWords,
   type HomeConnection,
+  type HomeConnectionState,
   homeBoxAppWords,
   homeBoxName,
   homeBoxPath,
   homeConnectionView,
   homeHouseholdWords,
   homeNotifySpoken,
+  homeSpeechWords,
   householdSpoken,
+  localDialogueAllowed,
 } from '@whombat/client/home-box-app';
 import {
   useHomeConnectionState,
@@ -40,12 +43,14 @@ import {
   History,
   House,
   type LucideIcon,
+  Mic,
   RotateCw,
   Settings,
   Users,
   Zap,
 } from 'lucide-react';
 import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { preloadModule } from 'react-dom';
 import { useManaged } from '../../app/appServicesContext';
 import side from '../../app/shell/AssistantSidebar.module.css';
 import { ShellFrame } from '../../app/shell/ShellFrame';
@@ -57,6 +62,7 @@ import { StatusDot } from '../../components/StatusDot';
 import { useWebI18n } from '../../i18n/provider';
 import { PASSKEYS, webAuthnExists } from '../../managed/passkeyEnv';
 import { HomeSafetyWarningsHere } from '../homeBox/HomeSafety';
+import { HomeSpeech } from '../homeBox/HomeSpeech';
 import { browserStart, startKey } from './browserStart';
 import {
   HomeBoxProvider,
@@ -69,9 +75,11 @@ import {
 import { useHomeFrameAccount } from './frameAccount';
 import { HomeBoxMeMenu } from './HomeBoxMeMenu';
 import styles from './HomeBoxShell.module.css';
+import { HomeLanButton } from './HomeLanConnect';
 import { HomeMoveAiDoneHere } from './HomeMoveAiDone';
 import { HomeNotifyBackground } from './HomeNotifyParts';
 import { HomeNameKept } from './HomeRename';
+import { prepareHomeLan } from './homeLanSocket';
 import { HOME_LIST_PATH, homeWelcomeFrom } from './homeOnlyPath';
 import type { HomeBoxHub } from './hub';
 import { ensureHomeBoxHubReady, getReadyHomeBoxHub } from './lazyHub';
@@ -157,12 +165,33 @@ export function HomeBoxShell() {
     },
     [box],
   );
-  const household = useHouseholdFrame(connection, hydratedApi.box === box ? hydratedApi.api : null);
+  const state = useHomeConnectionState(connection);
+  const household = useHouseholdFrame(connection, state, hydratedApi.box === box ? hydratedApi.api : null);
+  const [speech, setSpeech] = useState<{ state: HomeConnectionState; path: string } | null>(null);
+  const closeSpeech = useCallback(() => setSpeech(null), []);
+  // Keep the request tied to the page and session that opened it, including over a fast reconnect.
+  useEffect(() => {
+    if (speech && (speech.state !== state || speech.path !== pathname)) closeSpeech();
+  }, [speech, state, pathname, closeSpeech]);
+  const ask =
+    entry?.state === 'ready' && localDialogueAllowed(state) ? (
+      <button
+        type="button"
+        className={styles.ask}
+        data-home-speech=""
+        aria-haspopup="dialog"
+        aria-label={homeSpeechWords(tag).title}
+        onClick={() => setSpeech({ state, path: pathname })}
+      >
+        <Icon icon={Mic} size={19} />
+        <span>{homeSpeechWords(tag).title}</span>
+      </button>
+    ) : null;
   const base = homeBoxPath(box);
 
   if (handOver || hubLoading) return null;
   // The wall screen fills the tablet: the Home box's session and page, without the menu around them.
-  if (pathname === `${homeBoxPath(box)}/wall`)
+  if (pathname.replace(/\/+$/, '') === `${homeBoxPath(box)}/wall`)
     return readyHub && entry && connection ? (
       <HomeBoxProvider
         key={entry.box}
@@ -185,11 +214,19 @@ export function HomeBoxShell() {
           name={name}
           w={w}
           household={household}
+          ask={ask}
           here={entry && connection ? { entry, connection, client } : null}
         />
       }
       navKey={pathname}
-      barEnd={household ? <HouseholdSettingsLink base={base} pathname={pathname} /> : undefined}
+      barEnd={
+        household ? (
+          <>
+            {ask}
+            <HouseholdSettingsLink base={base} pathname={pathname} />
+          </>
+        ) : undefined
+      }
     >
       {readyHub && entry && connection ? (
         <HomeBoxProvider
@@ -201,6 +238,9 @@ export function HomeBoxShell() {
           onHydrated={handleHydrated}
         >
           <HomeBoxPage key={entry.box} entry={entry} hub={readyHub} w={w} />
+          {ask && speech?.state === state && speech.path === pathname ? (
+            <SpeechHere onClose={closeSpeech} />
+          ) : null}
           <BrowserStartHere />
           <HomeNotifyHere />
           <HomeNameKept />
@@ -214,6 +254,11 @@ export function HomeBoxShell() {
       {household ? <HouseholdTabs base={base} pathname={pathname} /> : null}
     </ShellFrame>
   );
+}
+
+function SpeechHere({ onClose }: { onClose: () => void }) {
+  const here = useHomeBoxHere();
+  return here ? <HomeSpeech here={here} onClose={onClose} /> : null;
 }
 
 /** Local absence says nothing about ownership. Keep the requested page while this browser joins just that home. */
@@ -318,9 +363,9 @@ function HomeNotifyHere() {
  */
 function useHouseholdFrame(
   connection: HomeConnection | null,
+  state: HomeConnectionState,
   hydratedApi: HomeApiVersion | null,
 ): boolean | null {
-  const state = useHomeConnectionState(connection);
   const spoke = useRef<{ connection: HomeConnection | null; api: HomeApiVersion | null }>({
     connection,
     api: null,
@@ -393,6 +438,7 @@ function HomeBoxSidebar({
   name,
   w,
   household,
+  ask,
   here,
 }: {
   box: string;
@@ -400,6 +446,7 @@ function HomeBoxSidebar({
   w: HomeBoxAppWords;
   /** Null while it isn't known yet which Home API the Home box speaks: then no places, rather than the wrong ones. */
   household: boolean | null;
+  ask: ReactNode;
   here: FootProps['here'] | null;
 }) {
   const { tag } = useWebI18n();
@@ -421,6 +468,7 @@ function HomeBoxSidebar({
   return (
     <aside className={side.side} aria-label={w.nav.label}>
       <WhombatSwitcher burrowName={name} homeBox={box} />
+      {ask ? <div className={styles.askSide}>{ask}</div> : null}
       <div className={side.lists}>
         <nav className={side.nav} aria-label={w.nav.label}>
           {rows.map((row) => {
@@ -559,6 +607,17 @@ function HomeBoxPage({ entry, hub, w }: { entry: HomeBoxEntry; hub: HomeBoxHub; 
   const here = useHomeBoxHere();
   const connection = hub.connection(entry.box);
   const state = useHomeConnectionState(connection);
+  const wall = useRouterState({ select: (s) => s.location.pathname.replace(/\/+$/, '').endsWith('/wall') });
+  const personal = !wall && entry.state === 'ready' && !!hub.connectLocal;
+  useEffect(() => {
+    if (!personal || !prepareHomeLan()) return;
+    // Let the browser cache the recorder script while online, without starting audio or asking for a mic.
+    if (typeof AudioWorkletNode === 'function')
+      preloadModule(new URL('../voice/captureWorklet.js', import.meta.url).href, {
+        as: 'script',
+        crossOrigin: 'anonymous',
+      });
+  }, [personal]);
   const hadOpen = useRef(false);
   if (state.phase === 'open') hadOpen.current = true;
   if (state.phase === 'refused' || (state.phase === 'closed' && state.why === 'removed')) {
@@ -580,6 +639,12 @@ function HomeBoxPage({ entry, hub, w }: { entry: HomeBoxEntry; hub: HomeBoxHub; 
     tag,
   );
   const retry = view.retry ? () => connection?.retry() : null;
+  const local =
+    personal &&
+    here &&
+    (state.phase === 'connecting' || (state.phase === 'closed' && state.why !== 'removed')) ? (
+      <HomeLanButton here={here} />
+    ) : null;
   if (!view.readable)
     return (
       <Notice
@@ -591,7 +656,9 @@ function HomeBoxPage({ entry, hub, w }: { entry: HomeBoxEntry; hub: HomeBoxHub; 
         action={
           view.notYours && webAuthnExists() ? (
             <PasskeySignIn connection={connection} home={home} w={w} />
-          ) : null
+          ) : (
+            local
+          )
         }
       />
     );
@@ -605,6 +672,7 @@ function HomeBoxPage({ entry, hub, w }: { entry: HomeBoxEntry; hub: HomeBoxHub; 
             label={null}
           />
           <span>{view.line}</span>
+          {local}
           {retry ? (
             <button type="button" className={styles.barButton} onClick={retry}>
               <Icon icon={RotateCw} size={14} />

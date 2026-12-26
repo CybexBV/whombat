@@ -176,7 +176,7 @@ describe.each(variants)('$product build', ({ product, app, id, version }) => {
     const { mods } = withProductModules({}, { product });
     const excluded = JSON.stringify(
       isHome
-        ? ['expo-share-intent', 'whombat-voice']
+        ? ['expo-share-intent']
         : ['expo-location', 'expo-task-manager', 'whombat-lan', 'whombat-battery'],
     );
     const applyTwice = async (mod: FileMod, contents: string) => {
@@ -200,12 +200,16 @@ describe.each(variants)('$product build', ({ product, app, id, version }) => {
     expect(Object.keys(nl).sort()).toEqual(Object.keys(en).sort());
     const productPermissions = isHome
       ? ['PhotoLibrary', 'LocationWhenInUse', 'LocationAlwaysAndWhenInUse', 'LocationAlways', 'Motion']
-      : ['Microphone', 'PhotoLibrary', 'PhotoLibraryAdd'];
+      : ['PhotoLibrary', 'PhotoLibraryAdd'];
     expect(Object.keys(en).sort()).toEqual(
-      ['Camera', 'LocalNetwork', ...productPermissions].map((name) => `NS${name}UsageDescription`).sort(),
+      ['Camera', 'Microphone', 'LocalNetwork', ...productPermissions]
+        .map((name) => `NS${name}UsageDescription`)
+        .sort(),
     );
     for (const key of Object.keys(en)) expect(nl[key], key).toMatch(/\S/);
-    if (!isHome) expect(nl.NSMicrophoneUsageDescription).toContain('spraaktypen');
+    expect(nl.NSMicrophoneUsageDescription).toContain(isHome ? 'Home-box' : 'spraaktypen');
+    if (isHome) expect(en.NSMicrophoneUsageDescription).toContain('home network');
+    expect(ios.infoPlist.UIBackgroundModes ?? []).not.toContain('audio');
     expect(
       Object.fromEntries(Object.entries(ios.infoPlist).filter(([key]) => key.endsWith('UsageDescription'))),
     ).toEqual(en);
@@ -223,17 +227,23 @@ describe.each(variants)('$product build', ({ product, app, id, version }) => {
     expect(granted).toContain('android.permission.CAMERA');
     expect(granted).not.toContain('android.permission.READ_MEDIA_IMAGES');
     if (isHome) expect(granted).not.toContain('android.permission.READ_EXTERNAL_STORAGE');
-    expect(granted.includes('android.permission.RECORD_AUDIO')).toBe(!isHome);
+    expect(granted).toContain('android.permission.RECORD_AUDIO');
+    expect(granted).not.toContain('android.permission.FOREGROUND_SERVICE_MICROPHONE');
     for (const kind of ['COARSE', 'FINE', 'BACKGROUND']) {
       expect(granted.includes(`android.permission.ACCESS_${kind}_LOCATION`)).toBe(isHome);
     }
     expect(granted.includes('android.permission.FOREGROUND_SERVICE_LOCATION')).toBe(isHome);
     if (isHome) expect(granted).toContain('android.permission.FOREGROUND_SERVICE');
     const blocked = permissions.filter((p) => p.$['tools:node'] === 'remove').map((p) => p.$['android:name']);
+    expect(blocked).not.toContain('android.permission.RECORD_AUDIO');
     expect(blocked).toEqual(
       expect.arrayContaining(
         isHome
-          ? ['android.permission.RECORD_AUDIO', 'android.permission.POST_PROMOTED_NOTIFICATIONS']
+          ? [
+              'android.permission.POST_PROMOTED_NOTIFICATIONS',
+              'android.permission.READ_EXTERNAL_STORAGE',
+              'android.permission.WRITE_EXTERNAL_STORAGE',
+            ]
           : [
               'android.permission.CHANGE_WIFI_MULTICAST_STATE',
               'android.permission.ACCESS_FINE_LOCATION',

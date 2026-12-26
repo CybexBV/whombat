@@ -283,6 +283,15 @@ export default defineConfig(({ mode, command }) => {
       'import.meta.env.VITE_WHOMBAT_VERSION': JSON.stringify(version),
       'import.meta.env.VITE_WHOMBAT_CONTRACTS': JSON.stringify(contractsVersion()),
     },
+    // Keep the Home socket worker's policy scoped to that worker alone (hosted.ts).
+    worker: {
+      rolldownOptions: {
+        output: {
+          entryFileNames: ({ name }) =>
+            name === 'homeLanWorker' ? 'assets/home-lan/[name]-[hash].js' : 'assets/[name]-[hash].js',
+        },
+      },
+    },
     css: {
       modules: { localsConvention: 'camelCaseOnly' },
     },

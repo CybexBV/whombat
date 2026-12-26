@@ -1,0 +1,164 @@
+.body,
+.field,
+.reply {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  gap: 14px;
+}
+
+.body p,
+.reply ul {
+  margin: 0;
+}
+
+.body .mic {
+  min-height: 56px;
+  font-size: 1.06rem;
+}
+
+.help,
+.question,
+.status,
+.problem {
+  color: var(--ink2);
+  line-height: 1.45;
+}
+
+.help {
+  font-size: 0.9rem;
+  color: var(--mut);
+}
+
+.problem {
+  color: var(--bad);
+}
+
+.status {
+  font-weight: 600;
+}
+
+.field {
+  gap: 6px;
+  font-weight: 600;
+}
+
+.field textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 12px;
+  resize: vertical;
+  font: 400 1rem / 1.4 var(--font-sans);
+  border-radius: var(--radius-button);
+  border: 1px solid var(--line2);
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.field textarea::placeholder {
+  color: var(--mut);
+}
+
+.body :is(textarea, button):focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.question,
+.listening,
+.actions,
+.eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.question,
+.actions {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.question span {
+  flex: 1 1 175px;
+  min-width: 0;
+  font-size: 1.05rem;
+}
+
+.question button,
+.clear {
+  justify-self: start;
+  min-height: 44px;
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--brand);
+  font: 600 0.9rem var(--font-sans);
+  cursor: pointer;
+}
+
+.question button:hover,
+.clear:hover {
+  text-decoration: underline;
+}
+
+.reply {
+  background: var(--sf2);
+  border-radius: var(--radius-card);
+  padding: 16px;
+  gap: 10px;
+}
+
+.answer {
+  font-weight: 600;
+  font-size: 1.08rem;
+}
+
+.answer svg {
+  vertical-align: middle;
+  margin-right: 6px;
+  color: var(--ok);
+}
+
+.eyebrow {
+  font: 500 0.78rem var(--font-mono);
+  color: var(--brand);
+}
+
+.reply .actions > button {
+  flex-grow: 1;
+}
+
+.reply ul {
+  color: var(--ink2);
+  padding-left: 1.2em;
+}
+
+.reply li + li {
+  margin-top: 6px;
+}
+
+.listening {
+  min-height: 56px;
+  border-radius: var(--radius-button);
+  padding: 0 15px;
+  color: var(--bad);
+  background: var(--sf2);
+}
+
+.listening span {
+  color: var(--ink);
+  font: 500 0.88rem var(--font-mono);
+}
+
+.meter {
+  flex: 1;
+  background: var(--line2);
+  border-radius: var(--radius-button);
+  overflow: hidden;
+}
+
+.meter > div {
+  height: 7px;
+  background: var(--bad);
+}

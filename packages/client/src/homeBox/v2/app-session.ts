@@ -20,12 +20,15 @@ import {
   type HomeCallOutput,
   type HomeError,
   homeFastStartSpoken,
+  INSIGHTS_CALL_SPECS,
   type Lang,
   type PasskeyAssertion,
   type PasskeyEndpoint,
   type PeerIdString,
   readAppReady,
+  readCall,
   readHomeLive,
+  voiceListenRouteAllowed,
 } from '@whombat/home-api/v2';
 import {
   type Identity,
@@ -203,6 +206,7 @@ export async function openHomeAppSessionOverPipe(
   const callTimeouts = { ...HOME_CALL_TIMEOUT_MS, ...options.callTimeoutsMs };
 
   let currentState: HomeSessionState = { state: 'connecting' };
+  let agreedMinor = 0;
   const stateListeners = new Set<(state: HomeSessionState) => void>();
   const liveListeners = new Set<(live: HomeLiveEvent) => void>();
   const pendingCalls = new Map<
@@ -432,6 +436,11 @@ export async function openHomeAppSessionOverPipe(
           await closeAll('closed');
         } else if (reply.t === 'app_welcome') {
           const openRelay = reply.openRelay;
+          agreedMinor = Math.min(
+            ownApi.minor,
+            reply.api.minor,
+            ready.t === 'app_ready' ? ready.api.minor : 0,
+          );
           setState({
             state: 'open',
             you: reply.you,
@@ -527,6 +536,19 @@ export async function openHomeAppSessionOverPipe(
     if (closed || currentState.state !== 'open' || !channel || attached?.signal?.aborted) {
       throw new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() });
     }
+    let body: unknown = input ?? {};
+    if (Object.hasOwn(INSIGHTS_CALL_SPECS, call)) {
+      // Keep microphone data off older boxes and remote paths even if a caller bypasses the app's checks.
+      const checked = readCall('home_box', call, body, agreedMinor, HOME_API.minor);
+      if (!checked.ok) throw new HomeBoxV2Error(checked.error);
+      if (attached) throw new HomeBoxV2Error({ code: 'invalid_input', paths: ['bytes'] });
+      if (
+        call === 'voice.listen' &&
+        (!voiceListenRouteAllowed(options.pipe.route) || !voiceListenRouteAllowed(currentState.route))
+      )
+        return parseHomeV2Output(call, { ok: true, output: { state: 'unavailable' } });
+      body = checked.input;
+    }
     const id = randomCallId();
     const startTimer = () =>
       setTimeout(() => {
@@ -559,7 +581,7 @@ export async function openHomeAppSessionOverPipe(
       rejectResult(new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() }));
     };
     try {
-      await sendFrame({ t: 'call', id, call, input: input ?? {} });
+      await sendFrame({ t: 'call', id, call, input: body });
     } catch (err) {
       forget();
       throw err;

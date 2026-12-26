@@ -59,6 +59,7 @@ import { EverydayOfflinePart, EverydaySetupPart } from './Everyday';
 import { RoomsManageCard } from './HomeManageModals';
 import { HomeModesCards } from './HomeModesCards';
 import { homePlaceOf, useHomePlaceAgain, useRoomOverBar } from './HomePlacesBar';
+import { HomeSpeechButton } from './HomeSpeech';
 import { HouseholdEnergyPart } from './HouseholdEnergyCard';
 import { HouseholdHomeTab } from './HouseholdHomeTab';
 import type { HouseholdBase } from './householdHere';
@@ -242,10 +243,13 @@ export function HomeScreen({ navigation, route, root }: Props) {
       />
     ) : null;
   const settings = inBox ? (
-    <HomeBoxSettingsButton
-      label={homeBoxAppWords(rawLocale).session.settings}
-      onPress={() => navigation.push('HomeBoxSettings', { box: inBox.box, back: inBox.name })}
-    />
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+      <HomeSpeechButton here={inBox} compact={!root} />
+      <HomeBoxSettingsButton
+        label={homeBoxAppWords(rawLocale).session.settings}
+        onPress={() => navigation.push('HomeBoxSettings', { box: inBox.box, back: inBox.name })}
+      />
+    </View>
   ) : undefined;
   return (
     <Screen>

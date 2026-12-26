@@ -3,6 +3,8 @@
  * until Whombat and the Home box speak it; the home's own shapes (rooms, devices, Compare, widgets, setup, control) are
  * 1.2's.
  */
+
+export { base64Bytes } from '../base64.js';
 export {
   Compare,
   CompareDay,
@@ -128,6 +130,7 @@ export * from './health.js';
 export * from './incident-alerts.js';
 export * from './incident-for-minor.js';
 export * from './incident-steps.js';
+export * from './insights.js';
 export * from './join.js';
 export * from './knx-devices.js';
 export * from './knx-mapping.js';

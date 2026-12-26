@@ -727,6 +727,24 @@ function Where() {
 }
 
 describe('What still needs Home Assistant', () => {
+  it('opens the highest impact group from the device checks and narrows the list to its originals', async () => {
+    const user = userEvent.setup();
+    page('owner', 'done', '/?status=true');
+    await found('[data-home-migrate-reach="devices"]');
+    await user.click(await found('[data-home-migrate-checks]'));
+    const priority = await found('[data-home-ledger-priority]');
+    expect(priority.textContent).toContain('Front door');
+    expect(priority.textContent).toContain('2');
+    expect((await found('[data-home-ledger-reliance]')).textContent).toContain('4');
+    await user.click(priority);
+    const rows = document.querySelectorAll('[data-home-ledger-row]');
+    expect(rows).toHaveLength(2);
+    expect([...rows].map((r) => r.textContent).join(' ')).toContain('Porch light');
+    await user.click(await found('[data-home-ledger-clear]'));
+    await user.click(await found('[data-home-ledger-check-tasks]'));
+    await found('[data-home-ledger-task-result="stale"]');
+  });
+
   it('lists what Home Assistant still runs and what only it reaches; Start over asks once, then Connect', async () => {
     const user = userEvent.setup();
     renderIn(

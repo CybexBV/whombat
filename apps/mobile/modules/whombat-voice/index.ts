@@ -1,13 +1,19 @@
 /**
- * `whombat-voice` — the phone's microphone for voice typing (docs/decisions/dictation.md DT-01, DT-07): a 16 kHz mono
- * 16-bit WAV in the app's cache, with the loudness for the waveform; Android's `AudioRecord` and iOS's `AVAudioEngine`
+ * `whombat-voice` — the phone's microphone, a 16 kHz mono 16-bit WAV (in memory for Home, in the app's cache
+ * for Whombat dictation), with the loudness for the waveform. Android's `AudioRecord` and iOS's `AVAudioEngine`
  * (`android/`, `ios/`). The microphone is asked for when the person first presses a mic. Without the native module
  * (tests, a build from before it) `supported()` is false and the composers have no mic.
  */
 import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 
-interface NativeWhombatVoice {
+interface MemoryRecorder {
+  startInMemory(maxSeconds: number, id: number): Promise<void>;
+  stopInMemory(id: number): Promise<Uint8Array>;
+  cancelInMemory(id: number): Promise<void>;
+}
+
+interface NativeWhombatVoice extends MemoryRecorder {
   isSupported(): boolean;
   requestPermission(): Promise<{ granted: boolean; canAskAgain: boolean }>;
   /** Android takes the recording's number and puts it on its events; iOS takes only the length. */
@@ -36,6 +42,16 @@ export function isMicrophoneRefusal(error: unknown): boolean {
 }
 
 export const WhombatVoice = {
+  /** Older binaries have only the file recorder. Home must never fall back to it. */
+  memoryRecorder(): MemoryRecorder | null {
+    return this.supported() &&
+      native &&
+      typeof native.startInMemory === 'function' &&
+      typeof native.stopInMemory === 'function' &&
+      typeof native.cancelInMemory === 'function'
+      ? native
+      : null;
+  },
   supported(): boolean {
     try {
       return native?.isSupported() ?? false;

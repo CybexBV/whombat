@@ -24,6 +24,8 @@ import {
   homeMoveStillRows,
   homeMoveStillView,
   homeMoveSuggestion,
+  migrationDependencies,
+  migrationReadinessWords,
   type Proposal,
 } from '@whombat/client/home-box-app';
 import {
@@ -103,7 +105,11 @@ export function StatusScreen({ ctx }: { ctx: MoveCtx }) {
   const navigation = useAppNavigation();
   useMoveStatusShowing(here.box);
   const reachRead = useHomeMoveReach(here.app);
-  const reach = reachRead.data ?? null;
+  const reach = reachRead.isError ? null : (reachRead.data ?? null);
+  const guide = migrationReadinessWords(o.locale);
+  const dependencies = useMemo(() => migrationDependencies(mig, reach, o), [mig, reach, o]);
+  const [shownItems, setShownItems] = useState(3);
+  const moreItems = dependencies.items.length - shownItems;
   const broughtIn = useHomeMoveBroughtIn(here.app).data ?? null;
   const ai = useHomeMoveAi(here.app).data ?? null;
   const ready = ai?.state === 'ready';
@@ -174,6 +180,69 @@ export function StatusScreen({ ctx }: { ctx: MoveCtx }) {
         <MaintenanceBody key={here.box} ctx={ctx} />
       ) : (
         <>
+          <MoveCard icon={Radio} title={guide.things} sub={dependencies.lines[0]} testID="home-move-reach">
+            {reachRead.isPending ? (
+              <View style={{ paddingHorizontal: 16, paddingBottom: 14 }}>
+                <ActivityIndicator size="small" />
+              </View>
+            ) : null}
+            {!reach && reachRead.isError ? (
+              <StillRow icon={TriangleAlert} first text={w.still.reachUnread} testID="home-move-reach-unread">
+                <Button
+                  label={w.tryAgain}
+                  variant="secondary"
+                  icon={RefreshCw}
+                  busy={reachRead.isFetching}
+                  onPress={() => void reachRead.refetch()}
+                  style={{ alignSelf: 'flex-start', paddingHorizontal: 14 }}
+                />
+              </StillRow>
+            ) : null}
+            {dependencies.lines.length > 1 ? (
+              <StillRow icon={Radio} first text={dependencies.lines.slice(1).join(' ')} />
+            ) : null}
+            {views.includes('automations') ? (
+              <View style={{ paddingHorizontal: 16, paddingBottom: 10 }}>
+                <Button label={guide.open} variant="secondary" onPress={() => show('automations')} />
+              </View>
+            ) : null}
+            {dependencies.items.slice(0, shownItems).map((r) => (
+              <StillRow
+                key={r.key}
+                icon={r.cloud ? Cloud : Radio}
+                first={false}
+                title={r.name}
+                text={r.line}
+                testID={r.cloud ? 'home-move-reach-cloud' : 'home-move-reach-devices'}
+              >
+                {r.review ? (
+                  <Button
+                    label={homeLedgerWords(o.locale).next.review_guess}
+                    variant="secondary"
+                    onPress={() => ctx.go({ step: 'brought_in' })}
+                  />
+                ) : r.connector && canDiscover ? (
+                  <Button
+                    label={w.still.connector}
+                    variant="secondary"
+                    icon={Plus}
+                    onPress={openConnectors}
+                    style={{ alignSelf: 'flex-start', paddingHorizontal: 14 }}
+                  />
+                ) : null}
+              </StillRow>
+            ))}
+            {moreItems > 0 ? (
+              <View style={{ paddingHorizontal: 16, paddingBottom: 6 }}>
+                <MoveLink
+                  label={view.more(Math.min(moreItems, 20))}
+                  icon={ChevronDown}
+                  before
+                  onPress={() => setShownItems((n) => n + 20)}
+                />
+              </View>
+            ) : null}
+          </MoveCard>
           {aiView ? (
             <Ai
               ctx={ctx}
@@ -184,7 +253,7 @@ export function StatusScreen({ ctx }: { ctx: MoveCtx }) {
             />
           ) : null}
           <MoveCard icon="ha" title={view.ha.title} sub={view.ha.sub || null} testID="home-move-still-runs">
-            {view.ha.none ? <StillRow icon={Check} first text={view.ha.none} /> : null}
+            {dependencies.staysNote ? <StillRow icon={Radio} first text={dependencies.staysNote} /> : null}
             {rows.map((r, i) => (
               <StillRow
                 key={r.key}
@@ -211,46 +280,6 @@ export function StatusScreen({ ctx }: { ctx: MoveCtx }) {
             ) : null}
           </MoveCard>
           {answers.length ? <Guessed ctx={ctx} answers={answers} /> : null}
-          <MoveCard icon={Radio} title={view.reach.title} sub={view.reach.sub} testID="home-move-reach">
-            {reachRead.isPending ? (
-              <View style={{ paddingHorizontal: 16, paddingBottom: 14 }}>
-                <ActivityIndicator size="small" />
-              </View>
-            ) : null}
-            {!reach && reachRead.isError ? (
-              <StillRow icon={TriangleAlert} first text={w.still.reachUnread} testID="home-move-reach-unread">
-                <Button
-                  label={w.tryAgain}
-                  variant="secondary"
-                  icon={RefreshCw}
-                  busy={reachRead.isFetching}
-                  onPress={() => void reachRead.refetch()}
-                  style={{ alignSelf: 'flex-start', paddingHorizontal: 14 }}
-                />
-              </StillRow>
-            ) : null}
-            {view.reach.none ? <StillRow icon={Check} first text={view.reach.none} /> : null}
-            {view.reach.rows.map((r, i) => (
-              <StillRow
-                key={r.key}
-                icon={r.key === 'cloud' ? Cloud : Radio}
-                first={i === 0}
-                title={r.title}
-                text={r.line}
-                testID={`home-move-reach-${r.key}`}
-              >
-                {r.connector && canDiscover ? (
-                  <Button
-                    label={r.connector}
-                    variant="secondary"
-                    icon={Plus}
-                    onPress={openConnectors}
-                    style={{ alignSelf: 'flex-start', paddingHorizontal: 14 }}
-                  />
-                ) : null}
-              </StillRow>
-            ))}
-          </MoveCard>
         </>
       )}
       <HomeCard>

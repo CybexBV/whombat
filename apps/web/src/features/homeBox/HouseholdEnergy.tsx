@@ -12,6 +12,7 @@ import { Car, History, RefreshCw } from 'lucide-react';
 import { type ReactNode, useMemo, useRef, useState } from 'react';
 import { Icon } from '../../components/Icon';
 import { useHomeApi, useHomeBase, useHomeBoxHere } from '../homeBoxApp/context';
+import { HomeEnergyPlan } from './HomeEnergyPlan';
 import { HomeEnergyPrices } from './HomeEnergyPrices';
 import s from './Household.module.css';
 import {
@@ -70,12 +71,17 @@ export function HouseholdEnergy({
       tariffAsking: asking,
     });
   }, [read.input, read.status, percent, price, asking]);
-  // Prices need neither the household's plans nor a meter.
+  // The forecast and prices are independent of the household's goals and meter history.
+  const plan =
+    here && read.status !== 'lost' ? (
+      <HomeEnergyPlan key={`plan-${here.box}`} here={here} locale={o.locale} />
+    ) : null;
   const prices =
     here && dynamic && read.status !== 'lost' ? <HomeEnergyPrices key={here.box} here={here} o={o} /> : null;
   if (read.status === 'unknown')
     return (
       <>
+        {plan}
         {prices}
         {fallback}
       </>
@@ -102,6 +108,7 @@ export function HouseholdEnergy({
     <div className={s.root} data-household-place="energy">
       <PlaceHead title={w.nav.energy} stamp={stamp} cached={read.cached} titleRef={titleRef} />
       {view ? <Banner read={read} w={w} onRetry={retry} /> : null}
+      {plan}
       {prices}
       {!view || !charging || empty ? (
         <StateNotice read={read} w={w} empty={empty ? w.empty.energy : null} onRetry={retry} />

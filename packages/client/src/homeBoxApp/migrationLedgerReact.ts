@@ -248,6 +248,7 @@ function useLedgerPages<S extends Paged>(
   }, [pages, status]);
   return {
     items,
+    firstPage: query.data?.pages[0],
     /** The revision the pages were read at; null before the first page. */
     revision: mixed ? null : first,
     loading: query.isPending && query.fetchStatus !== 'idle',

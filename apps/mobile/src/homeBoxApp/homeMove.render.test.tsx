@@ -28,6 +28,7 @@ import {
   homePowers,
   homeSessionApi,
   memoryOwnHomeBoxStore,
+  migrationReadinessWords,
 } from '@whombat/client/home-box-app';
 import {
   createFakeHomeApp,
@@ -794,6 +795,26 @@ describe('Take over on the phone', () => {
 });
 
 describe('What still needs Home Assistant on the phone', () => {
+  it('opens the same dependency checks and filters by a shared group on the phone', async () => {
+    const screen = await drawMove(hereFor('admin', 'done'), { status: true });
+    try {
+      await until(screen, () => has(screen, 'home-move-reach-devices'));
+      await press(screen, migrationReadinessWords('en').open);
+      await until(screen, () => has(screen, 'home-ledger-reliance'));
+      await press(screen, `${LW.groups.show}, Front door`);
+      expect(screen.buttons().some((b) => b.label.startsWith('Porch light on arrival,'))).toBe(true);
+      expect(screen.buttons().some((b) => b.label.startsWith('Garden watering'))).toBe(false);
+      await press(screen, LW.filters.all);
+      await press(screen, LW.sections.tasks);
+      await until(screen, () => hasPrefix(screen, 'home-ledger-task-'));
+      expect(screen.texts().some((t) => t.includes(migrationReadinessWords('en').byKind.protection))).toBe(
+        true,
+      );
+    } finally {
+      await screen.unmount();
+    }
+  });
+
   it('lists what Home Assistant still runs and what only it reaches; Start over asks once, then Connect', async () => {
     const moving = hereFor('owner', 'done');
     const screen = await drawMove(moving, { status: true });

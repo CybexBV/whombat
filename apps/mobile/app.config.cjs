@@ -137,7 +137,6 @@ module.exports = {
     // A library's manifest can request permissions too. Keep them out of the merged manifest.
     blockedPermissions: home
       ? [
-          'android.permission.RECORD_AUDIO',
           'android.permission.POST_PROMOTED_NOTIFICATIONS',
           'android.permission.READ_EXTERNAL_STORAGE',
           'android.permission.WRITE_EXTERNAL_STORAGE',
@@ -247,13 +246,13 @@ module.exports = {
       },
     ],
     'expo-document-picker',
-    // The system picker returns one photo. Taking a portrait needs no audio.
+    // The picker takes a photo without audio. Setting microphonePermission to false would also block the voice recorder.
     [
       'expo-image-picker',
       {
         photosPermission: PHOTO_TEXT,
         cameraPermission: CAMERA_TEXT,
-        microphonePermission: home ? false : MICROPHONE_TEXT,
+        microphonePermission: MICROPHONE_TEXT,
       },
     ],
     ...(!home
@@ -288,7 +287,7 @@ module.exports = {
       'expo-camera',
       {
         cameraPermission: CAMERA_TEXT,
-        microphonePermission: home ? false : MICROPHONE_TEXT,
+        microphonePermission: MICROPHONE_TEXT,
         recordAudioAndroid: false,
       },
     ],

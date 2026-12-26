@@ -61,6 +61,7 @@ import {
   fakeEnergySteersCharger,
 } from '../homeBox/fakeEnergySetup';
 import { createFakeHomeHealth } from '../homeBox/fakeHealth';
+import { createFakeInsights, isInsightsCall } from '../homeBox/fakeInsights';
 import {
   createFakeMigration,
   type FakeMigration,
@@ -570,6 +571,23 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
   // The move is made after the made-up home, which already speaks while the move sets itself up.
   let moving: FakeMigration | null = null;
   let controlPaused = startPaused;
+  const insights = createFakeInsights({
+    now,
+    issue: () => !options.empty && (healthOverride?.devices?.notResponding ?? 1) > 0,
+    energy: () => {
+      if (
+        options.empty ||
+        options.energy === 'none' ||
+        controlPaused ||
+        moving?.migration().state === 'shadow' ||
+        energyStory?.off ||
+        energyStory?.paused ||
+        !fakeEnergySteersCharger(energyStory)
+      )
+        return 'unavailable';
+      return energy.quarters().length ? 'ready' : 'limited';
+    },
+  });
   const access = createFakeAccess({
     now,
     setup: options.access,
@@ -972,6 +990,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         cameras.refresh();
         workflows.refresh();
         media.refresh();
+        insights.end(setupSession);
         reachable = false;
         for (const l of [...stateListeners]) l({ state: 'closed', why: 'removed' });
         return { left: true };
@@ -1222,6 +1241,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       if (!reachable) refuse({ code: 'unreachable', since: iso(now()) });
       const spec = HOME_CALLS[call];
       if (
+        isInsightsCall(call) ||
         isMediaCall(call) ||
         isWorkflowCall(call) ||
         isAlarmCall(call) ||
@@ -1267,6 +1287,12 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         spec as { needFor?: (i: unknown) => HomeRole }
       ).needFor;
       if (needFor) need(needFor(parsed.data));
+      if (isInsightsCall(call)) {
+        if (!youWays().some((way) => way.thisOne)) return refuse({ code: 'removed' });
+        const output = insights.answer(call, parsed.data, setupSession, route);
+        if (!output) return refuse({ code: 'expired' });
+        return homeAnswerOutput(call, output) as HomeCallOutput<N>;
+      }
       if (call === 'assistant.host') {
         if (reportedApi.minor < HOME_ASSISTANT_HOST_MINOR) return refuse({ code: 'unknown_call', call });
         return homeAnswerOutput(
@@ -1615,6 +1641,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         ? { homeBoxPeerId: HOME_BOX.key, appPeerId: KEYS.maraBrowser, nonce: 'AAAAAAAAAAAAAAAAAAAAAA' }
         : null,
     async close() {
+      insights.end(setupSession);
       setupSession = Symbol();
       cameras.end(session);
     },
@@ -1672,7 +1699,9 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       connection.retry();
       return reachable ? 'open' : 'unreachable';
     },
-    close() {},
+    close() {
+      insights.end(setupSession);
+    },
   };
 
   const linked = (): LinkedBox => {
@@ -1724,6 +1753,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     setReachable(on) {
       if (reachable === on) return;
       if (!on) {
+        insights.end(setupSession);
         setupSession = Symbol();
         cameras.end(session);
       }

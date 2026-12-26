@@ -1,6 +1,7 @@
 {
   "ios": {
     "NSCameraUsageDescription": "Whombat Home gebruikt je camera als je een profielfoto maakt of een QR-code scant.",
+    "NSMicrophoneUsageDescription": "Als je op de microfoon tikt, stuurt Whombat Home via je thuisnetwerk maximaal 15 seconden spraak naar je Home-box. Die zet je woorden om in tekst.",
     "NSLocalNetworkUsageDescription": "Whombat Home zoekt je Home-box op je Wi-Fi, zodat je hem kunt toevoegen en er rechtstreeks mee verbinding maakt, ook zonder internet.",
     "NSLocationWhenInUseUsageDescription": "Whombat Home gebruikt je locatie als je een pin wilt delen, Thuis, Weg of een bewaarde plek wilt melden of je live locatie op je Home-box wilt zien.",
     "NSLocationAlwaysAndWhenInUseUsageDescription": "Kies ‘Altijd’ voor updates op de achtergrond. Je telefoon controleert bewaarde plekken zelf en meldt Thuis, Weg of een plek. Je live locatie gaat naar Home en blijft privé tot je hem deelt.",
