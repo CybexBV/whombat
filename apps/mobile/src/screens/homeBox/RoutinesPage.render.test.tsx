@@ -6,6 +6,7 @@
 import { homeRoutineWords } from '@whombat/client/home-box';
 import { addFakeManyRoutines } from '@whombat/client/home-box/fake';
 import {
+  homeAdviceWords,
   homeAppApi,
   homeBoxName,
   homeBoxStatus,
@@ -172,10 +173,40 @@ describe('Routines on the phone', () => {
     await page.screen.unmount();
   });
 
+  it('shows the owner a private draft and opens the saved routine only after confirmation', async () => {
+    const here = hereFor();
+    const page = await draw(here);
+    const w = homeAdviceWords('en').suggestions;
+    const press = async (label: string) => {
+      const button = page.screen.buttons().find((b) => b.label.startsWith(label) && !b.disabled);
+      if (!button) throw new Error(`Missing button ${label}`);
+      await button.press();
+      await page.screen.settle();
+    };
+    try {
+      await press(w.title);
+      await press(w.enable);
+      expect(page.screen.texts().some((t) => t.includes(w.replay))).toBe(true);
+      await press(w.review);
+      expect(page.screen.texts()).toContain(w.confirm);
+      expect(page.push).not.toHaveBeenCalled();
+      await press(w.save);
+      expect(page.screen.texts()).toContain(w.saved);
+      await press(w.open);
+      expect(page.push).toHaveBeenCalledWith(
+        'HomeRule',
+        expect.objectContaining({ homeBox: here.box, rule: expect.stringMatching(/^hr_/) }),
+      );
+    } finally {
+      await page.screen.unmount();
+    }
+  });
+
   it('keeps the open list and the words of a Home box below 2.13', async () => {
     const page = await draw(hereFor({ many: true, minor: 12 }));
     const w = homeRoutineWords('en', 12);
     expect(page.headings()).toHaveLength(0);
+    expect(page.screen.texts()).not.toContain(homeAdviceWords('en').suggestions.title);
     expect(page.routines()).toHaveLength(156);
     expect(page.screen.texts().filter((t) => t === w.ha.unknown).length).toBeGreaterThan(3);
     expect(page.screen.buttons().map((b) => b.label)).toContain(w.newRule);

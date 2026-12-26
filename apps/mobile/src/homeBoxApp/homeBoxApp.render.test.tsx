@@ -12,6 +12,7 @@ import {
   connectorPageWords,
   fillWords,
   type HomeSwitchRow,
+  homeAdviceWords,
   homeAppApi,
   homeBoxAppWords,
   homeBoxName,
@@ -638,6 +639,43 @@ describe('Whombat Home on the phone', () => {
     expect(switches(member)).toHaveLength(0);
   });
 
+  it('keeps the previous successful restore test visible after a newer failure', async () => {
+    const here = hereFor('owner');
+    const { call } = here.app;
+    here.app = {
+      ...here.app,
+      call: (async (name, input) =>
+        name === 'backup.verification'
+          ? {
+              state: 'failed',
+              reason: 'restore',
+              attemptedAt: '2026-12-19T13:00:00Z',
+              backupAt: '2026-12-19T11:00:00Z',
+              verifiedAt: '2026-12-18T13:00:00Z',
+              verifiedBackupAt: '2026-12-18T11:00:00Z',
+            }
+          : call(name, input)) as HomeBoxHere['app']['call'],
+    };
+    const screen = await renderOnPhone(
+      <InWhombat>
+        <HomeBoxHereProvider value={here}>
+          <HomeBoxSettingsPage section="updates" />
+        </HomeBoxHereProvider>
+      </InWhombat>,
+      { inner: createFixtureFetch() },
+    );
+    try {
+      await screen.settle();
+      const w = homeAdviceWords('en').backup;
+      expect(screen.texts()).toEqual(
+        expect.arrayContaining([w.state.failed, w.reason.restore, w.attempted, w.success, w.verified]),
+      );
+      expect(screen.texts()).not.toContain(w.state.verified);
+    } finally {
+      await screen.unmount();
+    }
+  });
+
   it('opens a saved kit on a second phone and requires confirmation of the move before restoring', async () => {
     const w = homeRecoveryWords('en');
     const b = homeSetupWords('en').backups;
@@ -707,7 +745,10 @@ describe('Whombat Home on the phone', () => {
     expect(lines.some((line) => line.includes(`${target.name} · `))).toBe(true);
     expect(replacement.button(b.restoreSubmit).disabled).toBe(true);
     const backupCalls = () => calls.mock.calls.filter(([name]) => name.startsWith('backup'));
-    expect(backupCalls()).toEqual([['backup.list', {}]]);
+    expect(backupCalls()).toEqual([
+      ['backup.verification', {}],
+      ['backup.list', {}],
+    ]);
     await act(async () => {
       const toggle = replacement
         .all('Switch')
@@ -717,6 +758,7 @@ describe('Whombat Home on the phone', () => {
     expect(replacement.button(b.restoreSubmit).disabled).toBe(false);
     await replacement.button(b.restoreSubmit).press();
     expect(backupCalls()).toEqual([
+      ['backup.verification', {}],
       ['backup.list', {}],
       ['backup.restore', { name: expect.stringMatching(/^home-/), recoveryCode: FAKE_RECOVERY_CODE }],
     ]);

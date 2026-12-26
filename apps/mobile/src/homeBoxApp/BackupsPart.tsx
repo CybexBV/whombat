@@ -1,13 +1,19 @@
 /** Backups for the open Home. File pickers and passkeys open from the page itself. */
 import { homeBoxSettingsRows, homeBoxWords } from '@whombat/client/home-box';
 import { useHomeBoxSettings } from '@whombat/client/home-box/react';
-import { useHomeBackupRecovery } from '@whombat/client/home-box-app/react';
+import { homeAdviceAvailable } from '@whombat/client/home-box-app';
+import {
+  useHomeBackupRecovery,
+  useHomeBackupVerification,
+  useHomePlace,
+} from '@whombat/client/home-box-app/react';
 import { HOSTED_APP_RP_ID } from '@whombat/protocol/session';
 import { ScrollView, Switch, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { Card, ErrorLine, Field } from '../managed/ui';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
+import { CircleAlert, History, RefreshCw, ShieldCheck } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { switchColors } from '../ui/switchColors';
 import { useHomeDevice } from './device';
@@ -18,6 +24,8 @@ export function BackupsPart({ here }: { here: HomeBoxHere }) {
   const { rawLocale } = useI18n();
   const device = useHomeDevice();
   const settings = useHomeBoxSettings(here.api);
+  const timeZone = useHomePlace(here.app, homeAdviceAvailable(here.state)).data?.timeZone;
+  const verification = useHomeBackupVerification(here, { locale: rawLocale, timeZone });
   const flow = useHomeBackupRecovery({
     app: here.app,
     home: { box: here.box, name: here.name },
@@ -40,6 +48,7 @@ export function BackupsPart({ here }: { here: HomeBoxHere }) {
             <Text size={13} lh={1.4} color={theme.colors.mut}>
               {last}
             </Text>
+            <RestoreTest test={verification} />
             {settings.data.backups.recovery === 'on_screen' ? (
               <>
                 <Text size={14} lh={1.5} color={theme.colors.ink2}>
@@ -149,5 +158,70 @@ export function BackupsPart({ here }: { here: HomeBoxHere }) {
         <ErrorLine text={flow.problem} />
       </View>
     </Card>
+  );
+}
+
+function RestoreTest({ test }: { test: ReturnType<typeof useHomeBackupVerification> }) {
+  const { colors, radii } = useTheme();
+  if (!test) return null;
+  const { view, warn } = test;
+  const passed = view?.state === 'verified';
+  const Icon = warn ? CircleAlert : passed ? ShieldCheck : History;
+  const color = warn ? colors.warnText : passed ? colors.okText : colors.ink2;
+  return (
+    <View
+      testID="home-restore-test"
+      style={{ backgroundColor: colors.sf2, borderRadius: radii.button, padding: 14, gap: 6 }}
+    >
+      <View
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+        }}
+      >
+        <Text size={15} weight={600} accessibilityRole="header">
+          {test.title}
+        </Text>
+        <Button
+          label={test.refreshLabel}
+          icon={RefreshCw}
+          variant="quiet"
+          wrap
+          disabled={test.reading}
+          style={{ minHeight: 48 }}
+          onPress={test.refresh}
+        />
+      </View>
+      <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+        <Icon size={17} color={color} />
+        <Text size={14} weight={600} color={color} style={{ flex: 1 }}>
+          {test.label}
+        </Text>
+      </View>
+      {view ? (
+        <>
+          <Text size={13.5} lh={1.45} color={colors.mut}>
+            {view.detail}
+          </Text>
+          {view.times.map(({ label, when }) => (
+            <View key={label} style={{ gap: 2, marginTop: 4 }}>
+              <Text size={13} lh={1.4} color={colors.mut}>
+                {label}
+              </Text>
+              <Text size={14} weight={500} color={colors.ink2}>
+                {when}
+              </Text>
+            </View>
+          ))}
+          {view.noSuccess ? (
+            <Text size={13.5} lh={1.45} color={colors.mut}>
+              {view.noSuccess}
+            </Text>
+          ) : null}
+        </>
+      ) : null}
+    </View>
   );
 }
