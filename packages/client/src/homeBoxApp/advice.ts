@@ -1,6 +1,11 @@
 /** Private checks on the owner’s Home box. Only Home interprets the history or runs a restore test. */
 import { formatLocaleOf } from '@whombat/core/i18n';
-import { HOME_ADVICE_MINOR, type HomeBackupVerification, type HomeSuggestion } from '@whombat/home-api/v2';
+import {
+  HOME_ADVICE_MINOR,
+  type HomeBackupVerification,
+  type HomeSuggestion,
+  type HomeUpdateRehearsal,
+} from '@whombat/home-api/v2';
 import { type HomeViewOptions, homeDayClock } from '../homeBox/when';
 import { clientTree } from '../i18n/catalog';
 import { HOME_ADVICE_WORDS } from '../i18n/messages/homeAdvice';
@@ -82,5 +87,33 @@ export function homeVerificationView(result: HomeBackupVerification, o: HomeView
     detail: reason ? w.reason[reason] : w.detail,
     times,
     noSuccess: !verifiedAt && state !== 'never' ? w.noSuccess : null,
+  };
+}
+
+export function homeRehearsalView(
+  result: Exclude<HomeUpdateRehearsal, { state: 'never' }>,
+  o: HomeViewOptions,
+) {
+  const w = homeAdviceWords(o.locale).rehearsal;
+  const times = [
+    { label: fillWords(w.version, { version: result.version }), when: homeDayClock(result.checkedAt, o) },
+  ];
+  const state = result.state;
+  if (result.state === 'unavailable')
+    return { state, times, warn: true, label: w.unavailable, detail: w.explain, noSuccess: null };
+  const { changed, removed, added, heatingRemoved, checked, rules, complete } = result;
+  const coverage = fillWords(w.coverage, { checked: String(checked), rules: String(rules) });
+  const counts = [
+    w.removed(removed),
+    w.added(added),
+    ...(heatingRemoved ? [w.heating(heatingRemoved)] : []),
+  ].join(' · ');
+  return {
+    state,
+    times,
+    warn: !!changed || !complete,
+    label: changed ? w.changed(changed) : !rules ? w.none : !checked ? w.unchecked : w.same,
+    detail: [coverage, ...(added || removed ? [`${counts}.`] : []), w.explain].join(' '),
+    noSuccess: complete ? null : w.incomplete,
   };
 }

@@ -61,6 +61,11 @@ for (const theme of THEMES) {
       await expect(check.getByRole('status')).toContainText(w.backup.state.verified);
       await expect(check.getByText(w.backup.success)).toBeVisible();
       await capture(check, `backup-${theme}-${width}`);
+      const beta = page.locator('[data-home-update-test]');
+      await expect(beta.getByRole('status')).toContainText(w.rehearsal.changed(2));
+      await expect(beta).toContainText(w.rehearsal.heating(2));
+      await expect(beta).toContainText(w.rehearsal.incomplete);
+      await capture(beta, `beta-${theme}-${width}`);
     });
   }
 }

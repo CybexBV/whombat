@@ -5,6 +5,7 @@ import {
   useHomeBackupRecovery,
   useHomeBackupVerification,
   useHomePlace,
+  useHomeRehearsal,
 } from '@whombat/client/home-box-app/react';
 import { CircleAlert, History, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useId, useRef } from 'react';
@@ -53,7 +54,7 @@ export function HomeBackupsRow({
       <dd className={hb.rowText}>
         {flow.create ? w.lead : w.noKits}
         <small className={hb.rowSmall}>{last}</small>
-        <RestoreTest here={here} locale={tag} />
+        <SavedChecks here={here} locale={tag} />
         {onScreen ? (
           <div className={hb.recovery} data-home-box-recovery="on_screen">
             <span>{w.onScreen}</span>
@@ -191,14 +192,35 @@ export function HomeBackupsRow({
   );
 }
 
-function RestoreTest({ here, locale }: { here: HomeBoxHere; locale?: string }) {
+function SavedChecks({ here, locale }: { here: HomeBoxHere; locale?: string }) {
   const timeZone = useHomePlace(here.app, homeAdviceAvailable(here.state)).data?.timeZone;
   const test = useHomeBackupVerification(here, { locale, timeZone });
+  const rehearsal = useHomeRehearsal(here, { locale, timeZone });
+  return (
+    <>
+      <CheckResult test={test} />
+      <CheckResult test={rehearsal} update />
+    </>
+  );
+}
+
+function CheckResult({
+  test,
+  update,
+}: {
+  test: ReturnType<typeof useHomeBackupVerification> | ReturnType<typeof useHomeRehearsal>;
+  update?: boolean;
+}) {
   if (!test) return null;
   const { view, warn } = test;
   const passed = view?.state === 'verified';
   return (
-    <section className={s.test} aria-label={test.title} data-home-restore-test="">
+    <section
+      className={s.test}
+      aria-label={test.title}
+      data-home-restore-test={update ? undefined : ''}
+      data-home-update-test={update ? '' : undefined}
+    >
       <div className={s.testHead}>
         <h3>{test.title}</h3>
         <Button

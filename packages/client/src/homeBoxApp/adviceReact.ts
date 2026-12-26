@@ -1,11 +1,17 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { resolveLanguage } from '@whombat/core/i18n';
-import type { HomeBackupVerification, HomeCallOutput, HomeRole, HomeSuggestions } from '@whombat/home-api/v2';
+import {
+  HOME_REHEARSAL_MINOR,
+  type HomeCallOutput,
+  type HomeRole,
+  type HomeSuggestions,
+} from '@whombat/home-api/v2';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { HomeViewOptions } from '../homeBox/when';
 import {
   homeAdviceAvailable,
   homeAdviceWords,
+  homeRehearsalView,
   homeSuggestionSince,
   homeSuggestionView,
   homeVerificationView,
@@ -50,23 +56,25 @@ function refused(error: unknown) {
   );
 }
 
-interface Verification {
+const readVerification = (app: HomeAppApi) => app.call('backup.verification', {});
+const readRehearsal = (app: HomeAppApi) => app.call('updates.rehearsal', {});
+interface Verification<T> {
   session: Session;
-  result: HomeBackupVerification | null;
+  result: T | null;
   refused: boolean;
 }
 
 /** Read the test result in Settings. Refresh never starts a test or a restore. */
-export function useHomeBackupVerification(here: OwnerHere | null, o: HomeViewOptions) {
+function useCheck<T>(here: OwnerHere | null, o: HomeViewOptions, call: (app: HomeAppApi) => Promise<T>) {
   const session = useOwnerSession(here, o);
-  const [answer, setAnswer] = useState<Verification | null>(null);
+  const [answer, setAnswer] = useState<Verification<T> | null>(null);
   const [read, setRead] = useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: read is a request for a fresh result.
   useEffect(() => {
     setAnswer(null);
     if (!session) return;
     let active = true;
-    void session.app.call('backup.verification', {}).then(
+    void call(session.app).then(
       (result) => {
         if (active && session.still()) setAnswer({ session, result, refused: false });
       },
@@ -77,19 +85,45 @@ export function useHomeBackupVerification(here: OwnerHere | null, o: HomeViewOpt
     return () => {
       active = false;
     };
-  }, [session, read]);
+  }, [session, read, call]);
   const current = answer?.session === session ? answer : null;
   if (!session || current?.refused) return null;
   const words = homeAdviceWords(o.locale);
-  const view = current?.result ? homeVerificationView(current.result, o) : null;
   return {
-    title: words.backup.title,
-    label: view?.label ?? (current ? words.backup.failed : words.reading),
-    warn: view ? view.state === 'failed' || view.state === 'unavailable' : !!current,
-    view,
+    result: current?.result ?? null,
     refresh: () => setRead((n) => n + 1),
-    refreshLabel: current && !view ? words.retry : words.refresh,
+    refreshLabel: current && !current.result ? words.retry : words.refresh,
     reading: !current,
+  };
+}
+
+export function useHomeBackupVerification(here: OwnerHere | null, o: HomeViewOptions) {
+  const check = useCheck(here, o, readVerification);
+  if (!check) return null;
+  const words = homeAdviceWords(o.locale);
+  const view = check.result ? homeVerificationView(check.result, o) : null;
+  return {
+    ...check,
+    title: words.backup.title,
+    label: view?.label ?? (check.reading ? words.reading : words.backup.failed),
+    warn: view ? view.state === 'failed' || view.state === 'unavailable' : !check.reading,
+    view,
+  };
+}
+
+export function useHomeRehearsal(here: OwnerHere | null, o: HomeViewOptions) {
+  const compatible = here?.state.phase === 'open' && here.state.api.minor >= HOME_REHEARSAL_MINOR;
+  const check = useCheck(compatible ? here : null, o, readRehearsal);
+  // A home that never took a Beta has no result to show.
+  if (!check || check.result?.state === 'never' || check.reading) return null;
+  const words = homeAdviceWords(o.locale);
+  const view = check.result ? homeRehearsalView(check.result, o) : null;
+  return {
+    ...check,
+    title: words.rehearsal.title,
+    label: view?.label ?? words.backup.failed,
+    warn: view?.warn ?? true,
+    view,
   };
 }
 

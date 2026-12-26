@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, renderHook } from '@testing-library/react';
-import { HOME_ADVICE_MINOR, type HomeRole, HomeSuggestions } from '@whombat/home-api/v2';
+import {
+  HOME_ADVICE_MINOR,
+  HOME_REHEARSAL_MINOR,
+  type HomeRole,
+  HomeSuggestions,
+} from '@whombat/home-api/v2';
 import {
   ADVICE_CALL_EXAMPLES,
   OPERATION_REVIEW_FIRST,
@@ -10,8 +15,8 @@ import {
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
-import { homeAdviceAvailable, homeAdviceWords, homeVerificationView } from './advice';
-import { useHomeBackupVerification, useHomeSuggestions } from './adviceReact';
+import { homeAdviceAvailable, homeAdviceWords, homeRehearsalView, homeVerificationView } from './advice';
+import { useHomeBackupVerification, useHomeRehearsal, useHomeSuggestions } from './adviceReact';
 import type { HomeAppApi } from './api';
 import type { HomeConnectionState } from './connection';
 import { homeAppQueryKey, makeHomeBoxQueryClient } from './reactBase';
@@ -377,5 +382,46 @@ describe('restore tests', () => {
     await act(async () => result.current?.refresh());
     expect(result.current).toBeNull();
     expect(call.mock.calls).toEqual(Array(2).fill(['backup.verification', {}]));
+  });
+});
+
+describe('private Beta comparisons', () => {
+  const compared = ADVICE_CALL_EXAMPLES['updates.rehearsal'].output;
+  const w = words.rehearsal;
+  it('only reads in a compatible personal owner session and forgets the result when it ends', async () => {
+    const app = { call: vi.fn().mockResolvedValueOnce(compared).mockResolvedValueOnce({ state: 'never' }) };
+    const recent = { ...initial, state: { ...owner, api: { major: 2, minor: HOME_REHEARSAL_MINOR } } };
+    const { result, rerender } = renderHook(
+      ({ box, state, role }) => useHomeRehearsal({ app, box, state, role }, o),
+      { initialProps: initial },
+    );
+    rerender({ ...recent, role: 'admin' });
+    rerender({ ...recent, state: { ...recent.state, route: 'whombat' } });
+    expect(app.call).not.toHaveBeenCalled();
+    await act(async () => rerender(recent));
+    expect(app.call.mock.calls).toEqual([['updates.rehearsal', {}]]);
+    expect(result.current?.label).toBe(w.changed(2));
+    expect(result.current?.warn).toBe(true);
+    expect(result.current?.view?.detail).toContain(w.heating(2));
+    expect(result.current?.view?.noSuccess).toBe(w.incomplete);
+    rerender({ ...recent, role: 'member' });
+    expect(result.current).toBeNull();
+    await act(async () => rerender(recent));
+    expect(result.current).toBeNull();
+  });
+  it('never reports a match for a skipped comparison, no active rules or no coverage', () => {
+    const empty = { ...compared, checked: 0, changed: 0, added: 0, removed: 0, heatingRemoved: 0 };
+    expect(homeRehearsalView({ ...empty, rules: 0 }, o).label).toBe(w.none);
+    expect(homeRehearsalView(empty, o).label).toBe(w.unchecked);
+    expect(
+      homeRehearsalView(
+        { state: 'unavailable', version: compared.version, checkedAt: compared.checkedAt },
+        o,
+      ),
+    ).toMatchObject({ label: w.unavailable, warn: true });
+    expect(homeRehearsalView({ ...empty, checked: 12, complete: true }, o)).toMatchObject({
+      label: w.same,
+      warn: false,
+    });
   });
 });

@@ -671,6 +671,10 @@ describe('Whombat Home on the phone', () => {
         expect.arrayContaining([w.state.failed, w.reason.restore, w.attempted, w.success, w.verified]),
       );
       expect(screen.texts()).not.toContain(w.state.verified);
+      const beta = homeAdviceWords('en').rehearsal;
+      expect(screen.texts()).toContain(beta.changed(2));
+      expect(screen.texts()).toContain(beta.incomplete);
+      expect(screen.texts().some((text) => text.includes(beta.heating(2)))).toBe(true);
     } finally {
       await screen.unmount();
     }

@@ -162,6 +162,8 @@ export function createFakeInsights(options: {
           return advice.read((input as { language: Lang }).language);
         case 'rules.suggestions.set':
           return advice.change(input as HomeSuggestionChoice);
+        case 'updates.rehearsal':
+          return advice.rehearsal(now);
         case 'backup.verification':
           return advice.verification(now);
         case 'voice.listen':

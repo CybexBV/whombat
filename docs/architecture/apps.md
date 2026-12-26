@@ -881,7 +881,10 @@ On Home API 2.64, the owner's Routines page and Automations tab read `rules.sugg
 The box checks consent before and after the replay. A change or dismissal uses the revision shown in that
 session. Suggestions open an ordinary `rules.draft` review. Only an explicit save creates a routine, switched off.
 Updates & backups reads `backup.verification` separately from the upload status. It preserves the date of the
-last successful restore test when the latest attempt fails. Both views drop private results on a session change.
+last successful restore test when the latest attempt fails. Owners on Home API 2.65 and later also see the last Beta comparison
+from `updates.rehearsal`. It shows the version, time, coverage, changed routines and differences in commands,
+including missed heating commands. Refresh reads the saved result and never asks the box to install anything.
+All these views drop private results on a session change.
 
 Ask Home runs its English and Dutch dialogue in the client. A typed request needs no microphone. For speech,
 the phone uses `homeRecorder` and the browser captures mono audio. The app streams short chunks of one finished
