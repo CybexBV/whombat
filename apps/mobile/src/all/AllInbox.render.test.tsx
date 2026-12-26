@@ -101,12 +101,14 @@ const approval: NeedsYouItem = {
   ],
 };
 
+const overview = {
+  needsYou: [],
+  needsYouList: [finding, approval],
+  summary: { needsYou: 2, working: 0, problems: 0 },
+};
+
 function inbox(device: string): InboxList {
-  const view = phoneInboxList(
-    { needsYou: [], needsYouList: [finding, approval], summary: { needsYou: 2, working: 0, problems: 0 } },
-    { now: Date.now(), timeZone: 'UTC', assistant: 'Neo' },
-    'en',
-  );
+  const view = phoneInboxList(overview, { now: Date.now(), timeZone: 'UTC', assistant: 'Neo' }, 'en');
   return {
     device,
     scope: device === 'work' ? null : ({ device } as ScopeValue),
@@ -153,12 +155,17 @@ describe('All Whombats Inbox and Automations', () => {
   it('keeps the mark on the reply sheet and discards it when its Whombat leaves, even with matching item ids', async () => {
     const work = inbox('work');
     const lab = inbox('lab');
-    const phone = await renderOnPhone(page([work, lab]));
+    // The sheet checks the current Inbox before allowing a reply. Give it the same items as the list.
+    const phone = await renderOnPhone(page([work, lab]), {
+      reply: async (url, response) =>
+        url.endsWith('/home') ? Response.json({ ...(await response.json()), ...overview }) : response,
+    });
     const marks = () => phone.all('View').filter((v) => v.props.testID === 'whombat-mark-server-teal');
     expect(marks()).toHaveLength(2);
     const open = phone.buttons().find((b) => /Earlier train.*Lab/.test(b.label));
     expect(open).toBeDefined();
     await open?.press();
+    await phone.settle();
     expect(marks()).toHaveLength(3);
     expect(phone.all('TextInput')[0]?.props.accessibilityLabel).toBe(replyOnPlaceholder('Neo', 'Lab'));
     await phone.rerender(page([work]));
