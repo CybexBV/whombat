@@ -94,7 +94,7 @@ export async function startPhoneMatter(
     const current = connection.state();
     return current.phase === 'open' && current.you.person === person && current.you.role === state.you.role;
   };
-  const onPage = () => page?.box === box && page.person === person;
+  const onPage = () => page !== null && page.box === box && page.person === person;
   set({ box, person, busy: true, stop: null, name: null });
   const release = holdInBackground();
   let device: MatterCommissioned | null = null;
@@ -200,7 +200,7 @@ export function usePhoneMatter(here: HomeBoxHere, give: Give) {
       }
     };
   }, [box, person]);
-  const own = now?.box === box && now.person === person ? now : null;
+  const own = now && now.box === box && now.person === person ? now : null;
   return {
     status,
     busy: own?.busy ?? false,

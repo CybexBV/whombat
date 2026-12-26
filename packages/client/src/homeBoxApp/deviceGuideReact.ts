@@ -240,7 +240,7 @@ export function useDeviceGuide(here: Here, device: string, locale?: string | nul
   const w = guideWords(locale);
   const alive = useRef<symbol | null>(null);
   const visit = useMemo(() => {
-    if (!device || !box || role !== 'owner' || !deviceGuideAvailable(state)) return null;
+    if (!device || !box || !app || !state || role !== 'owner' || !deviceGuideAvailable(state)) return null;
     const current = app.reviewSession ? app.reviewSession() : () => true;
     if (!current) return null;
     const key = Symbol();
