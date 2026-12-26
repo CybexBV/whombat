@@ -7,7 +7,7 @@ import {
   localDialogueAllowed,
   localSpeechAllowed,
 } from '@whombat/client/home-box-app';
-import { useLocalSpeech } from '@whombat/client/home-box-app/react';
+import { type SpeechAdvisor, useLocalSpeech, useSpeechAdvisor } from '@whombat/client/home-box-app/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Keyboard, View } from 'react-native';
 import type { HomeBoxHere } from '../../homeBoxApp/here';
@@ -20,6 +20,7 @@ import { textMetrics } from '../../theme/type';
 import { Check, Mic, Square } from '../../ui/icons';
 import { Touchable } from '../../ui/Touchable';
 import { homeRecorder, homeVoiceInterrupted } from '../../voice/homeRecorder';
+import { ContractAdvisor } from './ContractAdvisor';
 import { announce, HouseholdActions, HouseholdButton, HouseholdSheet } from './householdParts';
 
 export function HomeSpeechButton({ here, compact = false }: { here: HomeBoxHere; compact?: boolean }) {
@@ -72,7 +73,13 @@ function HomeSpeech({ here, close }: { here: HomeBoxHere; close: () => void }) {
   const input = useRef<TextInput>(null);
   const navigation = useAppNavigation();
   const recorder = homeRecorder();
-  const speech = useLocalSpeech({ app: here.app, state: here.state, locale: rawLocale, recorder });
+  const speech = useLocalSpeech({
+    box: here.box,
+    app: here.app,
+    state: here.state,
+    locale: rawLocale,
+    recorder,
+  });
   const { draft, heard, busy, reply, phase, question, microphone, problem } = speech;
   const { words: w, status, field, preview, cancel } = speech;
 
@@ -104,6 +111,7 @@ function HomeSpeech({ here, close }: { here: HomeBoxHere; close: () => void }) {
   return (
     <HouseholdSheet visible title={w.title} icon={Mic} close={w.close} onClose={close}>
       <View style={{ gap: 14, marginTop: 10 }} testID={`home-speech-${phase}`}>
+        {speech.advisor ? <AskContract visit={speech.advisor} /> : null}
         {question && !draft ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
             <Text size={16} lh={1.4} color={c.ink2} style={{ flexGrow: 1, flexBasis: 145 }}>
@@ -142,6 +150,9 @@ function HomeSpeech({ here, close }: { here: HomeBoxHere; close: () => void }) {
             {reply.choices.map((choice, i) => (
               <HouseholdButton label={choice} key={choice} onPress={() => void speech.choose(reply, i)} />
             ))}
+            {speech.compare ? (
+              <HouseholdButton label={speech.compare.label} kind="primary" onPress={speech.compare.open} />
+            ) : null}
             {preview ? (
               <HouseholdActions top={4}>
                 <HouseholdButton label={w.cancel} grow onPress={speech.cancel} />
@@ -197,7 +208,7 @@ function HomeSpeech({ here, close }: { here: HomeBoxHere; close: () => void }) {
             </Text>
           </View>
         ) : null}
-        {busy ? (
+        {speech.advisor ? null : busy ? (
           phase !== 'confirming' ? (
             <HouseholdActions top={0}>
               <HouseholdButton label={w.cancel} grow onPress={speech.cancel} />
@@ -256,6 +267,18 @@ function HomeSpeech({ here, close }: { here: HomeBoxHere; close: () => void }) {
                 }}
               />
             </View>
+            {!question && !draft
+              ? speech.examples.map((example) => (
+                  <HouseholdButton
+                    key={example}
+                    label={example}
+                    onPress={() => {
+                      speech.edit(example);
+                      input.current?.focus();
+                    }}
+                  />
+                ))
+              : null}
             {microphone && heard ? <HouseholdButton label={w.again} icon={Mic} onPress={record} /> : null}
             {!preview ? (
               <HouseholdActions top={0}>
@@ -275,5 +298,17 @@ function HomeSpeech({ here, close }: { here: HomeBoxHere; close: () => void }) {
         )}
       </View>
     </HouseholdSheet>
+  );
+}
+
+function AskContract({ visit }: { visit: SpeechAdvisor }) {
+  const { form, message, back } = useSpeechAdvisor(visit);
+  return form ? (
+    <ContractAdvisor state={form} />
+  ) : (
+    <>
+      <Text accessibilityLiveRegion="polite">{message}</Text>
+      <HouseholdButton label={back} onPress={visit.close} />
+    </>
   );
 }

@@ -1,10 +1,13 @@
 /** The same short-lived question, microphone and review on a phone and in a personal browser window. */
 import { useQueryClient } from '@tanstack/react-query';
-import { useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
+import { HOME_PREVENTION_MINOR } from '@whombat/home-api/v2';
+import { useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { QUERY_ROOT } from '../query/keys';
 import { MicrophoneError, type VoiceRecorder } from '../voice/controller';
 import type { HomeAppApi } from './api';
 import type { HomeConnectionState } from './connection';
+import { contractAdvisorWords } from './contractAdvisorWords';
+import { useHomeEnergyContract } from './energyContractReact';
 import {
   checkLocalSpeech,
   HOME_SPEECH_TEXT_LIMIT,
@@ -19,6 +22,7 @@ import {
 import { createLocalVoice, type LocalVoiceReply } from './localVoice';
 
 interface SpeechOptions {
+  box?: string;
   app: HomeAppApi;
   state: HomeConnectionState;
   locale?: string | null | undefined;
@@ -241,7 +245,7 @@ function speechSession({ app, state, locale, recorder }: SpeechOptions, refresh:
   };
 }
 
-export function useLocalSpeech({ app, state, locale, recorder }: SpeechOptions) {
+export function useLocalSpeech({ app, state, locale, recorder, box }: SpeechOptions) {
   const qc = useQueryClient();
   const speech = useMemo(
     () =>
@@ -253,6 +257,19 @@ export function useLocalSpeech({ app, state, locale, recorder }: SpeechOptions) 
   useLayoutEffect(() => speech.cancel, [speech]);
   const view = useSyncExternalStore(speech.subscribe, speech.snapshot, speech.snapshot);
   const w = homeSpeechWords(locale);
+  const personal = localDialogueAllowed(state) ? state : null;
+  const examples =
+    personal && personal.api.minor >= HOME_PREVENTION_MINOR
+      ? [w.whyExample, ...(personal.you.role === 'owner' ? [w.savedChecks] : [])]
+      : [];
+  // Only an explicit question opens the private supplier picker. Once it opens the
+  // form has its own lifecycle, independent of the two-minute conversation.
+  const [picked, setPicked] = useState<typeof speech | null>(null);
+  const openAdvisor = () => {
+    if (!view.reply?.advisor || !box || !personal || Date.now() >= view.reply.expiresAt) return;
+    setPicked(speech);
+    speech.cancel();
+  };
   const status =
     view.phase === 'idle' ? (view.problem ? w.problem[view.problem] : null) : w.phase[view.phase];
   const field = view.heard
@@ -273,6 +290,15 @@ export function useLocalSpeech({ app, state, locale, recorder }: SpeechOptions) 
   return {
     ...speech,
     words: w,
+    examples,
+    compare:
+      view.reply?.advisor && box && personal
+        ? { label: contractAdvisorWords(locale).title, open: openAdvisor }
+        : null,
+    advisor:
+      picked === speech && personal && box
+        ? { app, box, personal, locale, close: () => setPicked(null) }
+        : null,
     status,
     field,
     preview: view.reply?.kind === 'preview' ? view.reply.confirm : null,
@@ -280,5 +306,26 @@ export function useLocalSpeech({ app, state, locale, recorder }: SpeechOptions) 
     ...view,
     busy: view.phase !== 'idle',
     microphone: !!recorder && localSpeechAllowed(state),
+  };
+}
+
+// Mount only after a tap, so ordinary conversations never create a private energy query.
+export type SpeechAdvisor = NonNullable<ReturnType<typeof useLocalSpeech>['advisor']>;
+export function useSpeechAdvisor({ app, box, personal, locale, close }: SpeechAdvisor) {
+  const { advisor, error, words } = useHomeEnergyContract(app, {
+    box,
+    connected: true,
+    role: personal.you.role,
+    version: personal.api,
+    locale: locale ?? null,
+  });
+  const back = homeSpeechWords(locale).back;
+  useLayoutEffect(() => {
+    if (advisor.supported && !advisor.open) advisor.begin();
+  }, [advisor]);
+  return {
+    message: error ?? words.load,
+    back,
+    form: advisor.open ? { ...advisor, words: { ...advisor.words, close: back }, close } : null,
   };
 }

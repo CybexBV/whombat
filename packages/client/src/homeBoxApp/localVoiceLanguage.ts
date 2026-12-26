@@ -1,3 +1,4 @@
+import type { ExplainInput } from '@whombat/home-api/v2';
 import { deviceKind, normal } from './localVoiceNames';
 import { quantity, scheduleOf, secondsOf, timeOf, type VoiceSchedule } from './localVoiceSchedule';
 
@@ -20,6 +21,9 @@ export interface VoiceRequest {
 }
 
 export type VoiceInput =
+  | { kind: 'explain'; query: Omit<ExplainInput, 'language'> }
+  | { kind: 'checks' | 'advisor' }
+  | { kind: 'prevent' }
   | { kind: 'warmup'; room: string; targetC: number; by: string }
   | { kind: 'cancel' | 'activate' | 'spokenYes' }
   | { kind: 'pick'; index: number }
@@ -297,6 +301,39 @@ function warmup(text: string): VoiceInput | null {
   return { kind: 'warmup', room, targetC, by };
 }
 
+// Keep ordinary questions about the current state on the existing device path.
+// Only send a device or room phrase and an exact local clock reading to the history search.
+function earlier(text: string): VoiceInput | null {
+  const date = /\b(today|yesterday|vandaag|gisteren)\b/.exec(text);
+  const day = !date ? undefined : /today|vandaag/.test(date[0]) ? 'today' : 'yesterday';
+  const stripped = date ? text.replace(date[0], '').replace(/ +/g, ' ').trim() : text;
+  const clock =
+    / (?:at|around|om|rond) (.+?)(?= (?:aan|uit|aanstaan|uitstaan|aan(?:gegaan|gezet)|uit(?:gegaan|gezet))$|$)/.exec(
+      stripped,
+    );
+  const at = clock && timeOf(clock[1]?.replace(/ (?:in the morning|'s nachts|vannacht)$/, '') ?? '');
+  if (clock && (!at || !/^\d\d:\d\d$/.test(at))) return null;
+  const q = clock ? stripped.replace(clock[0], '') : stripped;
+  const past =
+    /^(?:why did (.+?) (?:turn|come|go|switch) (on|off)|why (?:was|were) (.+?) (?:turned |switched )?(on|off)|waarom (?:gingen|ging|stond|stonden) (.+?) (aan|uit)(?:gegaan|gezet|staan)?)$/.exec(
+      q,
+    );
+  const subject = subjectOf(past?.[1] ?? past?.[3] ?? past?.[5] ?? '');
+  if (
+    !subject ||
+    subject.length > 128 ||
+    risky.test(subject) ||
+    negative.test(subject) ||
+    /^(you|home) /.test(subject)
+  )
+    return null;
+  const on = (past?.[2] ?? past?.[4] ?? past?.[6]) === 'on' || past?.[6] === 'aan';
+  return {
+    kind: 'explain',
+    query: { subject, wanted: on ? 'on' : 'off', ...(day ? { day } : {}), ...(at ? { at } : {}) },
+  };
+}
+
 export function parseVoice(
   raw: string,
   last?: VoiceRequest,
@@ -318,6 +355,28 @@ export function parseVoice(
       '$1en$2',
     );
   if (!text || /[;!?]|[.](?!\d)/.test(text)) return null;
+  if (
+    /^(?:make sure (?:that|this|it) (?:never happens|doesn't happen) again|prevent (?:that|this|it)(?: from happening again)?|zorg (?:ervoor )?dat (?:dit|dat|het) (?:nooit|niet) meer gebeurt|voorkom (?:dit|dat))$/.test(
+      text,
+    )
+  )
+    return { kind: 'prevent' };
+  if (
+    /^(?:(?:show |show me |list )?(?:my )?saved (?:checks|tests)|(?:toon |laat )?(?:mijn )?opgeslagen (?:controles|tests)(?: zien)?)$/.test(
+      text,
+    )
+  )
+    return { kind: 'checks' };
+  if (
+    /^(?:(?:which|what) (?:electricity|energy|power) (?:supplier|provider|contract) (?:would have been|was|is) (?:the )?cheapest(?: for (?:my|our)(?: actual)? (?:household|home|usage)| for me)?|compare (?:electricity |energy )?contracts|welke (?:energieleverancier|stroomleverancier) (?:is|was|zou) (?:voor (?:mij|ons|mijn huishouden|ons huishouden) )?(?:het |de )?goedkoopste?(?: zijn geweest)?|vergelijk (?:energie)?contracten)$/.test(
+      text,
+    )
+  )
+    return { kind: 'advisor' };
+  if (/^(?:why|waarom) /.test(text)) {
+    const history = earlier(text);
+    if (history) return history;
+  }
   if (
     /^(?:i (?:want|need)|i'd like|ik wil) .+ (?:by|om|tegen) /.test(text) &&
     /°| degrees?\b| graden\b/.test(text)

@@ -4,6 +4,9 @@ export const HOME_SPEECH_WORDS = treeCatalogs(
   'homeSpeech',
   {
     title: 'Ask Home',
+    whyExample: 'Why did the bedroom lights turn on at 3 AM?',
+    savedChecks: 'Saved checks',
+    back: 'Back to Ask Home',
     local: 'Your Home box turns speech into text on your home network. It doesn’t save the recording.',
     review: 'You’ll see what would change before you confirm.',
     unavailable: 'This device can’t use the microphone here. You can still type.',
@@ -49,6 +52,9 @@ export const HOME_SPEECH_WORDS = treeCatalogs(
   },
   {
     title: 'Vraag het Home',
+    whyExample: 'Waarom ging het licht in de slaapkamer om 03:00 aan?',
+    savedChecks: 'Opgeslagen controles',
+    back: 'Terug naar Vraag het Home',
     local: 'Je Home-box zet spraak om in tekst op je thuisnetwerk. De opname wordt niet bewaard.',
     review: 'Je ziet eerst wat er zou veranderen. Daarna kun je bevestigen.',
     unavailable: 'Je kunt de microfoon hier niet gebruiken. Je kunt je vraag wel typen.',

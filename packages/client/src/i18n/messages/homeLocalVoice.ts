@@ -3,6 +3,47 @@ import { treeCatalogs } from '../tree';
 export const HOME_LOCAL_VOICE_WORDS = treeCatalogs(
   'homeLocalVoice',
   {
+    incident: {
+      noIncident:
+        'Ask why a light came on, with its room and the time. I need a confirmed routine before I can suggest a change.',
+      owner: 'Only the owner can review changes and saved checks.',
+      update: 'Update your Home box to ask about this.',
+      limited: 'I could only check part of the history. Try one light or include a day and time.',
+      follow: 'To see a possible fix, say “Make sure that never happens again”.',
+      propose: 'Try a change on past events',
+      which: 'Try a change for event {n}',
+      choose: 'Which event should I check?',
+      counts:
+        'Over {days} days in {zone}, the routine would start {after} times instead of {before}. That blocks {blocked} starts.',
+      gaps: 'Some history or conditions are missing. Uncertain decisions · {unknown}.',
+      conflicts: 'Possible conflicts with other routines · {n}.',
+      none: 'This would leave no starts in the replay.',
+      noApply: 'I can only save a check for now. Review the routine in Home.',
+      stored:
+        'A saved check keeps this event and the necessary sensor samples on this box. It runs after routine changes and never controls devices.',
+      change: 'Review the change and check',
+      only: 'Review saving just the check',
+      onlyReview: 'Keep this event as a check? The routine will stay as it is.',
+      apply: 'Change routine and save check',
+      keep: 'Save check only',
+      applied: 'Home changed the routine and saved the check. Ask for “Saved checks” to see the result.',
+      kept: 'Home saved the check. The routine stayed the same.',
+      empty: 'No saved checks yet. Ask why a light came on and include the time.',
+      list: 'These checks replay the original moment. Choose one to check it again or remove it.',
+      status: {
+        quiet: 'This routine would skip the request to turn the light on.',
+        recurs: 'This routine would still turn on the light.',
+        inactive: 'The routine is off or gone.',
+        unknown: 'No reliable result yet.',
+      },
+      remove: 'Remove check',
+      removeReview: 'Remove this check and its stored samples? The routine will stay as it is.',
+      removed: 'Home removed the check.',
+      recheck: 'Run check again',
+      recheckReview: 'Replay this event and update the result? No device will be controlled.',
+      compare:
+        'Choose the offers and dates to compare. Home will use your meter readings and show where prices or readings are missing.',
+    },
     help: 'Try one request at a time, like “Which lights are on?” or “Close the kitchen blind”.',
     warmupUpdate: 'Update your Home box to ask when a room could be warm.',
     session: 'Open your own Home session on a phone or in a browser.',
@@ -83,6 +124,49 @@ export const HOME_LOCAL_VOICE_WORDS = treeCatalogs(
     guest: 'Skip when guest mode is on.',
   },
   {
+    incident: {
+      noIncident:
+        'Vraag waarom een lamp aanging en noem de kamer en de tijd. Voor een voorstel moet de routine vaststaan.',
+      owner: 'Alleen de eigenaar kan wijzigingen bekijken en opgeslagen controles beheren.',
+      update: 'Werk je Home-box bij om dit te kunnen vragen.',
+      limited:
+        'Ik kon maar een deel van de geschiedenis controleren. Noem één lamp of geef ook de dag en tijd op.',
+      follow: 'Zeg “Zorg dat dit nooit meer gebeurt” om een mogelijke oplossing te bekijken.',
+      propose: 'Probeer een wijziging op eerdere gebeurtenissen',
+      which: 'Probeer een wijziging voor gebeurtenis {n}',
+      choose: 'Welke gebeurtenis wil je controleren?',
+      counts:
+        'In {days} dagen in {zone} zou de routine {after} keer starten in plaats van {before} keer. Dat voorkomt {blocked} starts.',
+      gaps: 'Er ontbreken gegevens of voorwaarden. Onzekere beslissingen · {unknown}.',
+      conflicts: 'Mogelijke conflicten met andere routines · {n}.',
+      none: 'De routine zou in deze periode geen enkele keer meer starten.',
+      noApply: 'Ik kan nu alleen een controle opslaan. Bekijk de routine in Home.',
+      stored:
+        'Een controle bewaart dit moment en de nodige sensormetingen op deze box. Home controleert na wijzigingen van de routine en stuurt daarbij geen apparaten aan.',
+      change: 'Wijziging en controle bekijken',
+      only: 'Alleen de controle bekijken',
+      onlyReview: 'Dit moment als controle bewaren? De routine blijft hetzelfde.',
+      apply: 'Routine wijzigen en controle opslaan',
+      keep: 'Alleen controle opslaan',
+      applied:
+        'Home heeft de routine gewijzigd en de controle opgeslagen. Vraag naar “Opgeslagen controles” voor de uitkomst.',
+      kept: 'Home heeft de controle opgeslagen. De routine blijft hetzelfde.',
+      empty: 'Nog geen opgeslagen controles. Vraag waarom een lamp aanging en noem de tijd.',
+      list: 'Deze controles spelen het oorspronkelijke moment na. Kies er een om te herhalen of te verwijderen.',
+      status: {
+        quiet: 'Deze routine zou het verzoek om de lamp aan te zetten overslaan.',
+        recurs: 'Deze routine zou de lamp nog steeds aanzetten.',
+        inactive: 'De routine staat uit of is verwijderd.',
+        unknown: 'Nog geen betrouwbare uitkomst.',
+      },
+      remove: 'Controle verwijderen',
+      removeReview: 'Deze controle en de opgeslagen metingen verwijderen? De routine blijft hetzelfde.',
+      removed: 'Home heeft de controle verwijderd.',
+      recheck: 'Opnieuw controleren',
+      recheckReview: 'Dit moment naspelen en de uitkomst bijwerken? Home stuurt daarbij geen apparaten aan.',
+      compare:
+        'Kies de aanbiedingen en de periode. Home vergelijkt met je meterstanden en laat zien welke prijzen of metingen ontbreken.',
+    },
     help: 'Probeer één verzoek tegelijk, zoals “Welke lampen staan aan?” of “Sluit het rolgordijn in de keuken”.',
     warmupUpdate: 'Werk je Home bij om te vragen wanneer een kamer warm kan zijn.',
     session: 'Open je eigen Home-sessie op je telefoon of in een browser.',

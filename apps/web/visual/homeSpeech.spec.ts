@@ -154,3 +154,61 @@ test('dismissing the microphone permission and hiding the page both leave the mi
   await expect(sheet.getByRole('textbox')).toBeFocused();
   await expect(sheet.getByRole('textbox')).toHaveValue(w.example);
 });
+
+for (const theme of THEMES) {
+  for (const [width, language] of [
+    [1440, 'en'],
+    [390, 'nl'],
+  ] as const) {
+    test(`Ask Home explains, simulates and saves a check and opens a comparison (${theme} ${width})`, async ({
+      page,
+    }, info) => {
+      const w = homeSpeechWords(language);
+      const nl = language === 'nl';
+      const button = await open(page, theme, width, language);
+      await button.click();
+      const sheet = page.locator('[data-household-sheet="speech"]');
+      const press = (name: string) => sheet.getByRole('button', { name, exact: true }).click();
+      const ask = async (text: string) => {
+        await sheet.getByRole('textbox').fill(text);
+        await press(w.submit);
+      };
+      const shot = async (step: string) => {
+        await settle(page);
+        expect(await sheet.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+        await page.screenshot({ path: info.outputPath(`${step}-${theme}-${width}.png`) });
+      };
+      await press(w.whyExample);
+      await press(w.submit);
+      const choices = sheet.locator('[data-speech-reply="clarify"]');
+      await expect(choices).toContainText('Reading lamp');
+      await shot('trace');
+      await ask(nl ? 'Zorg dat dit nooit meer gebeurt' : 'Make sure that never happens again');
+      await expect(choices).toContainText('02:30');
+      await expect(choices).toContainText('Europe/Amsterdam');
+      await shot('simulation');
+      await choices.getByRole('button').first().click();
+      const preview = sheet.locator('[data-speech-reply="preview"]');
+      await expect(preview).toContainText('02:30');
+      await shot('approve');
+      await preview.getByRole('button').filter({ hasNotText: w.cancel }).click();
+      await expect(sheet.locator('[data-speech-reply="done"]')).toBeVisible();
+      await press(w.clear);
+      await press(w.savedChecks);
+      await press(w.submit);
+      await expect(choices).toContainText(nl ? 'overslaan' : 'skip the request');
+      await ask(
+        nl
+          ? 'Vergelijk energiecontracten'
+          : 'Which electricity supplier would have been cheapest for my actual household?',
+      );
+      await sheet.locator('[data-speech-reply="answer"] button').click();
+      const advisor = sheet.locator('[data-home-contract-advisor]');
+      await expect(advisor).toBeVisible();
+      await shot('compare');
+      await press(w.back);
+      await expect(advisor).toHaveCount(0);
+      await expect(sheet.getByRole('textbox')).toHaveValue('');
+    });
+  }
+}
