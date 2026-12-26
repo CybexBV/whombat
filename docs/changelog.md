@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 26 December 2026
 
+- On your phone, a security alert about something Whombat can’t update by itself opens again, so you can read it and ask
+  what to do.
+- [Home] The Groceries and Tasks lists on a dashboard now show on your phone too.
 - Open Infrastructure under Servers to see what depends on each machine and which streams, recordings or backups a
   restart could interrupt.
 - When a problem keeps coming back, your assistant looks for a lasting fix and checks for a week afterwards to see
