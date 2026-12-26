@@ -741,6 +741,11 @@
   overflow-wrap: anywhere;
 }
 
+/* An own page's name is one word as often as not: it breaks anywhere rather than run under Open. */
+.ownPageName {
+  overflow-wrap: anywhere;
+}
+
 .unlockSub {
   margin: 4px 0 0;
   color: var(--ink2);

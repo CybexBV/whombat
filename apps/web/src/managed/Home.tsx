@@ -30,6 +30,7 @@ import {
   linkWhombatLine,
   type ManageHome,
   manageHomes,
+  type OwnPage,
   type PersonalSignIn,
   personalPasskeyProblem,
   type YourKeyHint,
@@ -63,6 +64,7 @@ import { OnlyWhombat, RowMark, WhombatRow } from './ManageRows';
 import m from './managed.module.css';
 import { type HomeReach, holdWebHome } from './manageHomeReach';
 import { useManageReach, type WhombatReach } from './manageReach';
+import { OwnPages, useOwnPages } from './OwnPages';
 import { HomeBrand, ProductSwitch, type ProductSwitchProps, useBothProducts } from './ProductSwitch';
 import { webAuthnExists } from './passkeyEnv';
 import { ErrorLine } from './screens';
@@ -251,6 +253,8 @@ export interface HomeScreenProps extends Omit<AccountFrameProps, 'children' | 'o
    * no home in the Link: no section.
    */
   ownHomes?: readonly OwnHomeBox[];
+  /** The account's own pages, after the boxes. */
+  ownPages?: readonly OwnPage[];
   /** What the page's own session to a home this browser keeps says now. */
   homeReach?: (box: string) => HomeReach | undefined;
   /** Opens a home's own pages (`/homebox/<key>`; `rest` a page under them, `/settings`). */
@@ -383,6 +387,7 @@ export function HomeScreen(props: HomeScreenProps) {
         {noticeBox}
         <FirstWhombat onAdd={onAdd} offer={account.offer} />
         <AddHomeBox onPhone={props.onPhone} />
+        <OwnPages pages={props.ownPages ?? []} />
       </>,
     );
   const counts = { whombats: rows.filter((r) => !r.retired).length, homes: homes.length };
@@ -444,6 +449,7 @@ export function HomeScreen(props: HomeScreenProps) {
         onForget={props.onForgetHome}
         onRemove={(home) => (home.link ? props.onRemove(home.link) : Promise.resolve(null))}
       />
+      {homeOnly ? null : <OwnPages pages={props.ownPages ?? []} />}
       {addRow}
       {props.session ? (
         <div className={styles.foot}>
@@ -620,6 +626,7 @@ export function HomeFlow({
   /** How many passkeys the account has at app.whombat.com; null until known (or when it couldn't be asked). */
   const [accountPasskeys, setAccountPasskeys] = useState<number | null>(null);
   const [run, setRun] = useState(0);
+  const ownPages = useOwnPages(homeOnly ? undefined : control, run);
   const [lastOpened, setLastOpened] = useState<string | null>(readLastOpened);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [passkeyError, setPasskeyError] = useState<string | null>(null);
@@ -953,6 +960,7 @@ export function HomeFlow({
         known={known}
         reach={live.reach}
         ownHomes={own.list}
+        ownPages={ownPages}
         homeReach={homeReach.reach}
         // A home opens on its own pages, never inside a Whombat's: it works without one.
         onOpenHome={(box, rest) => onOpenHomePage(homeBoxPath(box, rest))}

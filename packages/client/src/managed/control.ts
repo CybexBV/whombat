@@ -30,6 +30,8 @@ import {
   type LinkInterval,
   LinkLookup,
   linkApi,
+  OWN_PAGES_MAX,
+  OwnPage,
   orgApi,
   type Passkey,
   PasskeyAuthenticateOptions,
@@ -40,6 +42,7 @@ import {
   type PersonalSignInList,
   type PhoneHandoffReport,
   PhoneHandoffView,
+  pagesApi,
   pushApi,
   ReleaseSummary,
   rolloutApi,
@@ -68,6 +71,7 @@ export type {
   LinkedBox,
   LinkInterval,
   LinkLookup,
+  OwnPage,
   Passkey,
   PasskeyAuthenticateOptions,
   PasskeyRegisterOptions,
@@ -516,6 +520,12 @@ export interface ControlApi {
   linkConfirm?(code: string, terms?: { version: string }): Promise<LinkedBox>;
   /** The account's Link subscription and its Whombats. */
   linkAccount?(): Promise<LinkAccount>;
+  /**
+   * The account's own pages beside its boxes (4.32): name, address and whether each can be reached. One this app can't
+   * read is left out, whatever is wrong with it: its address is checked here too. At most as many as the contract allows,
+   * and none from an older control.
+   */
+  ownPages?(): Promise<OwnPage[]>;
   /** Takes a Whombat out of the account's Link. */
   linkRemove?(device: string): Promise<LinkAccount>;
   /** The account's Link Backup (4.25): whether it is offered and on, its space and each box's use; 404 before. */
@@ -1214,6 +1224,19 @@ export function createHttpControl(
     },
     async linkAccount() {
       return linkAccountOf(await call(linkApi.boxes));
+    },
+    async ownPages() {
+      try {
+        const { pages } = (await call<{ pages?: unknown } | undefined>(pagesApi.list)) ?? {};
+        const read = (Array.isArray(pages) ? pages : []).flatMap((p) => {
+          const page = OwnPage.safeParse(p);
+          return page.success ? [page.data] : [];
+        });
+        return read.slice(0, OWN_PAGES_MAX);
+      } catch (error) {
+        if (error instanceof ControlError && error.code === 'not_found') return [];
+        throw error;
+      }
     },
     async linkRemove(device) {
       return linkAccountOf(await call(linkApi.remove, { params: { device } }));
