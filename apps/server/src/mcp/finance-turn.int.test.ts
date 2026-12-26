@@ -41,7 +41,9 @@ import { callTool } from './server';
 const t = useTestServer({ seed: true });
 const CHAT = IDS.dmDusty;
 const db = () => t.services.db;
-const FIGURE = '€4.321,00';
+// Three digits before the dot keep a timestamp's seconds and milliseconds from matching the amount.
+const FIGURE_DIGITS = '123.456';
+const FIGURE = `€${FIGURE_DIGITS},00`;
 
 async function said(
   conversationId: string,
@@ -211,7 +213,7 @@ describe('a turn with the owner’s books open', () => {
       await db()
         .select()
         .from(messages)
-        .where(and(eq(messages.conversationId, IDS.billing), like(messages.text, '%4.321%'))),
+        .where(and(eq(messages.conversationId, IDS.billing), like(messages.text, `%${FIGURE_DIGITS}%`))),
     ).toEqual([]);
 
     const here = await callTool(t.services, books, 'reply_in_thread', {
@@ -286,7 +288,7 @@ describe('a turn with the owner’s books open', () => {
       .from(activities)
       .where(and(eq(activities.dispatchId, late.dispatchId), eq(activities.key, report.key)));
     expect(kept).toMatchObject({ kind: 'web', status: 'failed', object: null, evidence: null });
-    expect(JSON.stringify(kept)).not.toContain('4.321');
+    expect(JSON.stringify(kept)).not.toContain(FIGURE_DIGITS);
   });
 
   it('is one from its start when what it reads holds a Finance answer, and its session carries the mark for good', async () => {
@@ -349,7 +351,7 @@ describe('a turn with the owner’s books open', () => {
     const ctx = await buildDispatchContext(t.services, await row(fridge));
     const shown = [...ctx.window, ...(ctx.thread ? [ctx.thread.root, ...ctx.thread.replies] : [])];
     expect(shown.find((m) => m.id === answer)?.text).toBe(FINANCE_ANSWER_LINE);
-    expect(JSON.stringify(ctx)).not.toContain('4.321');
+    expect(JSON.stringify(ctx)).not.toContain(FIGURE_DIGITS);
     expect(ctx.financeTurn).toBeUndefined();
   });
 
@@ -377,7 +379,7 @@ describe('a turn with the owner’s books open', () => {
       ...(ctx.thread ? [ctx.thread.root, ...ctx.thread.replies] : []),
     ];
     expect(shown.find((m) => m.id === answer)?.text).toBe(FINANCE_ANSWER_LINE);
-    expect(JSON.stringify(ctx)).not.toContain('4.321');
+    expect(JSON.stringify(ctx)).not.toContain(FIGURE_DIGITS);
     expect(ctx.financeTurn).toBeUndefined();
     expect(ctx.attachments.map((a) => a.id)).not.toContain(file);
     expect((await row(desk)).finance).toBe(false);
@@ -389,7 +391,7 @@ describe('a turn with the owner’s books open', () => {
       limit: 10,
     });
     expect(read.isError, JSON.stringify(read.structuredContent)).not.toBe(true);
-    expect(JSON.stringify(read.structuredContent)).not.toContain('4.321');
+    expect(JSON.stringify(read.structuredContent)).not.toContain(FIGURE_DIGITS);
     expect(JSON.stringify(read.structuredContent)).toContain(FINANCE_ANSWER_LINE);
     expect(marked(read)).toBe(false);
     expect(await dispatchReadableAttachment(db(), await row(desk), WINDOW_SIZE, file)).toBeNull();
@@ -403,12 +405,12 @@ describe('a turn with the owner’s books open', () => {
       threadRootId: question,
       limit: 10,
     });
-    expect(JSON.stringify(again.structuredContent)).not.toContain('4.321');
+    expect(JSON.stringify(again.structuredContent)).not.toContain(FIGURE_DIGITS);
     expect(await dispatchReadableAttachment(db(), await row(desk), WINDOW_SIZE, file)).toBeNull();
     // Its engine keeps to the short list as the server does, and its prompt still shows the line.
     const closed = await buildDispatchContext(t.services, await row(desk));
     expect(closed).toMatchObject({ financeTurn: true, memoryWrites: false });
-    expect(JSON.stringify(closed)).not.toContain('4.321');
+    expect(JSON.stringify(closed)).not.toContain(FIGURE_DIGITS);
     expect(closed.attachments.map((a) => a.id)).not.toContain(file);
 
     // The phone's turn in that thread still reads it in full.
