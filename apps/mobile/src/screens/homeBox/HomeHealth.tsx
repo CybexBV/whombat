@@ -24,6 +24,7 @@ import { useHomeBoxScope } from '../../homeBoxApp/here';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { BatteryLow, CircleAlert, WifiOff } from '../../ui/icons';
+import { HomeDoctor } from './HomeDoctor';
 import { HomeCard, HomeCardHead, HomeRow, HomeSmallButton } from './parts';
 import type { HomeApiVersion } from './rulesTypes';
 
@@ -47,8 +48,18 @@ export function healthRooms(health: HomeHealthHere): ReadonlyMap<string, number>
   return homeHealthRooms(health?.list?.rows ?? []);
 }
 
+/** Home Doctor opens independently of the device list, even if every device answers. */
+export function HomeHealthCard(props: Parameters<typeof DeviceHealthCard>[0]) {
+  return (
+    <>
+      <HomeDoctor o={props.o} />
+      <DeviceHealthCard {...props} />
+    </>
+  );
+}
+
 /** Needs a look on Rooms. */
-export function HomeHealthCard({
+function DeviceHealthCard({
   counts,
   health,
   open,

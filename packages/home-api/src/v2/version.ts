@@ -335,5 +335,9 @@ export {
  * the app that carries it can't read it. `assistant.choice` remembers the yes and what was handled (`bring`). A found device
  * says which connector reads it and how sure Home is (`family`, `fit`), a scan can look for one family, the list says which
  * networks Home hears, and the directory says whether a family was ever tried on the real thing (`tried`).
+ *
+ * 2.63 adds the owner's health report (`health.doctor`), the household's energy plan (`energy.plan`), owner opt-in
+ * to scheduling (`energy.plan.use`) and local transcription in a single app session (`voice.listen`).
+ * Older versions know none of these calls.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 62 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 63 };

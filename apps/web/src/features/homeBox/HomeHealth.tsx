@@ -22,6 +22,7 @@ import { BatteryLow, ChevronRight, CircleAlert, WifiOff } from 'lucide-react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useHomeBoxHere } from '../homeBoxApp/context';
+import { HomeDoctor } from './HomeDoctor';
 import h from './HomeHealth.module.css';
 import styles from './HomeSection.module.css';
 import { HomeLink } from './homeParts';
@@ -69,8 +70,18 @@ export function HealthLine({ health, o }: { health: DeviceHealth | null | undefi
   );
 }
 
+/** Home Doctor opens independently of the device list, even if every device answers. */
+export function HomeHealthCard(props: Parameters<typeof DeviceHealthCard>[0]) {
+  return (
+    <>
+      <HomeDoctor o={props.o} />
+      <DeviceHealthCard {...props} />
+    </>
+  );
+}
+
 /** Needs a look on Rooms: the devices not responding, then those with a low battery, each opening its page. */
-export function HomeHealthCard({
+function DeviceHealthCard({
   counts,
   health,
   o,

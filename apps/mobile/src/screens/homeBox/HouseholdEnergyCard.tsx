@@ -14,6 +14,7 @@ import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { Car } from '../../ui/icons';
 import { useHomeEnergyScope } from './EnergyPeriod';
+import { EnergyPlan } from './EnergyPlan';
 import { EnergyPricesPart } from './EnergyPrices';
 import { type HouseholdBase, useHousehold } from './householdHere';
 import {
@@ -48,6 +49,9 @@ export function HouseholdEnergyPart({ base, api }: { base: HouseholdBase; api: H
   return (
     <View style={{ gap: 14 }}>
       <HouseholdTop base={base} state={state} w={w} stamp={null} />
+      {energyScope && state.problem !== 'lost' ? (
+        <EnergyPlan key={energyScope.scope.box} scope={energyScope.scope} locale={base.o.locale} />
+      ) : null}
       {energyScope?.prices && state.problem !== 'lost' ? (
         <EnergyPricesPart scope={energyScope.scope} o={base.o} />
       ) : null}

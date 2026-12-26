@@ -122,6 +122,25 @@ export const NL_HOME_SETTINGS = {
   'homeSettings.privacyHint': 'Delen, aanwezigheidsbronnen en passkeys',
   'homeSettings.assistant': 'Assistent',
   'homeSettings.assistantHint': 'Kies een Whombat voor dit huis',
+  'homeLan.network': 'Thuisnetwerk',
+  'homeLan.setting': 'Maak voor deze sessie direct verbinding, ook zonder internet.',
+  'homeLan.title': 'Verbinden via je thuisnetwerk',
+  'homeLan.hint':
+    'Gebruik hetzelfde netwerk als je Home-box. Vul het lokale IP-adres in en geef je browser toegang tot je lokale netwerk als die erom vraagt. Het adres wordt niet bewaard.',
+  'homeLan.address': 'IP-adres van je Home-box',
+  'homeLan.connect': 'Verbinden',
+  'homeLan.connecting': 'Verbinden…',
+  'homeLan.connected': 'Verbonden via je thuisnetwerk',
+  'homeLan.automatic': 'Automatisch verbinden',
+  'homeLan.disconnect': 'Verbinding verbreken',
+  'homeLan.invalid': 'Vul een lokaal IPv4-adres in, zoals 10.100.0.12.',
+  'homeLan.denied':
+    'Je browser blokkeert toegang tot je lokale netwerk. Geef toestemming in de site-instellingen en probeer het opnieuw.',
+  'homeLan.unsupported':
+    'Je browser kan hier geen directe verbinding maken. Probeer de Whombat Home-app op je eigen wifi.',
+  'homeLan.failed':
+    'Je Home-box kon niet worden geverifieerd. Controleer het adres en je wifi. Sommige browsers blokkeren directe verbindingen.',
+  'homeLan.lost': 'De lokale verbinding is verbroken. Maak opnieuw verbinding om de microfoon te gebruiken.',
   'homeSettings.web': 'Deze browser',
   'homeSettings.webHint': 'Startpagina en browsermeldingen',
   'homeSettings.android': 'Android',

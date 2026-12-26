@@ -57,7 +57,7 @@ async function session(
   box.accept('app', theirs, 'app', route);
   return openHomeAppSessionOverPipe({
     box: box.key as PeerIdString,
-    pipe: fakeWorldStreamPipe(mine),
+    pipe: { ...fakeWorldStreamPipe(mine), route },
     identity,
     appKind,
     appVersion: '1.0.0',

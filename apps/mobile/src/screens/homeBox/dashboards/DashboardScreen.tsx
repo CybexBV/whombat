@@ -62,6 +62,7 @@ import { Touchable } from '../../../ui/Touchable';
 import { WhombatLogo } from '../../../ui/WhombatLogo';
 import { useHomeBack, useHomePlaceAgain, useHomePlacesBar, useRoomOverBar } from '../HomePlacesBar';
 import { HomeSceneAskSheet, useHomeScenePlace, useHomeSceneRowsById } from '../HomeSceneMedia';
+import { HomeSpeechButton } from '../HomeSpeech';
 import { useHomeOptions } from '../parts';
 import { useHomeScreenInSight } from '../useHomeScreenInSight';
 import { DashboardNotice } from './DashboardNotice';
@@ -658,6 +659,7 @@ function NavRow({
   );
   const right = (
     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+      <HomeSpeechButton here={here} compact={!!backTo} />
       {edit ? (
         <Touchable
           accessibilityLabel={w.top.edit}

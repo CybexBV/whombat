@@ -22,6 +22,8 @@ export interface HomeCallSpec {
   readonly agents: boolean;
   readonly changes:
     | 'nothing'
+    /** In-memory state in this app session only. A call must never wait for the next session. */
+    | 'app_session'
     | 'home_records'
     | 'devices'
     | 'people'

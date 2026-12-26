@@ -70,6 +70,11 @@ export const hostedPermissions = (sandbox: boolean) =>
     ? 'camera=(), microphone=(), geolocation=(), payment=()'
     : 'camera=(), microphone=(self), geolocation=(self), payment=()';
 
+// Only this worker may open the fixed Home app socket. CSP cannot express private IP ranges, so the
+// worker validates a private IPv4 literal again. Keep the page's connect-src and upgrade policy intact.
+export const HOME_LAN_WORKER_POLICY =
+  "default-src 'none'; connect-src ws://*:4792/app; frame-ancestors 'none'";
+
 export function hostedHardening(options: HostedOptions): Plugin {
   const themeInitSource = `${options.noFlashScript}\nglobalThis.__zod_globalConfig = Object.assign(globalThis.__zod_globalConfig || {}, { jitless: true });\n`;
   const themeInitHash = createHash('sha256').update(themeInitSource).digest('hex').slice(0, 8);
@@ -118,6 +123,9 @@ export function hostedHardening(options: HostedOptions): Plugin {
           '  Cross-Origin-Opener-Policy: same-origin',
           `  Permissions-Policy: ${hostedPermissions(false)}`,
           '  Strict-Transport-Security: max-age=63072000; includeSubDomains',
+          '/assets/home-lan/*',
+          `  Content-Security-Policy: ${HOME_LAN_WORKER_POLICY}`,
+          `  Permissions-Policy: ${hostedPermissions(true)}`,
           // The HTML preview frame (AP-320): its values replace the `/*` ones (appliance IN-121).
           '/sandbox/*',
           `  Content-Security-Policy: ${sandboxContentSecurityPolicy(true)}`,

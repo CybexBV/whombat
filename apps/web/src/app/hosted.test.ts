@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { contentSecurityPolicy, hostedPermissions, sandboxContentSecurityPolicy } from '../../hosted';
+import {
+  contentSecurityPolicy,
+  HOME_LAN_WORKER_POLICY,
+  hostedPermissions,
+  sandboxContentSecurityPolicy,
+} from '../../hosted';
 
 const OPTIONS = { controlUrl: 'https://api.whombat.com', relayOrigins: ['wss://relay.whombat.com'] };
 const directives = (policy: string) =>
@@ -32,6 +37,17 @@ describe('the hosted CSP (AP-23, AP-320, AP-326)', () => {
     const box = directives(contentSecurityPolicy({ ...OPTIONS, box: true }, true));
     expect(box['connect-src']).toBe("'self' https://nominatim.openstreetmap.org/search");
     expect(box['upgrade-insecure-requests']).toBeUndefined();
+  });
+
+  it('isolates the Home socket in the dedicated worker and keeps upgrades on for the page', () => {
+    const page = directives(contentSecurityPolicy(OPTIONS, true));
+    expect(page['upgrade-insecure-requests']).toBeDefined();
+    expect(page['worker-src']).toBe("'self'");
+    expect(directives(HOME_LAN_WORKER_POLICY)).toEqual({
+      'default-src': "'none'",
+      'connect-src': 'ws://*:4792/app',
+      'frame-ancestors': "'none'",
+    });
   });
 
   it('allows the app alone to ask for a location pin and forbids it on preview pages', () => {
