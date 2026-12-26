@@ -21,6 +21,7 @@ import { useWebI18n } from '../../i18n/provider';
 import { Button, Notice } from '../homeBox/householdParts';
 import { logoOfFamily } from './connect/bring';
 import { ConnectedCard } from './connect/Connected';
+import { DeviceGuide } from './connect/DeviceGuide';
 import { StepCard } from './connect/frame';
 import { LogoTile } from './connect/LogoTile';
 import type { HomeBoxHere } from './context';
@@ -95,7 +96,18 @@ export function HomeHueGuide(props: Props) {
 
   if (g.phase === 'done')
     return (
-      <ConnectedCard name={g.target?.name ?? family.title} close={close} data={{ 'data-home-hue': 'done' }} />
+      <ConnectedCard name={g.target?.name ?? family.title} close={close} data={{ 'data-home-hue': 'done' }}>
+        {g.added.map((d) => (
+          <DeviceGuide
+            key={d.id}
+            here={here}
+            device={d.id}
+            name={d.name}
+            locale={tag}
+            auto={g.added.length === 1}
+          />
+        ))}
+      </ConnectedCard>
     );
   const { step } = connectorManageWords(tag);
   const title =

@@ -3,6 +3,7 @@
  * here into the flat catalogs `../catalog.ts` spreads in.
  */
 import type { MessageCatalog } from '@whombat/core/i18n';
+import { HOME_CONTRACT_ADVISOR_WORDS } from '../../homeBoxApp/contractAdvisorWords';
 import { HOME_ENERGY_PROVIDER_WORDS } from '../../homeBoxApp/energyProviderWords';
 import { HOME_WORKSHOP_HELPERS_WORDS } from '../../homeBoxApp/workshopHelpersWords';
 import { HOME_WORKSHOP_WORDS } from '../../homeBoxApp/workshopWords';
@@ -62,6 +63,7 @@ import { HOME_CONNECTOR_STORIES_ENERGY } from './homeConnectorStoriesEnergy';
 import { HOME_CONNECTOR_STORIES_HOME } from './homeConnectorStoriesHome';
 import { HOME_CONNECTOR_STORIES_MEDIA } from './homeConnectorStoriesMedia';
 import { HOME_DASHBOARDS_WORDS } from './homeDashboards';
+import { HOME_DEVICE_GUIDE_WORDS } from './homeDeviceGuide';
 import { HOME_DEVICE_SETUP_WORDS } from './homeDeviceSetup';
 import { HOME_DISCOVERY_WORDS } from './homeDiscovery';
 import { HOME_DOCTOR_WORDS } from './homeDoctor';
@@ -97,6 +99,7 @@ import { HOME_NOTIFY_WORDS } from './homeNotify';
 import { HOME_ONLINE_WORDS } from './homeOnline';
 import { HOME_ONLINE_SIGN_IN_WORDS } from './homeOnlineSignIn';
 import { HOME_OPERATION_WORDS } from './homeOperations';
+import { HOME_PHONE_MATTER_WORDS } from './homePhoneMatter';
 import { HOME_PUSH_WORDS } from './homePushSetup';
 import { HOME_QUESTION_WORDS } from './homeQuestion';
 import { HOME_QUICK_WORDS } from './homeQuickAccess';
@@ -192,6 +195,7 @@ const AREAS = [
   HOME_ENERGY_PRICES_WORDS,
   HOME_ENERGY_SETUP_WORDS,
   HOME_CHARGER_WORDS,
+  HOME_CONTRACT_ADVISOR_WORDS,
   HOME_ENERGY_PROVIDER_WORDS,
   HOME_MODES_WORDS,
   HOME_QUICK_WORDS,
@@ -236,6 +240,7 @@ const AREAS = [
   HOME_GROUPS_WORDS,
   HOME_GROUP_ACTIONS_WORDS,
   HOME_CHANNELS_WORDS,
+  HOME_PHONE_MATTER_WORDS,
   HOME_PUSH_WORDS,
   HOME_ENTITIES_WORDS,
   HOME_APP_SENSORS_WORDS,
@@ -261,6 +266,7 @@ const AREAS = [
   HOME_AGENT_SETUP_WORDS,
   HOME_ASK_GATE_WORDS,
   HOME_RECOVERY_WORDS,
+  HOME_DEVICE_GUIDE_WORDS,
   HOME_DEVICE_SETUP_WORDS,
   HOME_DISCOVERY_WORDS,
   HOME_TEACHING_WORDS,

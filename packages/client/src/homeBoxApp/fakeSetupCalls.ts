@@ -1,11 +1,14 @@
 /** The direct demo and the sealed demo use the same private setup calls, after negotiation and role checks. */
 import {
   answerForMinor,
+  ChannelProtocol,
   ConnectionsSetupInput,
   type ConnectorConnection,
   channelSetupRouteAllowed,
   DeviceChannelsInput,
+  DeviceGuideInput,
   EventsSetupInput,
+  equipmentReviewRouteAllowed,
   GroupActionsInput,
   GroupsInput,
   groupActionsRouteAllowed,
@@ -48,6 +51,8 @@ const routes = {
   'weather.setup': channelSetupRouteAllowed,
   'events.setup': channelSetupRouteAllowed,
   'devices.channels': channelSetupRouteAllowed,
+  'devices.guide': equipmentReviewRouteAllowed,
+  'devices.replace': equipmentReviewRouteAllowed,
   'push.setup': channelSetupRouteAllowed,
   groups: groupsRouteAllowed,
   'groups.actions': groupActionsRouteAllowed,
@@ -157,6 +162,26 @@ export function createDemoSetup(
         return {
           ok: true,
           output: answerForMinor(call, workshop.answer(requested, person.person, minor), minor),
+        };
+      }
+      case 'devices.replace':
+        return { ok: false, error: { code: 'expired' } };
+      case 'devices.guide': {
+        const { device, original } = DeviceGuideInput.parse(input);
+        const d = home.homeState?.devices.find((row) => row.id === device);
+        if (!d) return { ok: false, error: { code: 'not_found', what: 'device' } };
+        return {
+          ok: true,
+          output: {
+            device,
+            room: d.room,
+            protocol: ChannelProtocol.safeParse(d.maker).data ?? 'other',
+            controls: [],
+            light: null,
+            matches: [],
+            more: false,
+            swap: original ? { state: 'incompatible', original } : null,
+          },
         };
       }
       case 'devices.channels':
