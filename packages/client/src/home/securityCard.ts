@@ -13,7 +13,7 @@ import {
   shortVersion,
   versionsBehind,
 } from '@whombat/core';
-import { interpolate } from '@whombat/core/i18n';
+import { formatLocaleList, interpolate } from '@whombat/core/i18n';
 import { clientTree } from '../i18n/catalog';
 import { SECURITY_CARD_WORDS } from '../i18n/messages/securityCard';
 
@@ -237,7 +237,7 @@ function waitingText(open: readonly SecurityCardRow[], W: Words): string {
 /** What the person asks the assistant about these findings, in a chat message of their own. */
 function question(text: string, rows: readonly SecurityCardRow[], locale?: string | null): string {
   const list = (all: readonly string[], max: number) =>
-    new Intl.ListFormat(locale ?? 'en').format([...new Set(all)].slice(0, max));
+    formatLocaleList([...new Set(all)].slice(0, max), locale);
   return interpolate(text, {
     what: list(
       rows.map((r) => r.name),

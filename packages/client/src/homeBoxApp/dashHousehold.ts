@@ -4,7 +4,7 @@
  * one dashboard and written there by hand; nothing comes from a personal calendar or the phone's contacts. Timers
  * count down on the Home box's clock: the app counts from its answer's `now`, never from its own clock alone.
  */
-import { formatLocaleOf } from '@whombat/core/i18n';
+import { formatLocaleList, formatLocaleOf } from '@whombat/core/i18n';
 import {
   type DashboardPlanner,
   HOME_DASHBOARD_PLANNER_MINOR,
@@ -270,7 +270,7 @@ export function dashListView(
     spoken: fillWords(item.done ? w.doneSpoken : w.openSpoken, { text: item.text }),
   }));
   const others = board.people.filter((p) => p.id !== you).map((p) => p.name);
-  const names = new Intl.ListFormat(formatLocaleOf(o.locale), { type: 'conjunction' }).format(others);
+  const names = formatLocaleList(others, o.locale);
   return {
     list,
     rows,
