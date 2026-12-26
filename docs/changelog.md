@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 26 December 2026
 
+- Infrastructure explains missing readings and what to check, and restart warnings focus on what could be affected.
+- Open Risks in Infrastructure to see which services rely on the same machines, storage or network equipment.
+- When a problem keeps coming back, Whombat checks what else failed around the same time and shows what they share.
 - On your phone, a security alert about something Whombat can’t update by itself opens again, so you can read it and ask
   what to do.
 - [Home] The Groceries and Tasks lists on a dashboard now show on your phone too.
