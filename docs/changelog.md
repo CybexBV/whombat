@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 26 December 2026
 
+- Infrastructure opens with a short summary, groups missing readings and shows what a change could interrupt
+  when you choose a machine.
+- Before a restart, Whombat tells you when it’s worth waiting for a backup or other work to finish.
 - [Home] Turn on private routine suggestions to see repeated choices, spot clashing routines and check what a new schedule would have done last week.
 - [Home] In Updates & backups, see when Home last restored a test copy of your backup and which copy passed.
 - [Home] Ask Home understands more Dutch and English phrases, including corrections and follow-up questions about your devices.
