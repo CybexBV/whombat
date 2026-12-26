@@ -634,10 +634,10 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
 - Ways in on a new phone: “Sign in with your passkey” (the same passkey as for Whombats), an invite the owner made for
   that person, the owner's recovery code with the six letters at home (“I’m the owner and have the recovery code”), or,
   only for someone new to the home, the letters on the Home box's screen with the owner's yes.
-- What it may ask for: notifications (the home's alerts), the camera (only to scan a QR code: a Matter device's code
-  or the sign-in code on a computer), the local network (to find the Home box and talk to it directly) and location
-  (to add a pin, or to report Home or Away automatically if enabled). It never asks for
-  the microphone or the photos. Saying no to any of them leaves the home's controls working.
+- The phone can ask for notifications for alerts, camera access to scan a code or take a profile photo,
+  the local network to reach the Home box and location to add a pin or report Home or Away. Picking a photo
+  doesn’t grant library access. Tapping the microphone in Ask Home can ask for permission to record.
+  Declining it leaves typing and the usual controls available.
 - One account and one Whombat Link subscription cover Whombats and homes together (app.whombat.com/account). The
   iPhone app sells nothing and names no price.
 
@@ -664,6 +664,28 @@ new key of its own; the apps never pass keys or sign-ins to each other.
    and the Whombat app's own notifications stay. Never remove every Whombat entry: two phones can have the same name,
    and another phone may get its only alerts there. An older Home box may not show the app: leave the entries until
    it has updated.
+
+## Ask Home on your own network
+
+- Open Ask Home on a personal Home screen. Type a question such as “Which lights are on?” or tap to talk.
+  Speak in English or Dutch for up to 15 seconds. Check names and numbers in what Home heard. Edit and send
+  the question. If several devices match, pick one. You can follow up about the same device or start over.
+- The Home box turns speech into text on your home network, even if the internet is down. It doesn’t save the
+  recording. A remote connection alone can’t carry audio. If the browser blocks a direct connection to the
+  paired box, type or use the Home phone app on Wi-Fi. You don’t need a Whombat or a Chat subscription.
+- On a personal web screen, ask everyone in the room before turning on Room microphone. For one minute it
+  sends short clips of speech to the Home box to check for “Hey Home” in English or “Hé computer” in Dutch. Say the phrase and
+  request together. If Home misses the phrase, tap to talk or type. Leaving the tab stops it. Check the draft and tap to send. A change still needs a
+  separate confirmation. A new routine starts off. Check its times and exceptions before enabling it.
+- Owners can open Home Doctor in Rooms. Read the cause as a possibility and check which devices
+  and routines the repair might affect. A gap in readings can leave recovery unconfirmed.
+- Energy plan shows a forecast and an alternative cost. Check its date and whether it covers the whole period.
+  To see what actually happened, check the device or its activity. Home gives advice by default. The owner
+  can confirm automatic scheduling when there is a complete, current forecast. Charging may stop and start
+  more often and bills can rise. Switch back to advice on the same page. Equipment limits still apply.
+- When moving from Home Assistant, start with unfinished essential tasks and checks that block many routines.
+  Keep Home Assistant running for anything that still depends on it. Imported routines and simulated matches
+  alone never prove that equipment works independently.
 
 ## Asking a Whombat about Home
 

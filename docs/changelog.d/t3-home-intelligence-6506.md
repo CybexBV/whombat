@@ -1,0 +1,5 @@
+- [Home] Home Doctor shows owners what keeps going wrong, what to check and when equipment responds again.
+- [Home] Compare estimated costs in the energy plan and choose whether Home should schedule devices for you.
+- [Home] When moving from Home Assistant you can see which checks would clear the most routines and which essential tasks still need proof.
+- [Home] Ask Home in English or Dutch by typing or speaking on your home network, then review any changes before you confirm.
+- [Home] On a paired browser you can connect directly to your Home box and listen for “Hey Home” or “Hé computer” for one minute at a time.
