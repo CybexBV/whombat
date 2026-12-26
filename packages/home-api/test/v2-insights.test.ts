@@ -11,6 +11,7 @@ import {
   HOME_VOICE_MAX_BYTES,
   HOME_VOICE_MAX_CHUNKS,
   HOME_VOICE_MAX_SECONDS,
+  HOME_WARMUP_MINOR,
   HomeDoctorReport,
   HomeEnergyPlan,
   HomeVoiceListenInput,
@@ -44,7 +45,7 @@ describe('Home API 2.63', () => {
     for (const revision of [undefined, '', 'extra field', 'x'.repeat(97)]) {
       expect(HOME_CALLS['energy.plan.use'].input.safeParse({ enabled: true, revision }).success).toBe(false);
     }
-    for (const call of ['energy.plan', 'voice.listen'] as const) {
+    for (const call of ['energy.plan', 'energy.warmup', 'voice.listen'] as const) {
       for (const role of ['owner', 'admin', 'member'] as const)
         expect(askerRefusal(call, { who: 'person', role })).toBeNull();
       const refused = { code: 'not_allowed', need: 'member' };
@@ -55,6 +56,28 @@ describe('Home API 2.63', () => {
     expect(voiceListenRouteAllowed('home_network')).toBe(true);
     expect(voiceListenRouteAllowed('whombat')).toBe(false);
     expect(voiceListenRouteAllowed('own_link')).toBe(false);
+  });
+
+  it('estimates one bounded goal in local time without accepting a change or a transcript', () => {
+    const call = 'energy.warmup';
+    const example = INSIGHTS_CALL_EXAMPLES[call];
+    expectHomeCallAt(call, HOME_WARMUP_MINOR, { example });
+    const spec = HOME_CALLS[call];
+    expect(spec.changes).toBe('nothing');
+    expect(spec.output.parse(example.output)).toEqual(example.output);
+    for (const delta of [
+      { room: '  ' },
+      { room: 'a'.repeat(129) },
+      { room: 'a\nb' },
+      { by: '24:00' },
+      { by: '9:00' },
+      { by: '11:60' },
+      { targetC: 9 },
+      { targetC: 29 },
+      { save: true },
+      { raw: 'words' },
+    ])
+      expect(spec.input.safeParse({ ...example.input, ...delta }).success).toBe(false);
   });
 
   it('requires the language and refuses extra fields on reads and nested results', () => {

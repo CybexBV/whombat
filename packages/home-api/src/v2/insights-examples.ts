@@ -27,6 +27,13 @@ export const INSIGHTS_CALL_EXAMPLES = {
       ],
     },
   },
+  'energy.warmup': {
+    input: { language: 'en', room: 'living room', targetC: 21, by: '07:00' },
+    output: {
+      state: 'planned',
+      message: 'Living room, 21 °C by 07:00. Start around 05:45. This is an estimate. Nothing changed.',
+    },
+  },
   'energy.plan': {
     input: { language: 'en' },
     output: {
