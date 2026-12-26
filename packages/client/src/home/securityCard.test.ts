@@ -120,6 +120,40 @@ describe('securityCardView', () => {
     expect(both).toMatchObject({ phase: 'open', update: { findingIds: ['sfd_2'] }, how: null });
   });
 
+  it('asks its question on a phone, which has no Intl.ListFormat', () => {
+    const [place] = item().places;
+    const at = (name: string, waiting: boolean) => ({
+      ...(place as NonNullable<typeof place>),
+      name,
+      canUpdate: false,
+      waiting,
+    });
+    const blocked = (waiting: boolean) => [
+      item({ name: 'php8.4', places: [at('checkmk on nas-01', waiting)] }),
+      item({ findingId: 'sfd_2', name: 'openssl', places: [at('grafana on nas-02', waiting)] }),
+    ];
+    const real = Intl.ListFormat;
+    try {
+      (Intl as { ListFormat?: unknown }).ListFormat = undefined;
+      for (const [locale, and] of [
+        ['en', 'and'],
+        ['nl', 'en'],
+      ] as const)
+        for (const items of [
+          blocked(true),
+          blocked(false),
+          // One Whombat can update beside the ones it can't.
+          [item({ findingId: 'sfd_3' }), ...blocked(false)],
+        ]) {
+          const { how } = securityCardView(card({ items }), NOW, locale);
+          expect(how?.text).toContain(`php8.4 ${and} openssl`);
+          expect(how?.text).toContain(`checkmk on nas-01 ${and} grafana on nas-02`);
+        }
+    } finally {
+      (Intl as { ListFormat?: unknown }).ListFormat = real;
+    }
+  });
+
   it('says whose versions they are when the software is built into an app that is up to date', () => {
     const places = item().places.map((p) => ({
       ...p,
