@@ -35,6 +35,21 @@ export const ADVICE_CALL_EXAMPLES = {
     input: { language: 'en', revision, op: 'dismiss', id: suggestion.id },
     output: { enabled: true, since, revision: 'dismissed', items: [], truncated: false },
   },
+  'updates.rehearsal': {
+    input: {},
+    output: {
+      state: 'compared',
+      version: '0.2.3',
+      checkedAt: '2026-12-19T13:00:00Z',
+      complete: false,
+      rules: 12,
+      checked: 10,
+      changed: 2,
+      removed: 3,
+      heatingRemoved: 2,
+      added: 1,
+    },
+  },
   'backup.verification': {
     input: {},
     output: {
@@ -58,6 +73,7 @@ export const ADVICE_REFUSED = [
     input: { language: 'nl', op: 'enable' },
     why: 'needs the current revision',
   },
+  { call: 'updates.rehearsal', input: { install: true }, why: 'cannot start an update or a test' },
   { call: 'backup.verification', input: { restore: true }, why: 'this reads the result only' },
 ] as const;
 
@@ -98,6 +114,13 @@ export function createAdviceExample(empty = false) {
       }
       version++;
       return read(choice.language);
+    },
+    rehearsal(now: number) {
+      if (empty) return { state: 'never' } as const;
+      return {
+        ...ADVICE_CALL_EXAMPLES['updates.rehearsal'].output,
+        checkedAt: new Date(now - 3_600_000).toISOString(),
+      };
     },
     verification(now: number) {
       if (empty) return { state: 'never' } as const;

@@ -3,13 +3,34 @@ import { ADVICE_CALL_EXAMPLES as examples } from '../src/v2/advice-examples.js';
 import {
   HOME_ADVICE_MINOR,
   HOME_CALLS,
+  HOME_REHEARSAL_MINOR,
   HomeBackupVerification,
   HomeSuggestion,
   HomeSuggestions,
+  HomeUpdateRehearsal,
 } from '../src/v2/index.js';
 import { expectHomeCallAt, expectOwnerOnly } from './v2-call-checks.js';
 
 describe('Private routine suggestions and backup checks', () => {
+  it('keeps update comparisons private, consistent and read only', () => {
+    const call = 'updates.rehearsal';
+    const example = examples[call];
+    expectHomeCallAt(call, HOME_REHEARSAL_MINOR, { example });
+    expectOwnerOnly(call);
+    expect(HOME_CALLS[call].changes).toBe('nothing');
+    const { output } = example;
+    expect(HomeUpdateRehearsal.parse(output)).toEqual(output);
+    for (const bad of [
+      { complete: true },
+      { changed: 0 },
+      { checked: 13 },
+      { heatingRemoved: 4 },
+      { labels: ['lamp'] },
+    ]) {
+      expect(HomeUpdateRehearsal.safeParse({ ...output, ...bad }).success).toBe(false);
+    }
+  });
+
   it('requires an owner and a compatible personal session', () => {
     expect(HOME_ADVICE_MINOR).toBe(64);
     for (const name of ['rules.suggestions', 'rules.suggestions.set', 'backup.verification'] as const) {

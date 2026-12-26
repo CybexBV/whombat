@@ -130,6 +130,7 @@ describe('people and roles', () => {
         'updates.channel.set',
         'updates.internet',
         'updates.internet.set',
+        'updates.rehearsal',
         'voice.set',
         'weather.setup',
         'workflows.candidates',

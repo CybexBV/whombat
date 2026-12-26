@@ -341,5 +341,6 @@ export {
  * Older versions know none of these calls.
  *
  * 2.64 adds opt-in routine suggestions and backup verification for the owner.
+ * 2.65 lets the owner read the latest local Beta rehearsal.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 64 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 65 };
