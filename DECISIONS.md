@@ -553,6 +553,10 @@ decision gets a row in the section it belongs to.
 | HOM-358 | Residents can compare energy plans and the owner can opt into automatic scheduling. (`home.md`) |
 | HOM-359 | The move groups blockers by the original routines they affect and shows essential tasks separately. (`home.md`) |
 | HOM-360 | Ask Home turns a local recording into an editable draft and requires a separate tap before each change. (`home.md`) |
+| HOM-361 | Owners can opt in to local suggestions, replay them and review a new light schedule that starts off. (`home.md`) |
+| HOM-362 | Home checks a retrieved encrypted backup with an isolated restore and reports its result separately from upload. (`home.md`) |
+| HOM-363 | Ask Home resolves household names and corrections before asking for a separate confirmation. (`home.md`) |
+| HOM-364 | Energy plans compare the original estimate with metered grid cost over matching periods. (`home.md`) |
 
 ## Conversations and behaviour
 

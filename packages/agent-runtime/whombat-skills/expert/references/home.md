@@ -292,6 +292,10 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   its page). The editor has When, Only if, Do and an optional Undo later; values are picked by room, and the Home box's
   own sentence shows as they change. Save keeps it; a new one starts off until they switch it on. The Home box's own
   programs (the energy manager, floor heating) can't be changed there.
+- From Home 2.64, open Routines on the web or Automations on the phone as the owner. **Turn on suggestions**
+  lets the box look at up to a week of activity from that point on. Only the owner can see these suggestions.
+  Check the days, conflicts and missing readings in the replay. For a new light schedule, choose **Review routine**
+  and **Save turned off**. Switch it on separately when ready. Turning off suggestions leaves saved routines alone.
   On a Home box from Home 2.8 a routine can also start when the home mode changes or someone arrives or leaves,
   check the home mode or who is home, switch the home mode and send a message to everyone or chosen people; its page
   says whether each message reached a phone and why not.
@@ -364,6 +368,9 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   leaves remote access off. Check the clock if an offline box refuses a release.
 - In Manage your boxes, a Home owner sees the last backup and whether an update went back. After two days
   without a fresh copy, All Whombats’ Inbox shows the late backup. Open it for that Home’s Settings.
+- From Home 2.64 the owner can open Settings → Updates & backups → Restore test. Check both the last attempt
+  and the date of the backup that passed. Home retrieves and restores a separate copy without contacting devices.
+  A newer upload can still be waiting for its test. Keep the recovery code safe even after a test passes.
 - For Home 2.10 or later, owners can open Settings → Updates & backups → Save a recovery kit on the web. Enter the code there
   and use a linked passkey that supports encryption. Keep the file somewhere safe outside the box and keep
   the written code. The kit and backup are separate files. To restore, connect the backup location,
@@ -670,6 +677,7 @@ new key of its own; the apps never pass keys or sign-ins to each other.
 - Open Ask Home on a personal Home screen. Type a question such as “Which lights are on?” or tap to talk.
   Speak in English or Dutch for up to 15 seconds. Check names and numbers in what Home heard. Edit and send
   the question. If several devices match, pick one. You can follow up about the same device or start over.
+  To correct a request, name the right room or device. Check the revised request before confirming any change.
 - The Home box turns speech into text on your home network, even if the internet is down. It doesn’t save the
   recording. A remote connection alone can’t carry audio. If the browser blocks a direct connection to the
   paired box, type or use the Home phone app on Wi-Fi. You don’t need a Whombat or a Chat subscription.
