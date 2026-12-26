@@ -167,6 +167,16 @@
   cursor: pointer;
 }
 
+.priority {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+  border-top: 1px solid var(--line);
+}
+
+.priority > span:first-child {
+  flex-basis: 18rem;
+}
+
 .rowHead:hover {
   background: var(--sel);
 }

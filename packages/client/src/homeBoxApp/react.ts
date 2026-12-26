@@ -63,6 +63,7 @@ export * from './lightOptionsReact';
 export * from './maintenanceReviewReact';
 export * from './mediaReact';
 export * from './migrationLedgerReact';
+export * from './migrationReadinessReact';
 export * from './modesReact';
 export * from './notifyReact';
 export * from './onlineAccountsReact';

@@ -343,6 +343,29 @@ const KEYBOARD = [
 ] as const satisfies readonly { width: number; theme: Theme; lang: Lang }[];
 
 for (const view of KEYBOARD) {
+  test(`from devices to the most affected automations (${view.width}, ${view.theme}, ${view.lang})`, async ({
+    page,
+  }) => {
+    const w = wordsOf(view.lang);
+    await openLedger(page, view.theme, view.lang, view.width);
+    await pageTab(page, w, w.views.things).click();
+    await expect(page.locator('[data-home-migrate-reach="devices"]').first()).toBeVisible();
+    await fitsWidth(page, 'devices that depend on Home Assistant');
+    await shot(page, `ledger-devices-${view.width}-${view.lang}`, '[data-home-migrate-card="reach"]');
+    await page.locator('[data-home-migrate-checks]').click();
+    const priority = page.locator('[data-home-ledger-priority]').first();
+    await expect(priority).toContainText('Front door');
+    await fitsWidth(page, 'the recommended checks');
+    await shot(page, `ledger-checks-${view.width}-${view.lang}`, '[data-home-ledger-priorities]');
+    await priority.click();
+    const rows = page.locator('[data-home-ledger-row]');
+    await expect(rows).toHaveCount(2);
+    await expect(rows).toContainText(['Front door', 'Porch light']);
+    await fitsWidth(page, 'the affected automations');
+    await page.locator('[data-home-ledger-clear]').click();
+    await expect(rowOf(page, REF.hallLights)).toBeVisible();
+  });
+
   test(`the ledger from the keyboard alone (${view.width}, ${view.theme}, ${view.lang})`, async ({
     page,
   }) => {

@@ -37,6 +37,8 @@ import {
   type LedgerStage,
   type LedgerTask,
   MIGRATION_LEDGER_CHOICES_MAX,
+  migrationOriginalCheck,
+  migrationTaskCheck,
 } from '@whombat/client/home-box-app';
 import {
   HomeLedgerRefused,
@@ -46,6 +48,7 @@ import {
   useHomeLedgerOriginal,
   useHomeLedgerOriginals,
   useHomeLedgerTasks,
+  useMigrationReadiness,
 } from '@whombat/client/home-box-app/react';
 import { useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
@@ -213,18 +216,28 @@ function Body({
   const view = useMemo(() => homeLedgerSummaryView(access.summary, o), [access.summary, o]);
   const [section, setSection] = useState<Section>('originals');
   const [filter, setFilter] = useState<HomeLedgerFilter>({});
+  const plan = useMigrationReadiness(here.app, access, o);
+  const chooseFilter = (next: HomeLedgerFilter) => {
+    plan.show(null);
+    setFilter(next);
+  };
   const change = useHomeLedgerChange(here.app, here.box);
   const readOnly = homeLedgerReadOnlyText(access, o);
   const s = view.score;
   const onNext = (n: HomeLedgerNextView) => ledgerNextPress(n.action, acts, setSection);
   const onStage = (stage: LedgerStage) => {
-    setFilter((f) => (f.stage === stage ? { ...f, stage: undefined } : { ...f, stage }));
+    chooseFilter({ ...filter, stage: filter.stage === stage ? undefined : stage });
     setSection('originals');
   };
   return (
     <>
       <HomeCard>
-        <HomeCardHead icon={ListChecks} lit={!!s?.met} title={view.title} sub={view.lead} />
+        <HomeCardHead
+          icon={ListChecks}
+          lit={!!s?.met}
+          title={view.title}
+          sub={s ? plan.w.caution : view.lead}
+        />
         <View style={{ paddingHorizontal: 16, paddingBottom: 14, gap: 8 }} testID="home-ledger-summary">
           {s ? (
             <>
@@ -269,12 +282,12 @@ function Body({
                 />
               </View>
               <Text size={12.5} lh={1.4} color={theme.colors.mut}>
-                {s.targetLine ? `${s.targetLine} ${s.baseline}` : s.baseline}
+                {[plan.goal, s.baseline].filter(Boolean).join(' ')}
               </Text>
             </>
           ) : (
             <Text size={14} lh={1.5} color={theme.colors.ink2} testID="home-ledger-no-score">
-              {view.none ?? ''}
+              {plan.goal ?? ''}
             </Text>
           )}
           {view.earlier ? (
@@ -324,21 +337,30 @@ function Body({
             </Touchable>
           ))}
         </View>
-        {view.counts.length > 0 || view.compatibility ? (
-          <View style={{ padding: 16, gap: 4, borderTopWidth: 1, borderTopColor: theme.colors.line }}>
-            {view.counts.length > 0 ? (
-              <Text size={13} lh={1.45} color={theme.colors.ink2}>
-                {view.counts.join(' · ')}
-              </Text>
-            ) : null}
-            {view.compatibility ? (
-              <Text size={13} lh={1.45} color={theme.colors.mut} testID="home-ledger-compatibility-note">
-                {view.compatibility}
-              </Text>
-            ) : null}
-          </View>
-        ) : null}
+        <View style={{ padding: 16, gap: 4, borderTopWidth: 1, borderTopColor: theme.colors.line }}>
+          {plan.reliance ? (
+            <Text size={13.5} lh={1.45} color={theme.colors.ink2} testID="home-ledger-reliance">
+              {plan.reliance}
+            </Text>
+          ) : null}
+          <Text size={13} lh={1.45} color={theme.colors.mut}>
+            {plan.w.verified}
+          </Text>
+          {view.counts.length > 0 ? (
+            <Text size={13} lh={1.45} color={theme.colors.ink2}>
+              {view.counts.join(' · ')}
+            </Text>
+          ) : null}
+          {view.compatibility ? (
+            <Text size={13} lh={1.45} color={theme.colors.mut} testID="home-ledger-compatibility-note">
+              {view.compatibility}
+            </Text>
+          ) : null}
+        </View>
       </HomeCard>
+      {section === 'originals' && !homeLedgerFiltered(filter) ? (
+        <NextChecks plan={plan} lw={lw} tasks={() => setSection('tasks')} />
+      ) : null}
       <Note warn={access.readOnly === 'offline' || access.readOnly === 'stale'} testID="home-ledger-checked">
         {[`${view.checked}.`, view.homeAssistant, readOnly, view.nothingSwitches].filter(Boolean).join(' ')}
       </Note>
@@ -377,9 +399,17 @@ function Body({
         ))}
       </ScrollView>
       {section === 'originals' ? (
-        <Originals ctx={ctx} access={access} filter={filter} onFilter={setFilter} onNext={onNext} lw={lw} />
+        <Originals
+          ctx={ctx}
+          access={access}
+          focused={plan.focus}
+          filter={filter}
+          onFilter={chooseFilter}
+          onNext={onNext}
+          lw={lw}
+        />
       ) : section === 'tasks' ? (
-        <Tasks ctx={ctx} access={access} change={change} lw={lw} />
+        <Tasks ctx={ctx} access={access} change={change} lw={lw} allNames={plan.names} />
       ) : section === 'changes' ? (
         <Changes ctx={ctx} access={access} change={change} lw={lw} />
       ) : (
@@ -388,12 +418,77 @@ function Body({
           access={access}
           lw={lw}
           onShow={(group) => {
-            setFilter({ group });
+            chooseFilter({ group });
             setSection('originals');
           }}
         />
       )}
     </>
+  );
+}
+
+type Plan = ReturnType<typeof useMigrationReadiness>;
+
+function NextChecks({ plan, lw, tasks }: { plan: Plan; lw: Words; tasks: () => void }) {
+  const { w, checks, focus, expand } = plan;
+  const theme = useTheme();
+  if (!plan.tasks && !plan.nextTask && !plan.note && !checks.length) return null;
+  const row = {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: 5,
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.line,
+  };
+  return (
+    <HomeCard>
+      <HomeCardHead
+        icon={ListChecks}
+        title={w.next}
+        sub={[plan.note ?? (checks.length ? w.rank : null), plan.limited ? w.limited : null]
+          .filter(Boolean)
+          .join(' ')}
+      />
+      {!focus && (plan.tasks || plan.nextTask) ? (
+        <View style={row} testID="home-ledger-check-tasks">
+          <Text weight={600} size={14} lh={1.45}>
+            {plan.tasks ?? lw.sections.tasks}
+          </Text>
+          {plan.nextTask ? (
+            <Text size={13.5} lh={1.45} color={theme.colors.ink2}>
+              {plan.nextTask}
+            </Text>
+          ) : null}
+          <Text size={13} lh={1.45} color={theme.colors.mut}>
+            {w.proof}
+          </Text>
+          <HomeSmallButton label={lw.sections.tasks} onPress={tasks} />
+        </View>
+      ) : null}
+      {checks.map((p) => (
+        <View style={row} key={p.key} testID={`home-ledger-priority-${p.key}`}>
+          <Text weight={600} size={14.5} lh={1.4}>
+            {p.title} · {p.impact}
+          </Text>
+          <Text size={13} lh={1.4} color={theme.colors.mut}>
+            {p.names}
+          </Text>
+          <Text size={13.5} lh={1.45} color={theme.colors.ink2}>
+            {p.check}
+          </Text>
+          <HomeSmallButton
+            label={focus ? lw.filters.clear : lw.groups.show}
+            accessibilityLabel={`${focus ? lw.filters.clear : lw.groups.show}, ${p.title}`}
+            onPress={() => plan.show(focus ? null : p.key)}
+          />
+        </View>
+      ))}
+      {expand ? (
+        <View style={row}>
+          <Button label={expand.label} variant="quiet" onPress={expand.toggle} />
+        </View>
+      ) : null}
+    </HomeCard>
   );
 }
 
@@ -471,6 +566,7 @@ function Foot({
 
 function Originals({
   ctx,
+  focused,
   access,
   filter,
   onFilter,
@@ -479,18 +575,20 @@ function Originals({
 }: {
   ctx: MoveCtx;
   access: Ledger;
+  focused?: Plan['focus'];
   filter: HomeLedgerFilter;
   onFilter: (f: HomeLedgerFilter) => void;
   onNext: (n: HomeLedgerNextView) => (() => void) | null;
   lw: Words;
 }) {
   const { here, o } = ctx;
-  const pages = useHomeLedgerOriginals(here.app, filter, access.summary.revision);
+  const list = useHomeLedgerOriginals(here.app, filter, access.summary.revision);
+  const pages = focused ?? list;
   const groups = useHomeLedgerGroups(here.app, access.summary.revision, !!filter.group);
   const [opened, setOpened] = useState<string | null>(null);
   const [reasons, setReasons] = useState(false);
   const options = useMemo(() => homeLedgerReasonOptions(o), [o]);
-  const filtered = homeLedgerFiltered(filter);
+  const filtered = !!focused || homeLedgerFiltered(filter);
   const reasonLabel = filter.reason ? options.find((r) => r.reason === filter.reason)?.label : null;
   const groupName = filter.group ? groups.items.find((g) => g.ref === filter.group)?.name : null;
   const toggle = (key: 'essential' | 'changed') =>
@@ -616,6 +714,7 @@ function Row({
     const press = onNext(n);
     return press ? [{ n, press }] : [];
   });
+  const check = open ? migrationOriginalCheck(row, o) : null;
   const Chevron = open ? ChevronUp : ChevronDown;
   const line = (text: string, key?: string, color = theme.colors.ink2) => (
     <Text key={key ?? text} size={13} lh={1.45} color={color}>
@@ -738,7 +837,8 @@ function Row({
               {d.bindingsMore ? line(d.bindingsMore, 'bindings-more', theme.colors.mut) : null}
             </>
           ) : null}
-          {next.length > 0 ? label(lw.row.next) : null}
+          {check || next.length > 0 ? label(lw.row.next) : null}
+          {check ? line(check, 'check') : null}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 2 }}>
             {next.map(({ n, press }) =>
               press ? (
@@ -816,7 +916,19 @@ function ChangeNote({
   );
 }
 
-function Tasks({ ctx, access, change, lw }: { ctx: MoveCtx; access: Ledger; change: Change; lw: Words }) {
+function Tasks({
+  ctx,
+  access,
+  change,
+  lw,
+  allNames,
+}: {
+  ctx: MoveCtx;
+  access: Ledger;
+  change: Change;
+  lw: Words;
+  allNames: ReadonlyMap<string, string>;
+}) {
   const { here, o } = ctx;
   const theme = useTheme();
   const pages = useHomeLedgerTasks(here.app, access.summary.revision);
@@ -844,7 +956,7 @@ function Tasks({ ctx, access, change, lw }: { ctx: MoveCtx; access: Ledger; chan
           <TaskRow
             key={task.ref}
             task={task}
-            names={names}
+            names={allNames.size ? allNames : names}
             ctx={ctx}
             lw={lw}
             may={may}
@@ -925,6 +1037,7 @@ function TaskRow({
   onChoose: (v: boolean) => void;
 }) {
   const theme = useTheme();
+  const check = migrationTaskCheck(task, ctx.o);
   const v = useMemo(() => homeLedgerTaskView(task, { ...ctx.o, names }), [task, ctx.o, names]);
   return (
     <View
@@ -948,6 +1061,11 @@ function TaskRow({
           <Text size={12.5} lh={1.4} color={theme.colors.mut}>
             {v.needs}
           </Text>
+          {check ? (
+            <Text size={13} lh={1.45} color={theme.colors.ink2}>
+              {check}
+            </Text>
+          ) : null}
         </View>
         <MoveChip tone={v.tone} text={v.resultText} />
       </View>

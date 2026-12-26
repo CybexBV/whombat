@@ -85,6 +85,7 @@ import { HOME_LIGHTING_REPAIR_WORDS } from './homeLightingRepair';
 import { HOME_MAINTENANCE_REVIEW_WORDS } from './homeMaintenanceReview';
 import { HOME_MEDIA_WORDS } from './homeMedia';
 import { HOME_MEDIA_SCENE_WORDS } from './homeMediaScenes';
+import { HOME_MIGRATION_READINESS_WORDS } from './homeMigrationReadiness';
 import { HOME_MODES_WORDS } from './homeModes';
 import { HOME_MOVE_WORDS } from './homeMove';
 import { HOME_MOVE_FILE_WORDS } from './homeMoveFile';
@@ -220,6 +221,7 @@ const AREAS = [
   HOME_NOTIFY_WORDS,
   HOME_ALERTS_WORDS,
   HOME_LEDGER_WORDS,
+  HOME_MIGRATION_READINESS_WORDS,
   HOME_GROUPS_WORDS,
   HOME_GROUP_ACTIONS_WORDS,
   HOME_CHANNELS_WORDS,

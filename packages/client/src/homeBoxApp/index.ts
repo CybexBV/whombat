@@ -200,6 +200,7 @@ export * from './maintenanceReview';
 export * from './media';
 export * from './menu';
 export * from './migrationLedger';
+export * from './migrationReadiness';
 export * from './modes';
 export * from './notify';
 export * from './notifyDevices';
