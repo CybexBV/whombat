@@ -3,7 +3,7 @@
 const { withPodfile, withRunOnce, withSettingsGradle } = require('expo/config-plugins');
 
 const homeOnly = ['expo-location', 'expo-task-manager', 'whombat-lan', 'whombat-battery'];
-const workOnly = ['expo-share-intent', 'whombat-voice'];
+const workOnly = ['expo-share-intent'];
 
 function replaceCall(source, pattern, replacement, file) {
   if (!pattern.test(source)) throw new Error(`Cannot configure product modules in ${file}`);

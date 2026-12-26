@@ -13,9 +13,11 @@ import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.BufferedOutputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -32,19 +34,25 @@ internal class MicrophoneException : CodedException("microphone", "The microphon
 /** The microphone couldn't start. */
 internal class RecorderException(message: String) : CodedException("recorder", message, null)
 
+private const val RATE = 16_000
+
 /**
- * One recording under way: the microphone, the thread reading it and the file it goes into. The reader thread owns the
- * microphone and the file: it alone releases and closes them, when it leaves its loop, so nothing is let go while it
+ * One recording under way: the microphone, the thread reading it and its destination. The reader thread owns the
+ * microphone and the stream: it alone releases and closes them, when it leaves its loop, so nothing is let go while it
  * is still inside `read()`. `id` is the JavaScript side's number for it, on every event it sends, so an event of an
  * earlier recording can't act on a later one.
  */
 private class Recording(
   val id: Int,
   val record: AudioRecord,
-  val file: File,
-  val out: BufferedOutputStream,
-  val maxSamples: Long,
+  val file: File?,
+  val out: OutputStream,
+  maxSeconds: Int,
 ) {
+  val maxSamples = maxSeconds.toLong() * RATE
+  // Home also stops by the clock if the microphone stalls before reaching the sample limit.
+  val deadline = if (file == null) SystemClock.elapsedRealtime() + maxSeconds * 1000L else Long.MAX_VALUE
+  @Volatile var interrupted = false
   @Volatile var running = true
   @Volatile var samples = 0L
   /**
@@ -66,6 +74,7 @@ private class Recording(
  * cache, at most `maxSeconds`; `onLevel` says the loudness in decibels about twenty times a second, and `onEnd` when it
  * stopped by itself (the time is up, or the microphone went), each with the recording's `id`. `stop` finishes the WAV's
  * header and answers its `file://` URI; the JavaScript side reads it, sends it and deletes it. `cancel` drops it.
+ * Home uses only the in-memory functions, capped at 15 seconds, and gets the WAV bytes directly.
  * RECORD_AUDIO is asked for only when the person first presses a mic (`requestPermission`). The JavaScript side is
  * `modules/whombat-voice/index.ts`.
  */
@@ -75,6 +84,7 @@ class WhombatVoiceModule : Module() {
   /** Guards `current`, briefly; the reader takes it too, so nothing slow happens under it. */
   private val lock = Any()
   private var current: Recording? = null
+  @Volatile private var background = false
   /**
    * A recording whose reader didn't let go in time (under `session`): until it has, no new recording starts, as a
    * second `AudioRecord` beside an unreleased one fails or takes the microphone from it.
@@ -114,18 +124,52 @@ class WhombatVoiceModule : Module() {
 
     AsyncFunction("cancel") { -> cancel() }
 
+    AsyncFunction("startInMemory") { maxSeconds: Int, id: Int ->
+      start(maxSeconds.coerceIn(1, HOME_SECONDS), id, inMemory = true)
+    }
+
+    AsyncFunction("stopInMemory") { id: Int -> stopInMemory(id) }
+
+    AsyncFunction("cancelInMemory") { id: Int ->
+      synchronized(session) {
+        if (synchronized(lock) { current?.let { it.id == id && it.file == null } == true }) cancel()
+      }
+    }
+
+    OnActivityEntersForeground { background = false }
+    OnActivityEntersBackground {
+      // The permission dialog pauses Android too. Discard only an actual Home recording.
+      val active = synchronized(lock) {
+        background = true
+        current?.takeIf { it.file == null }?.apply {
+          interrupted = true
+          running = false
+        }
+      }
+      if (active != null) Thread({
+        synchronized(session) {
+          if (synchronized(lock) { current === active }) {
+            cancel()
+            send("onEnd", mapOf("id" to active.id, "reason" to "error"))
+          }
+        }
+      }, "whombat-voice-background").start()
+    }
+
     // The app is closing: nothing may wait here, so the microphone is let go on a thread of its own.
     OnDestroy { Thread({ runCatching { cancel() } }, "whombat-voice-end").start() }
   }
 
-  private fun start(maxSeconds: Int, id: Int): Unit = synchronized(session) {
+  private fun start(maxSeconds: Int, id: Int, inMemory: Boolean = false): Unit = synchronized(session) {
     val context = appContext.reactContext ?: throw RecorderException("No app to record in.")
+    if (inMemory != (context.packageName == "com.whombat.home")) throw RecorderException("Wrong recorder.")
+    if (inMemory && (background || appContext.currentActivity == null)) throw RecorderException("App is not open.")
     if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
       throw MicrophoneException()
     }
     if (!cancel() || !settled()) throw RecorderException("The microphone didn’t stop.")
     // The file first: nothing holds the microphone yet if it can't be made.
-    val file = try {
+    val file = if (inMemory) null else try {
       val dir = File(appContext.cacheDirectory, "dictation").apply { mkdirs() }
       File.createTempFile("recording-", ".wav", dir)
     } catch (_: Throwable) {
@@ -138,22 +182,26 @@ class WhombatVoiceModule : Module() {
       open(MediaRecorder.AudioSource.VOICE_RECOGNITION, buffer) ?: open(MediaRecorder.AudioSource.MIC, buffer)
     }
     if (record == null) {
-      file.delete()
+      file?.delete()
       throw MicrophoneException()
     }
-    var out: BufferedOutputStream? = null
+    var out: OutputStream? = null
     val recording = try {
-      val stream = BufferedOutputStream(FileOutputStream(file))
+      val stream = if (file == null) {
+        ByteArrayOutputStream(HEADER + maxSeconds * RATE * 2)
+      } else {
+        BufferedOutputStream(FileOutputStream(file))
+      }
       out = stream
       stream.write(ByteArray(HEADER))
       record.startRecording()
       if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) throw RecorderException("The microphone is busy.")
-      Recording(id, record, file, stream, maxSeconds.toLong() * RATE)
+      Recording(id, record, file, stream, maxSeconds)
     } catch (error: Throwable) {
       runCatching { record.stop() }
       runCatching { record.release() }
       runCatching { out?.close() }
-      file.delete()
+      file?.delete()
       if (error is CodedException) throw error
       // A full or broken cache isn't the microphone's fault: the app shouldn't ask to allow it.
       if (error is IOException) throw RecorderException("The recording couldn’t be stored.")
@@ -162,8 +210,15 @@ class WhombatVoiceModule : Module() {
     // A stop right after start waits on `done`, which only the reader counts down, so the reader must start: nothing
     // between publishing the recording and starting its thread can fail.
     val thread = Thread({ read(recording) }, "whombat-voice")
-    synchronized(lock) { current = recording }
+    synchronized(lock) {
+      current = recording
+      if (inMemory && background) recording.interrupted = true
+    }
     thread.start()
+    if (recording.interrupted) {
+      cancel()
+      throw RecorderException("Recording interrupted.")
+    }
   }
 
   private fun open(source: Int, buffer: Int): AudioRecord? = try {
@@ -182,8 +237,7 @@ class WhombatVoiceModule : Module() {
   }
 
   /**
-   * Reads the microphone 50 ms at a time into the file until stopped, full, or the microphone fails, then lets go of
-   * the microphone and the file, whatever happened.
+   * Reads up to 50 ms at a time until stopped, full, or the microphone fails. Always releases the microphone.
    */
   private fun read(r: Recording) {
     var ended: String? = null
@@ -199,7 +253,7 @@ class WhombatVoiceModule : Module() {
         runCatching { r.out.close() }
         synchronized(r) {
           r.released = true
-          if (r.discard) runCatching { r.file.delete() }
+          if (r.discard) runCatching { r.file?.delete() }
         }
       } finally {
         r.done.countDown()
@@ -207,7 +261,10 @@ class WhombatVoiceModule : Module() {
     }
     // Only the recording still current says it ended; the JavaScript side also drops events of any other `id`.
     val tell = ended != null && synchronized(lock) {
-      (current === r && r.running).also { if (it) r.running = false }
+      if (current !== r || !r.running) return@synchronized false
+      r.running = false
+      if (ended == "error" && r.file == null) current = null
+      true
     }
     if (tell) send("onEnd", mapOf("id" to r.id, "reason" to ended))
   }
@@ -219,13 +276,18 @@ class WhombatVoiceModule : Module() {
     // A microphone that gives nothing (an audio route change gone wrong) would otherwise spin a core.
     var silentSince = 0L
     while (r.running) {
-      val n = r.record.read(frames, 0, frames.size)
+      val n = if (r.file == null) {
+        if (r.interrupted) return "error"
+        if (SystemClock.elapsedRealtime() >= r.deadline) return "limit"
+        r.record.read(frames, 0, frames.size, AudioRecord.READ_NON_BLOCKING)
+      } else r.record.read(frames, 0, frames.size)
       if (n < 0) return "error"
       if (n == 0) {
         val now = SystemClock.elapsedRealtime()
         if (silentSince == 0L) silentSince = now
         if (now - silentSince > EMPTY_READS_MS) return "error"
-        Thread.sleep(10)
+        // A non-blocking read normally empties the buffer. Wait for the next chunk, within the deadline.
+        Thread.sleep(if (r.file == null) (r.deadline - now).coerceIn(0L, 40L) else 10L)
         continue
       }
       silentSince = 0L
@@ -274,27 +336,40 @@ class WhombatVoiceModule : Module() {
   }
 
   private fun stop(): String = synchronized(session) {
-    val r = synchronized(lock) { current.also { current = null } } ?: throw RecorderException("Nothing is recording.")
+    val r = synchronized(lock) { current?.takeIf { it.file != null }?.also { current = null } }
+      ?: throw RecorderException("Nothing is recording.")
+    val file = checkNotNull(r.file)
     if (!halt(r)) throw RecorderException("The microphone didn’t stop.")
     try {
-      writeHeader(r.file, r.samples)
+      RandomAccessFile(file, "rw").use { it.write(header(r.samples)) }
     } catch (_: Throwable) {
-      r.file.delete()
+      file.delete()
       throw RecorderException("The recording couldn’t be stored.")
     }
-    r.file.toURI().toString()
+    file.toURI().toString()
+  }
+
+  private fun stopInMemory(id: Int): ByteArray = synchronized(session) {
+    val r = synchronized(lock) { current?.takeIf { it.file == null && it.id == id } }
+      ?: throw RecorderException("Nothing is recording.")
+    val stopped = halt(r)
+    synchronized(lock) { current = null }
+    if (!stopped || r.interrupted || background) throw RecorderException("Recording interrupted.")
+    val wav = (r.out as ByteArrayOutputStream).toByteArray()
+    header(r.samples).copyInto(wav)
+    wav
   }
 
   /** Drops the recording under way; false at once when its microphone didn't let go in time. */
   private fun cancel(): Boolean = synchronized(session) {
     val r = synchronized(lock) { current.also { current = null } } ?: return true
     if (!halt(r)) return false
-    r.file.delete()
+    r.file?.delete()
     true
   }
 
   /** The 44-byte RIFF header of a 16 kHz mono 16-bit WAV of `samples` samples. */
-  private fun writeHeader(file: File, samples: Long) {
+  private fun header(samples: Long): ByteArray {
     val data = (samples * 2).toInt()
     val header = ByteBuffer.allocate(HEADER).order(ByteOrder.LITTLE_ENDIAN).apply {
       put("RIFF".toByteArray())
@@ -311,11 +386,11 @@ class WhombatVoiceModule : Module() {
       put("data".toByteArray())
       putInt(data)
     }
-    RandomAccessFile(file, "rw").use { it.write(header.array()) }
+    return header.array()
   }
 
   companion object {
-    private const val RATE = 16_000
+    private const val HOME_SECONDS = 15
     private const val HEADER = 44
     /** How long the microphone may give nothing before the recording ends as an error. */
     private const val EMPTY_READS_MS = 1_000L

@@ -5,7 +5,7 @@
  * index.ts and App.tsx loads neither, Whombat's start reaches none of Home's modules, pages or key, and Home's none of
  * Whombat's.
  */
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AppProduct } from '@whombat/protocol/session';
@@ -24,6 +24,7 @@ function leftOut(name: 'homeOnly' | 'workOnly'): string[] {
 /** Whombat Home's own start, pages, phone services, demo and key: never in Whombat. */
 const HOME_CODE = [
   'src/boot/home.tsx',
+  'src/voice/homeRecorder.ts',
   'src/demo/HomeDemoRoot.tsx',
   'src/demo/HomeDemoHomes.ts',
   'src/homeBoxApp/',
@@ -45,7 +46,10 @@ const WHOMBAT_CODE = [
   'src/settings/SettingsPages.tsx',
   'src/screens/feedback.ts',
   'src/all/',
-  'src/voice/',
+  // Only the in-memory recorder and the permission helper belong in Home.
+  ...readdirSync(join(APP, 'src/voice'), { recursive: true })
+    .filter((name) => name !== 'homeRecorder.ts' && name !== 'permissionPause.ts')
+    .map((name) => `src/voice/${name}`),
   'src/demo/DemoRoot.tsx',
   'src/demo/LookAround.tsx',
   'src/demo/CommunityDemo.tsx',
@@ -176,7 +180,8 @@ describe('each app loads only its own code', () => {
   it('reads both lists of left-out modules from the build plugin', () => {
     expect(homeOnly).toEqual(expect.arrayContaining(['expo-location', 'expo-task-manager', 'whombat-lan']));
     expect([...homeOnly, ...workOnly]).not.toContain('expo-image-picker');
-    expect(workOnly).toEqual(expect.arrayContaining(['expo-share-intent', 'whombat-voice']));
+    expect([...homeOnly, ...workOnly]).not.toContain('whombat-voice');
+    expect(workOnly).toContain('expo-share-intent');
   });
 
   it('picks the app in index.ts and App.tsx by the build’s product, loading neither app otherwise', () => {
@@ -195,12 +200,16 @@ describe('each app loads only its own code', () => {
   it('starts Whombat without Whombat Home’s modules, pages or key', () => {
     const w = walk(['src/boot/whombat.tsx'], 'whombat');
     expect(w.files.size).toBeGreaterThan(100);
+    expect(w.files.has('src/voice/nativeRecorder.ts')).toBe(true);
+    expect(w.modules.has('whombat-voice')).toBe(true);
     expect(reached(w, HOME_CODE, homeOnly)).toEqual([]);
   });
 
   it('starts Whombat Home without Whombat’s modules or pages', () => {
     const w = walk(['src/boot/home.tsx'], 'home');
     expect(w.files.has('src/homePresence/tasks.ts')).toBe(true);
+    expect(w.files.has('src/voice/homeRecorder.ts')).toBe(true);
+    expect(w.modules.has('whombat-voice')).toBe(true);
     expect(reached(w, WHOMBAT_CODE, workOnly)).toEqual([]);
   });
 

@@ -39,7 +39,7 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_REPO_ROOT = resolve(SCRIPT_DIR, '../../..');
 
 // Matches apps/mobile/plugins/with-product-modules.cjs (work-only vs home-only native modules).
-export const WORK_ONLY_NATIVE = ['expo-share-intent', 'whombat-voice'];
+export const WORK_ONLY_NATIVE = ['expo-share-intent'];
 export const HOME_ONLY_NATIVE = ['expo-location', 'expo-task-manager', 'whombat-lan', 'whombat-battery'];
 
 const HERMES_MAGIC = Buffer.from([0xc6, 0x1f, 0xbc, 0x03, 0xc1, 0x03, 0x19, 0x1f]);
@@ -87,6 +87,7 @@ export function matchesNativeModule(relPath, moduleName) {
 const HOME_APP_PATHS = [
   /^apps\/mobile\/src\/homeBoxApp\//,
   /^apps\/mobile\/src\/homePresence\//,
+  /^apps\/mobile\/src\/voice\/homeRecorder\.ts$/,
   /^apps\/mobile\/src\/live\/[Hh]omeWidget/,
   /^apps\/mobile\/src\/managed\/(HomeOnly|homeLinkOpen|homeStart|homeAppUpdate|ManageWhombatsHomes|useHomeBox)/,
   /^apps\/mobile\/src\/navigation\/homeLinks/,
@@ -106,11 +107,10 @@ const HOME_PACKAGE_PATHS = [
 
 const WORK_APP_PATHS = [
   /^apps\/mobile\/src\/all\//,
-  /^apps\/mobile\/src\/voice\//,
+  /^apps\/mobile\/src\/voice\/(?!permissionPause\.ts$)/,
   /^apps\/mobile\/src\/live\/(LiveActivity|StatusWidget|statusWidget)/,
   /^apps\/mobile\/src\/navigation\/ShareIntentBridge/,
   /^apps\/mobile\/src\/data\/shareInbox/,
-  /^apps\/mobile\/modules\/whombat-voice\//,
 ];
 
 const WORK_PACKAGE_PATHS = [

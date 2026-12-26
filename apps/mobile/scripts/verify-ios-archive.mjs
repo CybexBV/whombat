@@ -59,6 +59,9 @@ function checkPermissions(info, main) {
   for (const key of keys) {
     if (typeof info[key] !== 'string' || !info[key].trim()) throw new Error(`Empty ${key}`);
   }
+  // Both apps ask for the microphone, but they describe different destinations for speech.
+  if (main && info.NSMicrophoneUsageDescription !== config.ios.infoPlist.NSMicrophoneUsageDescription)
+    throw new Error(`Wrong NSMicrophoneUsageDescription for ${product.name}`);
   checkList('NSBonjourServices', info.NSBonjourServices, main && home ? ['_whombat-homebox._tcp'] : []);
   checkList('UIBackgroundModes', info.UIBackgroundModes, main && home ? ['location', 'fetch'] : []);
   for (const key of ['NSSupportsLiveActivities', 'NSSupportsLiveActivitiesFrequentUpdates']) {
