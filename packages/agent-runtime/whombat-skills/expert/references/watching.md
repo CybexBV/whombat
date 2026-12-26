@@ -21,7 +21,8 @@ time, and asks you to look into problems before they have to.
 - A problem seen twice in a row becomes a look: you look into it in that thing’s thread in their Chat, at most 12 a
   day and 2 for one thing, and say what is wrong, whether you fixed it, and the one step or plan you offer. They
   press the step’s button or Go ahead; only then you do it. “Ask … to handle these” starts a look at once.
-- Servers → Infrastructure → Recurring problems shows the same problem happening at least three times in 30 days.
+- Servers → Infrastructure shows Recurring problems when the same problem occurred at least three times in
+  30 days. Missing readings can hide other incidents.
   Check the times, nearby changes, backups and earlier fixes with `infrastructure_map`. Under Possible common
   causes, Show why follows the links to shared storage, network equipment or a machine. Compare when other
   services failed and what changed on the shared item. These links describe today’s setup. Say what happened

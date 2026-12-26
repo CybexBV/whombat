@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { INFRASTRUCTURE_PATH, infrastructureText } from '@whombat/client';
+import type { InfrastructureView } from '@whombat/core';
 import { INFRASTRUCTURE_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it, vi } from 'vitest';
 import { jsonAnswer, recordingWorld } from '../../../test/recordingWorld';
@@ -12,12 +13,46 @@ const region = (name: string) => within(screen.getByRole('region', { name }));
 const heading = (name: string) => screen.findByRole('heading', { name, level: 2 });
 
 describe('Infrastructure in Servers', () => {
+  it('starts with the overview and updates its summary if the readings go stale', async () => {
+    const user = userEvent.setup();
+    let view!: InfrastructureView;
+    let fail = false;
+    const box = recordingWorld({}, async (call, response) => {
+      if (!call.path.endsWith(INFRASTRUCTURE_PATH)) return response;
+      if (fail) return jsonAnswer({ error: { code: 'unavailable', message: 'Unavailable' } }, 503);
+      view = await response.json();
+      return jsonAnswer(view);
+    });
+    renderApp(INFRASTRUCTURE_PATH, mockedServices(box.fetch));
+    const overview = within(await screen.findByRole('tabpanel', { name: T.overview }));
+    expect(
+      screen.getByText(T.checked(view.at, Date.now(), view.timeZone), { selector: 'time' }),
+    ).toBeTruthy();
+    expect(overview.getByRole('status').textContent).toBe(T.summary(view, false));
+    expect(overview.getByText(T.select)).toBeTruthy();
+    expect(overview.getByRole('searchbox', { name: T.search })).toBeTruthy();
+    expect(overview.getByRole('button', { name: /^All /, pressed: false })).toBeTruthy();
+    expect(overview.getByRole('button', { name: /^In use /, pressed: false })).toBeTruthy();
+    expect(overview.queryByRole('button', { name: /^blackbox/ })).toBeNull();
+    expect(overview.queryByRole('heading', { level: 2 })).toBeNull();
+    expect(overview.queryByRole('region', { name: T.dependsOn })).toBeNull();
+    expect(overview.queryByRole('region', { name: T.usedBy })).toBeNull();
+    expect(overview.queryByRole('region', { name: T.affected })).toBeNull();
+
+    fail = true;
+    await user.click(screen.getByRole('button', { name: T.refresh }));
+    expect(await overview.findByText(T.summary(view, true))).toBe(overview.getByRole('status'));
+  });
+
   it('walks both directions, including indirect effects, and finds a single item from the keyboard', async () => {
     const user = userEvent.setup();
     const app = renderApp('/servers', world());
     await user.click(await screen.findByRole('link', { name: /^Infrastructure/ }));
-    await heading('blackbox');
+    await user.click(await screen.findByRole('button', { name: /^All / }));
     expect(app.location()).toBe(INFRASTRUCTURE_PATH);
+    await user.click(screen.getByRole('button', { name: /^blackbox/ }));
+    expect(await heading('blackbox')).toBe(document.activeElement);
+    expect(app.location()).toContain('node=server%3Ablackbox');
     expect(region(T.affected).getByRole('button', { name: /^Plex.*2 streams/ })).toBeTruthy();
     const gateway = region(T.dependsOn).getByRole('button', { name: /^UniFi/ });
     expect(gateway.querySelector('[data-mark="unifi_network"]')).toBeTruthy();
@@ -40,7 +75,7 @@ describe('Infrastructure in Servers', () => {
   it('offers the existing conversation when there is one, and can ask about an unresolved pattern', async () => {
     const user = userEvent.setup();
     const app = renderApp(INFRASTRUCTURE_PATH, world());
-    await user.click(await screen.findByRole('tab', { name: /^Recurring/ }));
+    await user.click(await screen.findByRole('tab', { name: `${T.recurring} 2` }));
     await heading('pve-02');
     expect(screen.getByText(T.followUp)).toBeTruthy();
     expect(screen.getAllByText(T.changes).length).toBeGreaterThan(0);
@@ -57,23 +92,31 @@ describe('Infrastructure in Servers', () => {
 
   it('explains each missing reading, then keeps only the relevant warning on an item', async () => {
     const user = userEvent.setup();
-    renderApp('/infrastructure?node=connection%3Acon_plex', world());
+    const app = renderApp('/infrastructure?node=connection%3Acon_plex', world());
     await heading('Plex');
     expect(screen.queryByText(T.partial)).toBeNull();
     expect(screen.queryByText(T.relatedGaps)).toBeNull();
-    await user.click(screen.getByRole('button', { name: `${T.gaps} 2` }));
-    await heading(T.gapsCount(2));
+    expect(screen.queryByText(T.gapsCount(2))).toBeNull();
+    await user.click(screen.getByRole('button', { name: T.overview }));
+    const gaps = await screen.findByText(T.gapsCount(2));
+    expect(app.location()).toBe(INFRASTRUCTURE_PATH);
+    expect(screen.getByText(T.select)).toBeTruthy();
+    expect(gaps.closest('details')?.open).toBe(false);
     const stale = { area: 'storage', reason: 'stale' } as const;
     const timeout = { area: 'activity', reason: 'timeout' } as const;
-    expect(screen.getByText(T.gapReason(stale))).toBeTruthy();
+    expect(screen.queryByText(T.gapReason(stale))).toBeNull();
+    await user.click(gaps);
+    expect(await screen.findByText(T.gapReason(stale))).toBeTruthy();
+    expect(screen.getByText(T.gapReason(timeout))).toBeTruthy();
     expect(screen.getByText(T.gapAction(stale))).toBeTruthy();
     const backup = screen.getByRole('button', { name: 'Backups' });
     const last = backup.closest('li')?.querySelector('time');
     expect(last?.textContent).toBe(T.observed(last?.dateTime ?? '', 'Europe/Amsterdam'));
-    await user.type(screen.getByRole('searchbox'), 'k3s');
+    await user.type(screen.getByRole('searchbox', { name: T.gaps }), 'k3s');
     expect(screen.queryByText(T.gapReason(stale))).toBeNull();
     await user.click(screen.getByRole('button', { name: 'k3s-master' }));
     expect(await heading('k3s-master')).toBe(document.activeElement);
+    expect(screen.queryByText(T.gapsCount(2))).toBeNull();
     expect(screen.queryByText(T.noActivity)).toBeNull();
     expect(screen.queryByText(T.gapReason(timeout))).toBeNull();
     await user.click(screen.getByText(T.relatedGaps));
@@ -82,20 +125,34 @@ describe('Infrastructure in Servers', () => {
     expect(screen.queryByText(T.gapReason(stale))).toBeNull();
   });
 
-  it('finds shared dependencies from the name of a service and opens a step on its path', async () => {
+  it('previews three shared dependencies and searches the full ranking by service', async () => {
     const user = userEvent.setup();
     const app = renderApp(INFRASTRUCTURE_PATH, world());
-    await user.click(await screen.findByRole('tab', { name: /^Risks/ }));
+    await user.click(await screen.findByRole('tab', { name: T.explore }));
     const risks = within(await screen.findByRole('list', { name: T.risks }));
     expect(app.location()).toContain('tab=risks');
     expect(screen.getByText(T.risksHint)).toBeTruthy();
-    expect(risks.getByRole('button', { name: 'pve-02' })).toBeTruthy();
-    await user.type(screen.getByRole('searchbox'), 'Plex');
+    expect(screen.getByText(T.gapsCount(2))).toBeTruthy();
+    expect(risks.queryByText(T.gapsCount(1))).toBeNull();
+    expect(risks.queryByText(T.gapsCount(2))).toBeNull();
+    expect(risks.getAllByRole('listitem')).toHaveLength(3);
     expect(risks.queryByRole('button', { name: 'pve-02' })).toBeNull();
-    await user.click(risks.getByText(T.gapsCount(1)));
-    expect(await risks.findByText(T.gapAction({ area: 'activity', reason: 'timeout' }))).toBeTruthy();
-    expect(risks.queryByText(T.gapAction({ area: 'storage', reason: 'stale' }))).toBeNull();
+    await user.click(screen.getByRole('button', { name: T.showAll }));
+    expect(risks.getAllByRole('listitem')).toHaveLength(4);
+    expect(risks.getByRole('button', { name: 'pve-02' })).toBe(document.activeElement);
+    await user.click(screen.getByRole('button', { name: T.showLess }));
+    expect(risks.getAllByRole('listitem')).toHaveLength(3);
+    const search = screen.getByRole('searchbox', { name: T.search });
+    await user.type(search, 'Jellyfin');
+    expect(risks.getAllByRole('listitem')).toHaveLength(4);
+    expect(risks.getByRole('button', { name: 'pve-02' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: T.showAll })).toBeNull();
+    await user.clear(search);
+    await user.type(search, 'Plex');
+    expect(risks.queryByRole('button', { name: 'pve-02' })).toBeNull();
     const why = risks.getByRole('button', { name: `${T.showWhy} · Media` });
+    expect(why.getAttribute('aria-expanded')).toBe('false');
+    expect(risks.queryByRole('list')).toBeNull();
     await user.click(why);
     expect(why.getAttribute('aria-expanded')).toBe('true');
     const path = within(risks.getByRole('list', { name: /Plex.*Media/ }));
@@ -128,10 +185,28 @@ describe('Infrastructure in Servers', () => {
     });
     renderApp('/infrastructure?tab=risks', mockedServices(box.fetch));
     expect(await screen.findByText(T.noRisksPartial)).toBeTruthy();
-    await user.click(screen.getByRole('tab', { name: T.map }));
-    await user.click(await screen.findByRole('button', { name: `${T.gaps} 1` }));
-    expect(screen.getByText(T.gapUnknown)).toBeTruthy();
+    expect(screen.getByRole('tab', { name: T.explore, selected: true })).toBeTruthy();
+    await user.click(screen.getByRole('tab', { name: T.overview }));
+    await user.click(await screen.findByText(T.gapsCount(1)));
+    expect(await screen.findByText(T.gapUnknown)).toBeTruthy();
     expect(screen.getByText(T.gapAction(gap))).toBeTruthy();
+    expect(within(screen.getByRole('tablist', { name: T.title })).getAllByRole('tab')).toHaveLength(1);
+  });
+
+  it('honours a link to empty recurring problems and omits Show all for a short ranking', async () => {
+    const user = userEvent.setup();
+    const box = recordingWorld({}, async (call, response) => {
+      if (!call.path.endsWith(INFRASTRUCTURE_PATH)) return response;
+      const view: InfrastructureView = await response.json();
+      return jsonAnswer({ ...view, problems: [], risks: view.risks?.slice(0, 3) });
+    });
+    renderApp('/infrastructure?tab=problems', mockedServices(box.fetch));
+    expect(await screen.findByText(T.noProblems)).toBeTruthy();
+    expect(screen.getByRole('tab', { name: T.recurring, selected: true })).toBeTruthy();
+    await user.click(screen.getByRole('tab', { name: T.explore }));
+    await screen.findByRole('list', { name: T.risks });
+    expect(screen.queryByRole('tab', { name: T.recurring })).toBeNull();
+    expect(screen.queryByRole('button', { name: T.showAll })).toBeNull();
   });
 
   it('shows how the recurring problem and its peer both depend on the same storage', async () => {
@@ -167,7 +242,7 @@ describe('Infrastructure in Servers', () => {
     renderApp('/infrastructure?tab=risks&node=server%3Apve-02', mockedServices(box.fetch));
     await heading('pve-02');
     expect(screen.getByText(T.partial)).toBeTruthy();
-    expect(screen.queryByRole('tab', { name: /^Risks/ })).toBeNull();
+    expect(screen.queryByRole('tab', { name: T.explore })).toBeNull();
     fail = true;
     await user.click(screen.getByRole('button', { name: T.refresh }));
     expect(await screen.findByText(T.stale)).toBeTruthy();

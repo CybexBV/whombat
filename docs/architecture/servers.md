@@ -89,8 +89,13 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
 
 ## Infrastructure
 
-The owner opens Servers → Infrastructure on web or phone. The apps read `things.infrastructure` every 30 seconds
-while open. The owner's private assistant can ask `infrastructure_map` for one target or a bounded overview.
+Servers → Infrastructure opens on a short Overview for the owner on web and phone. It groups missing readings
+in one place and reports recurring problems separately. The Recurring problems tab appears when there are reports.
+The item list opens only on search or a choice of All or In use. Selecting a result or following a link
+opens that item’s map with relevant gaps. Neither app picks a machine automatically.
+
+The apps read `things.infrastructure` every 30 seconds while open.
+The owner's private assistant can ask `infrastructure_map` for one target or a bounded overview.
 `apps/server/src/infrastructure/view.ts` joins the map, the box's change window and [recurring problems](watching.md).
 The support socket's `GET /infrastructure` gives counts only, including missing readings by area and reason,
 ranked dependencies by kind and how many recurring problems have possible common causes.
@@ -109,16 +114,18 @@ ranked dependencies by kind and how many recurring problems have possible common
   whether a camera is saving video.
 - Core's `infrastructureRisks` groups cycles and counts each dependent service once across all paths. A connected
   DNS or storage service counts too. The switches and mounts it reports are part of the path. Other
-  endpoints count only when they have no known service or other workload relying on them. Risks shows up to
-  20 items with at least two uses, ordered by service count and then by other endpoints. Show why links each
+  endpoints count only when they have no known service or other workload relying on them. Up to 20 items with at
+  least two uses rank by service count and then by other endpoints. Explore shows the first three without a
+  risk badge. The owner can show all or search the ranked list. Show why links each
   example to its dependency along a shortest known path. Backup destinations are separate. The ranking says
   nothing about whether a spare would take over.
 - Core's `infrastructureImpact` follows reverse links once across all targets. A backup-only link carries an
   interrupted copy. The source machine and its other work stay separate. `infrastructureGaps` collects readings
   for the targets and their dependants, including relevant task and copy readings. An unknown scope or a partial
-  answer from an older box warrants a warning on any target. Manual power confirmations fetch a fresh
-  reading. Pending approval cards and the Inbox use the actual saved call or automation step, with a short deadline
-  and a warning on failure. The advice changes neither the approval nor the action.
+  answer from an older box warrants a warning on any target. Power confirmations on web and phone,
+  pending approval cards and the Inbox put fresh advice for the affected items before the details. Approvals
+  use the saved call or automation step, with a short deadline and a warning on failure. The advice leaves approvals in place
+  and never triggers an alert or schedules a change.
 
 ## Care, app updates and quiet hours
 

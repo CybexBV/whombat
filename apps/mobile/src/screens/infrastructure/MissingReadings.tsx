@@ -1,59 +1,45 @@
-import { infrastructureGapsFor } from '@whombat/client';
 import type { InfrastructureGap, InfrastructureNode } from '@whombat/core';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { View } from 'react-native';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
-import { Button, Section } from '../../ui/primitives';
+import { Button } from '../../ui/primitives';
 import { SearchField } from '../SearchScreen';
 import type { Page } from './DependencyMap';
 import { Disclosure } from './Disclosure';
 import { NodeLink } from './NodeLink';
 
-type Readings = {
+interface Readings {
   page: Omit<Page, 'head'>;
-} & (
-  | { gaps: InfrastructureGap[]; current?: InfrastructureNode }
-  | { count: number; current: InfrastructureNode }
-);
+  gaps: InfrastructureGap[];
+  current?: InfrastructureNode;
+}
 
 export function MissingReadings(props: Readings) {
   const {
     page: { T, view },
     current,
   } = props;
-  const count = 'count' in props ? props.count : props.gaps.length;
   // With only the older yes/no flag, the number of missing readings is unknown.
-  const fold = (
-    <Disclosure
-      warning
-      label={view.gaps?.length ? T.gapsCount(count) : T.partial}
-      context={current?.name ?? T.gaps}
-    >
-      <ReadingsList {...props} />
-    </Disclosure>
-  );
-  if ('count' in props) return fold;
   return (
-    <Section>
-      <View style={{ paddingHorizontal: 14 }}>{fold}</View>
-    </Section>
+    <View style={{ paddingHorizontal: 14 }}>
+      <Disclosure
+        warning
+        label={view.gaps?.length ? T.gapsCount(props.gaps.length) : T.partial}
+        context={current?.name ?? T.overview}
+      >
+        <ReadingsList {...props} />
+      </Disclosure>
+    </View>
   );
 }
 
 const BATCH = 5;
 
 /** Keep the map within reach even if a whole network hasn't reported in. */
-function ReadingsList(props: Readings) {
-  const { page, current } = props;
-  const supplied = 'gaps' in props ? props.gaps : undefined;
+function ReadingsList({ page, current, gaps }: Readings) {
   const theme = useTheme();
   const { T, nodes, view } = page;
-  // Ranked items already have counts. Work out their affected readings only on expansion.
-  const gaps = useMemo(
-    () => supplied ?? infrastructureGapsFor(view, current?.id),
-    [supplied, view, current?.id],
-  );
   const [limit, setLimit] = useState(BATCH);
   const [query, setQuery] = useState('');
   const needle = query.trim().toLowerCase();

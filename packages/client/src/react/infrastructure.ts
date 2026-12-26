@@ -1,5 +1,6 @@
 import { api } from '@whombat/core/contracts';
 import { INFRASTRUCTURE_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import { useState } from 'react';
 import { useSessionProtocol } from './context';
 import { queryHook } from './queries';
 
@@ -18,5 +19,15 @@ export function useInfrastructure(burrow: string, options: { fresh?: boolean; en
     refetchOnMount: options.fresh ? 'always' : true,
     refetchInterval: REFRESH_MS,
   });
-  return { supported, negotiated: protocol !== null, ...query };
+  // On return, wait for the first check before describing an expired snapshot as current.
+  // Keep the last reading on failure so the page can show it with the refresh warning.
+  const [openedAt] = useState(Date.now);
+  const checkingCache =
+    query.isFetching && !query.isFetchedAfterMount && openedAt - query.dataUpdatedAt >= REFRESH_MS;
+  return {
+    supported,
+    negotiated: protocol !== null,
+    ...query,
+    pageData: checkingCache ? undefined : query.data,
+  };
 }

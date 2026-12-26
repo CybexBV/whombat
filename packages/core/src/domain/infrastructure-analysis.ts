@@ -1,9 +1,19 @@
 import type {
+  InfrastructureActivity,
   InfrastructureGap,
   InfrastructureGraph,
   InfrastructureNode,
   InfrastructureRisk,
 } from './infrastructure.js';
+
+// Put work that could lose a copy ahead of other interruptions, regardless of report order.
+const ADVICE_ORDER = ['backup', 'transfer', 'task', 'recording', 'streaming'] as const;
+
+/** Callers supply only fresh activity in the scope of the proposed change. */
+export function infrastructureAdvice(kinds: Iterable<InfrastructureActivity['kind']>) {
+  const active = new Set(kinds);
+  return ADVICE_ORDER.find((kind) => active.has(kind));
+}
 
 interface Vertex {
   node: InfrastructureNode;

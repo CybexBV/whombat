@@ -53,23 +53,29 @@ describe('the extra facts on a maintenance approval', () => {
   it('finds direct and indirect users, including active backups but not their clients', () => {
     const g = graph();
     const lines = impactWords(g, { server: 'ARCHIVE' }, settings, now);
-    expect(lines[0]).toContain('Media');
-    expect(lines[0]).toContain('Plex');
-    expect(lines[0]).toContain('Protect');
-    expect(lines[0]).not.toContain('Laptop');
+    expect(lines[0]).toContain('backup was running');
+    expect(lines[0]).toContain('I’d wait');
+    expect(lines[1]).toContain('Laptop (1 backup)');
+    expect(lines[2]).toContain('Media');
+    expect(lines[2]).toContain('Plex');
+    expect(lines[2]).toContain('Protect');
+    expect(lines[2]).not.toContain('Laptop');
     const words = lines.join(' ');
     for (const fact of ['3 streams', '2 cameras', '1 backup', '20:35', '23:30–01:00', 'Europe/Amsterdam'])
       expect(words).toContain(fact);
     expect(words).not.toMatch(/Unrelated|12 streams|9 tasks|03:00/);
-    const nl = impactWords(g, { server: 'nas' }, settings, now, 'nl-NL').join(' ');
-    expect(nl).toContain('camera’s');
-    expect(nl).toContain('1 back-up');
-    expect(nl).toContain('rustige uren');
+    const nl = impactWords(g, { server: 'nas' }, settings, now, 'nl-NL');
+    expect(nl[0]).toContain('een back-up');
+    expect(nl[0]).toContain('Ik zou wachten');
+    expect(nl[1]).toContain('camera’s');
+    expect(nl[1]).toContain('1 back-up');
+    expect(nl.at(-1)).toContain('rustige uren');
   });
 
   it('limits a guest action to that server and guest, even when an id or name is reused', () => {
     const g = graph();
     const lines = impactWords(g, { server: 'nas', guests: ['MEDIA'] }, settings, now);
+    expect(lines[0]).toContain('streaming');
     expect(lines.join(' ')).toContain('3 streams');
     expect(lines.join(' ')).not.toMatch(/Laptop|Protect|Unrelated/);
     g.nodes.push(node('otherMedia', 'Media', { kind: 'vm', serverId: 'nas', guestId: 'pve:200' }));
@@ -77,6 +83,28 @@ describe('the extra facts on a maintenance approval', () => {
       impactWords(null, { server: 'nas' }, settings, now),
     );
     expect(impactWords(g, { server: 'nas', guests: ['docker:media'] }, settings, now)).toEqual(lines);
+  });
+
+  it('bases the advice and reading time on the same last minute of activity', () => {
+    const g = graph();
+    const source = g.nodes.find((n) => n.id === 'client');
+    if (!source) throw new Error('missing backup source');
+    source.activities = [
+      { kind: 'backup', count: 1, at: new Date(now.getTime() - 60_001).toISOString() },
+      { kind: 'backup', count: 1, at: new Date(now.getTime() + 1).toISOString() },
+      { kind: 'transfer', count: 1, at: new Date(now.getTime() - 60_000).toISOString() },
+    ];
+    const lines = impactWords(g, { server: 'nas' }, settings, now);
+    expect(lines[0]).toContain('transfer');
+    expect(lines[1]).toContain('20:34');
+    expect(lines[1]).toContain('Laptop (1 transfer)');
+    expect(lines.at(-2)).toContain('Refresh');
+    expect(lines.join(' ')).not.toContain('backup');
+
+    const expired = impactWords(g, { server: 'nas' }, settings, new Date(now.getTime() + 60_002));
+    expect(expired.join(' ')).not.toMatch(/I’d wait|recording|streaming|transfer|backup/);
+    expect(expired.at(-2)).toContain('Refresh');
+    expect(expired.at(-1)).toContain('23:30–01:00');
   });
 
   it('only warns about missing readings on the affected branch, even on a partial map', () => {
@@ -172,6 +200,7 @@ describe('the extra facts on a maintenance approval', () => {
       g.edges.push({ from: id, to: 'nas', kind: 'runs_on', evidence: 'host' });
     }
     const lines = impactWords(g, { server: 'nas' }, settings, now);
+    expect(lines[1]).toContain('Laptop (1 backup)');
     expect(lines.join(' ')).toContain('more');
     expect(lines.at(-2)).toContain('101 missing');
     expect(lines.at(-2)).toContain('Worker');

@@ -209,7 +209,7 @@ describe('infrastructure risk search', () => {
 
   it('keeps the original rank when an indirect match is outside the named examples', () => {
     const { rows, matches } = infrastructureRiskRows(view, ' GARDEN ');
-    expect(rows).toEqual([{ node: host, risk, rank: 2, examples: ['Calendar', 'Mail', 'Photos'] }]);
+    expect(rows).toEqual([{ node: host, risk, rank: 2 }]);
     expect(matches).toEqual(new Set([service.id]));
     expect(infrastructureRiskSources(view, risk, matches).map((node) => node.name)).toEqual([
       service.name,
@@ -219,7 +219,7 @@ describe('infrastructure risk search', () => {
     expect(infrastructureRiskRows(view, 'virtuele', 'nl').rows).toEqual(rows);
     expect(infrastructureRiskRows(view, host.name).rows).toEqual(rows);
     expect(infrastructureRiskRows(view, 'Archive').rows).toEqual([]);
-    expect(infrastructureRiskRows(view, 'nothing here')).toEqual({ rows: [], matches: new Set() });
+    expect(infrastructureRiskRows(view, 'nothing here')).toMatchObject({ rows: [], matches: new Set() });
   });
 
   it('limits paths to three distinct affected items and ignores missing or backup-only sources', () => {
@@ -253,6 +253,29 @@ describe('infrastructure words', () => {
     changes: [],
     fixes: [],
   };
+
+  it('summarises current reports separately from past incidents and missing readings', () => {
+    const view: InfrastructureView = {
+      ...graph,
+      problems: [],
+      timeZone: zone,
+      changeWindow: { start: '02:00', end: '04:00' },
+    };
+    const active = { ...problem, active: true };
+    for (const t of [infrastructureText('en'), infrastructureText('nl')]) {
+      expect(t.summary(view)).toBe(t.noProblems);
+      expect(t.summary({ ...view, problems: [problem] })).toBe(t.pastProblems);
+      const current = { ...view, problems: [problem, active] };
+      expect(t.summary(current)).toContain(host.name);
+      expect(t.summary({ ...current, problems: [active, { ...active, name: 'Garden' }] })).toContain('2');
+      expect(t.summary({ ...view, partial: true })).toBe(t.partial);
+      expect(t.summary({ ...current, partial: true })).toContain(host.name);
+      expect(t.summary({ ...view, partial: true, gaps: [{ area: 'host', reason: 'offline' }] })).toContain(
+        t.beforeChanges,
+      );
+      expect(t.summary(current, true)).toBe(t.stale);
+    }
+  });
 
   it('explains each missing reading and suggests a check without exposing internal keys', () => {
     const en = infrastructureText('en-GB');
@@ -292,8 +315,8 @@ describe('infrastructure words', () => {
     expect(nl.riskSummary(risk)).toMatch(/6 onderdelen.*2 diensten.*1 machine/);
     expect(en.riskSummary({ ...risk, serviceCount: 1, workloadCount: 0 })).toMatch(/1 service$/);
     expect(nl.riskSummary({ ...risk, workloadCount: 2 })).toContain('machines');
-    expect(en.riskExamples([])).toBe('');
-    expect(nl.riskExamples([service.name, guest.name])).toContain('Garden, Media');
+    expect(en.riskUses(risk)).toMatch(/^2 services.*1 machine/);
+    expect(nl.riskUses({ ...risk, serviceCount: 0 })).toBe(nl.workloads(1));
     expect(en.risksHint).toContain('take over');
     expect(nl.risksHint).toContain('overneemt');
   });

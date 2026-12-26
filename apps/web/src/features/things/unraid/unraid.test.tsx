@@ -13,6 +13,7 @@ import {
 } from '@tanstack/react-router';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { infrastructureText } from '@whombat/client';
 import { burrow } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import { Providers } from '../../../app/providers';
@@ -69,7 +70,11 @@ describe('an Unraid server', () => {
     ).toBeTruthy();
     const stop = within(dialog).getByRole('button', { name: 'Stop the array' });
     await waitFor(() => expect(stop.hasAttribute('disabled')).toBe(false));
-    expect(within(dialog).getByRole('status').textContent).toContain('Plex');
+    const t = infrastructureText();
+    expect(within(dialog).getByRole('status').textContent).toContain(t.advice.backup);
+    expect(dialog.textContent).not.toContain('Plex');
+    await user.click(within(dialog).getByRole('button', { name: t.showDetails }));
+    expect(dialog.textContent).toContain('Plex (2 streams)');
     await user.click(stop);
     expect(await screen.findByText('Stopping the array on blackbox.')).toBeTruthy();
   });

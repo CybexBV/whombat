@@ -1,13 +1,15 @@
-/** Facts for the owner's pending card. Nothing here changes the call, its key or the time a yes runs it. */
+/** Advice for the owner's pending card. Nothing here changes the call, its key or the time a yes runs it. */
 import {
   APP_UPDATE_MAX,
   type ChangeWindow,
   changeWindowText,
   formatClock,
   formatDate,
+  type InfrastructureActivity,
   type InfrastructureGap,
   type InfrastructureGraph,
   type InfrastructureNode,
+  infrastructureAdvice,
   infrastructureGaps,
   infrastructureImpact,
   type RunActionStep,
@@ -181,8 +183,8 @@ export function impactWords(
 ): string[] {
   const tr = serverTranslator(locale);
   const { timeZone } = settings;
-  const quiet = tr.t('impact.quiet', { window: changeWindowText(settings.window), zone: timeZone });
-  if (!graph) return [tr.t('impact.unknown'), quiet];
+  const hours = { window: changeWindowText(settings.window), zone: timeZone };
+  if (!graph) return [tr.t('impact.unknown'), tr.t('impact.quiet', hours)];
   const found = rootsOf(graph, target);
   const ids = found.flatMap((n) => (n ? [n.id] : []));
   const { affected, active } = infrastructureImpact(graph, ids);
@@ -191,6 +193,7 @@ export function impactWords(
     gaps.filter((g) => g.area === 'activity' && g.reason === 'stale').map((g) => g.nodeId),
   );
   const uses: string[] = [];
+  const firstUse = new Map<InfrastructureActivity['kind'], number>();
   let at = now.getTime();
   for (const node of active) {
     const counts: string[] = [];
@@ -205,16 +208,18 @@ export function impactWords(
         continue;
       }
       at = Math.min(at, seen);
+      if (!firstUse.has(activity.kind)) firstUse.set(activity.kind, uses.length);
       counts.push(tr.tp(`impact.${activity.kind}`, activity.count));
     }
     if (counts.length) uses.push(tr.t('impact.use', { name: nameOf(node), counts: counts.join(', ') }));
   }
   const lines: string[] = [];
-  const services = affected.filter((n) => n.catalogId || n.kind === 'service');
-  const others = affected.filter((n) => !n.catalogId && n.kind !== 'service');
-  const names = [...new Set([...services, ...others].map(nameOf))];
-  if (names.length) lines.push(tr.t('impact.mayInterrupt', { names: shortList(names, 90, tr) }));
-  if (uses.length)
+  const advice = infrastructureAdvice(firstUse.keys());
+  if (advice) {
+    lines.push(tr.t(`impact.advice.${advice}`));
+    // Keep the source of the advice visible even when the list is shortened.
+    const index = firstUse.get(advice);
+    if (index) uses.unshift(...uses.splice(index, 1));
     lines.push(
       tr.t('impact.checked', {
         date: formatDate(at, timeZone, { year: 'never' }, locale),
@@ -222,10 +227,15 @@ export function impactWords(
         uses: shortList(uses, 150, tr),
       }),
     );
+  }
+  const services = affected.filter((n) => n.catalogId || n.kind === 'service');
+  const others = affected.filter((n) => !n.catalogId && n.kind !== 'service');
+  const names = [...new Set([...services, ...others].map(nameOf))];
+  if (names.length) lines.push(tr.t('impact.mayInterrupt', { names: shortList(names, 90, tr) }));
   if (!ids.length) lines.push(tr.t('impact.unknown'));
   else if (found.includes(undefined)) lines.push(tr.t('impact.partial'));
   const warning = gapWords(graph, gaps, tr);
   if (warning) lines.push(warning);
-  lines.push(quiet);
+  lines.push(tr.t(advice ? 'impact.window' : 'impact.quiet', hours));
   return lines;
 }

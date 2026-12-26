@@ -202,6 +202,7 @@ decision gets a row in the section it belongs to.
 | MAP-03…MAP-05 | The assistant investigates recurring incidents and watches for a week after a fix. (`infrastructure.md`) |
 | MAP-06…MAP-08 | Explain missing readings where they matter, rank shared dependencies and trace recurring problems to possible common causes. (`infrastructure.md`) |
 | MAP-09 | Read UniFi device and client lists before looking up missing uplinks, starting with switches. (`infrastructure.md`) |
+| MAP-10 | Open Infrastructure on a short Overview, show the map on request and lead with advice for the proposed restart. (`infrastructure.md`) |
 | LR-01…LR-12 | The assistant looks into a problem by itself and says what is wrong and what it can do. (`look-research.md`, `handle-it.md`) |
 | LKA-01…LKA-24 | The assistant looks ahead at upcoming plans and incoming mail and tells only a sourced mismatch. (`looks-ahead.md`) |
 | LKA-30…LKA-34 | New mail is looked through as a whole, up to three times a day; one check per mail thread. (`looks-ahead.md`) |

@@ -5,7 +5,16 @@ import {
   infrastructureRows,
 } from '@whombat/client';
 import type { InfrastructureNode } from '@whombat/core';
-import { Activity, ArrowDown, ArrowUp, ChevronRight, Clock3, MessageCircle, X } from 'lucide-react';
+import {
+  Activity,
+  ArrowDown,
+  ArrowUp,
+  ChevronLeft,
+  ChevronRight,
+  Clock3,
+  MessageCircle,
+  X,
+} from 'lucide-react';
 import { type RefObject, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '../../../components/Button';
 import { Chip } from '../../../components/Chip';
@@ -16,7 +25,7 @@ import { useWebI18n } from '../../../i18n/provider';
 import { Badge, Card } from '../parts';
 import things from '../Things.module.css';
 import styles from './Infrastructure.module.css';
-import { MissingReadings, RelatedReadings } from './MissingReadings';
+import { MissingReadings } from './MissingReadings';
 import { DetailsLink, NodeIcon, type Page, Portion, SearchField } from './shared';
 
 type Detail = NonNullable<ReturnType<typeof infrastructureDetail>>;
@@ -25,41 +34,24 @@ export function DependencyMap({
   selected,
   focus,
   stale,
+  onOverview,
   ...page
-}: Page & { selected?: string; focus: RefObject<string | null>; stale: boolean }) {
+}: Page & { selected?: string; focus: RefObject<string | null>; stale: boolean; onOverview: () => void }) {
   const { tag } = useWebI18n();
   const { view, T, choose } = page;
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<'all' | 'active' | 'gaps' | null>(null);
+  const [filter, setFilter] = useState<'all' | 'active' | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const rows = useMemo(() => infrastructureRows(view, query, tag), [view, query, tag]);
   const active = rows.filter((row) => row.node.activities.length);
-  const gaps = useMemo(() => {
-    if (!view.gaps?.length) return [];
-    const all = infrastructureGapsFor(view);
-    if (!query.trim()) return all;
-    const ids = new Set(rows.map(({ node }) => node.id));
-    const needle = query.trim().toLowerCase();
-    return all.filter(
-      (gap) =>
-        (gap.nodeId && ids.has(gap.nodeId)) ||
-        T.gapReason(gap).toLowerCase().includes(needle) ||
-        ((!gap.nodeId || !page.byId.has(gap.nodeId)) && T.gapUnknown.toLowerCase().includes(needle)),
-    );
-  }, [view, query, rows, T, page.byId]);
-  const showGaps = filter === 'gaps';
   const results = filter === 'active' ? active : rows;
-  const count = showGaps ? gaps.length : results.length;
-  const browsing = !!query || !!filter;
-  // Start with a connected server when there is one. A refresh mustn't pick another item for the person.
-  const [first] = useState(() => {
-    const linked = new Set(view.edges.flatMap((e) => [e.from, e.to]));
-    return (rows.find((row) => linked.has(row.node.id)) ?? rows[0])?.node.id;
-  });
-  const id = selected ?? first ?? rows[0]?.node.id;
-  const detail = useMemo(() => (id ? infrastructureDetail(view, id) : null), [view, id]);
-  const related = useMemo(() => (id && view.gaps?.length ? infrastructureGapsFor(view, id) : []), [view, id]);
+  const browsing = !!query.trim() || !!filter;
+  const detail = useMemo(() => (selected ? infrastructureDetail(view, selected) : null), [view, selected]);
+  const gaps = useMemo(
+    () => (view.gaps?.length ? infrastructureGapsFor(view, selected) : []),
+    [view, selected],
+  );
   const clear = () => {
     setQuery('');
     setFilter(null);
@@ -69,52 +61,60 @@ export function DependencyMap({
     choose(next);
   };
   useLayoutEffect(() => {
-    if (browsing || focus.current !== id || !title.current) return;
+    if (browsing || focus.current !== selected || !title.current) return;
     focus.current = null;
     title.current.focus();
-  }, [id, browsing, focus]);
-  if (!view.nodes.length && !view.gaps?.length) return <EmptyNote>{T.empty}</EmptyNote>;
+  }, [selected, browsing, focus]);
   return (
     <>
-      <div className={styles.toolbar}>
-        <SearchField
-          T={T}
-          input={input}
-          value={query}
-          onChange={setQuery}
-          clear={clear}
-          enter={() => {
-            const only = showGaps ? gaps[0]?.nodeId : results[0]?.node.id;
-            if (browsing && count === 1 && only && page.byId.has(only)) pick(only);
-          }}
-        />
-        <Chip
-          active={filter === 'all'}
-          count={rows.length}
-          onClick={() => setFilter(filter === 'all' ? null : 'all')}
-        >
-          {T.all}
-        </Chip>
-        <Chip
-          active={filter === 'active'}
-          count={active.length}
-          onClick={() => setFilter(filter === 'active' ? null : 'active')}
-        >
-          {T.inUse}
-        </Chip>
-        {view.gaps?.length || showGaps ? (
-          <Chip active={showGaps} count={gaps.length} onClick={() => setFilter(showGaps ? null : 'gaps')}>
-            {T.gaps}
-          </Chip>
-        ) : null}
-      </div>
+      {!selected ? (
+        <Card>
+          <p className={styles.overview} role="status">
+            {T.summary(view, stale)}
+          </p>
+          {gaps.length ? <MissingReadings page={page} gaps={gaps} /> : null}
+        </Card>
+      ) : null}
+      {selected || view.nodes.length ? (
+        <div className={styles.toolbar}>
+          {selected ? (
+            <Button variant="link" iconStart={<Icon icon={ChevronLeft} />} onClick={onOverview}>
+              {T.overview}
+            </Button>
+          ) : null}
+          {view.nodes.length ? (
+            <>
+              <SearchField
+                T={T}
+                input={input}
+                value={query}
+                onChange={setQuery}
+                clear={clear}
+                enter={() => {
+                  if (browsing && results.length === 1 && results[0]) pick(results[0].node.id);
+                }}
+              />
+              <Chip
+                active={filter === 'all'}
+                count={rows.length}
+                onClick={() => setFilter(filter === 'all' ? null : 'all')}
+              >
+                {T.all}
+              </Chip>
+              <Chip
+                active={filter === 'active'}
+                count={active.length}
+                onClick={() => setFilter(filter === 'active' ? null : 'active')}
+              >
+                {T.inUse}
+              </Chip>
+            </>
+          ) : null}
+        </div>
+      ) : null}
       {browsing ? (
         <Card
-          title={
-            <span role="status">
-              {count ? (showGaps ? T.gapsCount(count) : T.items(count)) : T.noResults}
-            </span>
-          }
+          title={<span role="status">{results.length ? T.items(results.length) : T.noResults}</span>}
           link={
             <Button
               className={styles.clear}
@@ -129,14 +129,7 @@ export function DependencyMap({
             </Button>
           }
         >
-          {showGaps ? (
-            gaps.length ? (
-              <>
-                <p className={cx(things.cardBody, styles.meta)}>{T.gapsHint}</p>
-                <MissingReadings key={query} page={{ ...page, choose: pick }} gaps={gaps} />
-              </>
-            ) : null
-          ) : results.length ? (
+          {results.length ? (
             <Portion key={JSON.stringify([query, filter])} items={results} step={24} T={T}>
               {(shown) => (
                 <div className={styles.grid}>
@@ -149,7 +142,7 @@ export function DependencyMap({
           ) : null}
         </Card>
       ) : detail ? (
-        <div className={styles.stack} key={detail.node.id}>
+        <div className={styles.stack}>
           <div>
             <div className={cx(things.card, styles.focus)}>
               <div className={styles.identity}>
@@ -190,7 +183,7 @@ export function DependencyMap({
                   page={page}
                   detail={detail}
                   pick={pick}
-                  uncertain={stale || related.length > 0 || (view.partial && !view.gaps?.length)}
+                  uncertain={stale || gaps.length > 0 || (view.partial && !view.gaps?.length)}
                 />
                 <div className={styles.window}>
                   <h3>
@@ -200,9 +193,9 @@ export function DependencyMap({
                   <p className={styles.meta}>{T.windowHint}</p>
                 </div>
               </div>
-              {related.length ? (
+              {gaps.length ? (
                 <div className={styles.related}>
-                  <RelatedReadings page={page} gaps={related} selected={id} />
+                  <MissingReadings page={page} gaps={gaps} selected={selected} />
                 </div>
               ) : null}
             </div>
@@ -230,9 +223,10 @@ export function DependencyMap({
       ) : !view.nodes.length ? (
         <EmptyNote>{T.empty}</EmptyNote>
       ) : (
-        <EmptyNote>
-          {T.missing} {T.select}
-        </EmptyNote>
+        <p className={styles.words}>
+          {selected ? <>{T.missing} </> : null}
+          {T.select}
+        </p>
       )}
     </>
   );
