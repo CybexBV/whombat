@@ -5,6 +5,10 @@ them once they have been tried on Beta.
 
 ## 26 December 2026
 
+- [Home] Ask why a light came on at a particular time. See what triggered it, try a change on the past week and save a check for future routine edits.
+- [Home] Compare electricity offers with your own meter readings. Try different ways to charge a car or battery and see which costs are still missing.
+- [Home] Set up new Matter devices over Bluetooth with your phone. Home helps you spot duplicate connections, choose a room and test a light routine.
+- [Home] Replace a compatible light, switch or blind while keeping its name, room, dashboards and routines.
 - [Home] Ask Home “I want the living room at 21 °C by 7 AM” to find out when heating would need to start.
   Home uses the readings it has and leaves your thermostat alone.
 - [Home] Under Updates & backups, you can see which Beta version Home tested, how many routines would change
