@@ -5,6 +5,18 @@
 import { splitPairs } from './pairs';
 
 export const CHAT = splitPairs({
+  'chat.follow.returned': [
+    'I saw the same problem on {name} again after the fix.',
+    'Na de oplossing zag ik hetzelfde probleem op {name} terug.',
+  ],
+  'chat.follow.quiet': [
+    'I checked {name} for a week after the fix. I didn’t see the problem again.',
+    'Ik heb {name} na de oplossing een week in de gaten gehouden. Ik heb het probleem niet meer gezien.',
+  ],
+  'chat.follow.unknown': [
+    'I couldn’t tell from my checks whether the fix on {name} held for the whole week.',
+    'Uit mijn controles kon ik niet opmaken of de oplossing op {name} de hele week heeft gewerkt.',
+  ],
   'chat.repair.token_invalid': [
     '{name} stopped accepting my sign-in, so I can’t use it for now. You can sign in again in Settings → Connections.',
     '{name} accepteert mijn inlog niet meer, dus ik kan het nu niet gebruiken. Je kunt opnieuw inloggen via Instellingen → Koppelingen.',

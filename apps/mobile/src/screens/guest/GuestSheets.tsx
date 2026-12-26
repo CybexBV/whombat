@@ -30,6 +30,7 @@ import { Dot, OneCard, OneRow } from '../../ui/assistant';
 import { FormField } from '../../ui/formField';
 import { OneSheet } from '../../ui/oneSheet';
 import { QuietText } from '../../ui/primitives';
+import { MaintenanceSheet } from '../server/MaintenanceSheet';
 import { CardQuiet, Choices, SwitchLine } from './parts';
 import { type ChangeOutcome, useGuestAction, useManageChange } from './useServerChange';
 
@@ -63,7 +64,8 @@ export function PowerSheet({
       ? tMobile('screens2.guest.pauseAsk', { name: guest.name })
       : tMobile('screens2.guest.actionAsk', { action: action.label, name: guest.name }));
   return (
-    <OneSheet
+    <MaintenanceSheet
+      target={{ serverId, guestId: guest.id }}
       visible
       onClose={() => !busy && onClose()}
       badge={`${guest.name} · ${serverName}`}
@@ -414,7 +416,8 @@ export function RestartSheet({ serverId, serverName, guest, onClose }: SheetBase
   const { send, busy } = useGuestAction(serverId, guest);
   const [error, setError] = useState<string | null>(null);
   return (
-    <OneSheet
+    <MaintenanceSheet
+      target={{ serverId, guestId: guest.id }}
       visible
       onClose={() => !busy && onClose()}
       badge={`${guest.name} · ${serverName}`}

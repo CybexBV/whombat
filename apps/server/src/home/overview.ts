@@ -47,6 +47,7 @@ import { and, desc, eq, gt, gte, inArray, isNull, notInArray, or, type SQL, sql 
 import { financeCardHref, financeCardWaits, isFinanceData } from '../approvals/finance-card';
 import { windowStartOf } from '../care/window';
 import type { BurrowRow } from '../commit/types';
+import { inboxImpact } from '../connections/approvals';
 import { logoOf } from '../connections/look';
 import type { Db } from '../db/client';
 import {
@@ -123,6 +124,14 @@ interface Sourced {
 
 /* Needs you ------------------------------------------------------------------------------------- */
 
+type InboxApproval = {
+  number: number;
+  explainer: string;
+  summary: string;
+  own_lines: string[] | null;
+  yes: ApprovalYes | null;
+};
+
 /**
  * The pending approvals the viewer may decide (the rule of `decidablePendingCount`), newest first, those they put off
  * last so the cut never takes one that counts. A retired agent's requests are left out: retiring withdraws them, and
@@ -131,25 +140,24 @@ interface Sourced {
 async function decidableApprovals(db: Db, burrowId: string, viewer: PrincipalRow, marked: readonly string[]) {
   if (viewer.kind !== 'person') return [];
   // The person decides every approval (one-person.md OP-S62).
-  return db.execute<{
-    id: string;
-    number: number;
-    title: string;
-    question: string;
-    explainer: string;
-    summary: string;
-    conversation_id: string;
-    created_at: string;
-    action_name: string | null;
-    action_data: unknown;
-    own_lines: string[] | null;
-    yes: ApprovalYes | null;
-    root_id: string | null;
-  }>(sql`
+  return db.execute<
+    InboxApproval & {
+      id: string;
+      title: string;
+      question: string;
+      conversation_id: string;
+      created_at: string;
+      action_name: string | null;
+      action_data: unknown;
+      check_impact: boolean;
+      root_id: string | null;
+    }
+  >(sql`
     select a.id, a.number, a.title, a.question, a.explainer, a.summary, a.conversation_id, a.created_at, a.yes,
            (select coalesce(m.thread_root_id, m.id) from messages m where m.id = a.message_id) as root_id,
            case when a.action->>'type' = 'custom' then a.action->'params'->>'name' end as action_name,
            case when a.action->>'type' = 'custom' then a.action->'params'->'data' end as action_data,
+           (a.action->>'type' = 'connection_call' or a.command->>'name' = 'automation.continue_step') as check_impact,
            case when a.action->>'type' = 'connection_call'
                   or (a.action->>'type' = 'custom' and a.action->'params'->>'name' = 'settings_change'
                       and a.action->'params'->'data'->>'worded' = 'true')
@@ -167,9 +175,38 @@ const BODY_MAX = 600;
  * An approval's Inbox words. A connection call's or a page action's own lines (its WHAT HAPPENS after the first: a power
  * cut, this Whombat going down, passthrough at 0 A) come first, since the row offers Yes without the approval's own page.
  */
-export function inboxBody(r: { explainer: string; summary: string; own_lines: string[] | null }): string {
+export function inboxBody(r: Pick<InboxApproval, 'explainer' | 'summary' | 'own_lines'>): string {
   const warning = Array.isArray(r.own_lines) ? r.own_lines.slice(1).filter((l) => typeof l === 'string') : [];
   return [...warning, r.explainer || r.summary || ''].filter(Boolean).join(' ');
+}
+
+function openApproval(number: number, locale?: string) {
+  return {
+    id: 'open',
+    label: tServer(locale, 'finance.card.open'),
+    style: 'primary',
+    kind: 'open',
+    href: financeCardHref(number),
+  } as const;
+}
+
+/** Decide which answers fit using every warning, before shortening the words for the Inbox. */
+export function inboxApprovalPreview(
+  row: InboxApproval,
+  impact: readonly string[] | undefined,
+  later: Date | null,
+  locale?: string,
+): Pick<NeedsYouItem, 'body' | 'actions' | 'href'> {
+  const body = [inboxBody(row), ...(impact ?? [])].filter(Boolean).join(' ');
+  const actions = inboxApprovalActions(body, later, locale, row.yes ?? undefined);
+  if (!impact?.length || body.length <= BODY_MAX) return { body: clip(body, BODY_MAX), actions };
+  // The phone needs an explicit link to the full approval. Keep the hint visible even on a full row.
+  const open = openApproval(row.number, locale);
+  return {
+    body: clip(`${tServer(locale, 'impact.open')} ${body}`, BODY_MAX),
+    href: open.href,
+    actions: [...actions, open],
+  };
 }
 
 async function approvalItems(
@@ -177,25 +214,31 @@ async function approvalItems(
   viewer: PrincipalRow,
   burrow: BurrowRow,
   marks: Marks,
+  includeImpact: boolean,
 ): Promise<Sourced[]> {
   const rows = await decidableApprovals(ctx.db, burrow.id, viewer, markedIds(marks, 'approval'));
   const locale = ctx.locale;
+  const impacts = includeImpact
+    ? await inboxImpact(
+        ctx.db,
+        rows.filter((r) => r.check_impact).map((r) => r.id),
+        viewer.id,
+      )
+    : null;
   const start = windowStartOf(burrow);
   const later = nextLocalTime(ctx.now, burrow.timeZone, start.hour, start.minute);
   return rows.map((r) => {
-    const body = inboxBody(r);
     const item: NeedsYouItem = {
       id: `approval:${r.number}`,
       ref: { kind: 'approval', id: String(r.number) },
       kind: 'approval',
       severity: 'warn',
       title: clip(r.question || r.title, 200),
-      body: clip(body, BODY_MAX),
+      ...inboxApprovalPreview(r, impacts?.get(r.id), later, locale),
       at: new Date(r.created_at).toISOString(),
       approvalNumber: r.number,
       // A fix card asks Fix it · Not now and never offers tonight (`approvalActions`).
       ...(r.yes === 'fix' ? { approvalYes: 'fix' as const } : {}),
-      actions: inboxApprovalActions(body, later, locale, r.yes ?? undefined),
     };
     return {
       conversationId: r.conversation_id,
@@ -216,15 +259,13 @@ async function approvalItems(
  * changed since. Its own words (the business, the supplier) stay on the card: the row says only that a step waits.
  */
 function financeItem(item: NeedsYouItem, number: number, locale?: string): NeedsYouItem {
-  const href = financeCardHref(number);
+  const open = openApproval(number, locale);
   return {
     ...item,
     title: financeCardWaits(locale),
     body: '',
-    href,
-    actions: [
-      { id: 'open', label: tServer(locale, 'finance.card.open'), style: 'primary', kind: 'open', href },
-    ],
+    href: open.href,
+    actions: [open],
   };
 }
 
@@ -925,6 +966,7 @@ async function needsYouOf(
   viewer: HomeViewer,
   now: Date,
   reads: HomeReads,
+  includeImpact = false,
 ): Promise<{
   items: NeedsYouItem[];
   quiet: NeedsYouItem[];
@@ -937,7 +979,7 @@ async function needsYouOf(
   const chats = reads.chats();
   const marking = reads.marks();
   const [approvals, asked, features, reconnect, others, marks, mine, name] = await Promise.all([
-    marking.then((m) => approvalItems(ctx, viewer.principal, viewer.burrow, m)),
+    marking.then((m) => approvalItems(ctx, viewer.principal, viewer.burrow, m, includeImpact)),
     Promise.all([chats, marking]).then(([c, m]) => questionItems(ctx, viewer.principal, c, m)),
     // Tracker feature requests waiting for the person's answer (report-trackers.md TA-44).
     featureRequestItems(services.db, viewer.burrow.id),
@@ -1336,7 +1378,7 @@ export async function homeOverview(
   const chats = reads.chats();
   const [needs, mine, working, turns, thingList, today, widgetList, done, watchAll, finished] =
     await Promise.all([
-      needsYouOf(services, viewer, now, reads),
+      needsYouOf(services, viewer, now, reads, true),
       chats,
       chats.then((c) => workingOn(services.db, c)),
       chats.then((c) => chatTurns(services.db, c)),

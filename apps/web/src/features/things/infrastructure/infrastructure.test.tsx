@@ -1,0 +1,122 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { INFRASTRUCTURE_PATH, infrastructureText } from '@whombat/client';
+import { INFRASTRUCTURE_MINOR } from '@whombat/protocol/session';
+import { describe, expect, it, vi } from 'vitest';
+import { jsonAnswer, recordingWorld } from '../../../test/recordingWorld';
+import { fixtureServices, mockedServices, renderApp } from '../../../test/renderApp';
+
+const T = infrastructureText();
+const world = () => fixtureServices({ hosts: true, connectors: 'connected' });
+const region = (name: string) => within(screen.getByRole('region', { name }));
+const heading = (name: string) => screen.findByRole('heading', { name, level: 2 });
+
+describe('Infrastructure in Servers', () => {
+  it('walks both directions, including indirect effects, and finds a single item from the keyboard', async () => {
+    const user = userEvent.setup();
+    const app = renderApp('/servers', world());
+    await user.click(await screen.findByRole('link', { name: /^Infrastructure/ }));
+    await heading('blackbox');
+    expect(app.location()).toBe(INFRASTRUCTURE_PATH);
+    expect(region(T.affected).getByRole('button', { name: /^Plex.*2 streams/ })).toBeTruthy();
+    const gateway = region(T.dependsOn).getByRole('button', { name: /^UniFi/ });
+    expect(gateway.querySelector('[data-mark="unifi_network"]')).toBeTruthy();
+    await user.click(region(T.usedBy).getByRole('button', { name: /^Media/ }));
+    expect(await heading('Media')).toBe(document.activeElement);
+    expect(region(T.usedBy).getByText('AgentDVR')).toBeTruthy();
+    await user.click(region(T.dependsOn).getByRole('button', { name: /^blackbox/ }));
+    await heading('blackbox');
+    await user.type(screen.getByRole('searchbox', { name: T.search }), 'pve-02{Enter}');
+    await heading('pve-02');
+    expect(screen.getByRole('link', { name: T.details }).getAttribute('href')).toBe(
+      '/things/server%3Apve-02',
+    );
+    expect(screen.getByText(/02:00–04:00/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: /^In use/ }));
+    expect(screen.getByRole('button', { name: /^AgentDVR/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^UniFi/ })).toBeNull();
+  });
+
+  it('offers the existing conversation when there is one, and can ask about an unresolved pattern', async () => {
+    const user = userEvent.setup();
+    const app = renderApp(INFRASTRUCTURE_PATH, world());
+    await user.click(await screen.findByRole('tab', { name: /^Recurring/ }));
+    await heading('pve-02');
+    expect(screen.getByText(T.followUp)).toBeTruthy();
+    expect(screen.getAllByText(T.changes).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(T.fixes).length).toBeGreaterThan(0);
+    expect(screen.getByRole('link', { name: T.openThread }).getAttribute('href')).toMatch(/^\/chat\?thread=/);
+    await user.click(screen.getByRole('button', { name: T.investigate }));
+    const dialog = await screen.findByRole('dialog');
+    const question = await within(dialog).findByRole('textbox');
+    await waitFor(() => expect((question as HTMLTextAreaElement).value).toContain('Plex'));
+    expect(app.location()).toContain(INFRASTRUCTURE_PATH);
+    await user.type(question, ' {Enter}');
+    await waitFor(() => expect(app.location()).toMatch(/^\/chat\?thread=/));
+  });
+
+  it('keeps the selected item when a refresh fails and marks the saved reading', async () => {
+    const user = userEvent.setup();
+    let fail = false;
+    const box = recordingWorld({}, async (call, response) => {
+      if (!call.path.endsWith(INFRASTRUCTURE_PATH)) return response;
+      if (fail) return jsonAnswer({ error: { code: 'unavailable', message: 'Unavailable' } }, 503);
+      return jsonAnswer({ ...(await response.json()), partial: true });
+    });
+    renderApp('/infrastructure?node=server%3Apve-02', mockedServices(box.fetch));
+    await heading('pve-02');
+    expect(screen.getByText(T.partial)).toBeTruthy();
+    fail = true;
+    await user.click(screen.getByRole('button', { name: T.refresh }));
+    expect(await screen.findByText(T.stale)).toBeTruthy();
+    await heading('pve-02');
+  });
+
+  it('lets a search reach beyond the visible rows when an old link points to a missing item', async () => {
+    const user = userEvent.setup();
+    const nodes = Array.from({ length: 60 }, (_, i) => ({
+      id: `device:lamp-${i}`,
+      name: `Lamp ${i}`,
+      kind: 'device',
+      status: 'unknown',
+      activities: [],
+    }));
+    const box = recordingWorld({}, async (call, response) => {
+      if (!call.path.endsWith(INFRASTRUCTURE_PATH)) return response;
+      return jsonAnswer({ ...(await response.json()), nodes, edges: [], problems: [] });
+    });
+    renderApp('/infrastructure?node=device%3Aremoved', mockedServices(box.fetch));
+    expect(await screen.findByText(T.missing, { exact: false })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: /^All 60/ }));
+    const seen = () => screen.getAllByRole('button', { name: /^Lamp/ }).length;
+    const first = seen();
+    expect(first).toBeLessThan(nodes.length);
+    await user.click(screen.getByRole('button', { name: T.showMore }));
+    expect(seen()).toBeGreaterThan(first);
+    await user.type(screen.getByRole('searchbox', { name: T.search }), 'Lamp 59{Enter}');
+    await heading('Lamp 59');
+    expect(screen.getByText(T.status.unknown)).toBeTruthy();
+    expect(screen.getByText(T.noActivity)).toBeTruthy();
+  });
+
+  it('hides the row and makes no request on an older box, even with a direct link', async () => {
+    const user = userEvent.setup();
+    const asked = vi.fn();
+    const box = recordingWorld({}, (call, response) => {
+      if (call.path.endsWith(INFRASTRUCTURE_PATH)) asked();
+      return response;
+    });
+    renderApp(INFRASTRUCTURE_PATH, mockedServices(box.fetch, { protocolMinor: INFRASTRUCTURE_MINOR - 1 }));
+    expect(await screen.findByText(T.older)).toBeTruthy();
+    await user.click(screen.getByRole('link', { name: 'Servers' }));
+    const rows = await screen.findByRole('navigation', { name: 'Servers' });
+    expect(within(rows).queryByRole('link', { name: /^Infrastructure/ })).toBeNull();
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it('takes even an invited admin to the channels instead of the owner’s page', async () => {
+    const app = renderApp(INFRASTRUCTURE_PATH, fixtureServices({ channels: 'admin' }));
+    await waitFor(() => expect(app.location()).toMatch(/^\/channels/));
+    expect(screen.queryByRole('heading', { name: T.title })).toBeNull();
+  });
+});

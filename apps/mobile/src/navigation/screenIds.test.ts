@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { SCREEN_IDS } from './routes';
 
 const options = {
-  routeNames: ['Tabs', 'Thread', 'Conversation', 'Approval', 'NeedsYouItem'],
+  routeNames: ['Tabs', 'Thread', 'Conversation', 'Approval', 'NeedsYouItem', 'Infrastructure'],
   routeParamList: {},
   routeGetIdList: SCREEN_IDS as never,
 };
@@ -67,6 +67,21 @@ describe('a thread or conversation opened from another', () => {
     expect(shown(state).slice(1)).toEqual([
       ['NeedsYouItem', { itemId: 'a' }],
       ['NeedsYouItem', { itemId: 'b' }],
+    ]);
+  });
+
+  it('keeps the directory and one page per map item, even when following links in a circle', () => {
+    let state = router.getInitialState(options);
+    state = open(state, 'Infrastructure', {});
+    state = open(state, 'Infrastructure', { node: 'server:pve-02' });
+    const page = state.routes.at(-1)?.key;
+    state = open(state, 'Infrastructure', { node: 'connection:con_unifi' });
+    state = open(state, 'Infrastructure', { node: 'server:pve-02' });
+    expect(state.routes.at(-1)?.key).toBe(page);
+    expect(shown(state).slice(1)).toEqual([
+      ['Infrastructure', {}],
+      ['Infrastructure', { node: 'connection:con_unifi' }],
+      ['Infrastructure', { node: 'server:pve-02' }],
     ]);
   });
 });

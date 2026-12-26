@@ -1,7 +1,6 @@
 /**
- * A guest's power (ported from Rackoon's `GuestMenu` and `powerActions`): Start straight away; Shut down, Restart and
- * Force stop ask first (ONE-12: stopping and rebooting always ask). The result arrives live (`hosts.guest`); the
- * toast says it started.
+ * A guest's power (ported from Rackoon's `GuestMenu` and `powerActions`): Start and Resume go straight away.
+ * Shut down, Restart, Pause and Force stop ask first. The result arrives live (`hosts.guest`).
  */
 import {
   actionAcceptedText,
@@ -18,7 +17,8 @@ import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
 import { liveT } from '../../../i18n/live';
 import { currentLocale } from '../../../i18n/provider';
-import { ConfirmDialog, useChangeRunner } from '../parts';
+import { MaintenanceDialog } from '../manage/MaintenanceDialog';
+import { useChangeRunner } from '../parts';
 import styles from '../Things.module.css';
 
 export function GuestPower({
@@ -125,7 +125,9 @@ export function GuestPower({
           ))}
         </div>
       ) : null}
-      <ConfirmDialog
+      <MaintenanceDialog
+        burrow={burrow}
+        targets={[{ serverId, guestId: guest.id }]}
         open={ask !== null}
         title={ask?.question ?? ''}
         confirm={ask?.label ?? ''}

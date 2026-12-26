@@ -356,8 +356,10 @@ export const SECURITY_CARD_MINOR = 148;
 // whether someone else has the same name (Whombat findmy-follow.md). An older app shows Find My's words as before. For an
 // evening it also had operations for following one person on pictures of the Mac's screen; nothing offers those any more.
 export const FIND_MY_TIMES_MINOR = 149;
+// Only offer the Infrastructure page on boxes that serve the map and recurring problems.
+export const INFRASTRUCTURE_MINOR = 150;
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 149 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 150 };
 
 /**
  * Session protocol minor (major 5) for the unified `app.whombat.com` single-passkey login and migration:

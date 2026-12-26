@@ -14,9 +14,11 @@ import type {
 } from '@whombat/core/domain';
 import { hostScreenTimeoutMs } from '@whombat/core/domain';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { infrastructureText } from '../home/infrastructure';
 import type { CommitResult, ResponseData } from '../http/types';
 import { useI18n } from '../i18n/react';
 import { useWhombat } from '../react/context';
+import { useInfrastructure } from '../react/infrastructure';
 import { type Sealed, sealOnce } from '../react/mutations';
 import { queryHook } from '../react/queries';
 import { useSubscription } from '../react/realtime';
@@ -36,11 +38,13 @@ import {
 import { commitOutcomeText, hostErrorInfo } from './errors';
 import { INSTALL_POLL_MS, installRunning } from './install';
 import { macStepText } from './macos';
+import { type PowerImpactLine, type PowerTarget, powerImpact } from './powerImpact';
 import { type RepointView, repointView } from './repoint';
 import type { Verdict } from './verdict';
 
 export * from './findmy-react';
 export * from './findmy-timeline-react';
+export type { PowerTarget } from './powerImpact';
 export { useHostsStatus } from './status';
 export { useHostsChange };
 
@@ -51,6 +55,36 @@ export { useHostsChange };
 function useHostsLocale(): string | null {
   const { displayLanguage, rawLocale } = useI18n();
   return displayLanguage === 'en' ? null : rawLocale;
+}
+
+/** Allow a slow live check to finish, but keep a broken connection from trapping the person here. */
+const IMPACT_WAIT_MS = 8_000;
+
+/** Mount only inside an open question. Never present a previous check as live on reopening. */
+export function usePowerImpact(
+  burrow: string,
+  targets: readonly PowerTarget[],
+): {
+  checking: boolean;
+  lines: PowerImpactLine[];
+} {
+  const locale = useHostsLocale();
+  const q = useInfrastructure(burrow, { fresh: true });
+  const [timedOut, setTimedOut] = useState(false);
+  // A previous error can remain in the cache while the new check runs. Wait for its own answer.
+  const waiting = !q.negotiated || (q.supported && !q.isFetchedAfterMount && !q.isPaused);
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(() => setTimedOut(true), IMPACT_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [waiting]);
+
+  if (q.supported && q.isFetchedAfterMount && !q.isError && !q.isPaused && q.data)
+    return { checking: false, lines: powerImpact(q.data, targets, locale) };
+  const t = infrastructureText(locale);
+  const checking = waiting && !timedOut;
+  const text = checking ? t.loading : q.negotiated && !q.supported ? t.older : q.data ? t.stale : t.failed;
+  return { checking, lines: [{ text }] };
 }
 
 /** Every server with its status and load, the totals, open alerts and hints. */

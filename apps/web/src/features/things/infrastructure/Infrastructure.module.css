@@ -1,0 +1,364 @@
+.stack {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
+.stack h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font: 600 15px / 1.4 var(--font-sans);
+}
+
+.stack svg {
+  flex: none;
+}
+
+.notice,
+.line,
+.identity,
+.actions,
+.toolbar,
+.link {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.notice {
+  margin: 0;
+  color: var(--warn-text);
+  font: 400 14px / 1.4 var(--font-sans);
+}
+
+.line,
+.actions,
+.toolbar {
+  flex-wrap: wrap;
+}
+
+.toolbar {
+  gap: 8px;
+}
+
+.search {
+  position: relative;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.search svg {
+  position: absolute;
+  top: 50%;
+  left: 14px;
+  color: var(--mut);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.search input {
+  width: 100%;
+  min-height: 44px;
+  padding-left: 40px;
+}
+
+.link {
+  gap: 4px;
+  min-height: 34px;
+  color: var(--brand);
+  font: 600 14px / 1.4 var(--font-sans);
+  text-decoration: none;
+}
+
+.link:hover,
+button.use:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.clear {
+  margin-left: auto;
+}
+
+.more.more {
+  min-height: 36px;
+  margin: 4px 20px;
+}
+
+.logo {
+  display: inline-grid;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border-radius: var(--radius-button);
+  background: var(--sf2);
+  color: var(--ink2);
+}
+
+.focus {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 18px 20px;
+}
+
+.focus .logo {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-button-large);
+}
+
+.name {
+  margin: 0;
+  font: 700 20px / 1.3 var(--font-sans);
+  letter-spacing: -0.01em;
+}
+
+.meta {
+  margin: 0;
+  color: var(--mut);
+  font: 400 13px / 1.4 var(--font-sans);
+}
+
+.summary,
+.facts,
+.grid,
+.branches {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+}
+
+.summary {
+  flex-basis: 100%;
+  gap: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.summary h3 {
+  margin-bottom: 5px;
+}
+
+.summary svg,
+.follow svg {
+  color: var(--brand);
+}
+
+.window strong {
+  font: 500 13px / 1.5 var(--font-mono);
+}
+
+.window .meta {
+  margin-top: 4px;
+}
+
+.use {
+  margin: 0;
+  color: var(--ink2);
+  font: 500 14px / 1.4 var(--font-sans);
+}
+
+button.use {
+  display: block;
+  width: 100%;
+  padding: 3px 0;
+  border: none;
+  background: none;
+  color: var(--brand);
+  text-align: left;
+  cursor: pointer;
+}
+
+.use time {
+  display: inline-block;
+}
+
+/* Lines belong to the rows. They keep meeting the middle of each node as names wrap. */
+.branches {
+  gap: 0 20px;
+  padding: 0 8px;
+}
+
+.branch {
+  min-width: 0;
+  padding-top: 18px;
+}
+
+.branch h3 {
+  position: relative;
+  gap: 10px;
+}
+
+.branch :where(h3) svg {
+  color: var(--brand);
+}
+
+.linked h3::before {
+  position: absolute;
+  bottom: 100%;
+  left: 7px;
+  height: 18px;
+  border-left: 1.5px solid var(--line2);
+  content: "";
+}
+
+.branch p {
+  padding: 10px 0 0 26px;
+}
+
+.tree {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tree li {
+  position: relative;
+  padding: 10px 0 0 26px;
+}
+
+.tree li::before,
+.tree li:not(:last-child)::after {
+  position: absolute;
+  left: 7px;
+  border-left: 1.5px solid var(--line2);
+  content: "";
+}
+
+.tree li::before {
+  top: 0;
+  width: 19px;
+  height: calc(50% + 5px);
+  border-bottom: 1.5px solid var(--line2);
+  border-bottom-left-radius: var(--radius-small);
+}
+
+.tree li:not(:last-child)::after {
+  top: 50%;
+  bottom: 0;
+}
+
+.node {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button-large);
+  background: var(--sf);
+  color: var(--ink);
+  font: 500 15px / 1.35 var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+}
+
+.node:hover {
+  border-color: var(--line2);
+  background: var(--sel);
+}
+
+.node > svg {
+  margin-left: auto;
+  color: var(--mut);
+}
+
+.text {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+}
+
+.text strong {
+  font-weight: 600;
+}
+
+.text .use {
+  color: var(--brand);
+  font-size: 13px;
+}
+
+.grid {
+  gap: 6px;
+  padding: 0 10px 10px;
+}
+
+.grid .node {
+  border-color: transparent;
+}
+
+.words {
+  margin: 0;
+  color: var(--ink2);
+  font: 400 15px / 1.45 var(--font-sans);
+}
+
+.follow {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius-button-large);
+  background: var(--sf2);
+  font: 500 14px / 1.45 var(--font-sans);
+}
+
+.follow svg {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+
+.facts,
+.footer {
+  gap: 16px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--line);
+}
+
+.facts section {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+}
+
+.stack :is(a, button, h2):focus-visible {
+  border-radius: var(--radius-small);
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
+@container page (max-width: 519px) {
+  .touch[role="tab"] {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .branches {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .linked + .linked h3::before {
+    display: none;
+  }
+
+  .focus {
+    padding: 14px;
+  }
+}
+
+@media (max-width: 720px), (pointer: coarse) {
+  .stack :is(button, a),
+  .touch.touch {
+    min-height: 44px;
+    white-space: normal;
+  }
+}

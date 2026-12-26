@@ -21,6 +21,7 @@ import type { DeskLook } from '../desk/shapes';
 import { startOfLocalDay } from '../home/time';
 import { serversPrincipal } from '../hosts/principal';
 import { LOOK_RANK, liveRows } from '../looks/research';
+import { followPass } from '../recurring/follow';
 import type { Services } from '../services';
 import { heldThings } from './holds';
 import { lookNow, observeThings, type RawSeen, readLiveLooks } from './looks';
@@ -105,7 +106,10 @@ export async function watchIncidents(
     const from = changed.get(look.key)?.getTime() ?? Number.NEGATIVE_INFINITY;
     const times = [
       ...(seen ? [new Date(seen)] : []),
-      ...(r && r.rank <= rank ? [r.since ?? r.startedAt] : []),
+      // Research into earlier episodes can keep its plan after recovery. It can't date a new outage.
+      ...(r && r.rank <= rank && !r.followUp && !r.lines.some((l) => l.recurring)
+        ? [r.since ?? r.startedAt]
+        : []),
     ].filter((d) => !Number.isNaN(d.getTime()) && d.getTime() >= from);
     return times.length ? new Date(Math.min(...times.map((d) => d.getTime()))) : null;
   };
@@ -234,6 +238,9 @@ export async function watchIncidents(
       { err: String(err), burrowId },
       'incidents: watches of removed things could not be read',
     ),
+  );
+  await followPass(services, live, now, withLook).catch((err) =>
+    services.log.warn({ err: String(err), burrowId }, 'incidents: follow-ups could not be checked'),
   );
   return { ...plan.seen, open: stillOpen, held: observed.held };
 }

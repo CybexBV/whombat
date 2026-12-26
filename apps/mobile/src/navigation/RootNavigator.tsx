@@ -644,6 +644,14 @@ export function RootNavigator({
                 .SecurityScreen
             }
           />
+          <Stack.Screen
+            name="Infrastructure"
+            getId={SCREEN_IDS.Infrastructure}
+            getComponent={() =>
+              (require('../screens/InfrastructureScreen') as typeof import('../screens/InfrastructureScreen'))
+                .InfrastructureScreen
+            }
+          />
           {/* Search: chats, things, settings and places (phone-shell-final.md). */}
           <Stack.Screen
             name="Search"

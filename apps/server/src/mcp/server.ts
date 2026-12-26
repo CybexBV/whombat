@@ -78,6 +78,7 @@ import {
   NOT_THE_PERSONS_ASK,
   TRIAGE_ONLY,
 } from '../looks-ahead/turn';
+import { loadConversationRow } from '../read/conversations';
 import { loadPrincipalRow, type PrincipalRow } from '../read/principals';
 import { type ActivityFence, isFinanceToolName, withToolActivity } from '../runtime/activity-mcp';
 import { askedByMember } from '../runtime/asker';
@@ -313,6 +314,34 @@ function turnFacts(
     unavailableActions: async () =>
       OPTIONAL_EXECUTOR_ACTION_TYPES.filter((t) => !services.approvals.hasExecutor(t)),
     automationStep: once(async () => automationStepTurn(await dispatch())),
+    infrastructure: once(async () => {
+      const row = await dispatch();
+      if (
+        !row ||
+        row.agentId !== agentId ||
+        row.capped ||
+        row.fromDesk ||
+        row.runId ||
+        row.search ||
+        ![
+          'dm',
+          'mention',
+          'retry',
+          'expand',
+          'look',
+          'look_fix',
+          'approval_granted',
+          'approval_declined',
+        ].includes(row.trigger)
+      )
+        return false;
+      const owner = await person();
+      if (!owner || (row.askedById && row.askedById !== owner.id)) return false;
+      const room = await loadConversationRow(db, row.conversationId);
+      return (
+        room?.kind === 'dm' && !room.taskKey && room.dmPersonId === owner.id && room.dmAgentId === agentId
+      );
+    }),
     memberAsked: once(async () => {
       const row = await dispatch();
       return !!row && (await askedByMember(db, row));

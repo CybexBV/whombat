@@ -118,7 +118,7 @@ import {
   validateTeamReportFormSearch,
   validateTeamReportSearch,
 } from '../features/teamReports/search';
-import { internetPage, securityPage } from '../features/things/placeRoutes';
+import { infrastructurePage, internetPage, securityPage } from '../features/things/placeRoutes';
 import { chooseBurrow } from './routing/currentBurrow';
 import { ErrorPage, NotFoundPage } from './routing/fallbacks';
 import { lastPlace } from './routing/lastPlace';
@@ -531,9 +531,10 @@ const serversRoute = createRoute({
   }),
 });
 
-/** Open to the internet and Security, pages of the Servers place. */
+/** The Servers place's own pages. */
 const internetRoute = createRoute({ getParentRoute: () => burrowRoute, ...internetPage });
 const securityRoute = createRoute({ getParentRoute: () => burrowRoute, ...securityPage });
+const infrastructureRoute = createRoute({ getParentRoute: () => burrowRoute, ...infrastructurePage });
 
 const connectedRoute = createRoute({
   getParentRoute: () => burrowRoute,
@@ -1413,6 +1414,7 @@ export const routeTree = rootRoute.addChildren([
     serversRoute,
     internetRoute,
     securityRoute,
+    infrastructureRoute,
     connectedRoute,
     dashboardRoute,
     chatRoomRoute,

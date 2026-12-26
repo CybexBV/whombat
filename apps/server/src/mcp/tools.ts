@@ -71,6 +71,7 @@ import { reportChange } from '../home/reports';
 import { pinWidget } from '../home/widgets';
 import { burrowLocale } from '../i18n/locale';
 import { thingWatchTool, watchHistoryTool, watchStatusTool } from '../incidents/agent';
+import { infrastructureTool } from '../infrastructure/agent';
 import { ApiError, badRequest, conflict, forbidden, notFound } from '../lib/errors';
 import { looksInTurn, NOT_A_LOOK, reportLook } from '../looks/research';
 import {
@@ -909,6 +910,7 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
   // How everything is and what went wrong, read-only.
   thing_watch: thingWatchTool,
   watch_status: (ctx) => watchStatusTool(ctx),
+  infrastructure_map: infrastructureTool,
   watch_history: (ctx, input) => watchHistoryTool(ctx, input),
   service_test: (ctx, input) => serviceTestTool(ctx, input),
   internet_exposure: (ctx) => internetExposureTool(ctx),

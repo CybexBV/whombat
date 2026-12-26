@@ -622,6 +622,7 @@ const TABLE = {
   'things.watch': READ,
   'things.history': READ,
   'things.exposure': READ,
+  'things.infrastructure': READ,
   'things.security': READ,
   // Ignoring a finding and bringing it back set the same row to the same value.
   'things.ignoreSecurity': RECEIPT,

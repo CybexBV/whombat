@@ -23,6 +23,7 @@ import { Facts } from '../../ui/facts';
 import { OneSheet } from '../../ui/oneSheet';
 import { SwitchLine } from '../guest/parts';
 import { type ChangeOutcome, type ManageSend, useManageChange } from '../guest/useServerChange';
+import { MaintenanceSheet } from './MaintenanceSheet';
 
 /** One Unraid host op (`platform: unraid`), named by the server in its notes. */
 export function useUnraidOp(serverId: string, serverName: string) {
@@ -59,7 +60,8 @@ export function StopArraySheet({
   const { run, busy } = useUnraidOp(serverId, serverName);
   const [error, setError] = useState<string | null>(null);
   return (
-    <OneSheet
+    <MaintenanceSheet
+      target={{ serverId }}
       visible
       onClose={() => !busy && onClose()}
       badge={serverName}

@@ -17,6 +17,11 @@ Macs and Windows PCs. Whombat sees how each is doing, keeps its machines and app
 - Proxmox VE, Proxmox Backup Server and Unraid are added as servers first, then connected.
 - A server’s page shows a short verdict, its machines and apps, Storage (What uses the space), its alerts, and
   Technical details. Temporary machines stay out of the lists.
+- Under Servers → Infrastructure, the owner can search the dependency map and follow links in either direction.
+  In their private Chat, use `infrastructure_map` with the exact target before a restart, shutdown or update. Resolve
+  duplicate names with the owner. Tell them what could stop, when busy work was seen and when their quiet hours are.
+  Count streams, not people. A backup might stop even when its source stays up. Mention missing readings and check
+  again before acting. The usual permission still applies.
 - A new server gets a care plan: you propose nightly backups, snapshots, weekly system updates in the quiet hours and
   app updates for Docker Compose apps; one Go ahead turns on what they keep.
 - Updates and restarts Whombat plans wait for the quiet hours for changes (03:00 to 05:00 unless moved). Whombat keeps

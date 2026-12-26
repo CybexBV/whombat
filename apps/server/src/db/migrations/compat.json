@@ -923,6 +923,12 @@
       "readers": "0141_retire_projects",
       "writers": "0141_retire_projects",
       "note": "Known security problems (docs/decisions/security-watch.md): new tables security_findings and security_passes, what matches the public lists and the last pass. Older releases never read or write them; floors stay those of 0150."
+    },
+    "0152_look_follow_ups": {
+      "class": "expand",
+      "readers": "0141_retire_projects",
+      "writers": "0141_retire_projects",
+      "note": "Recurring problems. The nullable follow_up column on look_researches keeps each reported fix’s week of checks. Older releases leave it alone and new reports from those releases leave it empty."
     }
   }
 }

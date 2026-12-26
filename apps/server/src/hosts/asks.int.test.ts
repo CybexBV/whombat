@@ -8,11 +8,15 @@
  * installing updates on the server this Whombat runs on still asks (server-updates.md SWU-08); removing a server removes
  * its row.
  */
-import { api, buildPath } from '@whombat/core';
+import { Approval, api, buildPath, HomeOverview } from '@whombat/core';
 import { and, desc, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { addTestMember } from '../channels/testing';
 import { approvals, changes, events, serverAsks } from '../db/schema/index';
+import * as infrastructure from '../infrastructure/graph';
+import { loadMessage } from '../read/messages';
 import { toApproval } from '../read/work';
+import { fillFrame } from '../realtime/fill';
 import { IDS } from '../seed/test-world';
 import { setConnectionKeys } from '../test/connections';
 import { useTestServer } from '../test/harness';
@@ -204,6 +208,69 @@ describe('Servers calls on a server set to Never (SA-03, SA-06)', () => {
       reason: 'How long it ran',
     });
     expect(ran.status).toBe('ok');
+  });
+
+  it('shows live impact in the owner’s thread, dialog and Inbox without changing what the yes runs', async () => {
+    const at = t.services.clock().toISOString();
+    const read = vi.spyOn(infrastructure, 'infrastructureGraph').mockResolvedValue({
+      nodes: [
+        {
+          id: 'server:basalt',
+          serverId: 'basalt',
+          kind: 'server',
+          name: 'Basalt',
+          status: 'up',
+          activities: [],
+        },
+        {
+          id: 'connection:movie',
+          kind: 'service',
+          name: 'Movie room',
+          status: 'up',
+          activities: [{ kind: 'streaming', count: 3, at }],
+        },
+      ],
+      edges: [{ from: 'connection:movie', to: 'server:basalt', kind: 'runs_on', evidence: 'host' }],
+      at,
+      partial: false,
+    });
+    try {
+      expect((await call('server_power', { server: 'basalt', action: 'shutdown' })).status).toBe(
+        'pending_approval',
+      );
+      const approval = await lastApproval();
+      const event = { type: 'approval.updated' as const, approval };
+      const db = t.services.db;
+      const member = await addTestMember(t, 'Joris', 'work', IDS.mara);
+      for (const id of [member, hazel.agentId]) {
+        expect(JSON.stringify(await fillFrame(db, event, id))).not.toContain('Movie room');
+      }
+      expect(read).not.toHaveBeenCalled();
+      expect((await as('PUT', '/change-window', { window: { start: '23:30', end: '01:00' } })).status).toBe(
+        200,
+      );
+      const shown = Approval.parse((await as('GET', `/approvals/${approval.number}`)).body.approval);
+      const words = shown.whatHappens.join(' ');
+      expect(words).toContain('Movie room');
+      expect(words).toContain('3 streams');
+      expect(words).toContain('23:30–01:00');
+      expect(shown.whatHappens.slice(0, approval.whatHappens.length)).toEqual(approval.whatHappens);
+      expect(shown.actionHash).toBe(approval.actionHash);
+      const frame = await fillFrame(db, event, IDS.mara);
+      expect(frame).toMatchObject({ approval: { whatHappens: shown.whatHappens } });
+      const message = await loadMessage(db, approval.messageId ?? '', IDS.mara);
+      expect(message?.card).toMatchObject({ kind: 'approval', approval: { whatHappens: shown.whatHappens } });
+      const inbox = HomeOverview.parse((await as('GET', '/home')).body);
+      const item = inbox.needsYouList?.find((i) => i.approvalNumber === approval.number);
+      expect(item?.body).toContain('3 streams');
+      expect(item?.body).toContain('23:30–01:00');
+      expect(item?.actions.map((a) => a.kind)).toEqual(['approve', 'approve_later', 'decline']);
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(await lastApproval()).toEqual(approval);
+      expect(approval.whatHappens.join(' ')).not.toContain('Movie room');
+    } finally {
+      read.mockRestore();
+    }
   });
 
   it('still asks before installing updates on the server this Whombat runs on, and checks without asking', async () => {

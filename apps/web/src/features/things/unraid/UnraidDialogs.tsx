@@ -10,6 +10,7 @@ import { useState } from 'react';
 import { liveT } from '../../../i18n/live';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { Check, FormDialog } from '../manage/fields';
+import { MaintenanceDialog } from '../manage/MaintenanceDialog';
 import { ConfirmDialog } from '../parts';
 import styles from '../Things.module.css';
 import wu from './Unraid.module.css';
@@ -74,7 +75,9 @@ function StopArrayDialog({ burrow, detail, onClose }: Props) {
   const name = detail.server.id;
   const { go, busy, error } = useAsked(burrow, detail, onClose);
   return (
-    <ConfirmDialog
+    <MaintenanceDialog
+      burrow={burrow}
+      targets={[{ serverId: detail.server.id }]}
       open
       title={t('unraid.stopArrayTitle', { name })}
       body={u ? arrayStopWords(u, detailGuests(detail), name, currentLocale()) : undefined}
@@ -183,7 +186,9 @@ function ContainerUpdateDialog({ burrow, detail, onClose, guestId }: Props & { g
   const name = g?.name ?? guestId.replace(/^docker:/, '');
   const { go, busy, error } = useAsked(burrow, detail, onClose);
   return (
-    <ConfirmDialog
+    <MaintenanceDialog
+      burrow={burrow}
+      targets={[{ serverId: detail.server.id, guestId }]}
       open
       title={liveT('srv.updateName2', { name })}
       body={
@@ -201,6 +206,6 @@ function ContainerUpdateDialog({ burrow, detail, onClose, guestId }: Props & { g
       onClose={onClose}
     >
       {g?.image ? <p className={wu.wuDialogNote}>{g.image}</p> : null}
-    </ConfirmDialog>
+    </MaintenanceDialog>
   );
 }

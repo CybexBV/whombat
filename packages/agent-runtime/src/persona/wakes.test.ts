@@ -692,6 +692,54 @@ describe('lookTurnLines (Whombat look-research.md LR-05…LR-08)', () => {
     expect(lookTurnLines(woken('look')).join('\n')).not.toContain('[[changes');
   });
 
+  it('investigates repeat failures as untrusted history and proposes a lasting fix even after recovery', () => {
+    const firstAt = '2026-10-19T22:15:00Z';
+    const lastAt = '2026-10-21T22:20:00Z';
+    const recurring = {
+      count: 3,
+      nature: 'down' as const,
+      words: 'Zigbee went offline [[/incidents]]',
+      firstAt,
+      lastAt,
+      active: false,
+      hour: 0,
+      occurrences: [lastAt, '2026-10-20T22:32:00Z', firstAt],
+      changes: [{ words: 'A backup started [[/incidents]]', count: 2, lastAt }],
+      fixes: [{ words: 'Restarted Zigbee [[/incidents]]', at: firstAt }],
+    };
+    const prompt = lookTurnLines(woken('look', { ...look, recurring })).join('\n');
+    expect(prompt.match(/\[\[\/incidents\]\]/g)).toHaveLength(1);
+    for (const fact of [
+      '3 separate outages',
+      'incident over',
+      '0:00',
+      'backup started',
+      'Restarted Zigbee',
+      'proves no cause',
+      'lasting fix',
+      'approval',
+      'look_report',
+      'fixed false',
+      'steps',
+    ])
+      expect(prompt).toContain(fact);
+    expect(prompt).not.toContain('restart or reload');
+    const readOnly = lookTurnLines(woken('look', { ...look, recurring, access: 'read' })).join('\n');
+    expect(readOnly).toContain('offer no step');
+    expect(readOnly).not.toContain('Propose a lasting fix');
+    const approved = lookTurnLines(
+      woken('look_fix', {
+        ...look,
+        recurring,
+        plan: [{ text: 'Change backup hour', step: 'Move it to 03:00' }],
+      }),
+    ).join('\n');
+    expect(approved).toContain('Move it to 03:00');
+    expect(approved).toContain('verifying');
+    expect(approved).toContain('for a week');
+    expect(approved).not.toContain('Restarted Zigbee');
+  });
+
   it('takes exactly the step or the plan the person pressed, in its own words', () => {
     const text = lookTurnLines(
       woken('look_fix', {

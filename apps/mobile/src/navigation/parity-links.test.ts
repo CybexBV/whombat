@@ -104,6 +104,16 @@ describe('Security (security-watch.md)', () => {
 });
 
 describe('Servers and Connections as places (servers-connections-places.md)', () => {
+  it('opens Infrastructure directly and from a Whombat’s address', () => {
+    expect(appScreenUrlForPath('/infrastructure')).toBe('whombat://infrastructure');
+    expect(appScreenUrlForPath('/burrow-hq/infrastructure/')).toBe('whombat://infrastructure');
+    expect(appScreenUrlForPath('/infrastructure?tab=problems')).toBe('whombat://infrastructure?tab=problems');
+    expect(appScreenUrlForPath('/infrastructure?node=server%3Apve-02&ask=1')).toBe(
+      'whombat://infrastructure?node=server%3Apve-02',
+    );
+    expect(appScreenUrlForPath('/settings/infrastructure')).not.toBe('whombat://infrastructure');
+  });
+
   it('opens /servers and /connected on their list screens, in either form', () => {
     expect(appScreenUrlForPath('/servers')).toBe('whombat://servers');
     expect(appScreenUrlForPath('/connected')).toBe('whombat://connected');

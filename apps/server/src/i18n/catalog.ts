@@ -25,6 +25,7 @@ import { FINANCE } from './messages/finance';
 import { GUIDES } from './messages/guides';
 import { HOME } from './messages/home';
 import { HOSTS } from './messages/hosts';
+import { IMPACT } from './messages/impact';
 import { LINK_GATEWAY } from './messages/link-gateway';
 import { MAIL } from './messages/mail';
 import { MANAGED } from './messages/managed';
@@ -39,6 +40,7 @@ import { WORKS } from './messages/works';
 export const EN = {
   ...HOME.en,
   ...HOSTS.en,
+  ...IMPACT.en,
   ...GUIDES.en,
   ...MAIL.en,
   ...MANAGED.en,
@@ -64,6 +66,7 @@ export type ServerMessageKey = keyof typeof EN & string;
 export const NL: { [K in ServerMessageKey]: MessageValue } = {
   ...HOME.nl,
   ...HOSTS.nl,
+  ...IMPACT.nl,
   ...GUIDES.nl,
   ...MAIL.nl,
   ...MANAGED.nl,

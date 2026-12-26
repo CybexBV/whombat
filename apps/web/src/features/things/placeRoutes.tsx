@@ -1,8 +1,10 @@
-/**
- * The Servers place's own pages as the router takes them (`app/router.tsx`): Open to the internet (Whombat
- * internet-exposure.md) and Security (security-watch.md), each with the list beside it on a wide window.
- */
-import { ExposureScreen, SecurityScreen, withScreens } from '../../app/routing/lazyScreens';
+/** The Servers place's own pages, each with the list beside it on a wide window. */
+import {
+  ExposureScreen,
+  InfrastructureScreen,
+  SecurityScreen,
+  withScreens,
+} from '../../app/routing/lazyScreens';
 import { useOpenBurrow } from '../../app/routing/openBurrow';
 
 export const internetPage = {
@@ -18,5 +20,13 @@ export const securityPage = {
   component: withScreens([SecurityScreen], function SecurityRoute() {
     const burrow = useOpenBurrow();
     return <SecurityScreen burrow={burrow} />;
+  }),
+} as const;
+
+export const infrastructurePage = {
+  path: 'infrastructure',
+  component: withScreens([InfrastructureScreen], function InfrastructureRoute() {
+    const burrow = useOpenBurrow();
+    return <InfrastructureScreen burrow={burrow} />;
   }),
 } as const;

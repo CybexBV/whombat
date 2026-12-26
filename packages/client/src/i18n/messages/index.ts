@@ -113,6 +113,7 @@ import { HOME_WORKFLOWS_WORDS } from './homeWorkflows';
 import { HOME_WORKFLOWS_READY_WORDS } from './homeWorkflowsReady';
 import { HOST_MANAGED_AREAS } from './hostManaged';
 import { HOST_OPTION_WORDS } from './hostOptions';
+import { INFRASTRUCTURE_WORDS } from './infrastructure';
 import { LINK_OFFER_WORDS } from './linkOffer';
 import { ACCOUNTS_WORDS, MANAGED_STATUS_WORDS } from './managedStatus';
 import { MEMBERS_WORDS } from './members';
@@ -158,6 +159,7 @@ const AREAS = [
   ACCOUNT_PAGE_WORDS,
   SETTINGS_ASSISTANT_WORDS,
   EXPOSURE_PAGE_WORDS,
+  INFRASTRUCTURE_WORDS,
   SECURITY_PAGE_WORDS,
   SECURITY_CARD_WORDS,
   MEMBERS_WORDS,

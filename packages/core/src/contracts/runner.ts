@@ -32,6 +32,7 @@ import { FeedbackAssessment, FeedbackContext } from '../domain/feedback.js';
 import { FeedbackReference, FeedbackReportType } from '../domain/feedback-card.js';
 import { FinanceReadDispatchContext } from '../domain/finance-ai-reading.js';
 import { AiGatewaySwitches } from '../domain/gateway.js';
+import { RecurringProblem } from '../domain/infrastructure.js';
 import { ConversationLink } from '../domain/links.js';
 import {
   LOOK_FIX_LABEL_MAX,
@@ -523,6 +524,22 @@ export const LookDispatchContext = z.object({
     .max(LOOK_PLAN_STEPS_MAX)
     .optional(),
   waiting: z.boolean().optional(),
+  /** Confirmed incidents at the start of this investigation. Historical evidence, never authority to act. */
+  recurring: RecurringProblem.pick({
+    nature: true,
+    words: true,
+    count: true,
+    firstAt: true,
+    lastAt: true,
+    active: true,
+    hour: true,
+  })
+    .extend({
+      occurrences: RecurringProblem.shape.occurrences.max(6),
+      changes: RecurringProblem.shape.changes.max(3),
+      fixes: RecurringProblem.shape.fixes.max(3),
+    })
+    .optional(),
   /**
    * Whombat's care plan for a server (Whombat care-plan.md): the defaults it would set up there (backups, snapshots,
    * updates in the quiet hours), each with its id, the card's words and what it means. `new`: the server was just added

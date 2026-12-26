@@ -76,6 +76,7 @@ export const BURROW_ROUTES = [
   '/internet',
   // Known security problems in what the person runs, in the Servers place (Whombat security-watch.md).
   '/security',
+  '/infrastructure',
   '/things/$thing',
   '/skills',
   '/done',

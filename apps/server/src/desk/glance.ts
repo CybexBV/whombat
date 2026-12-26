@@ -460,7 +460,7 @@ interface PlacedAsk {
 
 /** The web card's view of a pending approval for the paired person (`approvalView`), with who asked. */
 async function approvalViewFor(services: Services, place: DeskPlace, row: ApprovalRow, now: Date) {
-  const approval: Approval = await approvalForViewer(services.db, place.person.id, row);
+  const approval: Approval = await approvalForViewer(services.db, place.person.id, row, 'preview');
   const [requester] = await loadPrincipalsByIds(services.db, [approval.requesterId]);
   const view = approvalView(approval, {
     names: (id) =>

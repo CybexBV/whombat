@@ -10,7 +10,8 @@ import { api } from '@whombat/core/contracts';
 import { useState } from 'react';
 import { liveT } from '../../../i18n/live';
 import { currentLocale } from '../../../i18n/provider';
-import { ConfirmDialog, useChangeRunner } from '../parts';
+import { useChangeRunner } from '../parts';
+import { MaintenanceDialog } from './MaintenanceDialog';
 
 export type ServerPowerAction = 'host_reboot' | 'host_shutdown';
 
@@ -56,7 +57,9 @@ export function ServerPowerDialog({
     else close();
   };
   return (
-    <ConfirmDialog
+    <MaintenanceDialog
+      burrow={burrow}
+      targets={[{ serverId }]}
       open={action !== null}
       title={
         action === 'host_shutdown' ? liveT('srv.shutNameDown', { name }) : liveT('srv.restartName', { name })

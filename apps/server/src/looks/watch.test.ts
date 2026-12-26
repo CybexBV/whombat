@@ -1,3 +1,4 @@
+import type { RecurringProblem } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { lineKey, linesCovered, lookLines } from './lines';
 import {
@@ -238,6 +239,144 @@ describe('the watcher (look-research.md LR-01…LR-03)', () => {
   });
 });
 
+describe('confirmed recurring problems', () => {
+  const key = 'connection:ha';
+  const check = 'homeassistant.integration';
+  const line = { check, subject: 'zha', title: 'Zigbee stopped', nature: 'problem' as const };
+  const active = look(key, { check, subject: line.subject, rank: 1, lines: [line] });
+  const daysAgo = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString();
+  const pattern: RecurringProblem = {
+    thingId: key,
+    name: 'Attic',
+    check,
+    subject: line.subject,
+    nature: 'problem',
+    words: line.title,
+    count: 3,
+    firstAt: daysAgo(3),
+    lastAt: daysAgo(1),
+    active: true,
+    occurrences: [1, 2, 3].map(daysAgo),
+    changes: [],
+    fixes: [],
+  };
+  const single = row(key, { rank: 1, check, subject: line.subject, lines: [line] });
+  const investigated = { ...single, lines: [{ ...line, recurring: pattern }] };
+  const seen = new Set([seenOf(active)]);
+  const after = pass({
+    recovered: new Map([[key, 'Attic']]),
+    problems: [{ ...pattern, active: false }],
+    before: seen,
+  });
+
+  it('replaces an ordinary finding once when a pattern is confirmed, even if it already came back', () => {
+    const current = pass({ looks: [active], before: seen, problems: [pattern] });
+    const ended = new Map([[key, single]]);
+    expect(planPass({ ...current, ended })).toMatchObject({
+      revive: [],
+      start: { key, lines: [{ ...line, recurring: pattern }] },
+    });
+    expect(planPass({ ...current, live: [single] })).toMatchObject({ gone: [single.id], start: { key } });
+    for (const state of ['looking', 'fixing'])
+      expect(planPass({ ...current, live: [{ ...single, state, turnEnded: false }] })).toMatchObject({
+        gone: [],
+        start: null,
+      });
+    // Neither an isolated failure nor a different item at the same check qualifies.
+    for (const other of [
+      { ...pattern, count: 2 },
+      { ...pattern, subject: 'mqtt' },
+      { ...pattern, nature: 'down' as const },
+    ])
+      expect(planPass({ ...current, problems: [other], ended }).revive).toEqual([single.id]);
+  });
+
+  it('investigates after recovery within the same two-pass, readiness and daily limits', () => {
+    const first = planPass({ ...after, before: null });
+    expect(first.start).toBeNull();
+    expect(planPass({ ...after, before: first.seen }).start).toMatchObject({
+      key,
+      lines: [{ recurring: { count: 3, active: false } }],
+    });
+    expect(planPass({ ...after, ready: false }).start).toBeNull();
+    expect(planPass({ ...after, startedToday: new Map([[key, RESEARCH_PER_THING]]) }).start).toBeNull();
+    expect(planPass({ ...after, recovered: new Map() }).start).toBeNull();
+    expect(planPass({ ...after, problems: [pattern] }).start).toBeNull();
+    expect(planPass({ ...after, now: new Date(+now + REMEMBER_MS) }).start).toBeNull();
+    const urgent = look('server:pve-01', { kind: 'server', rank: 0 });
+    expect(planPass({ ...after, looks: [urgent], before: new Set([...seen, seenOf(urgent)]) }).start).toBe(
+      urgent,
+    );
+  });
+
+  it('keeps the proposal through recovery and more blips, and never brings a settled one back', () => {
+    const live = [investigated];
+    expect(planPass({ ...after, live })).toMatchObject({ gone: [], start: null });
+    // The incident pass confirms recovery after this pass has already seen the thing healthy.
+    expect(planPass({ ...after, live, problems: [pattern] }).gone).toEqual([]);
+    const fourth = { ...pattern, lastAt: now.toISOString(), count: 4 };
+    expect(planPass({ ...after, live, looks: [active], problems: [fourth] })).toMatchObject({
+      gone: [],
+      start: null,
+    });
+    expect(planPass({ ...after, live, problems: [] }).gone).toEqual([investigated.id]);
+    expect(planPass({ ...after, ended: new Map([[key, investigated]]) })).toMatchObject({
+      revive: [],
+      start: null,
+    });
+    expect(planPass({ ...after, live: [{ ...investigated, state: 'fixed' }] })).toMatchObject({
+      gone: [investigated.id],
+      start: null,
+    });
+    expect(
+      planPass({
+        ...after,
+        problems: [{ ...pattern, active: false, fixes: [{ at: now.toISOString(), words: 'Fixed' }] }],
+      }).start,
+    ).toBeNull();
+  });
+
+  it('reopens an outage that never cleared after a reported fix, even if the original pattern aged out', () => {
+    const progress = { state: 'watching' as const, startedAt: now.toISOString(), until: daysAgo(-7) };
+    const following = [{ problem: pattern, progress, openSince: Date.parse(pattern.lastAt) }];
+    const pass = { ...after, following, looks: [active], problems: [] };
+    expect(planPass(pass).start).toBeNull();
+    expect(planPass({ ...pass, now: new Date(+now + FIXED_HOLD_MS) }).start?.key).toBe(key);
+  });
+
+  it('leaves a return to the follow-up, including after recovery, without hiding a different issue', () => {
+    const progress = {
+      state: 'watching' as const,
+      startedAt: daysAgo(2),
+      until: new Date(+now + 60_000).toISOString(),
+    };
+    const following = [{ problem: pattern, progress }];
+    const covered = { ...after, following };
+    expect(planPass({ ...covered, looks: [active], problems: [] }).start).toBeNull();
+    expect(planPass({ ...covered, looks: [active], problems: [pattern] }).start).toBeNull();
+    const reported = {
+      ...covered,
+      following: [
+        {
+          problem: pattern,
+          progress: { ...progress, state: 'returned' as const, checkedAt: pattern.lastAt },
+        },
+      ],
+    };
+    const later = { ...reported, now: new Date(+now + 120_000) };
+    // A return during the week is still the follow-up's after the week ends.
+    expect(planPass(later).start).toBeNull();
+    const fresh = { ...pattern, lastAt: later.now.toISOString(), count: 4 };
+    expect(planPass({ ...later, problems: [fresh], looks: [active] }).start?.key).toBe(key);
+    expect(planPass({ ...reported, looks: [active], problems: [pattern] }).start).toBeNull();
+    const nextFailure = { ...pattern, lastAt: now.toISOString(), count: 5 };
+    expect(planPass({ ...reported, looks: [active], problems: [nextFailure] }).start?.key).toBe(key);
+    const another = { ...active, lines: [line, { ...line, subject: 'mqtt' }] };
+    const next = planPass({ ...covered, looks: [another], before: new Set([seenOf(another)]) });
+    expect(next.start?.lines).toHaveLength(2);
+  });
+});
+
 describe('one research covers every line of a thing (handle-it.md)', () => {
   const backups = {
     check: 'guest.no_backup_job',
@@ -330,6 +469,7 @@ describe('a plan and its card (handle-it.md)', () => {
     planMessageId: 'msg_card',
     pushedAt: null,
     care: null,
+    followUp: null,
   };
 
   it('shows the plan while it waits, is taken and once done; never with a step button', () => {

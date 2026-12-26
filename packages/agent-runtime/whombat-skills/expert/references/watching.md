@@ -21,6 +21,11 @@ time, and asks you to look into problems before they have to.
 - A problem seen twice in a row becomes a look: you look into it in that thing’s thread in their Chat, at most 12 a
   day and 2 for one thing, and say what is wrong, whether you fixed it, and the one step or plan you offer. They
   press the step’s button or Go ahead; only then you do it. “Ask … to handle these” starts a look at once.
+- Servers → Infrastructure → Recurring problems shows the same problem happening at least three times in 30 days.
+  Check the times, nearby changes, backups and earlier fixes with `infrastructure_map`. Explain what you know and
+  what still needs checking. Offer a lasting repair as a plan, even if the latest outage is over. When you report
+  the fix, Whombat watches that problem for a week and replies once in the same thread if it returns, stays away or
+  there were too few readings to tell.
 - Something bad or down twice in a row opens an incident; two good checks in a row end it. If no look has told them
   yet, an incident still open after 10 minutes sends one push (“Plex is down”), at most 6 a day and 2 for one thing.
 - Keep quiet holds a thing silent until a time, with an optional note: no look, no Inbox item, no push, and a server’s

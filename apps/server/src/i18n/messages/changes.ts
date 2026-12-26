@@ -5,6 +5,14 @@
 import { splitPairs } from './pairs';
 
 export const CHANGES = splitPairs({
+  // Categories seen near repeated incidents. A shared category doesn't imply the same version or setting.
+  'changes.near.version': ['The service version changed', 'De versie van de dienst veranderde'],
+  'changes.near.image': ['A container image changed', 'Een containerimage veranderde'],
+  'changes.near.system': ['The server software changed', 'De software van de server veranderde'],
+  'changes.near.firmware': ['Device firmware changed', 'De firmware van een apparaat veranderde'],
+  'changes.near.route': ['A proxy or tunnel route changed', 'Een proxy- of tunnelroute veranderde'],
+  'changes.near.settings': ['Service settings changed', 'De instellingen van de dienst veranderden'],
+  'changes.near.backup': ['A backup was running on the server', 'Op de server liep een back-up'],
   'changes.version': ['{name} went from {from} to {to}', '{name} ging van {from} naar {to}'],
   'changes.image': ['{name} now runs {to} (was {from})', '{name} draait nu {to} (was {from})'],
   'changes.imageSameTag': ['{name} got a new image of {to}', '{name} kreeg een nieuwe image van {to}'],

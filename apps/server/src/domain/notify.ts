@@ -254,7 +254,7 @@ export async function notify(services: Services, all: readonly NotificationDraft
     if (row.approvalId) {
       const a = approvalRows.get(row.approvalId);
       // Its recipient may be an approver outside the conversation (SEC-PACK-ARGS).
-      approval = a ? await approvalForViewer(services.db, row.principalId, a) : null;
+      approval = a ? await approvalForViewer(services.db, row.principalId, a, 'preview') : null;
     }
     services.bus.publish({
       topic: topics.me(row.principalId),

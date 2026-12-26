@@ -5,6 +5,10 @@ them once they have been tried on Beta.
 
 ## 26 December 2026
 
+- Open Infrastructure under Servers to see what depends on each machine and which streams, recordings or backups a
+  restart could interrupt.
+- When a problem keeps coming back, your assistant looks for a lasting fix and checks for a week afterwards to see
+  whether it worked.
 - [Home] Home Doctor shows owners what keeps going wrong, what to check and when equipment responds again.
 - [Home] Compare estimated costs in the energy plan and choose whether Home should schedule devices for you.
 - [Home] When moving from Home Assistant you can see which checks would clear the most routines and which essential tasks still need proof.

@@ -61,7 +61,8 @@ import {
   MigrateDialog,
   TemplateDialog,
 } from '../manage/GuestDialogs';
-import { Badge, ConfirmDialog, ErrorLine, Skeleton, useChangeRunner } from '../parts';
+import { MaintenanceDialog } from '../manage/MaintenanceDialog';
+import { Badge, ErrorLine, Skeleton, useChangeRunner } from '../parts';
 import { useThingSearch } from '../search';
 import styles from '../Things.module.css';
 import { whenTaskEnds } from '../tasks/taskTracker';
@@ -543,7 +544,9 @@ function RestartConfirm({
   const { run, busy } = useChangeRunner();
   const [error, setError] = useState<string | null>(null);
   return (
-    <ConfirmDialog
+    <MaintenanceDialog
+      burrow={burrow}
+      targets={[{ serverId, guestId: guest.id }]}
       open
       title={liveT('srv.restartNameNow', { name: guest.name })}
       body={liveT('srv.itsDownForAMomentWhile')}
