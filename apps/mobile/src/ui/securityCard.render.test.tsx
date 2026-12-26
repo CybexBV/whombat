@@ -74,6 +74,18 @@ it('updates exactly what it is about, and says what is wrong in numbers', async 
   await phone.unmount();
 });
 
+it('draws what Whombat can’t update on a phone, which has no Intl.ListFormat', async () => {
+  const real = Intl.ListFormat;
+  try {
+    (Intl as { ListFormat?: unknown }).ListFormat = undefined;
+    const phone = await draw(card('open', false), true);
+    expect(phone.buttons().map((b) => b.label)).toContain('How do I update it?');
+    await phone.unmount();
+  } finally {
+    (Intl as { ListFormat?: unknown }).ListFormat = real;
+  }
+});
+
 it('offers how to do it where Whombat can’t, nothing to a member, and nothing once fixed', async () => {
   const labels = async (data: SecurityCardData, owner: boolean) => {
     const phone = await draw(data, owner);

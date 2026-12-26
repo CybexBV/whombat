@@ -79,6 +79,22 @@ describe('the household widgets’ views', () => {
     expect(tasks?.rows[0]?.assignee).toBeNull();
   });
 
+  it('names who shares a list on a phone, which has no Intl.ListFormat', () => {
+    const real = Intl.ListFormat;
+    try {
+      (Intl as { ListFormat?: unknown }).ListFormat = undefined;
+      for (const [locale, and] of [
+        ['en', 'and'],
+        ['nl', 'en'],
+      ] as const)
+        expect(dashListView(board, 'groceries', null, { ...O, locale })?.foot).toContain(
+          `${board.people[0]?.name} ${and} ${board.people[1]?.name}`,
+        );
+    } finally {
+      (Intl as { ListFormat?: unknown }).ListFormat = real;
+    }
+  });
+
   it('counts timers down on the Home box’s clock, not the app’s', () => {
     const read = { board, receivedAt: 1_000_000 };
     const start = dashTimersView(board, dashHouseholdNow(read, 1_000_000), O);
