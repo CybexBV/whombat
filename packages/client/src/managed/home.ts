@@ -81,6 +81,8 @@ export function homeText(locale?: string | null) {
     titleHomes: (count: number) => w.titleHomes(count),
     /** The Whombats' own list label, where homes are listed beside them. */
     whombats: w.whombats,
+    /** The label over the account's own pages, after the boxes. */
+    ownPages: w.ownPages,
     counted,
     open: w.open,
     openName: (name: string) => interpolate(w.openName, { name }),

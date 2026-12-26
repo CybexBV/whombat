@@ -52,6 +52,7 @@ decision gets a row in the section it belongs to.
 | MBX-120…MBX-129 | Link's words say boxes; the old Whombat-to-home link is gone from the apps; a renamed home keeps its place. (`multi-box.md`) |
 | MBX-140…MBX-144 | Owners can check Home backup and update health, and Home alerts name the home that sent them. (`multi-box.md`, `product-apps.md`) |
 | MBX-160…MBX-168 | All Whombats groups Private and shared channels by box, keeps favourites and each box’s place, filters Search and opens alerts on their sender. (`multi-box.md`) |
+| MBX-180…MBX-184 | Manage your boxes also lists the account’s own pages, each at a checked address below app.whombat.com, opened by a plain link. (`multi-box.md`) |
 | ENV-11, ENV-12, ENV-14…ENV-16, ENV-22 | The installer and Settings → Reach ask Easy (Link) or Expert (Tailscale); app.whombat.com opens each Whombat. (`one-environment.md`) |
 | ENV-17…ENV-19 | Every control or relay deploy dumps the database first; `candidate` ships to Beta, `promote` to Production. (`one-environment.md`) |
 

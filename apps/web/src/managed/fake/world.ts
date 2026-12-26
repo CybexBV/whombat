@@ -50,6 +50,7 @@ import {
   type LinkBackupAccount,
   type LinkedBox,
   newPhoneHandoffKey,
+  type OwnPage,
   type PhoneHandoffView,
   parsePhoneSignInLink,
   phoneHandoffMac,
@@ -624,6 +625,8 @@ interface FakeLink {
   wanted?: Record<string, string>;
   /** The account's Link Backup, when a test or fixture sets it; else off, offered, with the included space. */
   backup?: LinkBackupAccount;
+  /** The account's own pages, when a test gives it any (`ownPages`). */
+  pages?: OwnPage[];
 }
 
 interface WorldState {
@@ -1122,6 +1125,8 @@ export interface FakeFaults {
   linkPlan(patch: Partial<LinkAccount['plan']> & { manual?: boolean }): void;
   /** Change the account's Link Backup (as control would): its state, delete date and spaces, a gone box's too. */
   linkBackup(patch: Partial<Omit<LinkBackupAccount, 'quotaBytes'>>): void;
+  /** The account's own pages from now on, as control lists them. */
+  ownPages(pages: OwnPage[]): void;
   /** The Subscription Terms version each `link.confirm` was sent with (null: none), oldest first. */
   linkTerms(): (string | null)[];
   /** Another payment page is being opened from now on (`checkout_busy`), or not. */
@@ -4526,6 +4531,11 @@ export async function createFakeWorld(): Promise<FakeWorld> {
       if (!state.signedIn) throw new ControlError('signed_out', 'Sign in again.');
       return later(linkAccount());
     },
+    async ownPages() {
+      guard();
+      if (!state.signedIn) throw new ControlError('signed_out', 'Sign in again.');
+      return later(structuredClone(linkNow().pages ?? []));
+    },
     async linkBackup() {
       guard();
       if (!state.signedIn) throw new ControlError('signed_out', 'Sign in again.');
@@ -5378,6 +5388,10 @@ export async function createFakeWorld(): Promise<FakeWorld> {
       },
       linkBackup(patch) {
         Object.assign(linkBackupNow(), patch);
+        save();
+      },
+      ownPages(pages) {
+        linkNow().pages = pages;
         save();
       },
       linkTerms: () => [...(linkNow().terms ?? [])],

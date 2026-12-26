@@ -21,6 +21,7 @@ export const HOME_WORDS = treeCatalogs(
       titleBoxes: 'Your boxes',
       subBoxes: 'Open one, change its name, or add another. Each box keeps what’s yours at home.',
       whombats: 'Your Whombats',
+      ownPages: 'Also yours',
       count: {
         whombats: { one: '1 Whombat', other: '{count} Whombats' },
         homes: { one: '1 home', other: '{count} homes' },
@@ -206,6 +207,7 @@ export const HOME_WORDS = treeCatalogs(
       titleBoxes: 'Jouw boxen',
       subBoxes: 'Open er een, hernoem er een of voeg er een toe. Elke box bewaart wat van jou is thuis.',
       whombats: 'Jouw Whombats',
+      ownPages: 'Ook van jou',
       count: {
         whombats: { one: '1 Whombat', other: '{count} Whombats' },
         homes: { one: '1 huis', other: '{count} huizen' },
