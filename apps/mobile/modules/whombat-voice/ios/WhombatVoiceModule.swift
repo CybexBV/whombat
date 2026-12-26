@@ -20,6 +20,7 @@ internal final class RecorderException: GenericException<String> {
  * `onEnd` when it stopped by itself (the time is up, or a call or another app took the microphone). `stop` finishes the
  * WAV's header and answers its `file://` URL; the JavaScript side reads it, sends it and deletes it. The microphone is
  * asked for only when the person first presses a mic (`requestPermission`, `NSMicrophoneUsageDescription`).
+ * Home records into memory for at most 15 seconds and gets the WAV bytes directly.
  */
 public final class WhombatVoiceModule: Module {
   private static let rate: Double = 16_000
@@ -32,6 +33,9 @@ public final class WhombatVoiceModule: Module {
   private var converter: AVAudioConverter?
   private var handle: FileHandle?
   private var url: URL?
+  private var memory: Data?
+  private var homeID: Int?
+  private var background = false
   private var samples = 0
   private var maxSamples = 0
   private var running = false
@@ -89,14 +93,50 @@ public final class WhombatVoiceModule: Module {
       self.queue.sync { self.cancel() }
     }
 
+    AsyncFunction("startInMemory") { (maxSeconds: Int, id: Int) in
+      try self.queue.sync { try self.start(maxSeconds: min(15, max(1, maxSeconds)), homeID: id) }
+    }
+
+    AsyncFunction("stopInMemory") { (id: Int) -> Data in
+      try self.queue.sync {
+        guard self.homeID == id, !self.background, var wav = self.memory else {
+          throw RecorderException("Nothing is recording.")
+        }
+        let header = self.header(samples: self.samples)
+        self.cancel()
+        wav.replaceSubrange(0..<Self.headerBytes, with: header)
+        return wav
+      }
+    }
+
+    AsyncFunction("cancelInMemory") { (id: Int) in
+      self.queue.sync { if self.homeID == id { self.cancel() } }
+    }
+
+    OnAppEntersForeground { self.queue.sync { self.background = false } }
+    OnAppEntersBackground {
+      self.queue.sync {
+        self.background = true
+        if let id = self.homeID {
+          self.cancel()
+          self.sendEvent("onEnd", ["id": id, "reason": "error"])
+        }
+      }
+    }
+
     OnDestroy {
       self.queue.sync { self.cancel() }
     }
   }
 
   /** On `queue`. */
-  private func start(maxSeconds: Int) throws {
+  private func start(maxSeconds: Int, homeID: Int? = nil) throws {
+    guard (homeID != nil) == (Bundle.main.bundleIdentifier == "com.whombat.home") else {
+      throw RecorderException("Wrong recorder.")
+    }
+    if homeID != nil && background { throw RecorderException("App is not open.") }
     cancel()
+    self.homeID = homeID
     do {
       try begin(maxSeconds: maxSeconds)
     } catch {
@@ -122,25 +162,28 @@ public final class WhombatVoiceModule: Module {
     let from = input.outputFormat(forBus: 0)
     guard from.sampleRate > 0, from.channelCount > 0 else { throw MicrophoneException() }
 
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent("dictation-\(UUID().uuidString).wav")
-    guard FileManager.default.createFile(atPath: url.path, contents: Data(count: Self.headerBytes)) else {
-      throw RecorderException("No room for the recording.")
-    }
-    let handle: FileHandle
-    do {
-      handle = try FileHandle(forWritingTo: url)
-      try handle.seekToEnd()
-    } catch {
-      try? FileManager.default.removeItem(at: url)
-      throw RecorderException("No room for the recording.")
+    if homeID != nil {
+      memory = Data(count: Self.headerBytes)
+      memory?.reserveCapacity(Self.headerBytes + maxSeconds * Int(Self.rate) * 2)
+    } else {
+      let url = FileManager.default.temporaryDirectory.appendingPathComponent("dictation-\(UUID().uuidString).wav")
+      guard FileManager.default.createFile(atPath: url.path, contents: Data(count: Self.headerBytes)) else {
+        throw RecorderException("No room for the recording.")
+      }
+      self.url = url
+      do {
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.seekToEnd()
+        self.handle = handle
+      } catch {
+        throw RecorderException("No room for the recording.")
+      }
     }
 
     self.recording += 1
     let recording = self.recording
     self.engine = engine
     self.converter = nil
-    self.handle = handle
-    self.url = url
     self.samples = 0
     self.maxSamples = maxSeconds * Int(Self.rate)
     self.running = true
@@ -160,6 +203,12 @@ public final class WhombatVoiceModule: Module {
     } catch {
       throw MicrophoneException()
     }
+    // Stop even if a route change leaves the input silent and no more buffers arrive.
+    if homeID != nil {
+      queue.asyncAfter(deadline: .now() + .seconds(maxSeconds)) { [weak self] in
+        self?.end("limit", of: recording)
+      }
+    }
   }
 
   /** On `queue`: the converter from this buffer's format, made anew when the microphone's format changed. */
@@ -175,7 +224,7 @@ public final class WhombatVoiceModule: Module {
 
   /** On `queue`: one tap's buffer converted and written, its loudness sent. */
   private func take(_ buffer: AVAudioPCMBuffer, of recording: Int) {
-    guard running, recording == self.recording, let handle else { return }
+    guard running, recording == self.recording else { return }
     guard let converter = converterFor(buffer.format) else { return end("error", of: recording) }
     let capacity = AVAudioFrameCount(Double(buffer.frameLength) * Self.rate / buffer.format.sampleRate) + 32
     guard let out = AVAudioPCMBuffer(pcmFormat: converter.outputFormat, frameCapacity: capacity) else { return }
@@ -193,15 +242,24 @@ public final class WhombatVoiceModule: Module {
     if error != nil { return end("error", of: recording) }
     let take = min(Int(out.frameLength), maxSamples - samples)
     if take > 0, let data = out.int16ChannelData {
-      do {
-        // The throwing write: the older `write(_:)` raises an exception Swift can't catch when the disk is full.
-        try handle.write(contentsOf: Data(bytes: data[0], count: take * 2))
-      } catch {
+      let bytes = Data(bytes: data[0], count: take * 2)
+      if homeID != nil {
+        memory?.append(bytes)
+      } else if let handle {
+        do {
+          // The throwing write: the older `write(_:)` raises an exception Swift can't catch when the disk is full.
+          try handle.write(contentsOf: bytes)
+        } catch {
+          return end("error", of: recording)
+        }
+      } else {
         return end("error", of: recording)
       }
       samples += take
     }
-    sendEvent("onLevel", ["decibels": decibels(buffer)])
+    var level: [String: Any] = ["decibels": decibels(buffer)]
+    if let homeID { level["id"] = homeID }
+    sendEvent("onLevel", level)
     if samples >= maxSamples { end("limit", of: recording) }
   }
 
@@ -210,7 +268,12 @@ public final class WhombatVoiceModule: Module {
     guard running, recording == self.recording else { return }
     running = false
     halt()
-    sendEvent("onEnd", ["reason": reason])
+    var event: [String: Any] = ["reason": reason]
+    if let homeID {
+      event["id"] = homeID
+      if reason == "error" { cancel() }
+    }
+    sendEvent("onEnd", event)
   }
 
   /** The buffer's loudness (its RMS) in decibels, 0 at full scale. */
@@ -239,6 +302,7 @@ public final class WhombatVoiceModule: Module {
 
   /** On `queue`. */
   private func stop() throws -> String {
+    guard homeID == nil else { throw RecorderException("Wrong recorder.") }
     halt()
     running = false
     guard let url, let handle else { throw RecorderException("Nothing is recording.") }
@@ -247,7 +311,10 @@ public final class WhombatVoiceModule: Module {
     self.url = nil
     self.converter = nil
     do {
-      try writeHeader(url, samples: samples)
+      let file = try FileHandle(forWritingTo: url)
+      defer { try? file.close() }
+      try file.seek(toOffset: 0)
+      try file.write(contentsOf: header(samples: samples))
     } catch {
       try? FileManager.default.removeItem(at: url)
       throw RecorderException("No room for the recording.")
@@ -259,6 +326,8 @@ public final class WhombatVoiceModule: Module {
   private func cancel() {
     halt()
     running = false
+    memory = nil
+    homeID = nil
     try? handle?.close()
     handle = nil
     converter = nil
@@ -267,7 +336,7 @@ public final class WhombatVoiceModule: Module {
   }
 
   /** The 44-byte RIFF header of a 16 kHz mono 16-bit WAV of `samples` samples. */
-  private func writeHeader(_ url: URL, samples: Int) throws {
+  private func header(samples: Int) -> Data {
     var header = Data()
     func u32(_ v: UInt32) { withUnsafeBytes(of: v.littleEndian) { header.append(contentsOf: $0) } }
     func u16(_ v: UInt16) { withUnsafeBytes(of: v.littleEndian) { header.append(contentsOf: $0) } }
@@ -285,9 +354,6 @@ public final class WhombatVoiceModule: Module {
     u16(16)
     header.append(contentsOf: Array("data".utf8))
     u32(data)
-    let handle = try FileHandle(forWritingTo: url)
-    defer { try? handle.close() }
-    try handle.seek(toOffset: 0)
-    try handle.write(contentsOf: header)
+    return header
   }
 }

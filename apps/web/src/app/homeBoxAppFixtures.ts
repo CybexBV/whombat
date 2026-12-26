@@ -96,7 +96,7 @@ export const HOME_HELD_FIXTURE_KEY = 'whombat:fixture-home-held';
 
 /**
  * `untrusted`: the made-up Home box's calendar clock isn't set (Home API 2.46), so the living room's story and a held
- * control say so and ends read as the time left. Without it the clock is left out, as before.
+ * control say so and ends read as the time left. `trusted` enables timed reviews. Otherwise the clock is left out.
  */
 export const HOME_CLOCK_FIXTURE_KEY = 'whombat:fixture-home-clock';
 
@@ -340,6 +340,17 @@ function connectorFixture() {
   return {};
 }
 
+// Only the opt-in microphone journey has a simulated local connection.
+function speechFixtureOnLan(): boolean {
+  try {
+    return (
+      typeof localStorage !== 'undefined' && localStorage.getItem('whombat:fixture-home-speech') === 'local'
+    );
+  } catch {
+    return false;
+  }
+}
+
 // An older Home API for a visual journey (`whombat:fixture-home-api` = `2.22`): Migrate from Home Assistant then says the
 // Home box updates itself first. All other fixture journeys use the current Home API.
 function fixtureHomeApiMinor(): number | null {
@@ -386,12 +397,11 @@ export function homeHeldFixtureScenario(): FakeHeldScenario | undefined {
   return isFakeHeldScenario(stored) ? stored : undefined;
 }
 
-/** Whether the fixture Home box's calendar clock is unset (`untrusted`), or undefined to leave it out. */
-export function homeClockFixture(): 'untrusted' | undefined {
+/** Pick a calendar clock for the fixture box, or leave its clock out. */
+export function homeClockFixture(): 'trusted' | 'untrusted' | undefined {
   try {
-    return typeof localStorage !== 'undefined' && localStorage.getItem(HOME_CLOCK_FIXTURE_KEY) === 'untrusted'
-      ? 'untrusted'
-      : undefined;
+    const clock = typeof localStorage !== 'undefined' && localStorage.getItem(HOME_CLOCK_FIXTURE_KEY);
+    return clock === 'trusted' || clock === 'untrusted' ? clock : undefined;
   } catch {
     return undefined;
   }
@@ -515,6 +525,7 @@ export function fixtureHomeBoxHub(options: FixtureHomeBoxHubOptions): HomeBoxHub
     homeSourcesFixture() ?? (story === 'renew' ? { connections: 'seeded' as const } : undefined);
   const app = createFakeHomeApp({
     ...connectorFixture(),
+    ...(speechFixtureOnLan() && { route: 'home_network' as const }),
     ...(story === 'later' && { empty: true }),
     ...(sources && { sources }),
     get lang() {

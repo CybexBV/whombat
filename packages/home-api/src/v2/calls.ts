@@ -185,6 +185,7 @@ import {
   NotifyAlertReplyInput,
   NotifyAlertReplyOutput,
 } from './incident-alerts.js';
+import { INSIGHTS_CALL_SPECS } from './insights.js';
 import { JoinApproval } from './join.js';
 import { KNX_DEVICES_CALL_SPECS } from './knx-devices.js';
 import { KNX_MAPPING_CALL_SPECS } from './knx-mapping.js';
@@ -1424,6 +1425,7 @@ const callsFrom231 = {
   ...CONNECTOR_ADDRESS_CALL_SPECS,
   /* From 2.62, a Whombat's own for its owner: what it is connected to that Home can use too (`bring-along.ts`). */
   ...BRING_CALL_SPECS,
+  ...INSIGHTS_CALL_SPECS,
   ...WEATHER_SETUP_CALL_SPECS,
   ...EVENTS_SETUP_CALL_SPECS,
   ...CONNECTOR_SETUP_CALL_SPECS,

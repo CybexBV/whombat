@@ -64,6 +64,7 @@ function manifest(product: 'home' | 'whombat') {
   const permissions = [
     'INTERNET',
     'CAMERA',
+    'RECORD_AUDIO',
     'VIBRATE',
     'POST_NOTIFICATIONS',
     'ACCESS_NETWORK_STATE',
@@ -79,7 +80,7 @@ function manifest(product: 'home' | 'whombat') {
           'FOREGROUND_SERVICE',
           'FOREGROUND_SERVICE_LOCATION',
         ]
-      : ['RECORD_AUDIO', 'POST_PROMOTED_NOTIFICATIONS', 'READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE']),
+      : ['POST_PROMOTED_NOTIFICATIONS', 'READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE']),
   ];
   return `  E: manifest (line=1)
 ${permissions
@@ -300,7 +301,6 @@ it.each(['home', 'whombat'] as const)('checks the merged %s manifest on --skip-b
     : "package: name='com.whombat.mobile' versionCode='4002003' versionName='4.2.3'";
   const tree = manifest(product);
   write('runtime', run('android-runtime.mjs', [], product).stdout.trim());
-  const missing = home ? 'ACCESS_BACKGROUND_LOCATION' : 'RECORD_AUDIO';
   const forbidden = home ? 'READ_EXTERNAL_STORAGE' : 'ACCESS_FINE_LOCATION';
   const module = home
     ? 'expo.modules.imagepicker.ExpoCropImageActivity'
@@ -313,11 +313,13 @@ it.each(['home', 'whombat'] as const)('checks the merged %s manifest on --skip-b
     E: application`,
     );
   for (const [invalid, error] of [
-    [tree.replace(missing, 'OTHER'), missing],
+    [tree.replace('RECORD_AUDIO', 'OTHER'), 'RECORD_AUDIO'],
+    [request('FOREGROUND_SERVICE_MICROPHONE'), 'FOREGROUND_SERVICE_MICROPHONE'],
     [request(forbidden), forbidden],
     [request('READ_MEDIA_IMAGES'), 'READ_MEDIA_IMAGES'],
     ...(home
       ? ([
+          [tree.replace('ACCESS_BACKGROUND_LOCATION', 'OTHER'), 'ACCESS_BACKGROUND_LOCATION'],
           [tree.replace('(type 0x12)0x0', '(type 0x12)0xffffffff'), 'ExpoCropImageActivity'],
           [
             tree.replace(
@@ -560,8 +562,16 @@ esac`,
     write(`${app}/entitlements`, JSON.stringify(signed));
     main({ CFBundleURLTypes: [{ CFBundleURLSchemes: [home ? 'whombat' : 'whombat-home', bundle] }] });
     expect(check().stderr).toContain('callback schemes');
-    main(home ? { NSMicrophoneUsageDescription: 'unexpected' } : { NSMotionUsageDescription: 'unexpected' });
+    main(
+      home ? { NSPhotoLibraryAddUsageDescription: 'unexpected' } : { NSMotionUsageDescription: 'unexpected' },
+    );
     expect(check().stderr).toContain('usage descriptions');
+    main({ NSMicrophoneUsageDescription: undefined });
+    expect(check().stderr).toContain('NSMicrophoneUsageDescription');
+    main({ NSMicrophoneUsageDescription: 'Another product' });
+    expect(check().stderr).toContain('Wrong NSMicrophoneUsageDescription');
+    main({ UIBackgroundModes: home ? ['location', 'fetch', 'audio'] : ['audio'] });
+    expect(check().stderr).toContain('UIBackgroundModes');
     main({ NSCameraUsageDescription: undefined });
     expect(check().stderr).toContain('NSCameraUsageDescription');
     main({ NSBonjourServices: ['_other._tcp'] });

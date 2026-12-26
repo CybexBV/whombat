@@ -28,6 +28,8 @@ import {
   homeMoveStillRows,
   homeMoveStillView,
   homeMoveSuggestion,
+  migrationDependencies,
+  migrationReadinessWords,
   type Proposal,
 } from '@whombat/client/home-box-app';
 import {
@@ -186,7 +188,11 @@ function Still({ ctx }: { ctx: MoveCtx }) {
   const { here, o, w, m: mig } = ctx;
   const qc = useQueryClient();
   const reachRead = useHomeMoveReach(here.app);
-  const reach = reachRead.data ?? null;
+  const reach = reachRead.isError ? null : (reachRead.data ?? null);
+  const guide = migrationReadinessWords(o.locale);
+  const dependencies = useMemo(() => migrationDependencies(mig, reach, o), [mig, reach, o]);
+  const [shownItems, setShownItems] = useState(3);
+  const moreItems = dependencies.items.length - shownItems;
   const broughtIn = useHomeMoveBroughtIn(here.app).data ?? null;
   const ai = useHomeMoveAi(here.app).data ?? null;
   const ready = ai?.state === 'ready';
@@ -220,6 +226,96 @@ function Still({ ctx }: { ctx: MoveCtx }) {
   return (
     <>
       <div className={m.body} data-home-migrate-still="">
+        <Card
+          icon={<Icon icon={Radio} size={18} />}
+          title={guide.things}
+          sub={dependencies.lines[0]}
+          testid="reach"
+        >
+          {reachRead.isPending ? (
+            <div className={cx(m.sr, m.first)} role="status">
+              <Spin />
+            </div>
+          ) : null}
+          {!reach && reachRead.isError ? (
+            <div className={cx(m.sr, m.first)} data-home-migrate-reach="unread">
+              <span className={cx(m.gl, m.warn)}>
+                <Icon icon={TriangleAlert} size={15} />
+              </span>
+              <div className={m.tx}>
+                <p>{w.still.reachUnread}</p>
+              </div>
+              <button
+                type="button"
+                className={cx(m.btn, m.sm, m.act)}
+                disabled={reachRead.isFetching}
+                onClick={() => void reachRead.refetch()}
+                data-home-migrate-reach-again=""
+              >
+                {reachRead.isFetching ? <Spin /> : <Icon icon={RefreshCw} size={15} />}
+                {w.tryAgain}
+              </button>
+            </div>
+          ) : null}
+          {dependencies.lines.length > 1 ? (
+            <div className={cx(m.sr, m.first)}>
+              <span className={m.gl}>
+                <Icon icon={CircleHelp} size={15} />
+              </span>
+              <div className={m.tx}>
+                {dependencies.lines.slice(1).map((line) => (
+                  <p key={line}>{line}</p>
+                ))}
+              </div>
+            </div>
+          ) : null}
+          {statusParts(here).includes('automations') ? (
+            <div className={m.more}>
+              <button
+                type="button"
+                className={m.qlink}
+                onClick={() => ctx.go(PART_SEARCH.automations, true)}
+                data-home-migrate-checks=""
+              >
+                <Icon icon={Zap} size={15} />
+                {guide.open}
+              </button>
+            </div>
+          ) : null}
+          {dependencies.items.slice(0, shownItems).map((r) => (
+            <div key={r.key} className={m.sr} data-home-migrate-reach={r.cloud ? 'cloud' : 'devices'}>
+              <span className={m.gl}>
+                <Icon icon={r.cloud ? Cloud : Radio} size={15} />
+              </span>
+              <div className={m.tx}>
+                <b>{r.name}</b>
+                <p>{r.line}</p>
+              </div>
+              {r.review ? (
+                <button
+                  type="button"
+                  className={cx(m.btn, m.sm, m.act)}
+                  onClick={() => ctx.go({ step: 'brought_in' })}
+                >
+                  {homeLedgerWords(o.locale).next.review_guess}
+                </button>
+              ) : r.connector ? (
+                <Link to={`${here.base}/discover` as never} className={cx(m.btn, m.sm, m.act)}>
+                  <Icon icon={Plus} size={15} />
+                  {w.still.connector}
+                </Link>
+              ) : null}
+            </div>
+          ))}
+          {moreItems > 0 ? (
+            <div className={m.more}>
+              <button type="button" className={m.qlink} onClick={() => setShownItems((n) => n + 20)}>
+                <Icon icon={ChevronDown} size={16} />
+                {view.more(Math.min(moreItems, 20))}
+              </button>
+            </div>
+          ) : null}
+        </Card>
         {aiView ? (
           <Ai
             ctx={ctx}
@@ -230,13 +326,13 @@ function Still({ ctx }: { ctx: MoveCtx }) {
           />
         ) : null}
         <Card icon={<HaMark size={18} />} title={view.ha.title} sub={view.ha.sub || null} testid="still-runs">
-          {view.ha.none ? (
+          {dependencies.staysNote ? (
             <div className={cx(m.sr, m.first)}>
               <span className={m.gl}>
-                <Icon icon={Check} size={15} />
+                <Icon icon={CircleHelp} size={15} />
               </span>
               <div className={m.tx}>
-                <p>{view.ha.none}</p>
+                <p>{dependencies.staysNote}</p>
               </div>
             </div>
           ) : null}
@@ -279,65 +375,6 @@ function Still({ ctx }: { ctx: MoveCtx }) {
           ) : null}
         </Card>
         {answers.length ? <Guessed ctx={ctx} answers={answers} /> : null}
-        <Card
-          icon={<Icon icon={Radio} size={18} />}
-          title={view.reach.title}
-          sub={view.reach.sub}
-          testid="reach"
-        >
-          {reachRead.isPending ? (
-            <div className={cx(m.sr, m.first)} role="status">
-              <Spin />
-            </div>
-          ) : null}
-          {!reach && reachRead.isError ? (
-            <div className={cx(m.sr, m.first)} data-home-migrate-reach="unread">
-              <span className={cx(m.gl, m.warn)}>
-                <Icon icon={TriangleAlert} size={15} />
-              </span>
-              <div className={m.tx}>
-                <p>{w.still.reachUnread}</p>
-              </div>
-              <button
-                type="button"
-                className={cx(m.btn, m.sm, m.act)}
-                disabled={reachRead.isFetching}
-                onClick={() => void reachRead.refetch()}
-                data-home-migrate-reach-again=""
-              >
-                {reachRead.isFetching ? <Spin /> : <Icon icon={RefreshCw} size={15} />}
-                {w.tryAgain}
-              </button>
-            </div>
-          ) : null}
-          {view.reach.none ? (
-            <div className={cx(m.sr, m.first)}>
-              <span className={m.gl}>
-                <Icon icon={Check} size={15} />
-              </span>
-              <div className={m.tx}>
-                <p>{view.reach.none}</p>
-              </div>
-            </div>
-          ) : null}
-          {view.reach.rows.map((r, i) => (
-            <div key={r.key} className={cx(m.sr, i === 0 && m.first)} data-home-migrate-reach={r.key}>
-              <span className={m.gl}>
-                <Icon icon={r.key === 'cloud' ? Cloud : Radio} size={15} />
-              </span>
-              <div className={m.tx}>
-                <b>{r.title}</b>
-                <p>{r.line}</p>
-              </div>
-              {r.connector ? (
-                <Link to={`${here.base}/discover` as never} className={cx(m.btn, m.sm, m.act)}>
-                  <Icon icon={Plus} size={15} />
-                  {r.connector}
-                </Link>
-              ) : null}
-            </div>
-          ))}
-        </Card>
         <section className={m.card} data-home-migrate-card="again">
           <div className={m.endrow}>
             <div className={m.tx}>

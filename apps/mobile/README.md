@@ -34,7 +34,7 @@ modules/whombat-live/    live activities and home-screen status widget: Android 
 modules/whombat-crypto/  ChaCha20-Poly1305 and SHA-256 from the phone (javax.crypto, CryptoKit) for the session, sealed files, downloads
 modules/whombat-updater/ Android only: the app downloads, checks and installs its own updates
 modules/whombat-passkeys/ passkeys through Credential Manager (Android) and AuthenticationServices (iOS)
-modules/whombat-voice/   the microphone for voice typing: a 16 kHz WAV (AudioRecord, AVAudioEngine) and its loudness
+modules/whombat-voice/   16 kHz WAV in memory for Whombat dictation and Home’s local speech (AudioRecord, AVAudioEngine)
 modules/whombat-fold/    folding phones: the system's vertical bar, the fold, the clock and the hinge (iOS 27.1, WindowManager)
 modules/whombat-menu/    iOS only: a message's long-press menu as iOS's own context menu (UIContextMenuInteraction)
 modules/whombat-sheet/   iOS only: the app's sheets as iOS's own form sheets, with the system's grabber

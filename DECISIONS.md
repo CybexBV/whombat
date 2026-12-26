@@ -44,6 +44,7 @@ decision gets a row in the section it belongs to.
 | PAPP-18…PAPP-20 | People choose an assistant, Home checks each confirmed suggestion, and the web Inbox can show readings from open Home sessions. (`product-apps.md`) |
 | PAPP-21 | Back stops at the dashboard in the Home phone app. Settings → Switch home opens the picker. (`product-apps.md`) |
 | PAPP-22 | Home uses the system camera and photo picker and crops portraits locally. (`product-apps.md`) |
+| PAPP-23 | Home asks for microphone access on a tap and sends speech only over the home network to the person's Home box. (`product-apps.md`) |
 | MBX-01…MBX-09 | Several boxes show together where the person looks and checks, and act one box at a time; a Whombat Home is a home, “box” only where both kinds are meant. (`multi-box.md`) |
 | MBX-20…MBX-31 | The name menu shows each box’s status and counts within its product. (`multi-box.md`, `product-apps.md`) |
 | MBX-40…MBX-69 | The account page manages passkeys across products, and each phone app remembers its own selection. (`multi-box.md`, `product-apps.md`) |
@@ -543,6 +544,10 @@ decision gets a row in the section it belongs to.
 | HOM-341 | A dashboard says in one line what needs someone. A ready-made one fills its room page from one room. (`home.md`) |
 | HOM-342 | A light that goes off stays on the Lights page until you leave it. The bulb of a room with one lamp switches that lamp. (`home.md`) |
 | HOM-343 | In a big home floors and routines start folded, empty rooms are hidden and a fact many rows share is said once. (`home.md`) |
+| HOM-357 | Home Doctor gives the owner a local explanation, possible fixes and a check for fresh evidence of recovery. (`home.md`) |
+| HOM-358 | Residents can compare energy plans and the owner can opt into automatic scheduling. (`home.md`) |
+| HOM-359 | The move groups blockers by the original routines they affect and shows essential tasks separately. (`home.md`) |
+| HOM-360 | Ask Home turns a local recording into an editable draft and requires a separate tap before each change. (`home.md`) |
 
 ## Conversations and behaviour
 

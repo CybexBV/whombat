@@ -49,6 +49,7 @@ import { GROUP_ACTION_CALL_EXAMPLES, GROUP_ACTIONS_REFUSED } from './group-actio
 import { GROUP_CALL_EXAMPLES, GROUPS_REFUSED } from './groups-examples.js';
 import { HEALTH_CALL_EXAMPLES, HEALTH_REFUSED } from './health-examples.js';
 import { INCIDENT_ALERT_CALL_EXAMPLES, INCIDENT_ALERTS_REFUSED } from './incident-alerts-examples.js';
+import { INSIGHTS_CALL_EXAMPLES, INSIGHTS_REFUSED } from './insights-examples.js';
 import { KNX_DEVICES_CALL_EXAMPLES, KNX_DEVICES_REFUSED } from './knx-devices-examples.js';
 import { KNX_MAPPING_CALL_EXAMPLES, KNX_MAPPING_REFUSED } from './knx-mapping-examples.js';
 import { LIGHTING_CALL_EXAMPLES, LIGHTING_REFUSED } from './lighting-examples.js';
@@ -253,6 +254,7 @@ export {
   OPENED_CELLAR,
   PRESENCE_INPUT_REFS,
 } from './incident-alerts-examples.js';
+export * from './insights-examples.js';
 export * from './knx-mapping-examples.js';
 export * from './lighting-examples.js';
 export * from './media-examples.js';
@@ -838,6 +840,7 @@ export const CALL_EXAMPLES = {
   ...BUTTONS_EXAMPLES,
   'connectors.address': CONNECTOR_ADDRESS_EXAMPLES.look,
   ...BRING_CALL_EXAMPLES,
+  ...INSIGHTS_CALL_EXAMPLES,
   'connections.setup': CONNECTIONS_SETUP_EXAMPLES.summary,
   'weather.setup': WEATHER_SETUP_EXAMPLES.status,
   'events.setup': EVENTS_SETUP_EXAMPLES.list,
@@ -1310,6 +1313,7 @@ export const OTHER_JOINS = [
 /** Inputs every answering side must refuse with `invalid_input`. */
 export const REFUSED = [
   ...BRING_REFUSED,
+  ...INSIGHTS_REFUSED,
   {
     call: 'boxes.add',
     input: { box: HOME_BOX.key, via: { route: 'home_network' } },

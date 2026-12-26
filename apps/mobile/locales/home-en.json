@@ -1,6 +1,7 @@
 {
   "ios": {
     "NSCameraUsageDescription": "Whombat Home uses the camera to take a profile photo or scan a QR code when you choose.",
+    "NSMicrophoneUsageDescription": "When you tap the microphone, Whombat Home sends up to 15 seconds of speech to your Home box over your home network. The box turns your words into text.",
     "NSLocalNetworkUsageDescription": "Whombat Home looks for your Home box on your Wi-Fi, so you can add it and connect straight to it, also without the internet.",
     "NSLocationWhenInUseUsageDescription": "Whombat Home uses your location when you choose to share a pin, report Home, Away or a saved place, or see your live location on your Home box.",
     "NSLocationAlwaysAndWhenInUseUsageDescription": "Choose Always for background updates. Your phone checks saved places locally and reports Home, Away or a place. Live location sends your position to Home and stays private until you share it.",

@@ -39,6 +39,8 @@ import {
   type LedgerStage,
   type LedgerTask,
   MIGRATION_LEDGER_CHOICES_MAX,
+  migrationOriginalCheck,
+  migrationTaskCheck,
 } from '@whombat/client/home-box-app';
 import {
   HomeLedgerRefused,
@@ -48,6 +50,7 @@ import {
   useHomeLedgerOriginal,
   useHomeLedgerOriginals,
   useHomeLedgerTasks,
+  useMigrationReadiness,
 } from '@whombat/client/home-box-app/react';
 import { ChevronDown, ChevronUp, History, ListChecks, RefreshCw, TriangleAlert } from 'lucide-react';
 import { type FormEvent, useId, useMemo, useState } from 'react';
@@ -204,25 +207,34 @@ function LedgerBody({
   const view = useMemo(() => homeLedgerSummaryView(access.summary, o), [access.summary, o]);
   const [section, setSection] = useState<Section>(initialSection);
   const [filter, setFilter] = useState<HomeLedgerFilter>({});
+  const plan = useMigrationReadiness(here.app, access, o);
+  const chooseFilter = (next: HomeLedgerFilter) => {
+    plan.show(null);
+    setFilter(next);
+  };
   const change = useHomeLedgerChange(here.app, here.box);
   const act = useLedgerAct(ctx, setSection);
   const ids = useId();
   const readOnly = homeLedgerReadOnlyText(access, o);
   const showGroup = (group: LedgerGroupRef) => {
-    setFilter({ group });
+    chooseFilter({ group });
     setSection('originals');
   };
   return (
     <div className={m.body} data-home-ledger="ledger" data-home-ledger-revision={view.revision}>
       <Summary
         view={view}
+        plan={plan}
         lw={lw}
         filter={filter}
         onStage={(stage) => {
-          setFilter((f) => (f.stage === stage ? { ...f, stage: undefined } : { ...f, stage }));
+          chooseFilter({ ...filter, stage: filter.stage === stage ? undefined : stage });
           setSection('originals');
         }}
       />
+      {section === 'originals' && !homeLedgerFiltered(filter) ? (
+        <NextChecks plan={plan} lw={lw} tasks={() => setSection('tasks')} />
+      ) : null}
       <div
         className={cx(
           m.rnote,
@@ -272,9 +284,17 @@ function LedgerBody({
         />
         <div id={`${ids}-panel`} role="tabpanel" aria-labelledby={`${ids}-tab-${section}`}>
           {section === 'originals' ? (
-            <Originals ctx={ctx} access={access} filter={filter} onFilter={setFilter} onAct={act} lw={lw} />
+            <Originals
+              ctx={ctx}
+              access={access}
+              focused={plan.focus}
+              filter={filter}
+              onFilter={chooseFilter}
+              onAct={act}
+              lw={lw}
+            />
           ) : section === 'tasks' ? (
-            <Tasks ctx={ctx} access={access} change={change} lw={lw} />
+            <Tasks ctx={ctx} access={access} change={change} lw={lw} allNames={plan.names} />
           ) : section === 'changes' ? (
             <Changes ctx={ctx} access={access} change={change} lw={lw} />
           ) : (
@@ -290,11 +310,13 @@ function LedgerBody({
 
 function Summary({
   view,
+  plan,
   lw,
   filter,
   onStage,
 }: {
   view: HomeLedgerSummaryView;
+  plan: Plan;
   lw: Words;
   filter: HomeLedgerFilter;
   onStage: (stage: LedgerStage) => void;
@@ -308,7 +330,7 @@ function Summary({
         </span>
         <div>
           <h3>{view.title}</h3>
-          <small>{view.lead}</small>
+          <small>{s ? plan.w.caution : view.lead}</small>
         </div>
       </div>
       <div className={l.summary}>
@@ -331,13 +353,13 @@ function Summary({
               <span className={l.needed} style={{ left: `${s.neededShare}%` }} />
             </div>
             <p className={l.small}>
-              {s.targetLine ? `${s.targetLine} ` : ''}
+              {plan.goal ? `${plan.goal} ` : ''}
               {s.baseline}
             </p>
           </>
         ) : (
           <p className={l.small} data-home-ledger-no-score="">
-            {view.none}
+            {plan.goal}
           </p>
         )}
         {view.earlier ? (
@@ -364,10 +386,81 @@ function Summary({
           </button>
         ))}
       </fieldset>
-      {view.counts.length > 0 || view.compatibility ? (
-        <div className={l.counts}>
-          {view.counts.length > 0 ? <p>{view.counts.join(' · ')}</p> : null}
-          {view.compatibility ? <p data-home-ledger-compatibility-note="">{view.compatibility}</p> : null}
+      <div className={l.counts}>
+        {plan.reliance ? <p data-home-ledger-reliance="">{plan.reliance}</p> : null}
+        <p>{plan.w.verified}</p>
+        {view.counts.length > 0 ? <p>{view.counts.join(' · ')}</p> : null}
+        {view.compatibility ? <p data-home-ledger-compatibility-note="">{view.compatibility}</p> : null}
+      </div>
+    </section>
+  );
+}
+
+type Plan = ReturnType<typeof useMigrationReadiness>;
+
+function NextChecks({ plan, lw, tasks }: { plan: Plan; lw: Words; tasks: () => void }) {
+  const { w, checks, focus, expand } = plan;
+  if (!plan.tasks && !plan.nextTask && !plan.note && !checks.length) return null;
+  return (
+    <section className={m.card} data-home-ledger-priorities="">
+      <div className={m.ch}>
+        <span className={m.ic}>
+          <Icon icon={ListChecks} size={18} />
+        </span>
+        <div>
+          <h3>{w.next}</h3>
+          {plan.note ? (
+            <small role="status">{plan.note}</small>
+          ) : checks.length ? (
+            <small>{w.rank}</small>
+          ) : null}
+          {plan.limited ? <small>{w.limited}</small> : null}
+        </div>
+      </div>
+      {!focus && (plan.tasks || plan.nextTask) ? (
+        <button
+          type="button"
+          className={cx(l.rowHead, l.priority)}
+          onClick={tasks}
+          data-home-ledger-check-tasks=""
+        >
+          <span className={m.tx}>
+            <b>{plan.tasks ?? lw.sections.tasks}</b>
+            {plan.nextTask ? <small>{plan.nextTask}</small> : null}
+            <small>{w.proof}</small>
+          </span>
+          <span className={l.tag}>{lw.sections.tasks}</span>
+        </button>
+      ) : null}
+      {checks.map((p) => (
+        <button
+          type="button"
+          className={cx(l.rowHead, l.priority)}
+          key={p.key}
+          onClick={() => plan.show(focus ? null : p.key)}
+          aria-pressed={!!focus}
+          data-home-ledger-priority={p.key}
+        >
+          <span className={m.tx}>
+            <b>
+              {p.title} · {p.impact}
+            </b>
+            <small>{p.names}</small>
+            <small>{p.check}</small>
+          </span>
+          <span className={l.tag}>{focus ? lw.filters.clear : lw.groups.show}</span>
+        </button>
+      ))}
+      {expand ? (
+        <div className={l.more}>
+          <button
+            type="button"
+            className={cx(m.btn, m.sm)}
+            aria-expanded={expand.all}
+            onClick={expand.toggle}
+          >
+            {expand.label}
+          </button>
         </div>
       ) : null}
     </section>
@@ -378,6 +471,7 @@ function Summary({
 
 function Originals({
   ctx,
+  focused,
   access,
   filter,
   onFilter,
@@ -386,6 +480,7 @@ function Originals({
 }: {
   ctx: Ctx;
   access: Ledger;
+  focused?: Plan['focus'];
   filter: HomeLedgerFilter;
   onFilter: (f: HomeLedgerFilter) => void;
   onAct: (n: HomeLedgerNextView) => void;
@@ -393,10 +488,11 @@ function Originals({
 }) {
   const { here, o } = ctx;
   const { t } = useWebI18n();
-  const pages = useHomeLedgerOriginals(here.app, filter, access.summary.revision);
+  const list = useHomeLedgerOriginals(here.app, filter, access.summary.revision);
+  const pages = focused ?? list;
   const groups = useHomeLedgerGroups(here.app, access.summary.revision);
   const reasons = useMemo(() => homeLedgerReasonOptions(o), [o]);
-  const filtered = homeLedgerFiltered(filter);
+  const filtered = !!focused || homeLedgerFiltered(filter);
   const toggle = (key: 'essential' | 'changed') =>
     onFilter({ ...filter, [key]: filter[key] ? undefined : true });
   return (
@@ -478,7 +574,7 @@ function Originals({
           </button>
         ) : null}
       </fieldset>
-      <Restarted pages={pages} lw={lw} />
+      {focused ? null : <Restarted pages={list} lw={lw} />}
       <ul className={l.list} aria-label={lw.sections.originals} aria-busy={pages.loading || undefined}>
         {pages.items.map((row) => (
           <li key={row.ref}>
@@ -602,6 +698,7 @@ function LedgerRow({
     () => homeLedgerRowView(row, here.role, { ...o, parts }),
     [row, here.role, o, parts],
   );
+  const check = open ? migrationOriginalCheck(row, o) : null;
   const id = `ledger-${row.ref}`;
   const sub = [r.controller, r.essential, r.changed].filter(Boolean).join(' · ');
   return (
@@ -679,9 +776,10 @@ function LedgerRow({
             <dd>{r.rules}</dd>
           </dl>
           <Detail ctx={ctx} detail={detail} offline={here.state.phase !== 'open'} lw={lw} />
-          {r.next.length > 0 ? (
+          {check || r.next.length > 0 ? (
             <div className={l.next}>
               <span className={l.nextLabel}>{lw.row.next}</span>
+              {check ? <span className={l.nextText}>{check}</span> : null}
               <div className={l.acts}>
                 {r.next.map((n) => (
                   <NextStep key={n.action} n={n} ctx={ctx} onAct={onAct} />
@@ -866,7 +964,19 @@ function ChangeNote({
   );
 }
 
-function Tasks({ ctx, access, change, lw }: { ctx: Ctx; access: Ledger; change: Change; lw: Words }) {
+function Tasks({
+  ctx,
+  access,
+  change,
+  lw,
+  allNames,
+}: {
+  ctx: Ctx;
+  access: Ledger;
+  change: Change;
+  lw: Words;
+  allNames: ReadonlyMap<string, string>;
+}) {
   const { here, o } = ctx;
   const { t } = useWebI18n();
   const pages = useHomeLedgerTasks(here.app, access.summary.revision);
@@ -893,7 +1003,7 @@ function Tasks({ ctx, access, change, lw }: { ctx: Ctx; access: Ledger; change: 
           <li key={task.ref}>
             <TaskRow
               task={task}
-              names={names}
+              names={allNames.size ? allNames : names}
               ctx={ctx}
               lw={lw}
               may={may}
@@ -984,6 +1094,7 @@ function TaskRow({
 }) {
   const v = useMemo(() => homeLedgerTaskView(task, { ...ctx.o, names }), [task, ctx.o, names]);
   const id = `ledger-task-${task.ref}`;
+  const check = migrationTaskCheck(task, ctx.o);
   return (
     <div
       className={cx(m.lr, l.task, l.choice)}
@@ -997,6 +1108,7 @@ function TaskRow({
           {v.chosen ? ` · ${v.chosen}` : ''}
         </small>
         <small>{v.needs}</small>
+        {check ? <small>{check}</small> : null}
       </span>
       <Chip tone={v.tone}>{v.resultText}</Chip>
       {may ? (

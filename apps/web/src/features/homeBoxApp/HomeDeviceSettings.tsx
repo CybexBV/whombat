@@ -4,6 +4,7 @@ import { type ReactNode, useState } from 'react';
 import { useWebI18n } from '../../i18n/provider';
 import { browserStart, startKey, startPages } from './browserStart';
 import type { HomeBoxHere } from './context';
+import { HomeLanButton } from './HomeLanConnect';
 import { HomeNotifySection } from './HomeNotifyParts';
 import s from './HomeSettingsDirectory.module.css';
 import { HOME_MOBILE_PATH } from './homeOnlyPath';
@@ -46,6 +47,15 @@ export function BrowserStart({ here }: { here: HomeBoxHere }) {
           ))}
         </select>
       </label>
+      {here.hub.connectLocal ? (
+        <div className={s.preference}>
+          <div className={s.copy}>
+            <b>{t('homeLan.network')}</b>
+            <small>{t('homeLan.setting')}</small>
+          </div>
+          <HomeLanButton here={here} />
+        </div>
+      ) : null}
       {error ? <p role="alert">{t('homeSettings.saveError')}</p> : null}
       {homeDashboardsSpoken(here.version) ? (
         <Link className={s.back} to={`${here.base}/dashboards` as never}>

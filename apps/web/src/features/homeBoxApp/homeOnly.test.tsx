@@ -16,6 +16,7 @@ import { FAKE_HOME_BOX, FAKE_HOME_KEYS, FAKE_HOME_OWN_HOST } from '@whombat/clie
 import { ADD_PAGE_PATH, accountSiteUrl, PasskeyCancelled } from '@whombat/client/managed';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureHomeBoxHub } from '../../app/homeBoxAppFixtures';
+import { EN_HOME_SETTINGS } from '../../i18n/en-home-settings';
 import '../../test/renderApp';
 import type { UnifiedSwitch } from '../unified/unifiedSwitch';
 import { homeBoxOpener } from './context';
@@ -184,6 +185,28 @@ describe('the Home-only pages’ addresses', () => {
 });
 
 describe('a Whombat Home box with no Whombat', () => {
+  it('offers the local address form in browser settings and while offline, never on a shared wall', async () => {
+    const connectLocal = vi.fn(async () => null);
+    const hub = homeOnlyHub({ connectLocal });
+    const name = EN_HOME_SETTINGS['homeLan.title'];
+    const user = userEvent.setup();
+    const settings = render(
+      <HomeOnlyApp hub={hub} initial={`${BASE}/settings?section=web`} onLeave={() => {}} />,
+    );
+    await user.click(await screen.findByRole('button', { name }));
+    await screen.findByRole('dialog', { name });
+    settings.unmount();
+    hub.app.setReachable(false);
+    const offline = render(<HomeOnlyApp hub={hub} initial={BASE} onLeave={() => {}} />);
+    await user.click(await screen.findByRole('button', { name }));
+    await screen.findByRole('textbox', { name: EN_HOME_SETTINGS['homeLan.address'] });
+    offline.unmount();
+    render(<HomeOnlyApp hub={hub} initial={`${BASE}/wall`} onLeave={() => {}} />);
+    await screen.findByRole('button', { name: W.session.retry });
+    expect(screen.queryByRole('button', { name })).toBeNull();
+    expect(connectLocal).not.toHaveBeenCalled();
+  });
+
   it('opens its pages in a frame of its own, read straight from the Home box', async () => {
     render(<HomeOnlyApp hub={homeOnlyHub()} initial={BASE} onLeave={() => {}} />);
     await waitForEl('[data-home-section="paired"]');

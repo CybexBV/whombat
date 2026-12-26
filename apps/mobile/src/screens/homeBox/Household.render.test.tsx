@@ -16,6 +16,7 @@ import {
   homeBoxStatus,
   homeConnectionView,
   homeDashboardWords,
+  homeEnergyPlanWords,
   homeEnergyPricesWords,
   homeEnergyProviderWords,
   homeEnergyWords,
@@ -97,6 +98,7 @@ function hereFor(
   as: FakeHomePerson = 'member',
   options: {
     minor?: number;
+    now?: () => Date;
     noTariff?: boolean;
     energy?: 'none';
     prices?: 'off' | 'market' | 'contract';
@@ -107,7 +109,7 @@ function hereFor(
     household: scenario,
     energy: options.energy,
     prices: options.prices,
-    now: () => new Date(NOW),
+    now: options.now ?? (() => new Date(NOW)),
   });
   const entry = fake.entry();
   const opened = fake.connection.state();
@@ -121,6 +123,7 @@ function hereFor(
   /** A room (or only `room`) is answered only once this is, when a test sets it. */
   const slow: { answer: ReturnType<typeof deferred<void>> | null; room?: string } = { answer: null };
   const app: HomeAppApi = {
+    reviewSession: base.reviewSession,
     call: ((call, input) => {
       calls.push({ call, input });
       if (options.noTariff && call === 'energy.tariff') return Promise.resolve({ tariff: null });
@@ -646,6 +649,73 @@ describe('Settings at 2.13', () => {
     const expired = householdState(base, house, [query], expiredAt);
     expect(expired).toMatchObject({ problem: null, cached: true, active: false });
     expect(expired.asOf).toBeTruthy();
+  });
+});
+
+describe('The forecast on the Energy tab', () => {
+  const w = homeEnergyPlanWords('en');
+
+  it('lets a member refresh the forecast and removes the old periods when no plan is available', async () => {
+    const { here, calls, fake } = hereFor('ready');
+    const { until, button, press, texts, screen } = await drawHome(here, 'energy');
+    try {
+      await until(() => texts().includes(w.forecast));
+      expect(texts()).toContain(w.planned);
+      expect(texts()).toContain(w.advice);
+      expect(button(w.reviewOn)).toBeUndefined();
+      expect(texts()).toContain(w.baseline);
+      expect(texts().some((t) => t.includes(w.action.charge))).toBe(true);
+      expect(calls).toContainEqual({ call: 'energy.plan', input: { language: 'en' } });
+      await act(async () => fake.tellEnergySetup({ story: 'fresh' }));
+      await press(button(w.refresh));
+      await until(() => texts().includes(w.unavailable));
+      expect(texts()).not.toContain(w.planned);
+    } finally {
+      await screen.unmount();
+    }
+  });
+
+  it('lets only a second tap change the owner’s scheduling choice, including off with no plan', async () => {
+    const { here, calls, fake } = hereFor('ready', 'owner', { now: () => new Date() });
+    const { until, button, press, texts, screen } = await drawHome(here, 'energy');
+    const writes = () => calls.filter((c) => c.call === 'energy.plan.use').map((c) => c.input);
+    try {
+      await until(() => !!button(w.reviewOn));
+      await press(button(w.reviewOn));
+      expect(texts()).toContain(w.risk);
+      await press(button(w.cancel));
+      expect(writes()).toHaveLength(0);
+      await press(button(w.reviewOn));
+      await press(button(w.confirmOn));
+      await until(() => texts().includes(w.active));
+      expect(writes()).toEqual([{ enabled: true, revision: '1.0' }]);
+      await act(async () => fake.tellEnergySetup({ story: 'fresh' }));
+      await press(button(w.refresh));
+      await until(() => texts().includes(w.unavailable));
+      await press(button(w.reviewOff));
+      expect(texts()).toContain(w.stop);
+      await press(button(w.confirmOff));
+      await until(() => texts().includes(w.advice));
+      expect(button(w.reviewOn)).toBeUndefined();
+      expect(writes()).toEqual([
+        { enabled: true, revision: '1.0' },
+        { enabled: false, revision: '1.1' },
+      ]);
+    } finally {
+      await screen.unmount();
+    }
+  });
+
+  it('keeps prices and skips the forecast on an earlier box', async () => {
+    const { here, calls } = hereFor('ready', 'owner', { minor: 62 });
+    const { until, texts, screen } = await drawHome(here, 'energy');
+    try {
+      await until(() => texts().includes(P.title));
+      expect(texts()).not.toContain(w.title);
+      expect(calls.some(({ call }) => call === 'energy.plan')).toBe(false);
+    } finally {
+      await screen.unmount();
+    }
   });
 });
 

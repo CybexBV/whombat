@@ -24,6 +24,7 @@ const WHOMBAT_SCREENS = [
   'src/managed/ApplianceRoot.tsx',
   'src/managed/CommunityApp.tsx',
   'src/navigation/RootNavigator.tsx',
+  'src/voice/nativeRecorder.ts',
   'src/demo/DemoRoot.tsx',
 ];
 
@@ -72,9 +73,12 @@ describe('Whombat Home’s own app', () => {
 
   it('reaches the Home pages from its entry', () => {
     expect(graph.files.map((f) => relative(APP, f))).toContain('src/homeBoxApp/HomeOnlyRoot.tsx');
-    expect(workOnlyModules()).toEqual(expect.arrayContaining(['expo-share-intent', 'whombat-voice']));
+    expect(workOnlyModules()).toContain('expo-share-intent');
+    expect(workOnlyModules()).not.toContain('whombat-voice');
     expect(workOnlyModules()).not.toContain('expo-image-picker');
     expect(graph.packages.has('expo-image-picker')).toBe(true);
+    expect(graph.packages.has('modules/whombat-voice/index.ts')).toBe(true);
+    expect(graph.packages.has('@whombat/client/voice')).toBe(false);
   });
 
   it('loads no native module only Whombat’s build has', () => {

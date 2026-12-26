@@ -9,6 +9,7 @@ import type { Identity } from '@whombat/secure-channel';
 import { currentLocale } from '../../i18n/provider';
 import { browserLabel } from '../../managed/keys';
 import { webOpenRelays } from '../../managed/openRelays';
+import { openWebHomeLan } from './homeLanSocket';
 import { watchHomePushCodes } from './homePushPeek';
 import { createHomeBoxHub, type HomeBoxHub, type HomeBoxHubOptions } from './hub';
 import { webHomeIdentity, webOwnHomeBoxes } from './stores';
@@ -16,7 +17,7 @@ import { webHomeIdentity, webOwnHomeBoxes } from './stores';
 /** What every web app's hub shares: this browser's key and list, its name, the app's version and language. */
 export function webHubBasics(): Pick<
   HomeBoxHubOptions,
-  'identity' | 'own' | 'appVersion' | 'deviceName' | 'lang' | 'openRelays'
+  'identity' | 'own' | 'appVersion' | 'deviceName' | 'lang' | 'openRelays' | 'openLan'
 > {
   watchHomePushCodes();
   return {
@@ -26,13 +27,14 @@ export function webHubBasics(): Pick<
     deviceName: () => browserLabel(),
     lang: currentLocale,
     openRelays: webOpenRelays(),
+    ...(import.meta.env.VITE_WHOMBAT_TARGET === 'hosted' && { openLan: openWebHomeLan }),
   };
 }
 
 /**
  * The Home boxes of a passkey sign-in at the account (docs/decisions/home.md, “Your passkey on a Home box”): this
- * browser's own Home list and key, and each Home box reached straight at its own address (a browser never reaches the
- * home network). One that lets the browser in joins its own list, which the name's menu reads.
+ * browser's own Home list and key. Sign-in always uses the Home box's Link. A resident may choose a home
+ * network address only after this browser has joined the home.
  */
 export function webHomePersonalSignIn(
   endpointKey: Pick<Identity, 'peerId' | 'privateKey'>,

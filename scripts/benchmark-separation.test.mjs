@@ -37,7 +37,10 @@ test('classifyMobileModule separates Whombat Home from Whombat Burrow Home', () 
   assert.equal(classifyMobileModule('apps/mobile/src/homeBoxApp/HomeProductApp.tsx'), 'homeScreens');
   assert.equal(classifyMobileModule('apps/mobile/src/homePresence/tasks.ts'), 'homeApp');
   assert.equal(classifyMobileModule('apps/mobile/modules/whombat-lan/index.ts'), 'homeApp');
-  assert.equal(classifyMobileModule('apps/mobile/modules/whombat-voice/index.ts'), 'workApp');
+  assert.equal(classifyMobileModule('apps/mobile/modules/whombat-voice/index.ts'), 'mobileShared');
+  assert.equal(classifyMobileModule('apps/mobile/src/voice/permissionPause.ts'), 'mobileShared');
+  assert.equal(classifyMobileModule('apps/mobile/src/voice/homeRecorder.ts'), 'homeApp');
+  assert.equal(classifyMobileModule('apps/mobile/src/voice/nativeRecorder.ts'), 'workApp');
   assert.equal(classifyMobileModule('packages/home-api/src/v2/calls.ts'), 'homePackages');
   assert.equal(classifyMobileModule('packages/client/src/i18n/messages/dashCharts.ts'), 'homePackages');
   assert.equal(classifyMobileModule('apps/mobile/src/fixtures/homeBoxApp.ts'), 'fixturesAndDemo');
