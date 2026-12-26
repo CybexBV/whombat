@@ -1,3 +1,4 @@
+import { homeV2Lang } from '@whombat/client/home-box/v2';
 import { checkLocalSpeech, localSpeechAllowed, transcribeLocalSpeech } from '@whombat/client/home-box-app';
 import { createTranslator } from '@whombat/core/i18n';
 import { ChevronDown, Mic, MicOff } from 'lucide-react';
@@ -119,6 +120,7 @@ export function HomeRoomMic({ here, locale, disabled, onActiveChange, onText }: 
             signal,
             wav,
           }),
+          homeV2Lang(language),
         );
         if (!valid()) return;
         if (request) {

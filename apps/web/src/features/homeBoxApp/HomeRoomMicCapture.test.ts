@@ -3,6 +3,15 @@ import { describe, expect, it } from 'vitest';
 import { roomRequest, roomSpeechGate } from './HomeRoomMicCapture';
 
 describe('the start of one spoken request', () => {
+  it('only accepts the advertised local phrase in each recording language', () => {
+    expect(roomRequest('Hey, Home! Which lights are on?', 'en')).toBe('Which lights are on?');
+    expect(roomRequest('Hé computer, zet hem uit.', 'nl')).toBe('zet hem uit.');
+    expect(roomRequest('Hey computer, which lights are on?', 'en')).toBeNull();
+    expect(roomRequest('Hey home, wie is er thuis?', 'nl')).toBeNull();
+    expect(roomRequest('Hé computer', 'nl')).toBeNull();
+    expect(roomRequest('Hey, home. -20 degrees.', 'en')).toBe('-20 degrees.');
+  });
+
   it.each([
     ['Hey Whombat, Which lights are on?', 'Which lights are on?'],
     ['  Hey, Wombat! Turn on the Hall Light. ', 'Turn on the Hall Light.'],
@@ -21,6 +30,9 @@ describe('the start of one spoken request', () => {
 
   it.each([
     'Hey Whombat',
+    'Hey Home',
+    'Hey homeowner, any lights on?',
+    'Tell her Hey Home, turn off the hall',
     'Hé Wombat…!',
     'Whombat switch on the light',
     'Hey Whombats, turn off the hall',

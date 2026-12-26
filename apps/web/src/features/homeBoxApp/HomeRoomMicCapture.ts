@@ -8,12 +8,15 @@ export function roomMicSupported() {
 }
 
 /** The wake phrase and request must start the same utterance. A name alone never arms the next one. */
-export function roomRequest(transcript: string): string | null {
+export function roomRequest(transcript: string, language: 'en' | 'nl' = 'en'): string | null {
   // The box sometimes splits the name as “whom bat”. Keep signs and decimal separators on numbers.
-  const match = /^(?:hey|hé|hee)[\s,]+wh?om ?bat(?:[\s:;!?…]|[,.](?!\d)|[–—-](?!\s*[.,]?\d))+(.+)$/iu.exec(
-    transcript.normalize('NFC').trim(),
-  );
-  const request = match?.[1]?.trim();
+  const match =
+    /^(?:hey|hé|hee)[\s,]+(wh?om ?bat|home|computer)(?:[\s:;!?…]|[,.](?!\d)|[–—-](?!\s*[.,]?\d))+(.+)$/iu.exec(
+      transcript.normalize('NFC').trim(),
+    );
+  const name = match?.[1]?.toLowerCase();
+  if ((name === 'home' && language !== 'en') || (name === 'computer' && language !== 'nl')) return null;
+  const request = match?.[2]?.trim();
   return request && /[\p{L}\p{N}]/u.test(request) ? request : null;
 }
 
