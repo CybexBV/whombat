@@ -143,7 +143,13 @@ describe('guests', () => {
   it('offer power actions that ask before stopping', () => {
     const on = powerActions({ state: 'running', platform: 'pve', kind: 'vm', name: 'web' });
     expect(on.map((a) => a.label)).toEqual(['Shut down', 'Restart', 'Pause', 'Force stop']);
-    expect(on.filter((a) => a.confirm).map((a) => a.action)).toEqual(['shutdown', 'reboot', 'force_stop']);
+    expect(on.filter((a) => a.confirm).map((a) => a.action)).toEqual([
+      'shutdown',
+      'reboot',
+      'pause',
+      'force_stop',
+    ]);
+    expect(on.find((a) => a.action === 'pause')?.question).toContain('web');
     expect(
       powerActions({ state: 'stopped', platform: 'pve', kind: 'vm', name: 'web' }).map((a) => a.action),
     ).toEqual(['start']);

@@ -80,6 +80,7 @@ export const HOSTS_MODEL_WORDS = treeCatalogs(
       shutdown: 'Shut down',
       shutdownAsk: 'Shut {name} down? It closes its programs first.',
       pause: 'Pause',
+      pauseAsk: 'Pause {name}? It stops where it is until you resume it.',
       forceStop: 'Force stop',
       forceStopAsk: 'Force {name} off? Like pulling the plug: anything unsaved is lost.',
     },
@@ -182,6 +183,7 @@ export const HOSTS_MODEL_WORDS = treeCatalogs(
       shutdown: 'Afsluiten',
       shutdownAsk: '{name} afsluiten? Hij sluit eerst zijn programma’s.',
       pause: 'Pauzeren',
+      pauseAsk: '{name} pauzeren? Hij blijft staan waar hij is tot je hem hervat.',
       forceStop: 'Geforceerd stoppen',
       forceStopAsk:
         '{name} geforceerd uitzetten? Alsof je de stekker eruit trekt: alles wat niet is opgeslagen gaat verloren.',

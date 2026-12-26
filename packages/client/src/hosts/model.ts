@@ -462,7 +462,7 @@ export function parseGuestTab(v: unknown, allowed: readonly GuestTab[]): GuestTa
 export interface PowerActionView {
   action: HostGuestAction;
   label: string;
-  /** Asks first (a stop, a restart). */
+  /** Asks first (a stop, a pause, a restart). */
   confirm: boolean;
   /** What the confirmation says. */
   question?: string;
@@ -505,7 +505,12 @@ export function powerActions(
     { action: 'reboot', label: w.restart, confirm: true, question: interpolate(w.restartAsk, { name }) },
   ];
   if (g.kind === 'vm' && g.platform !== 'incus')
-    list.push({ action: 'pause', label: w.pause, confirm: false });
+    list.push({
+      action: 'pause',
+      label: w.pause,
+      confirm: true,
+      question: interpolate(w.pauseAsk, { name }),
+    });
   list.push({
     action: 'force_stop',
     label: w.forceStop,

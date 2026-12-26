@@ -17,9 +17,10 @@ import type { HostServerDetail } from '@whombat/core/domain';
 import { useEffect, useState } from 'react';
 import { Button } from '../../../components/Button';
 import { UPDATES_WORDS } from '../../../i18n/clientWords';
+import { MaintenanceDialog } from '../manage/MaintenanceDialog';
 import { ServerPowerDialog } from '../manage/ServerPowerDialog';
 import { useManage } from '../manage/useManage';
-import { ConfirmDialog, StateCell } from '../parts';
+import { StateCell } from '../parts';
 import styles from '../Things.module.css';
 import { showTask, type TrackedTask, trackedTask, trackTask } from '../tasks/taskTracker';
 
@@ -208,7 +209,9 @@ export function UpdatesDialogs({
   };
   return (
     <>
-      <ConfirmDialog
+      <MaintenanceDialog
+        burrow={burrow}
+        targets={[{ serverId }]}
         open={u.dialogs.installing}
         title={UPDATES_WORDS.confirmTitle(u.view.count, u.name)}
         body={UPDATES_WORDS.confirmBody(u.name)}

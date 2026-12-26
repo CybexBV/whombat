@@ -38,7 +38,9 @@ import { ensureServersConnection } from '../hosts/provision';
 import { hostsFor } from '../hosts/service';
 import { FakeHostsService } from '../hosts/testing/fake';
 import { incidentsPass } from '../incidents/store';
+import * as infrastructure from '../infrastructure/graph';
 import { personAccountId } from '../read/principals';
+import { approvalForViewer } from '../read/work';
 import { IDS, useAutomationWorld } from '../test/automations';
 import { insertConnection } from '../test/connections';
 import { useVaultNetForTests } from '../vault/net';
@@ -416,6 +418,16 @@ describe('a run_action step', () => {
       .from(approvals)
       .where(eq(approvals.id, step(run, 'off').approvalId as string));
     expect(card?.summary).toMatch(/try/);
+    if (!card) throw new Error('Missing approval');
+    const read = vi.spyOn(infrastructure, 'infrastructureGraph').mockRejectedValue(new Error('offline'));
+    try {
+      const shown = await approvalForViewer(w.services.db, IDS.mara, card);
+      expect(shown.whatHappens.join(' ')).toContain('couldn’t check');
+      expect(shown.whatHappens.join(' ')).toContain('quiet hours');
+      expect(shown.actionHash).toBe(card.actionHash);
+    } finally {
+      read.mockRestore();
+    }
     await approve(run, 'off');
     run = await w.run(runId as string);
     expect(run.status).toBe('succeeded');

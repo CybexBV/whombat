@@ -19,9 +19,10 @@ import type { ContextMenuItem } from '../../../app/shell/ContextMenu';
 import { Icon } from '../../../components/Icon';
 import { liveT } from '../../../i18n/live';
 import { currentLocale } from '../../../i18n/provider';
-import { ConfirmDialog, useChangeRunner } from '../parts';
+import { useChangeRunner } from '../parts';
 import styles from '../Things.module.css';
 import { GuestHistoryDialog } from './GuestHistoryDialog';
+import { MaintenanceDialog } from './MaintenanceDialog';
 import { MenuButton } from './MenuButton';
 
 /** Where a row's menu goes: the guest's page (a tab of it) or its console. */
@@ -112,7 +113,9 @@ export function GuestRowMenu({
       >
         <Icon icon={Ellipsis} size={15} />
       </MenuButton>
-      <ConfirmDialog
+      <MaintenanceDialog
+        burrow={burrow}
+        targets={[{ serverId, guestId: g.id }]}
         open={ask !== null}
         title={ask?.question ?? ''}
         confirm={ask?.label ?? ''}

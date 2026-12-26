@@ -245,8 +245,13 @@ export function toApproval(row: ApprovalRow): Approval {
  * is the person's, so nobody reads an approval from outside the room it was asked in (an old pack tool call's
  * `whatHappensOutside` only keeps its words out of search).
  */
-export async function approvalForViewer(db: Db, viewerId: string, row: ApprovalRow): Promise<Approval> {
-  const [approval] = await approvalsForViewer(db, viewerId, [row]);
+export async function approvalForViewer(
+  db: Db,
+  viewerId: string,
+  row: ApprovalRow,
+  mode: 'card' | 'preview' = 'card',
+): Promise<Approval> {
+  const [approval] = await withApprovalConnectionDetail(db, [toApproval(row)], viewerId, mode);
   return approval ?? toApproval(row);
 }
 

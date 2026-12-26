@@ -26,7 +26,7 @@ import { useToast } from '../../../components/Toast';
 import { liveT } from '../../../i18n/live';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import wc from '../HostFleet.module.css';
-import { ConfirmDialog } from '../parts';
+import { MaintenanceDialog } from './MaintenanceDialog';
 
 /** Names listed in the question; the rest are counted. */
 const SHOWN = 12;
@@ -110,7 +110,9 @@ export function BulkBar({
           </button>
         </fieldset>
       ) : null}
-      <ConfirmDialog
+      <MaintenanceDialog
+        burrow={burrow}
+        targets={ask?.plan.run.map(({ item }) => ({ serverId: item.server, guestId: item.guest.id })) ?? []}
         open={ask !== null}
         title={q?.title ?? ''}
         body={q?.body}
@@ -138,7 +140,7 @@ export function BulkBar({
             ) : null}
           </>
         ) : null}
-      </ConfirmDialog>
+      </MaintenanceDialog>
     </>
   );
 }

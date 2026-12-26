@@ -8,30 +8,29 @@
  * frames — every plain message, typing, badges — need none.
  */
 import type { Approval, RealtimeEvent } from '@whombat/core';
-import { approvalConnectionDetails } from '../connections/approvals';
+import { hasApprovalDetail, withApprovalConnectionDetail } from '../connections/approvals';
 import type { Db } from '../db/client';
 import { scheduleCardsFor } from '../schedules/store';
 import { auditVaultDetails, isVaultEvent } from '../vault/detail';
 
-/** A `connection_call` approval the frame carries (its own, or a message's approval card), else null. */
-function connectionCall(event: RealtimeEvent): Approval | null {
-  if (event.type === 'approval.updated')
-    return event.approval.action.type === 'connection_call' ? event.approval : null;
+/** A frame whose approval may carry a private preview. */
+function approvalCard(event: RealtimeEvent): Approval | null {
+  if (event.type === 'approval.updated') return hasApprovalDetail(event.approval) ? event.approval : null;
   if (event.type !== 'message.created' && event.type !== 'message.updated') return null;
   const card = event.message.card;
-  return card?.kind === 'approval' && card.approval.action.type === 'connection_call' ? card.approval : null;
+  return card?.kind === 'approval' && hasApprovalDetail(card.approval) ? card.approval : null;
 }
 
 async function withConnection(db: Db, event: RealtimeEvent, approval: Approval, viewerId: string) {
-  const connection = (await approvalConnectionDetails(db, [approval], viewerId)).get(approval.id);
-  if (!connection) return event;
-  if (event.type === 'approval.updated') return { ...event, approval: { ...event.approval, connection } };
+  const [shown] = await withApprovalConnectionDetail(db, [approval], viewerId);
+  if (!shown || shown === approval) return event;
+  if (event.type === 'approval.updated') return { ...event, approval: shown };
   if (event.type === 'message.created' || event.type === 'message.updated')
     return {
       ...event,
       message: {
         ...event.message,
-        card: { kind: 'approval' as const, approval: { ...approval, connection } },
+        card: { kind: 'approval' as const, approval: shown },
       },
     };
   return event;
@@ -44,7 +43,7 @@ export async function fillFrame(db: Db, event: RealtimeEvent, viewerId: string):
     const vault = (await auditVaultDetails(db, [event.event])).get(event.event.id);
     return vault ? { ...event, event: { ...event.event, vault } } : event;
   }
-  const approval = connectionCall(event);
+  const approval = approvalCard(event);
   if (approval) return withConnection(db, event, approval, viewerId);
   if ((event.type === 'message.created' || event.type === 'message.updated') && event.message.card) {
     const card = event.message.card;

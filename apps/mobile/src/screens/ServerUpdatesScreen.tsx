@@ -35,13 +35,13 @@ import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { Dot, OneCard, OneRow, ToneBadge, toneOf } from '../ui/assistant';
 import { BackBar, Screen } from '../ui/headers';
-import { OneSheet } from '../ui/oneSheet';
 import { Button, ErrorState, SkeletonRows, ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { showNotice } from './feedback';
 import { TaskSheet } from './guest/GuestTasks';
 import { CardQuiet } from './guest/parts';
 import { useManageChange } from './guest/useServerChange';
+import { MaintenanceSheet } from './server/MaintenanceSheet';
 import { useServerUpdatesView } from './server/Updates';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ServerUpdates'>;
@@ -279,7 +279,8 @@ export function ServerUpdatesScreen({ route, navigation }: Props) {
         )}
       </ScrollView>
       {sheet === 'install' && view ? (
-        <OneSheet
+        <MaintenanceSheet
+          target={{ serverId }}
           visible
           onClose={() => !busy && close()}
           badge={name}
@@ -300,7 +301,8 @@ export function ServerUpdatesScreen({ route, navigation }: Props) {
         />
       ) : null}
       {sheet === 'restart' ? (
-        <OneSheet
+        <MaintenanceSheet
+          target={{ serverId }}
           visible
           onClose={() => !restart.isPending && close()}
           badge={name}

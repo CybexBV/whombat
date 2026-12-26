@@ -13,19 +13,19 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { ExecutionReconciler, Executor } from '../approvals/engine';
 import type { Db, Tx } from '../db/client';
 import { approvals, catalogConnections, events, principals } from '../db/schema/index';
-import type { KeyCustody } from '../keys/custody';
+import type { ImpactTarget } from '../infrastructure/impact';
 import type { Services } from '../services';
 import { callArgsAad } from './call';
 
 /** The preview's length (`ApprovalConnectionDetail.argumentsPreview`). */
 const PREVIEW_MAX = 1000;
 
-/** Key custody per database handle, so reads that only get `db` can open a preview (set once per server). */
-const custodyByDb = new WeakMap<object, KeyCustody>();
+/** Card reads with only a database handle need the box’s key custody and live infrastructure. */
+const servicesByDb = new WeakMap<object, Services>();
 
 /** Lets reads on this server's database open argument previews. Called when the services are made. */
 export function registerConnectionApprovalReads(services: Services): void {
-  custodyByDb.set(services.db, services.custody);
+  servicesByDb.set(services.db, services);
 }
 
 /** The arguments as deciders read them: compact JSON, cut at 1 000 characters. */
@@ -34,32 +34,41 @@ export function argumentsPreview(args: unknown): string {
   return text.length > PREVIEW_MAX ? `${text.slice(0, PREVIEW_MAX - 1)}…` : text;
 }
 
-/** `connection_call` approval details for `viewerId`, by approval id (only for those who may decide them). */
-export async function approvalConnectionDetails(
+/** Connection calls and the custom cards of direct automation steps can have a private preview. */
+export function hasApprovalDetail(a: Approval): boolean {
+  return (
+    a.action.type === 'connection_call' ||
+    (a.state === 'pending' && a.action.type === 'custom' && typeof a.action.params.data.runId === 'string')
+  );
+}
+
+/** The owner's card shows a live reading. Notifications and the desk only need the existing preview. */
+async function approvalDetails(
   db: Db | Tx,
-  list: readonly Pick<Approval, 'id' | 'action'>[],
+  ids: string[],
   viewerId: string | null,
-): Promise<Map<string, ApprovalConnectionDetail>> {
-  const out = new Map<string, ApprovalConnectionDetail>();
-  if (!viewerId) return out;
-  const ids = list.filter((a) => a.action.type === 'connection_call').map((a) => a.id);
-  if (!ids.length) return out;
+  mode: 'card' | 'inbox' | 'preview',
+) {
+  const details = new Map<string, ApprovalConnectionDetail>();
+  const empty = { details, impact: new Map<string, string[]>() };
+  if (!viewerId || !ids.length) return empty;
   const rows = await db.select().from(approvals).where(inArray(approvals.id, ids));
   const connectionIds = [
     ...new Set(
       rows.flatMap((r) => (r.action.type === 'connection_call' ? [r.action.params.connectionId] : [])),
     ),
   ];
-  if (!connectionIds.length) return out;
-  const connections = await db
-    .select({
-      id: catalogConnections.id,
-      label: catalogConnections.label,
-      catalogId: catalogConnections.catalogId,
-      burrowId: catalogConnections.burrowId,
-    })
-    .from(catalogConnections)
-    .where(inArray(catalogConnections.id, connectionIds));
+  const connections = !connectionIds.length
+    ? []
+    : await db
+        .select({
+          id: catalogConnections.id,
+          label: catalogConnections.label,
+          catalogId: catalogConnections.catalogId,
+          burrowId: catalogConnections.burrowId,
+        })
+        .from(catalogConnections)
+        .where(inArray(catalogConnections.id, connectionIds));
   const [viewer] = await db
     .select({
       id: principals.id,
@@ -73,13 +82,26 @@ export async function approvalConnectionDetails(
   // Only the owner decides (a member never answers a card), so only a person nobody invited reads the arguments; anyone
   // the owner invited, removed or not, doesn't.
   const owner = viewer?.kind === 'person' && viewer.memberAccess === null && viewer.memberRemovedAt === null;
-  const custody = custodyByDb.get(db);
+  const services = servicesByDb.get(db);
+  const custody = services?.custody;
+  // A signed service read can itself need the approval module. Load live readers only when
+  // rendering the owner's pending card, outside the connection's own initialization.
+  const readings =
+    mode !== 'preview' && owner && services && rows.some((r) => r.state === 'pending')
+      ? await import('../infrastructure/approval-impact')
+      : null;
+  const targets = new Map<string, ImpactTarget>();
+  const automationIds: string[] = [];
   for (const row of rows) {
-    if (row.action.type !== 'connection_call') continue;
+    const check = readings && viewer?.burrowId === row.burrowId && row.state === 'pending';
+    if (row.action.type !== 'connection_call') {
+      if (check && row.command?.name === 'automation.continue_step') automationIds.push(row.id);
+      continue;
+    }
     const connection = connections.find(
       (c) => c.id === (row.action as { params: { connectionId: string } }).params.connectionId,
     );
-    if (!connection) continue;
+    if (!connection || connection.burrowId !== row.burrowId) continue;
     // The owner decides it, the agent asked it (one-person.md OP-S53): nobody else reads the arguments.
     const allowed = viewerId === row.requesterId || (owner && viewer?.burrowId === connection.burrowId);
     if (!allowed) continue;
@@ -87,51 +109,77 @@ export async function approvalConnectionDetails(
     const input = row.command?.input as { callId?: unknown; argsEnc?: unknown } | undefined;
     if (custody && typeof input?.callId === 'string' && typeof input.argsEnc === 'string') {
       try {
-        preview = argumentsPreview(JSON.parse(custody.open(callArgsAad(input.callId), input.argsEnc)));
+        const args: unknown = JSON.parse(custody.open(callArgsAad(input.callId), input.argsEnc));
+        if (mode !== 'inbox') preview = argumentsPreview(args);
+        if (check && row.command?.name === 'call_connection_tool') {
+          const target = readings.impactTarget(
+            connection.catalogId,
+            connection.id,
+            row.action.params.tool,
+            args,
+          );
+          if (target) targets.set(row.id, target);
+        }
       } catch {
         preview = null;
       }
     }
-    out.set(row.id, { label: connection.label, catalogId: connection.catalogId, argumentsPreview: preview });
+    if (mode !== 'inbox')
+      details.set(row.id, {
+        label: connection.label,
+        catalogId: connection.catalogId,
+        argumentsPreview: preview,
+      });
   }
-  return out;
+  if (!readings || !services || !owner || (!targets.size && !automationIds.length)) return empty;
+  const impact = await readings
+    .approvalImpacts(services, viewer.burrowId, viewerId, targets, automationIds)
+    .catch(() => empty.impact);
+  return { details, impact };
 }
 
-/** The approvals as `viewerId` may see them: `connection` filled only for those who may decide. */
+/** The Inbox's short card has no argument preview. Keep its extra lines under the same owner check. */
+export async function inboxImpact(db: Db, ids: string[], viewerId: string) {
+  return (await approvalDetails(db, ids, viewerId, 'inbox')).impact;
+}
+
+/** The approvals as `viewerId` may see them. Never change the stored card or a shared realtime frame. */
 export async function withApprovalConnectionDetail<A extends Approval>(
   db: Db | Tx,
   list: A[],
   viewerId: string | null,
+  mode: 'card' | 'preview' = 'card',
 ): Promise<A[]> {
-  const details = await approvalConnectionDetails(db, list, viewerId);
-  if (!details.size) return list;
+  const ids = list.filter(hasApprovalDetail).map((a) => a.id);
+  const { details, impact } = await approvalDetails(db, ids, viewerId, mode);
+  if (!details.size && !impact.size) return list;
   return list.map((a) => {
     const connection = details.get(a.id);
-    return connection ? { ...a, connection } : a;
+    const lines = a.state === 'pending' && impact.get(a.id);
+    return connection || lines
+      ? {
+          ...a,
+          ...(connection ? { connection } : {}),
+          ...(lines ? { whatHappens: [...a.whatHappens, ...lines] } : {}),
+        }
+      : a;
   });
 }
 
-function connectionCardOf(message: Message): Approval | null {
-  const card = message.card;
-  return card?.kind === 'approval' && card.approval.action.type === 'connection_call' ? card.approval : null;
-}
-
-/** Messages as `viewerId` may see them: a `connection_call` approval card with its detail for its deciders. */
+/** Messages as `viewerId` may see them. */
 export async function withMessageConnectionDetail(
   db: Db | Tx,
   messages: Message[],
   viewerId: string | null,
 ): Promise<Message[]> {
-  const cards = messages.map(connectionCardOf).filter((a): a is Approval => a !== null);
+  const cards = messages.flatMap((m) => (m.card?.kind === 'approval' ? [m.card.approval] : []));
   if (!cards.length) return messages;
-  const details = await approvalConnectionDetails(db, cards, viewerId);
-  if (!details.size) return messages;
+  const shown = await withApprovalConnectionDetail(db, cards, viewerId);
+  if (shown === cards) return messages;
+  const byId = new Map(shown.map((a) => [a.id, a]));
   return messages.map((m) => {
-    const approval = connectionCardOf(m);
-    const connection = approval ? details.get(approval.id) : undefined;
-    return connection && approval
-      ? { ...m, card: { kind: 'approval' as const, approval: { ...approval, connection } } }
-      : m;
+    const approval = m.card?.kind === 'approval' ? byId.get(m.card.approval.id) : undefined;
+    return approval ? { ...m, card: { kind: 'approval' as const, approval } } : m;
   });
 }
 

@@ -67,7 +67,10 @@ describe('an Unraid server', () => {
     expect(
       within(dialog).getByText(/12 running containers, 1 running VM and the shares stop too/),
     ).toBeTruthy();
-    await user.click(within(dialog).getByRole('button', { name: 'Stop the array' }));
+    const stop = within(dialog).getByRole('button', { name: 'Stop the array' });
+    await waitFor(() => expect(stop.hasAttribute('disabled')).toBe(false));
+    expect(within(dialog).getByRole('status').textContent).toContain('Plex');
+    await user.click(stop);
     expect(await screen.findByText('Stopping the array on blackbox.')).toBeTruthy();
   });
 

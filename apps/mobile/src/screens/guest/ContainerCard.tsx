@@ -19,8 +19,8 @@ import { useAppNavigation } from '../../navigation/hooks';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { OneCard } from '../../ui/assistant';
-import { OneSheet } from '../../ui/oneSheet';
 import { Touchable } from '../../ui/Touchable';
+import { MaintenanceSheet } from '../server/MaintenanceSheet';
 import { RowAction, SettingLine, SwitchLine } from './parts';
 import { useManageChange } from './useServerChange';
 
@@ -178,7 +178,8 @@ function UpdateSheet({
   const { send, busy } = useManageChange(serverId);
   const [error, setError] = useState<string | null>(null);
   return (
-    <OneSheet
+    <MaintenanceSheet
+      target={{ serverId, guestId: guest.id }}
       visible
       onClose={() => !busy && onClose()}
       badge={guest.name}

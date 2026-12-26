@@ -164,6 +164,7 @@ export function ConfirmDialog({
   confirm,
   serious,
   busy,
+  confirmDisabled,
   error,
   onConfirm,
   onClose,
@@ -175,6 +176,7 @@ export function ConfirmDialog({
   confirm: string;
   serious?: boolean;
   busy?: boolean;
+  confirmDisabled?: boolean;
   error?: string | null;
   onConfirm: () => void;
   onClose: () => void;
@@ -198,7 +200,7 @@ export function ConfirmDialog({
           variant="primary"
           className={serious ? styles.seriousBtn : undefined}
           onClick={onConfirm}
-          disabled={busy}
+          disabled={busy || confirmDisabled}
           aria-busy={busy || undefined}
         >
           {confirm}
