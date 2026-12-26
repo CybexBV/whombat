@@ -82,6 +82,7 @@ import { HOME_KNX_DEVICES_WORDS } from './homeKnxDevices';
 import { HOME_KNX_SETUP_WORDS } from './homeKnxSetup';
 import { HOME_LEDGER_WORDS } from './homeLedger';
 import { HOME_LIGHTING_REPAIR_WORDS } from './homeLightingRepair';
+import { HOME_LOCAL_VOICE_WORDS } from './homeLocalVoice';
 import { HOME_MAINTENANCE_REVIEW_WORDS } from './homeMaintenanceReview';
 import { HOME_MEDIA_WORDS } from './homeMedia';
 import { HOME_MEDIA_SCENE_WORDS } from './homeMediaScenes';
@@ -173,6 +174,7 @@ const AREAS = [
   HOME_RULE_EDITOR_WORDS,
   HOME_RULE_REUSE_WORDS,
   HOME_LIGHTING_REPAIR_WORDS,
+  HOME_LOCAL_VOICE_WORDS,
   HOME_WORKSHOP_WORDS,
   HOME_WORKSHOP_HELPERS_WORDS,
   HOME_FLOWS_WORDS,

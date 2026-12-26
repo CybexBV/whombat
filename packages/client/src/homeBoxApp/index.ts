@@ -196,6 +196,7 @@ export * from './knxDevicesForm';
 export * from './knxSetup';
 export * from './lightingRepair';
 export * from './live';
+export { createLocalVoice, type LocalVoice, type LocalVoiceReply } from './localVoice';
 export * from './maintenanceReview';
 export * from './media';
 export * from './menu';
