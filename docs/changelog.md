@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 26 December 2026
 
+- [Home] Ask Home “I want the living room at 21 °C by 7 AM” to find out when heating would need to start.
+  Home uses the readings it has and leaves your thermostat alone.
 - [Home] Under Updates & backups, you can see which Beta version Home tested, how many routines would change
   and how many heating commands the new version would skip.
 - Infrastructure opens with a short summary, groups missing readings and shows what a change could interrupt
