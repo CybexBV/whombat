@@ -558,6 +558,10 @@ decision gets a row in the section it belongs to.
 | HOM-362 | Home checks a retrieved encrypted backup with an isolated restore and reports its result separately from upload. (`home.md`) |
 | HOM-363 | Ask Home resolves household names and corrections before asking for a separate confirmation. (`home.md`) |
 | HOM-364 | Energy plans compare the original estimate with metered grid cost over matching periods. (`home.md`) |
+| HOM-369 | A confirmed lighting incident can become an owner-reviewed quiet hour and an on-box test that reruns after edits. (`home.md`) |
+| HOM-370 | A private comparison replays Dutch electricity offers on meter history and shows missing costs and alternative charging strategies. (`home.md`) |
+| HOM-371 | The Home phone app uses system Matter commissioning and passes a fresh code to the same person's Home box. (`home.md`) |
+| HOM-372 | Owners can review duplicate connections, test a light routine and replace compatible equipment under pause while keeping references. (`home.md`) |
 
 ## Conversations and behaviour
 

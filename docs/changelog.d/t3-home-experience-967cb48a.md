@@ -1,0 +1,4 @@
+- [Home] Ask why a light came on at a particular time. See what triggered it, try a change on the past week and save a check for future routine edits.
+- [Home] Compare electricity offers with your own meter readings. Try different ways to charge a car or battery and see which costs are still missing.
+- [Home] Set up new Matter devices over Bluetooth with your phone. Home helps you spot duplicate connections, choose a room and test a light routine.
+- [Home] Replace a compatible light, switch or blind while keeping its name, room, dashboards and routines.

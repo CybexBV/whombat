@@ -244,6 +244,11 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   what the household pays to buy electricity and what it earns for feeding it back. A negative market price alone
   does not mean the supplier pays you to use electricity. Tomorrow’s prices appear after publication, usually in the
   afternoon. Home keeps published prices offline. Using them to control equipment is a separate choice.
+- **Energy → Energy settings → Compare contracts** lets an owner or admin replay two to six Dutch electricity
+  offers over past days in one year. The first is the reference. Fill in the monthly fee and any bonus due
+  in this period, including whether the household qualifies. Enter zero only for a known zero. Incomplete
+  offers stay out of the ranking. The estimates exclude annual netting and bill corrections. Battery and car
+  scenarios add equipment to recorded use. This stays on the Home box and never changes the contract or devices.
 - From Home 2.8 a light that changes colour or warmth shows a swatch by its switch, in its room's rows and on its
   device page: on the web a colour wheel with Colour and Strength, on the phone a sheet of colours; a light with a
   warmth range gets a slider from warm to cool.
@@ -251,7 +256,15 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   joining for about four minutes with a countdown and Stop; each device that joins shows up to be named and put in a
   room. Philips Hue pairs a found bridge (Pair) or one at an address: press the round button on the bridge and its
   lights come in. Matter takes the code printed on the device or its box, or on the phone its QR code through the
-  camera, and shows each step. A HomeWizard meter first needs its local API switched on in the HomeWizard app.
+  camera, and shows each step. For a new device in the Home phone app, choose **Set up with this phone**.
+  Have Bluetooth on and follow the system screens. Thread devices also need a compatible border router.
+  Keep the Home box reachable on Wi-Fi. A HomeWizard meter first needs its local API switched on in the HomeWizard app.
+- In Devices, the owner on home Wi-Fi can use **Finish setup**. Check any other connection to the same
+  physical device, choose the room and review the controls. For a light, save a daily routine off, test
+  it and choose whether to enable it. A simulation sends no command.
+- To replace a broken light, switch or blind, leave its record in Home. Add the replacement without using
+  it anywhere yet. In its setup guide pick the old device and review the affected routines and dashboards.
+  Control has to be paused for the entire home and stays paused. Review the new hardware before resuming.
 - Voice assistants (from Home 2.8): the web has a Voice assistants card in Settings → Link & accounts. The owner switches it on and
   presses “Add to Apple Home, Google Home or Alexa”, which shows a pairing code and its QR code for 15 minutes to scan
   in that app; the card says how many assistants and devices are shared and which kinds are shared by default
@@ -678,6 +691,13 @@ new key of its own; the apps never pass keys or sign-ins to each other.
   Speak in English or Dutch for up to 15 seconds. Check names and numbers in what Home heard. Edit and send
   the question. If several devices match, pick one. You can follow up about the same device or start over.
   To correct a request, name the right room or device. Check the revised request before confirming any change.
+- Try “Why did the bedroom lights turn on at 3 AM?” or “Waarom ging het licht in de slaapkamer om 03:00 aan?”
+  Include today or yesterday to narrow the results. Home checks up to a week of recent requests. If Home
+  can confirm the routine and the lamp's reply, the owner can say “Make sure that never happens again”.
+  Check how many starts a daily quiet hour would prevent, including other days. Confirm the change and
+  check together or save just the check. Ask for “Saved checks” to rerun or remove one. A quiet result
+  covers only that routine at that moment. Ask about the cheapest electricity supplier to open the
+  contract comparison and enter the actual offers.
 - The Home box turns speech into text on your home network, even if the internet is down. It doesn’t save the
   recording. A remote connection alone can’t carry audio. If the browser blocks a direct connection to the
   paired box, type or use the Home phone app on Wi-Fi. You don’t need a Whombat or a Chat subscription.
@@ -813,8 +833,8 @@ and its AI provider receives it. Only the preview goes there. Never ask for a pa
   that app.whombat.com is signed in to (the Whombat Home app opens this step there), once those Whombats have taken the update. Connect Home Assistant in that Whombat's
   Connections and press Test again, or enter its address and a token yourself.
 - “My Matter device won't add” → the message under the steps says why: the code was mistyped, the device wasn't
-  found on the network (plug it in near the router, reset it), or it can only be added over Bluetooth: add it to Apple
-  Home, Google Home or the maker's app first, then share it from there with a new pairing code and add that.
+  found on the network, or still needs Bluetooth. Try Set up with this phone in the Home app on Wi-Fi.
+  If another app already added the device, share it from there and use the fresh pairing code in Home.
 - “Hue says press the button but nothing happens” → press the round button on top of the bridge within a minute of
   pressing Pair, then Try again.
 - “Siri, Google or Alexa doesn't see a device” → Voice assistants is off in the Home box's Settings, or that device's

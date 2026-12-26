@@ -899,6 +899,25 @@ The optional foreground browser microphone checks short clips on the box for a w
 Both paths fill an editable draft. A separate confirmation uses the existing controls and routine checks.
 The shared wall view has no personal speech session.
 
+With Home API 2.67, Ask Home extracts the subject, local time, day and requested state for
+`rules.explain`. Owners can choose a confirmed event, preview `rules.prevention` and confirm
+`rules.prevent`. The app holds only the current review in the foreground. An event selection, typed
+follow-up or recording never counts as a confirmation. Saved cases live on the box. A question about
+the cheapest supplier opens the same private comparison as Energy settings. The owner or admin
+selects offers and any charging scenarios. `energy.advisor` reads history and changes no settings.
+
+The Home phone app can hand a new Matter device to Android's Google Play services or iOS MatterSupport.
+The system joins the device over Bluetooth and opens a pairing window for the box. The iOS extension and
+app share only the commissioning mailbox in the Keychain. Android checks the announced service before
+building the code. The app forwards the temporary code to `matter.commission` for the same box and person.
+The code field remains available for devices already on the home network.
+
+On the home network, the web and phone setup guide reads `devices.guide` for the owner's chosen device.
+It offers room placement, checks for other connections and can save a new light routine switched off,
+test it and separately ask to enable it. `devices.replace` requires paused control and the same reviewed
+hardware, routines and dashboards. The original record keeps its references. Control stays paused
+until the owner resumes it.
+
 Your passkey opens Home boxes like Whombats (HOM-139…143, `homeBoxApp/passkey.ts`,
 `passkeyReact.ts`): one touch links or signs in Whombats and Home boxes together. The touch names the app's Whombat key
 whenever a Whombat is in the set, and each Home session gets that key's proof (`homePasskeyEndpointMessage`); a set of
