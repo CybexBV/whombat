@@ -80,8 +80,8 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   `look_fix` turn for exactly those steps; the person's reply while a plan waits may change it. A finding with a step
   for the person pushes once. A server's care plan ([Servers](servers.md)) is a research of its own beside its looks: the watcher keeps
   it while it waits, leaves the server's missing backups to it, and never counts it against the day. A look that goes, gets worse or gains a line it didn't cover ends its research, and its
-  thread settles when the person didn't write in it; one that comes back as it was within a week gets the last finding
-  back at once, without a message or a turn. A look's turn also gets what changed on the thing and the server it runs
+  thread settles when the person didn't write in it. A single issue that comes back as it was within a week gets the
+  last finding back at once, unless it has become a recurring problem. A look's turn also gets what changed on the thing and the server it runs
   on in the 48 hours before (below, What changed), to say “changed just before” without claiming a cause.
 - **Looks ahead** (`apps/server/src/looks-ahead/`, [looks-ahead.md](../decisions/looks-ahead.md)): every five minutes
   a home job (`looks-ahead/watch.ts`) reads, while the assistant's keys allow it, the person's calendars that are on (up
@@ -176,6 +176,21 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
     is connected or any matter is kept), standing rules, stopped kinds, the week's count and the 15 most recent checks
     (a told one's “Open thread” opens its Chat thread, or “Open in Inbox” when it is still in the Inbox); the assistant
     reads and changes it as the person asks.
+
+## Recurring problems
+
+- `apps/server/src/recurring/` groups up to 2,000 recent incidents by thing, check, subject and kind. Three separate
+  episodes in 30 days qualify. Known effects of another failure, overlapping episodes and readings before a changed
+  address check do not count as separate evidence. A usual hour needs two thirds of the episodes on at least three
+  local dates. Changes on the thing or its host in the preceding two hours, recorded backup intervals covering the
+  start and fixes in the owner's private thread are clues. The [Infrastructure page](servers.md) shows the evidence.
+- The look watcher adds the pattern to the relevant line, including for a short outage that cleared in the last
+  week. Live problems come first. The same quiet rules, daily limits and consent apply. Even a single suggested
+  repair gets a plan card in the thread. A reported fix stores a seven-day watch on that research in the same commit.
+- After recording incidents, the incident watcher checks the original line against fresh readings. A matching new
+  episode during the week triggers one reply in the original private thread. Otherwise the assistant reports a
+  quiet week or incomplete coverage. A gap over 15 minutes, interrupted checks or an unresolved incident prevent an
+  all-clear. A new fix of that line replaces the watch. A removed target or a cleared conversation stays silent.
 
 ## Incidents and changes
 

@@ -45,6 +45,7 @@ import {
   type LookResearchState,
   newId,
   parseThingId,
+  RecurringProblem,
   topics,
 } from '@whombat/core';
 import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, notLike, or } from 'drizzle-orm';
@@ -79,7 +80,10 @@ import { forbidden, notAllowed, notFound } from '../lib/errors';
 import { type ConversationRow, loadConversationRow } from '../read/conversations';
 import { loadMessageRow, loadMessages } from '../read/messages';
 import { loadAgentRow, loadPrincipalRow } from '../read/principals';
+import { WEEK_MS } from '../recurring/progress';
 import type { DispatchRow } from '../runtime/context';
+import { thingQuiet } from '../things/quiet/store';
+import { beginFollowUp, checkFollowUp, keptQuiet } from './follow';
 import { onlyCareLines } from './lines';
 
 /** How bad a look is, as kept: 0 down, 1 in trouble, 2 to look at (worse is lower). */
@@ -100,6 +104,7 @@ const ResearchLine = z.object({
   subject: z.string().max(160),
   title: z.string().min(1).max(160),
   nature: z.enum(['problem', 'you']).nullable(),
+  recurring: RecurringProblem.omit({ threadRootId: true, followUp: true }).optional(),
 });
 
 /** A look as the watcher starts research on it: the desk's look, the line behind it and every line of the thing. */
@@ -121,6 +126,12 @@ export const ResearchLook = z.object({
   care: z.custom<LookCareRow>((v) => typeof v === 'object' && v !== null).nullish(),
 });
 export type ResearchLook = z.infer<typeof ResearchLook>;
+
+/** A check may have been quieted since the watcher's read, or while the assistant was looking. */
+async function quietPattern(ctx: ApplyContext, p: RecurringProblem): Promise<boolean> {
+  const quiet = await thingQuiet(ctx.tx, ctx.burrow.id, p.thingId);
+  return keptQuiet(p, quiet, ctx.now);
+}
 
 /** The words as kept: one line a screen may draw, at most `max` code points. */
 function oneLine(text: string, max: number): string {
@@ -352,28 +363,25 @@ export async function researchesSince(
 }
 
 /**
- * The latest research of each look that went since `from`, by the look's key: what the assistant last said about it,
- * for a look that comes back (LR-02).
+ * Recent investigations, newest first. A follow-up still owns its particular problem even when
+ * another line on the same thing was investigated more recently.
  */
-export async function endedRows(
-  db: Db | Tx,
-  burrowId: string,
-  from: Date,
-): Promise<Map<string, LookResearchRow>> {
-  const rows = await db
+export async function endedRows(db: Db | Tx, burrowId: string, from: Date): Promise<LookResearchRow[]> {
+  return db
     .select()
     .from(lookResearches)
     .where(
       and(
         eq(lookResearches.burrowId, burrowId),
         isNotNull(lookResearches.goneAt),
-        gte(lookResearches.goneAt, from),
+        or(
+          gte(lookResearches.goneAt, from),
+          // A week of returns can still overlap the look-back window.
+          and(isNotNull(lookResearches.followUp), gte(lookResearches.reportedAt, new Date(+from - WEEK_MS))),
+        ),
       ),
     )
     .orderBy(desc(lookResearches.startedAt));
-  const out = new Map<string, LookResearchRow>();
-  for (const r of rows) if (!out.has(r.lookKey)) out.set(r.lookKey, r);
-  return out;
 }
 
 /** Tells the person's screens that a research moved: the desk, Home and the thing's page read again. */
@@ -432,6 +440,8 @@ export const startResearch = defineCommand({
       .for('update');
     // Looked into already while it stays (LR-02).
     if (live) return null;
+    const pattern = look.lines.find((l) => l.recurring)?.recurring;
+    if (pattern && (await quietPattern(ctx, pattern))) return null;
     const agent = await loadPrincipalRow(tx, ctx.actor.id);
     const person = await loadPrincipalRow(tx, input.personId);
     if (!agent || person?.kind !== 'person' || person.burrowId !== ctx.burrow.id || !person.accountId)
@@ -444,7 +454,8 @@ export const startResearch = defineCommand({
     const earlier = await thingThread(tx, ctx.burrow.id, look.key, chat);
     const posted = await postMessage(ctx, {
       conversation: chat,
-      text: researchOpening(look),
+      // The incident may already be over. Say it needs a look without announcing an outage.
+      text: researchOpening(pattern ? { ...look, rank: LOOK_RANK.look } : look),
       threadRootId: earlier,
       clientId: openingClientId(id),
       // What the thread is about, for the turn and for the apps (CHT-05).
@@ -577,6 +588,14 @@ export const reportLook = defineCommand({
       : [];
     if (!row || row.agentId !== ctx.actor.id) throw forbidden(NOT_A_LOOK);
     const { report } = input;
+    const recurring = row.lines.find((l) => l.recurring)?.recurring;
+    if (recurring && report.fixed && dispatch?.trigger === 'look')
+      throw notAllowed(
+        'Report the proposed change with fixed false. Only a verified fix after approval starts the follow-up.',
+      );
+    // An approved fix can itself start a maintenance window. Keep its result, never revive a stale offer.
+    if (recurring && !report.fixed && (row.goneAt || (await quietPattern(ctx, recurring))))
+      throw forbidden(NOT_A_LOOK);
     // No step where it may change nothing (LR-07), and none once it is fixed.
     const may = !report.fixed && !(await lookOnly(tx, row));
     // The care plan's steps it named (care-plan.md), in Whombat's words and in its order; only those it was offered.
@@ -586,7 +605,8 @@ export const reportLook = defineCommand({
     );
     // A plan (handle-it.md): its steps, the one step first when it gave both. Once fixed the plan stays, for its card.
     const steps: LookPlanStepRow[] | null =
-      may && (report.steps?.length || careSteps.length)
+      // A recurring problem can clear before anyone sees its page. Even one step needs its card in Chat.
+      may && (report.steps?.length || careSteps.length || (recurring && report.fix))
         ? [
             ...(report.fix ? [{ text: report.fix.label, step: report.fix.step }] : []),
             ...careSteps,
@@ -612,6 +632,7 @@ export const reportLook = defineCommand({
         fixLabel: step ? oneLine(step.label, LOOK_FIX_LABEL_MAX) : null,
         fixStep: step ? step.step.trim().slice(0, LOOK_FIX_STEP_MAX) : null,
         plan,
+        followUp: report.fixed ? await beginFollowUp(ctx, row) : null,
         stateAt: ctx.now,
         reportedAt: ctx.now,
       })
@@ -681,6 +702,9 @@ export const fixLook = defineCommand({
       .for('update');
     const plan = row?.plan?.length ? row.plan : null;
     if (row?.state !== 'found' || (!plan && (!row.fixLabel || !row.fixStep))) throw notFound('Step');
+    const recurring = row.lines.find((l) => l.recurring)?.recurring;
+    if (recurring && (row.personId !== ctx.actor.id || (await quietPattern(ctx, recurring))))
+      throw notFound('Step');
     if (await lookOnly(tx, row)) throw notAllowed('This connection is Look only.');
     const person = await loadPrincipalRow(tx, ctx.actor.id);
     const conversation = row.conversationId ? await loadConversationRow(tx, row.conversationId) : null;
@@ -817,7 +841,12 @@ export const settleResearch = defineCommand({
         .from(lookResearches)
         .where(and(mine, eq(lookResearches.lookKey, row.lookKey)));
       if (live) continue;
-      await tx.update(lookResearches).set({ goneAt: null }).where(eq(lookResearches.id, row.id));
+      // Reusing the finding must not backdate the next incident to the previous one. The budget still
+      // counts this research only on its original start date.
+      await tx
+        .update(lookResearches)
+        .set({ goneAt: null, since: ctx.now })
+        .where(eq(lookResearches.id, row.id));
       // Its card was shown as ended; live again, it offers its plan again.
       await republishPlanCard(ctx, row);
       moved += 1;
@@ -1051,7 +1080,15 @@ export const handleLook = defineCommand({
   },
 });
 
-export const LOOK_COMMANDS = [startResearch, reportLook, fixLook, settleResearch, retryResearch, handleLook];
+export const LOOK_COMMANDS = [
+  startResearch,
+  reportLook,
+  fixLook,
+  settleResearch,
+  retryResearch,
+  handleLook,
+  checkFollowUp,
+];
 
 /* The turn's context (LR-05, LR-08) ------------------------------------------------------------------------------- */
 
@@ -1086,7 +1123,9 @@ export async function lookContextOf(
       runsOn = c.glance?.machine?.serverId ?? null;
     }
   }
-  const changes = thing ? await lookChanges(db, r.burrowId, thing, r.name, runsOn, r.since) : [];
+  const pattern = r.lines.find((l) => l.recurring)?.recurring;
+  // A change since a short outage ended is not evidence about what preceded it. Patterns carry their own history.
+  const changes = thing && !pattern ? await lookChanges(db, r.burrowId, thing, r.name, runsOn, r.since) : [];
   const acting = row.trigger === 'look_fix' || reply;
   const step = acting && r.fixLabel && r.fixStep ? { label: r.fixLabel, step: r.fixStep } : null;
   const plan = acting && r.plan?.length ? r.plan : null;
@@ -1138,6 +1177,22 @@ export async function lookContextOf(
         }
       : {}),
     ...(reply ? { waiting: true } : {}),
+    ...(pattern
+      ? {
+          recurring: {
+            nature: pattern.nature,
+            words: pattern.words.slice(0, 300),
+            count: pattern.count,
+            firstAt: pattern.firstAt,
+            lastAt: pattern.lastAt,
+            active: pattern.active,
+            ...(pattern.hour !== undefined ? { hour: pattern.hour } : {}),
+            occurrences: pattern.occurrences.slice(0, 6),
+            changes: pattern.changes.slice(0, 3).map((c) => ({ ...c, words: c.words.slice(0, 300) })),
+            fixes: pattern.fixes.slice(0, 3).map((f) => ({ ...f, words: f.words.slice(0, 300) })),
+          },
+        }
+      : {}),
     ...(care ? { care } : {}),
     ...(changes.length ? { changes } : {}),
   };

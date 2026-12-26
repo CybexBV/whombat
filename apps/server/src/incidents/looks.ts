@@ -254,6 +254,8 @@ export function unreadChecks(
 /** What `observeThings` found: each thing's `RawSeen`, when a hold last ended, and the memory for the next pass. */
 export interface Observed {
   raw: Map<string, RawSeen>;
+  /** Source readings for checking individual lines and their age without reading the whole fleet again. */
+  facts: RawFacts;
   heldUntil: Map<string, Date>;
   /** The last pass that saw each of these things held. */
   held: Map<string, Date>;
@@ -369,6 +371,7 @@ export async function observeThings(
   }
   return {
     raw: new Map(ids.map((t) => [t, rawSeen(live, t, facts, now, checks.get(t))] as const)),
+    facts,
     heldUntil,
     held: memory,
     unread,
@@ -380,7 +383,7 @@ export async function observeThings(
  * Microsoft 365 and Email from the person's connector rows (signed in while active), GitHub and Website feedback while
  * they are there for this Whombat.
  */
-async function accountsSeen(
+export async function accountsSeen(
   services: Services,
   burrowId: string,
   person: PrincipalRow,

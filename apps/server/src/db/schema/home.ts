@@ -3,10 +3,11 @@
  * 0104: the changes Whombat made (Done recently, Undo), the widgets pinned on a person's Home and their points, and a
  * person's snoozes of Needs you and Watch items.
  */
-import type { CareAutomationKind, CareStepId, LookResearchState } from '@whombat/core';
+import type { CareAutomationKind, CareStepId, LookResearchState, RecurringProblem } from '@whombat/core';
 import { sql } from 'drizzle-orm';
 import { index, integer, jsonb, pgTable, primaryKey, text, uniqueIndex } from 'drizzle-orm/pg-core';
 import type { ChangeLink, WidgetSeries, WidgetSource } from '../../home/types';
+import type { FollowUp } from '../../recurring/progress';
 import { ts } from './common';
 import { conversations, messages } from './conversations';
 import { principals } from './principals';
@@ -18,6 +19,8 @@ export interface LookLineRow {
   subject: string;
   title: string;
   nature: 'problem' | 'you' | null;
+  /** Evidence for this line when the investigation began, kept across retries and recovery. */
+  recurring?: RecurringProblem;
 }
 
 /** A step of a research's plan: as its card says it (`text`) and in the assistant's own words (`step`, never shown). */
@@ -281,6 +284,8 @@ export const lookResearches = pgTable(
     pushedAt: ts('pushed_at'),
     /** The care plan it may offer (care-plan.md); null: none. */
     care: jsonb('care').$type<LookCareRow | null>(),
+    /** Watch the recurring problem for a week after a reported fix, even when the look goes. */
+    followUp: jsonb('follow_up').$type<FollowUp | null>(),
   },
   (t) => [
     // One research per look while it stays (LR-02).
@@ -290,6 +295,7 @@ export const lookResearches = pgTable(
     index('look_researches_dispatch_idx').on(t.dispatchId),
     // Whether a message's thread is a look's (its replies stay quiet, LR-04).
     index('look_researches_thread_idx').on(t.threadRootId),
+    index('look_researches_follow_idx').on(t.burrowId, t.reportedAt).where(sql`${t.followUp} is not null`),
   ],
 );
 

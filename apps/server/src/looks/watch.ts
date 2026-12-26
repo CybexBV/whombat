@@ -15,7 +15,13 @@
  * What it saw on the pass before is kept in memory: after a restart a look waits one more pass.
  */
 
-import { careThingKey, isSecurityKey, parseThingId } from '@whombat/core';
+import {
+  careThingKey,
+  isSecurityKey,
+  LOOK_LINES_MAX,
+  parseThingId,
+  type RecurringProblem,
+} from '@whombat/core';
 import { and, eq, inArray, or } from 'drizzle-orm';
 import { careOfferFor } from '../care/facts';
 import { burrowColumns, burrows, dispatches, type LookResearchRow } from '../db/schema/index';
@@ -24,7 +30,11 @@ import type { DeskLook } from '../desk/shapes';
 import { thePerson } from '../domain/the-person';
 import { type HomeViewer, things } from '../home/overview';
 import { startOfLocalDay } from '../home/time';
+import { openIncidents } from '../incidents/store';
 import { agentRuntimeOf, loadAgentRow, type PrincipalRow } from '../read/principals';
+import { incidentStart } from '../recurring/detection';
+import { recurringProblems } from '../recurring/patterns';
+import { type FollowUp, sameIncident } from '../recurring/progress';
 import { providerReadiness } from '../runtime/readiness';
 import type { Services } from '../services';
 import { hasCareLines, type LookLine, lineKey, linesCovered, onlyCareLines } from './lines';
@@ -92,6 +102,8 @@ export interface WatchedRow {
   care?: boolean;
 }
 
+type WatchedFix = Pick<FollowUp, 'problem' | 'progress'> & { openSince?: number };
+
 export interface PassInput {
   looks: readonly WatchedLook[];
   live: readonly WatchedRow[];
@@ -108,6 +120,11 @@ export interface PassInput {
   now: Date;
   /** The servers' keys (`server:pve-01`) when they were read: a care plan of a server that went ends. */
   servers?: ReadonlySet<string> | null;
+  /** Confirmed patterns still watched, and currently healthy things visible to this person. */
+  problems?: readonly RecurringProblem[];
+  recovered?: ReadonlyMap<string, string>;
+  /** Confirmed fixes whose return is reported in their own thread during the following week. */
+  following?: readonly WatchedFix[];
 }
 
 export interface PassPlan {
@@ -150,9 +167,126 @@ export function newProblem(
   );
 }
 
+function recurringOf(row: Pick<WatchedRow, 'lines'>) {
+  return row.lines.find((l) => l.recurring)?.recurring;
+}
+
+function sameProblem(row: Pick<WatchedRow, 'rank' | 'check' | 'subject'>, p: RecurringProblem) {
+  return (
+    row.rank === (p.nature === 'down' ? LOOK_RANK.down : LOOK_RANK.bad) &&
+    row.check === p.check &&
+    row.subject === p.subject
+  );
+}
+
+/**
+ * Give a live look its incident history, or investigate a recent run of short outages after it cleared.
+ * The latter come last. They never colour the desk and never displace another problem on the same thing.
+ */
+function withPatterns(input: PassInput): Map<string, WatchedLook> {
+  const looks = new Map(input.looks.map((l) => [l.key, l]));
+  if (!input.problems?.length) return looks;
+  const live = new Map(input.live.map((r) => [r.key, r]));
+  for (const p of [...input.problems].sort((a, b) => Date.parse(b.lastAt) - Date.parse(a.lastAt))) {
+    const key = p.thingId;
+    const at = Date.parse(p.lastAt);
+    if (p.count < 3 || at > input.now.getTime()) continue;
+    let look = looks.get(key);
+    if (look) {
+      if (recurringOf(look) || !sameProblem(look, p)) continue;
+    } else {
+      const name = input.recovered?.get(key);
+      const thing = parseThingId(key);
+      if (!name || !thing) continue;
+      const row = live.get(key);
+      const ongoing = row && recurringOf(row) && sameProblem(row, p);
+      // The incident pass confirms recovery a pass later. Keep the investigation during that gap.
+      if (p.active && !ongoing) continue;
+      if (input.now.getTime() - (ongoing ? row.stateAt.getTime() : at) >= REMEMBER_MS) continue;
+      const last = row ?? input.ended.get(key);
+      // Do not reopen an old episode after a fix, a different investigation or an explicit dismissal.
+      if (p.fixes.some((f) => Date.parse(f.at) >= at)) continue;
+      if (last && !ongoing && last.startedAt.getTime() >= at && (recurringOf(last) || !sameProblem(last, p)))
+        continue;
+      if (last?.state === 'fixed' && last.stateAt.getTime() >= at && sameProblem(last, p)) continue;
+      look = {
+        key,
+        kind: thing.kind,
+        name,
+        rank: p.nature === 'down' ? LOOK_RANK.down : LOOK_RANK.bad,
+        reason: null,
+        question: null,
+        check: p.check,
+        subject: p.subject,
+        since: null,
+        nature: 'problem',
+        lines: [],
+      };
+    }
+    const lines = [...look.lines];
+    const index = lines.findIndex((l) => l.check === p.check && l.subject === p.subject);
+    const line = index < 0 ? undefined : lines[index];
+    if (line) lines[index] = { ...line, recurring: p };
+    else if (lines.length < LOOK_LINES_MAX)
+      lines.push({
+        check: p.check,
+        subject: p.subject,
+        nature: 'problem',
+        title: p.words.slice(0, 160),
+        recurring: p,
+      });
+    looks.set(key, { ...look, lines });
+  }
+  return looks;
+}
+
+/** A finding from a single episode cannot answer why it keeps happening. Never interrupt a turn to upgrade it. */
+function needsInvestigation(row: WatchedRow, look: WatchedLook, now: Date): boolean {
+  if (row.state !== 'found' && row.state !== 'failed') return false;
+  const pattern = recurringOf(look);
+  if (!pattern) return false;
+  const previous = recurringOf(row);
+  if (!previous || !sameProblem(row, pattern)) return true;
+  return (
+    Date.parse(pattern.lastAt) > Date.parse(previous.lastAt) &&
+    now.getTime() - row.stateAt.getTime() >= REMEMBER_MS
+  );
+}
+
+/**
+ * Both watchers run every minute, in either order. The follow-up reports a return itself. Match
+ * the actual line before the incident watcher has recorded it, and skip that same episode after
+ * recovery even if the week has now ended. An additional line still gets its own investigation.
+ */
+function followedReturn(input: PassInput, look: WatchedLook): boolean {
+  const pattern = recurringOf(look);
+  return !!input.following?.some(({ problem, progress, openSince }) => {
+    if (
+      problem.thingId !== look.key ||
+      !sameProblem(look, problem) ||
+      look.lines.some((l) => l.check !== problem.check || l.subject !== problem.subject)
+    )
+      return false;
+    const now = input.now.getTime();
+    const until = Date.parse(progress.until);
+    const start = Date.parse(progress.startedAt);
+    const newest = openSince ?? (pattern ? Date.parse(pattern.lastAt) : undefined);
+    if (progress.state === 'returned') {
+      // Only the reported episode belongs to that reply. A subsequent outage deserves a fresh look.
+      return newest !== undefined && newest === Date.parse(progress.checkedAt ?? '');
+    }
+    if (progress.state !== 'watching' || now > until) return false;
+    // The original incident never ended. It cannot generate a return and needs investigation
+    // again once there's been enough time for the approved change to take effect.
+    if (openSince !== undefined && openSince <= start && now - start >= FIXED_HOLD_MS) return false;
+    return true;
+  });
+}
+
 /** One pass's decisions (LR-01…LR-03), pure. */
 export function planPass(input: PassInput): PassPlan {
-  const byKey = new Map(input.looks.map((l) => [l.key, l]));
+  const byKey = withPatterns(input);
+  const looks = [...byKey.values()];
   const gone: string[] = [];
   const unreported: string[] = [];
   const kept: WatchedRow[] = [];
@@ -183,7 +317,11 @@ export function planPass(input: PassInput): PassPlan {
     const look = byKey.get(row.key);
     // Unknown when the servers weren't read: kept until a read says. Fixed but still there long after: not fixed.
     const notFixed = row.state === 'fixed' && input.now.getTime() - row.stateAt.getTime() >= FIXED_HOLD_MS;
-    if (!look ? row.kind !== 'server' || input.serversRead : notFixed || newProblem(row, look)) {
+    if (
+      !look
+        ? row.kind !== 'server' || input.serversRead
+        : notFixed || newProblem(row, look) || needsInvestigation(row, look, input.now)
+    ) {
       gone.push(row.id);
       continue;
     }
@@ -192,7 +330,7 @@ export function planPass(input: PassInput): PassPlan {
     if ((row.state === 'looking' || row.state === 'fixing') && (row.turnEnded || stale))
       unreported.push(row.id);
   }
-  const seen = new Set(input.looks.map(seenOf));
+  const seen = new Set(looks.map(seenOf));
   const busy = kept.some((r) => r.state === 'looking' && !unreported.includes(r.id));
   const retry =
     busy || !input.ready
@@ -206,10 +344,16 @@ export function planPass(input: PassInput): PassPlan {
   const researched = new Set(kept.map((r) => r.key));
   // Came back as it was when the assistant last looked into it, not long ago: that finding again (LR-02).
   const revive: string[] = [];
-  for (const look of input.looks) {
+  for (const look of looks) {
+    if (followedReturn(input, look)) {
+      researched.add(look.key);
+      continue;
+    }
     const last = researched.has(look.key) ? undefined : input.ended.get(look.key);
     if (
       last?.state === 'found' &&
+      !recurringOf(look) &&
+      !recurringOf(last) &&
       input.now.getTime() - last.stateAt.getTime() < REMEMBER_MS &&
       !newProblem(last, look)
     ) {
@@ -221,7 +365,7 @@ export function planPass(input: PassInput): PassPlan {
   const start =
     busy || retry || !input.ready || today >= RESEARCH_PER_DAY || !input.before
       ? null
-      : (input.looks.find(
+      : (looks.find(
           (l) =>
             !researched.has(l.key) &&
             !(caring.has(l.key) && onlyCareLines(l)) &&
@@ -310,8 +454,19 @@ export async function watchBurrow(
   const looks = deskLooks(cards, thingList, LOOKS_MAX)
     .map((l) => watchedLook(l, sinceOf(l), lookLinesOf(l)))
     .filter((l): l is WatchedLook => l !== null);
+  const recovered = new Map(
+    thingList
+      .filter((t) => t.kind !== 'server' && t.status === 'ok' && !t.quietUntil && !t.causedBy)
+      .map((t) => [t.id, t.name]),
+  );
+  for (const [id, server] of fleet?.rows ?? []) {
+    // An acknowledged or suppressed alert can leave a green card while the server is still in trouble.
+    const raw = fleet?.raw?.get(id);
+    if (!server.maintenance && server.status === 'ok' && raw?.status === 'ok' && !raw.critical.size)
+      recovered.set(`server:${id}`, server.name);
+  }
   const rows = await liveRows(services.db, burrowId);
-  const ended = await endedRows(services.db, burrowId, new Date(now.getTime() - REMEMBER_MS));
+  const recent = await endedRows(services.db, burrowId, new Date(now.getTime() - REMEMBER_MS));
   const turns = rows.flatMap((r) => (r.dispatchId ? [r.dispatchId] : []));
   const turnsEnded = new Set(
     turns.length
@@ -377,10 +532,29 @@ export async function watchBurrow(
     tries: triesOf(r),
     ...(r.care?.new || isSecurityKey(r.lookKey) ? { care: true } : {}),
   });
+  const ended = new Map<string, WatchedRow>();
+  const following: WatchedFix[] = [];
+  // A fixed look can end on this very pass. Include its follow-up before planning any new turn.
+  for (const r of [...rows, ...recent]) {
+    if (r.goneAt && !ended.has(r.lookKey)) ended.set(r.lookKey, watched(r));
+    if (r.personId === person.id && r.followUp)
+      following.push({ problem: r.followUp.problem, progress: r.followUp.progress });
+  }
+  if (following.length && looks.length) {
+    // A watch can outlive the 30-day history that qualified it. Use the actual open episode.
+    const open = await openIncidents(services.db, burrowId);
+    for (const fix of following) {
+      const current = open.find((i) => sameIncident(fix.problem, i));
+      if (current) fix.openSince = incidentStart(current);
+    }
+  }
   const plan = planPass({
     looks,
+    problems: await recurringProblems(services, burrowId),
+    recovered,
     live: rows.map(watched),
-    ended: new Map([...ended].map(([key, r]) => [key, watched(r)])),
+    ended,
+    following,
     before,
     startedToday: await researchesSince(services.db, burrowId, startOfLocalDay(now, burrow.timeZone)),
     serversRead,

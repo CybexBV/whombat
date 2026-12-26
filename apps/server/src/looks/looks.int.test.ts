@@ -17,6 +17,7 @@ import {
   messages,
   notifications,
   principals,
+  watchOffs,
 } from '../db/schema/index';
 import { homeOverview } from '../home/overview';
 import { buildDispatchContext } from '../runtime/context';
@@ -27,7 +28,7 @@ import { mcpClient } from '../test/mcp';
 import { addPersonalAgent, type PersonalSetup } from '../test/personal';
 import { agentTokenFor, sessionFor } from '../test/tokens';
 import { thingPage } from '../things/page';
-import { liveResearches } from './research';
+import { liveResearches, startResearch } from './research';
 import { REMEMBER_MS, RETRY_AFTER_MS, watchBurrow } from './watch';
 
 const t = useTestServer({ seed: true, listen: true });
@@ -399,13 +400,18 @@ describe('the assistant looks into a look by itself (look-research.md LR-01…LR
 
     // Back as it was: the same finding at once, nothing posted, no turn.
     const said = (await thread(root)).length;
+    const returnedAt = t.services.clock();
     await glance(shed, 'offline');
     expect(await pass()).toBeNull();
-    expect(await research(shedKey)).toMatchObject({
+    const revived = await research(shedKey);
+    expect(revived).toMatchObject({
       id: first?.id,
       state: 'found',
       title: 'Shed HA lost power',
+      startedAt: first?.startedAt,
     });
+    // The next incident gets a fresh start even when the assistant reuses its previous answer.
+    expect(revived?.since?.getTime()).toBeGreaterThanOrEqual(returnedAt.getTime());
     expect((await thread(root)).length).toBe(said);
     const turns = await t.services.db.select().from(dispatches).where(eq(dispatches.threadRootId, root));
     expect(turns.length).toBe(1);
@@ -431,5 +437,80 @@ describe('the assistant looks into a look by itself (look-research.md LR-01…LR
     expect(opening?.text).toContain('Shed HA');
     const turn = await dispatchRow(second?.dispatchId ?? '');
     expect(turn).toMatchObject({ trigger: 'look', threadRootId: root, messageId: opening?.id });
+  });
+
+  it('respects Look only and an item quieted while a recurring investigation is running', async () => {
+    const now = t.services.clock();
+    const daysAgo = (days: number) => new Date(+now - days * 86_400_000).toISOString();
+    const recurring = {
+      thingId: key(),
+      name: 'Attic HA',
+      check: 'conn.answers',
+      subject: '',
+      nature: 'down' as const,
+      count: 3,
+      firstAt: daysAgo(3),
+      lastAt: daysAgo(1),
+      active: false,
+      words: 'Not answering',
+      occurrences: [1, 2, 3].map(daysAgo),
+      changes: [],
+      fixes: [],
+    };
+    const changeAccess = (access: 'manage' | 'read') =>
+      t.services.db.update(catalogConnections).set({ access }).where(eq(catalogConnections.id, attic));
+    await changeAccess('read');
+    const line = {
+      check: recurring.check,
+      subject: '',
+      title: recurring.words,
+      nature: 'problem' as const,
+      recurring,
+    };
+    const result = await t.commit(mine.agentId, startResearch, {
+      personId: IDS.mara,
+      look: {
+        key: key(),
+        kind: 'connection',
+        name: recurring.name,
+        rank: 0,
+        reason: null,
+        question: null,
+        check: line.check,
+        subject: '',
+        since: null,
+        lines: [line],
+      },
+    });
+    if (result.status !== 'ok' || !result.result) throw new Error('No investigation');
+    const mcp = await inTurn(result.result.dispatchId);
+    try {
+      const finding = { title: 'Three outages', summary: 'The attic lost its connection.', fixed: false };
+      const fix = { label: 'Adjust timeout', step: 'Raise the timeout to 30 seconds.' };
+      const propose = () => mcp.client.callTool({ name: 'look_report', arguments: { ...finding, fix } });
+      // Recovery on its own cannot count as a fix or start a week of monitoring.
+      expect(
+        (await mcp.client.callTool({ name: 'look_report', arguments: { ...finding, fixed: true } })).isError,
+      ).toBe(true);
+      expect((await propose()).isError).toBeFalsy();
+      expect(await research(key())).toMatchObject({
+        state: 'found',
+        plan: null,
+        fixLabel: null,
+        followUp: null,
+      });
+      await changeAccess('manage');
+      await t.services.db.insert(watchOffs).values({
+        ownerId: TEST_BURROW_ID,
+        thingId: key(),
+        checkId: line.check,
+        subject: '',
+        at: now,
+      });
+      expect((await propose()).isError).toBe(true);
+      expect(await research(key())).toMatchObject({ plan: null, planMessageId: null });
+    } finally {
+      await mcp.close();
+    }
   });
 });
