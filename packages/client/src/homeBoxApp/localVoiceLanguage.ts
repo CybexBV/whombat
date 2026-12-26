@@ -1,5 +1,5 @@
 import { deviceKind, normal } from './localVoiceNames';
-import { quantity, scheduleOf, secondsOf, type VoiceSchedule } from './localVoiceSchedule';
+import { quantity, scheduleOf, secondsOf, timeOf, type VoiceSchedule } from './localVoiceSchedule';
 
 export type VoiceAction =
   | { action: 'state'; power?: boolean }
@@ -20,6 +20,7 @@ export interface VoiceRequest {
 }
 
 export type VoiceInput =
+  | { kind: 'warmup'; room: string; targetC: number; by: string }
   | { kind: 'cancel' | 'activate' | 'spokenYes' }
   | { kind: 'pick'; index: number }
   | { kind: 'charger'; why: boolean; past: boolean; subject: string }
@@ -262,6 +263,40 @@ function command(text: string, last?: VoiceRequest): VoiceRequest | undefined {
   return;
 }
 
+// A request with a deadline is only ever an estimate. Never turn it into a thermostat command.
+function warmup(text: string): VoiceInput | null {
+  const en =
+    /^i(?: want| need|'d like) (?:the )?(.{1,128}?) (?:at|to be) (.{1,42}?)(?:\s*°\s*c?| degrees?(?: celsius)?) by (.+)$/.exec(
+      text,
+    );
+  const nl =
+    /^ik wil (?:dat )?(?:de |het )?(.{1,128}?) (?:om|tegen) (.+?) (.{1,42}?)(?:\s*°\s*c?| graden(?: celsius)?)(?: is| wordt| hebben)?$/.exec(
+      text,
+    );
+  const last =
+    /^ik wil (?:de |het )?(.{1,128}?) (?:op|van) (.{1,42}?)(?:\s*°\s*c?| graden(?: celsius)?) (?:om|tegen) (.+)$/.exec(
+      text,
+    );
+  const room = (en ?? nl ?? last)?.[1]?.trim();
+  if (!room || negative.test(room) || risky.test(room)) return null;
+  let targetC = quantity(en?.[2] ?? last?.[2] ?? '');
+  let by = timeOf(en?.[3] ?? last?.[3] ?? '');
+  if (nl) {
+    // “Zeven uur eenentwintig graden” can have more than one word on either side.
+    const words = [nl[2], nl[3]].join(' ').split(' ');
+    const choices = [];
+    for (let i = 1; i < words.length; i++) {
+      const time = timeOf(words.slice(0, i).join(' '));
+      const value = quantity(words.slice(i).join(' ').replace(/^op /, ''));
+      if (time && value !== undefined) choices.push({ by: time, targetC: value });
+    }
+    if (choices.length !== 1 || !choices[0]) return null;
+    ({ by, targetC } = choices[0]);
+  }
+  if (targetC === undefined || targetC < 10 || targetC > 28 || !by || !/^\d\d:\d\d$/.test(by)) return null;
+  return { kind: 'warmup', room, targetC, by };
+}
+
 export function parseVoice(
   raw: string,
   last?: VoiceRequest,
@@ -283,6 +318,11 @@ export function parseVoice(
       '$1en$2',
     );
   if (!text || /[;!?]|[.](?!\d)/.test(text)) return null;
+  if (
+    /^(?:i (?:want|need)|i'd like|ik wil) .+ (?:by|om|tegen) /.test(text) &&
+    /°| degrees?\b| graden\b/.test(text)
+  )
+    return warmup(text);
   if (/^(?:cancel|stop|never mind|forget it|no|nee|annuleer|laat maar|doe maar niet|vergeet het)$/.test(text))
     return { kind: 'cancel' };
   if (/^(?:yes|ok|okay|sure|confirm|go ahead|do it|ja|akkoord|bevestig|doe maar|voer uit)$/.test(text))

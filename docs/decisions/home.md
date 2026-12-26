@@ -776,3 +776,9 @@ whole.
 | # | Decision | Why |
 |---|---|---|
 | HOM-365 | Before installing a Beta, a supporting box replays the last seven days on copies with both versions. Only the owner sees counts, coverage and the time of the check. A missing or partial test stays visible. The test sends no commands and requires no approval. | The same observations can expose a changed routine or a missed heating command. They cannot establish that a device would respond. A gap in history should never prevent an update. |
+
+## When a room would be warm (Home API 2.66)
+
+| # | Decision | Why |
+|---|---|---|
+| HOM-366 | Ask Home can ask the box when a named room could be warm. It sends a room name, a target in °C, a local time and a language. The answer can include an estimate or say why Home cannot make one. It leaves all settings alone. | A deadline asks for a prediction. An immediate thermostat change could heat the wrong room at the wrong time. |

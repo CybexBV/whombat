@@ -2,7 +2,8 @@
  * One foreground conversation in one resident's Home app. Nothing enters Chat, a query cache or an outbox.
  * A transcript can propose a new review. Only the exact, still visible preview can be confirmed once.
  */
-import { HOME_NATIVE_CONTROL_MINOR, You } from '@whombat/home-api/v2';
+import { resolveLanguage } from '@whombat/core/i18n';
+import { HOME_NATIVE_CONTROL_MINOR, HOME_WARMUP_MINOR, HomeWarmup, You } from '@whombat/home-api/v2';
 import type { HomeAppApi } from './api';
 import { problem, type VoiceResponse, type VoiceTurn, voiceWords } from './localVoiceCommon';
 import { voiceCharger } from './localVoiceEvidence';
@@ -62,6 +63,19 @@ async function respond(turn: VoiceTurn, input: Input, previous?: VoiceResponse):
     case 'pick': {
       const choice = previous?.choices?.at(parsed.index);
       return choice ? choice.run(turn) : problem(w.noMatch);
+    }
+    case 'warmup': {
+      if (turn.minor < HOME_WARMUP_MINOR) return problem(w.warmupUpdate);
+      const { room, targetC, by } = parsed;
+      const result = HomeWarmup.parse(
+        await turn.api.call('energy.warmup', {
+          room,
+          targetC,
+          by,
+          language: resolveLanguage(turn.view.locale),
+        }),
+      );
+      return result.state === 'planned' ? { kind: 'answer', text: result.message } : problem(result.message);
     }
     case 'charger':
       return voiceCharger(turn, parsed, last);

@@ -1,4 +1,11 @@
-import { RuleDetail, RuleDraft, RulesOperationsOutput, TargetReview, You } from '@whombat/home-api/v2';
+import {
+  HOME_WARMUP_MINOR,
+  RuleDetail,
+  RuleDraft,
+  RulesOperationsOutput,
+  TargetReview,
+  You,
+} from '@whombat/home-api/v2';
 import { describe, expect, it } from 'vitest';
 import { voiceWords } from './localVoiceCommon';
 import { at, freshness, iso, lamp, setup } from './localVoiceFixture';
@@ -904,5 +911,50 @@ describe('Routine approvals', () => {
     expect((await d.confirm(preview)).kind).toBe('problem');
     expect(s.writes()).toEqual(['rules.draft', 'rules.save']);
     expect((await d.ask('Activate it')).kind).toBe('problem');
+  });
+});
+
+describe('Ask Home for a heating estimate', () => {
+  it.each([
+    ['en', 'I want the living room at 21°C by 7 AM.', 'living room', '07:00', 21],
+    ['en', 'I want the living room to be twenty-one degrees by seven a.m.', 'living room', '07:00', 21],
+    ['nl', 'Ik wil dat de woonkamer om zeven uur eenentwintig graden is.', 'woonkamer', '07:00', 21],
+    ['nl', 'Ik wil de woonkamer om 7 uur op 21 graden', 'woonkamer', '07:00', 21],
+    ['nl', 'Ik wil de woonkamer op 21 graden om 07:00', 'woonkamer', '07:00', 21],
+    ['nl', 'Ik wil de woonkamer om half acht 20,5 graden hebben', 'woonkamer', '07:30', 20.5],
+  ] as const)('reads just a structured goal for %s %s', async (language, text, room, by, targetC) => {
+    const s = setup(language, 'member', HOME_WARMUP_MINOR);
+    const seen: unknown[] = [];
+    s.options.after = (name, result, input) => {
+      if (name === 'energy.warmup') seen.push(input);
+      return result;
+    };
+    const reply = await s.dialogue.ask(text);
+    expect(seen).toEqual([{ language, room, by, targetC }]);
+    expect(reply.confirm).toBeNull();
+    if (targetC === 21) expect(reply.text).toContain('05:45');
+    expect(s.writes()).toEqual([]);
+  });
+  it('cannot confirm an old change after an estimate, or send an estimate to an old box', async () => {
+    for (const minor of [HOME_WARMUP_MINOR - 1, HOME_WARMUP_MINOR]) {
+      const s = setup('en', 'owner', minor);
+      const old = await s.dialogue.ask('Turn the reading lamp on');
+      expect(old.kind).toBe('preview');
+      await s.dialogue.ask('I want the living room at 21 °C by 7 AM');
+      expect(s.calls.includes('energy.warmup')).toBe(minor === HOME_WARMUP_MINOR);
+      expect((await s.dialogue.confirm(old)).kind).toBe('problem');
+      expect(s.writes()).toEqual([]);
+    }
+  });
+  it('never falls through to a change for invalid times, mixed instructions or unsafe temperatures', async () => {
+    for (const text of [
+      'I want the living room at 21°C by 25:00',
+      'I want the living room at 31°C by 7 AM',
+      'I want the living room at 21°C by 7 AM and turn on the lamp',
+    ]) {
+      const s = setup('en', 'owner', HOME_WARMUP_MINOR);
+      expect((await s.dialogue.ask(text)).kind).toBe('problem');
+      expect(s.calls).toEqual(['me']);
+    }
   });
 });

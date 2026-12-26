@@ -4,6 +4,7 @@ export const HOME_LOCAL_VOICE_WORDS = treeCatalogs(
   'homeLocalVoice',
   {
     help: 'Try one request at a time, like “Which lights are on?” or “Close the kitchen blind”.',
+    warmupUpdate: 'Update your Home box to ask when a room could be warm.',
     session: 'Open your own Home session on a phone or in a browser.',
     expired: 'That request has expired. Ask again for a new preview.',
     changed: 'Something changed. Please ask again.',
@@ -83,6 +84,7 @@ export const HOME_LOCAL_VOICE_WORDS = treeCatalogs(
   },
   {
     help: 'Probeer één verzoek tegelijk, zoals “Welke lampen staan aan?” of “Sluit het rolgordijn in de keuken”.',
+    warmupUpdate: 'Werk je Home bij om te vragen wanneer een kamer warm kan zijn.',
     session: 'Open je eigen Home-sessie op je telefoon of in een browser.',
     expired: 'Je verzoek is verlopen. Vraag het opnieuw voor een nieuw voorstel.',
     changed: 'Er is iets veranderd. Vraag het opnieuw.',

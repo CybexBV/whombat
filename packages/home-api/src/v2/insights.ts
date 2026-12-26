@@ -41,6 +41,21 @@ export const HomeDoctorReport = z
   .refine(fitsHomePage);
 export type HomeDoctorReport = z.infer<typeof HomeDoctorReport>;
 
+// Only a room, a goal and its local deadline cross the sealed session. Never send a transcript.
+export const HOME_WARMUP_MINOR = 66;
+export const HomeWarmupInput = z.strictObject({
+  language: Lang,
+  room: prose(128).regex(/^[^\p{Cc}]+$/u),
+  targetC: z.number().min(10).max(28),
+  by: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
+});
+export type HomeWarmupInput = z.infer<typeof HomeWarmupInput>;
+export const HomeWarmup = z.strictObject({
+  state: z.enum(['planned', 'unknown', 'ambiguous', 'unavailable']),
+  message: line,
+});
+export type HomeWarmup = z.infer<typeof HomeWarmup>;
+
 export const HomeEnergyPlanInput = z.strictObject({ language: Lang });
 export type HomeEnergyPlanInput = z.infer<typeof HomeEnergyPlanInput>;
 
@@ -131,6 +146,7 @@ export type HomeVoiceListenResult = z.infer<typeof HomeVoiceListenResult>;
 
 export const INSIGHTS_CALL_SPECS = {
   'health.doctor': { ...read(HomeDoctorInput, HomeDoctorReport), need: 'owner', since: HOME_INSIGHTS_MINOR },
+  'energy.warmup': { ...read(HomeWarmupInput, HomeWarmup), since: HOME_WARMUP_MINOR },
   'energy.plan': { ...read(HomeEnergyPlanInput, HomeEnergyPlan), since: HOME_INSIGHTS_MINOR },
   'energy.plan.use': {
     ...read(EnergyPlanDispatch, EnergyPlanDispatch),

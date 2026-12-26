@@ -11,6 +11,7 @@ import {
   type HomeSuggestionChoice,
   type HomeVoiceListenInput,
   type HomeVoiceListenResult,
+  type HomeWarmupInput,
   INSIGHTS_CALL_SPECS,
   type Lang,
   voiceListenRouteAllowed,
@@ -170,6 +171,29 @@ export function createFakeInsights(options: {
           return listen(input as HomeVoiceListenInput, session, route, now);
         case 'health.doctor':
           return doctor(now, (input as { language: Lang }).language, options.issue());
+        case 'energy.warmup': {
+          const { room, by, targetC, language } = input as HomeWarmupInput;
+          const nl = language === 'nl';
+          if (
+            !['living room', 'woonkamer'].includes(room) ||
+            by !== '07:00' ||
+            targetC !== 21 ||
+            options.energy() !== 'ready'
+          )
+            return {
+              state: 'unavailable',
+              message: nl
+                ? 'Home heeft nog te weinig metingen. Er is niets veranderd.'
+                : 'Home needs more readings. Nothing changed.',
+            };
+          return nl
+            ? {
+                state: 'planned',
+                message:
+                  'Woonkamer, 21 °C om 07:00. Begin rond 05:45. Dit is een schatting. Er is niets veranderd.',
+              }
+            : INSIGHTS_CALL_EXAMPLES['energy.warmup'].output;
+        }
         case 'energy.plan':
           return {
             ...plan(now, (input as { language: Lang }).language, options.energy()),

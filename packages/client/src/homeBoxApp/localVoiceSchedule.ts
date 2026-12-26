@@ -56,7 +56,7 @@ export type VoiceSchedule = {
   skipGuests: boolean;
 };
 
-function timeOf(text: string): string | undefined {
+export function timeOf(text: string): string | undefined {
   if (/^(?:sunrise|zonsopkomst)$/.test(text)) return 'sunrise';
   if (/^(?:sunset|zonsondergang)$/.test(text)) return 'sunset';
   const halfPast = text.startsWith('half past ');
