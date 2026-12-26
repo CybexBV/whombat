@@ -21,8 +21,8 @@ function reader(
   services: Services,
   row: CatalogConnectionRow,
   area: 'network' | 'storage' | 'placement',
+  remaining = 20,
 ): Get {
-  let remaining = 20;
   return async (path, nodeId = thingId('connection', row.id)) => {
     if (remaining-- <= 0) {
       graph.gap(area, 'limit', nodeId);
@@ -93,8 +93,22 @@ async function pages(
   return false;
 }
 
-async function unifi(graph: Graph, get: Get, connectionId: string, uplinks: Index, controllers: Index) {
+async function unifi(
+  graph: Graph,
+  services: Services,
+  row: CatalogConnectionRow,
+  uplinks: Index,
+  controllers: Index,
+) {
+  const connectionId = row.id;
   const controller = thingId('connection', connectionId);
+  const get = reader(graph, services, row, 'network');
+  // The list can omit every uplink. Finish the site inventories before spending time on individual devices.
+  const getDetail = reader(graph, services, row, 'network', 60);
+  const details = new Map<
+    string,
+    { path: string; id: string; equipment: Map<string, string>; switching: boolean }
+  >();
   const sites = new Set<string>();
   const readSites = await pages(graph, get, controller, '/v1/sites', (site) => {
     const id = str(site.id);
@@ -106,7 +120,6 @@ async function unifi(graph: Graph, get: Get, connectionId: string, uplinks: Inde
     const base = `/v1/sites/${site}`;
     const equipment = new Map<string, string>();
     const parents = new Map<string, string>();
-    const missing: string[] = [];
     const readDevices = await pages(graph, get, controller, `${base}/devices`, (row) => {
       const dev = unifiDevice(row);
       if (!dev.id) {
@@ -139,22 +152,16 @@ async function unifi(graph: Graph, get: Get, connectionId: string, uplinks: Inde
       if (dev.gateway) graph.routers.add(ip, id);
       const parent = str(row.uplinkDeviceId) ?? str(obj(row.uplink).deviceId);
       if (parent) parents.set(id, parent);
-      else if (!dev.gateway) missing.push(dev.id);
-    });
-    // The device list often omits the uplink; the same controller can report it in device detail.
-    for (const id of missing.slice(8)) graph.gap('network', 'limit', equipmentId(connectionId, id));
-    await sideBySide(missing.slice(0, 8), 3, async (id) => {
-      const nodeId = equipmentId(connectionId, id);
-      if (!/^[a-z0-9_-]+$/i.test(id)) {
-        graph.gap('network', 'incomplete', nodeId);
-        return;
+      else if (!dev.gateway) {
+        if (!/^[a-z0-9_-]+$/i.test(dev.id)) graph.gap('network', 'incomplete', id);
+        else
+          details.set(id, {
+            path: `${base}/devices/${dev.id}`,
+            id: dev.id,
+            equipment,
+            switching: dev.switching,
+          });
       }
-      const result = await get(`${base}/devices/${id}`, nodeId);
-      if (result == null) return;
-      const detail = obj(result);
-      const parent = str(obj(detail.uplink).deviceId) ?? str(detail.uplinkDeviceId);
-      if (detail.id === id && parent) parents.set(nodeId, parent);
-      else graph.gap('network', detail.id === id ? 'unlinked' : 'incomplete', nodeId);
     });
     for (const [id, parent] of parents) {
       const to = equipment.get(parent);
@@ -175,6 +182,18 @@ async function unifi(graph: Graph, get: Get, connectionId: string, uplinks: Inde
       for (const id of equipment.values()) graph.gap('network', 'incomplete', id);
     }
   }
+  // A single switch can carry many access points. All reads still share the map's original deadline.
+  const pending = [...details].sort(([, a], [, b]) => Number(b.switching) - Number(a.switching));
+  await sideBySide(pending, 4, async ([nodeId, { path, id, equipment }]) => {
+    const result = await getDetail(path, nodeId);
+    if (result == null) return;
+    const detail = obj(result);
+    const parent = str(obj(detail.uplink).deviceId) ?? str(detail.uplinkDeviceId);
+    const to = parent && equipment.get(parent);
+    if (detail.id !== id) graph.gap('network', 'incomplete', nodeId);
+    else if (to) graph.link(nodeId, to, 'uses_network', 'network');
+    else graph.gap('network', 'unlinked', nodeId);
+  });
 }
 
 /** Only an enabled proxy with an exact host name can redirect a connection to a different machine. */
@@ -251,9 +270,7 @@ export async function equipment(graph: Graph, services: Services, rows: CatalogC
   const uplinks = new Index();
   const controllers = new Index();
   for (const row of sources.slice(4)) graph.gap('network', 'limit', thingId('connection', row.id));
-  await sideBySide(sources.slice(0, 4), 2, (row) =>
-    unifi(graph, reader(graph, services, row, 'network'), row.id, uplinks, controllers),
-  );
+  await sideBySide(sources.slice(0, 4), 2, (row) => unifi(graph, services, row, uplinks, controllers));
   return { controllers, uplinks };
 }
 
