@@ -1,8 +1,9 @@
 /** Energy settings shared by phone and web. Only the paired Home session sees the contract. */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { HomeRole } from '@whombat/home-api/v2';
+import { HOME_CONTRACT_ADVISOR_MINOR, type HomeRole } from '@whombat/home-api/v2';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { type HomeAppApi, homeAppError, homeAppErrorText } from './api';
+import { useContractAdvisor } from './contractAdvisorReact';
 import {
   type EnergyContractOutput,
   type HomeEnergyContractForm,
@@ -124,6 +125,20 @@ export function useHomeEnergyContract(api: HomeAppApi | null, o: HomeEnergyContr
     active: live,
     beginManual: (date) => begin('set', date),
   });
+  const advisor = useContractAdvisor(api, {
+    visit: visit.id,
+    today,
+    locale,
+    list,
+    live,
+    supported:
+      open &&
+      !!settings &&
+      !dirty &&
+      !provider.open &&
+      o.version?.major === 2 &&
+      o.version.minor >= HOME_CONTRACT_ADVISOR_MINOR,
+  });
   const versions = settings
     ? homeEnergyContractRows(settings, today, locale, visit.supported ? list : undefined)
     : [];
@@ -219,6 +234,7 @@ export function useHomeEnergyContract(api: HomeAppApi | null, o: HomeEnergyContr
     form,
     versions,
     provider,
+    advisor,
     canEnd: versions.some((v) => v.contract || v.provider),
     dirty,
     replaces: !!replaces,

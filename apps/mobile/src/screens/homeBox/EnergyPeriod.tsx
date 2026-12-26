@@ -527,14 +527,29 @@ export function EnergySettingsSheet({
   const p = contract.provider;
   const title = p.reviewing ? p.words.reviewTitle : p.words.choose;
   const scroll = useRef<ScrollView>(null);
-  const step = p.open ? (p.reviewing ? 'review' : p.selected ? 'rates' : 'search') : contract.form?.mode;
+  const step = contract.advisor.open
+    ? contract.advisor.result
+      ? 'review'
+      : 'advisor'
+    : p.open
+      ? p.reviewing
+        ? 'review'
+        : p.selected
+          ? 'rates'
+          : 'search'
+      : contract.form?.mode;
   // A plan may be far down the list. Keep the date field mounted when typing takes us back to search.
   useLayoutEffect(() => {
     if (step === 'review' || step === 'rates') Keyboard.dismiss();
     scroll.current?.scrollTo({ y: 0, animated: false });
   }, [step]);
   // iOS reports a swipe after the sheet is already down. Android Back can return to the contract in place.
-  const dismiss = p.open && Platform.OS !== 'ios' ? p.cancel : close;
+  const dismiss =
+    contract.advisor.open && Platform.OS !== 'ios'
+      ? contract.advisor.close
+      : p.open && Platform.OS !== 'ios'
+        ? p.cancel
+        : close;
   return (
     <>
       <Sheet
@@ -550,10 +565,10 @@ export function EnergySettingsSheet({
         <SheetScrollView
           key={page}
           ref={scroll}
-          keyboardDismissMode={p.open ? 'on-drag' : 'none'}
+          keyboardDismissMode={p.open || contract.advisor.open ? 'on-drag' : 'none'}
           contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 24 }}
         >
-          {setup && !p.open ? (
+          {setup && !p.open && !contract.advisor.open ? (
             <Button
               wrap
               variant="secondary"

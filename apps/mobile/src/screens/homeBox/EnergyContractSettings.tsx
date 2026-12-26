@@ -13,6 +13,7 @@ import { useTheme } from '../../theme/theme';
 import { FormField, FormMessage } from '../../ui/formField';
 import { Button, SectionLabel } from '../../ui/primitives';
 import { Segmented } from '../../ui/Segmented';
+import { ContractAdvisor } from './ContractAdvisor';
 import { Choice, ContractRow, Note } from './EnergyContractParts';
 import { EnergyProviderEditor } from './EnergyProviderEditor';
 import { HomeCard } from './parts';
@@ -35,12 +36,22 @@ export function EnergyContractSettings({
       ? `${w[field]} · ${state.error}`
       : state.error;
   if (!state.allowed) return null;
+  if (state.advisor.open) return <ContractAdvisor state={state.advisor} />;
   if (p.open) return <EnergyProviderEditor provider={p} replace={w.replace} />;
   return (
     <>
       <Text size={18} weight={700} accessibilityRole="header">
         {w.title}
       </Text>
+      {state.advisor.supported ? (
+        <Button
+          size="lg"
+          wrap
+          variant="secondary"
+          label={state.advisor.words.title}
+          onPress={state.advisor.begin}
+        />
+      ) : null}
       {state.loading ? <Note text={w.load} /> : null}
       {p.supported && form?.mode === 'switches' ? (
         <>

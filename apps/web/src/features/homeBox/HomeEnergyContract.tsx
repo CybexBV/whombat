@@ -12,6 +12,7 @@ import { useEffect, useId, useLayoutEffect, useRef } from 'react';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import type { HomeBoxHere } from '../homeBoxApp/context';
+import { HomeContractAdvisor } from './HomeContractAdvisor';
 import ds from './HomeDiscovery.module.css';
 import en from './HomeEnergy.module.css';
 import s from './HomeEnergyPrices.module.css';
@@ -63,6 +64,7 @@ export function HomeEnergyContract({
   }, [mode, p.open]);
 
   if (!state.allowed) return null;
+  if (state.advisor.open) return <HomeContractAdvisor state={state.advisor} />;
   if (p.open) return <HomeEnergyProviders provider={p} replace={w.replace} />;
   const close = (
     <Button disabled={state.saving} onClick={onClose}>
@@ -124,6 +126,9 @@ export function HomeEnergyContract({
         void state.save();
       }}
     >
+      {state.advisor.supported ? (
+        <Button onClick={state.advisor.begin}>{state.advisor.words.title}</Button>
+      ) : null}
       <fieldset className={s.fields} disabled={state.saving}>
         <label className={s.choice}>
           <input

@@ -1,0 +1,73 @@
+.root {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.root h3,
+.root p {
+  margin: 0;
+}
+.root p,
+.figures,
+.summary,
+.root a {
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.root p,
+.figures {
+  color: var(--mut);
+}
+.header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.card,
+.summary,
+.figures {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.card,
+.summary {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  padding: 16px;
+  margin: 0;
+}
+.card legend {
+  font-weight: 600;
+  padding: 0 6px;
+}
+.summary {
+  background: var(--sf2);
+}
+.figures {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+  font-variant-numeric: tabular-nums;
+}
+.root .choice {
+  white-space: normal;
+  height: auto;
+  min-height: 44px;
+  text-align: start;
+}
+.root .simulation {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.root a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--brand);
+}
+.root a:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
+}
