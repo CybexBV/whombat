@@ -9,53 +9,17 @@ import {
   sourceFresh,
 } from './household';
 import type { VoiceContext, VoiceRef, VoiceTurn } from './localVoiceCommon';
-import { normal, risky, type VoiceAction, type VoiceRequest } from './localVoiceLanguage';
+import { risky, type VoiceAction, type VoiceRequest } from './localVoiceLanguage';
+import { deviceKind, normal, placeNames, voiceNames, voiceSubject } from './localVoiceNames';
 
 export interface VoiceTarget {
   t: LogicalTarget;
   label: string;
   ref: VoiceRef;
   places: string[];
-}
-
-const kinds: Partial<Record<LogicalTarget['kind'], string[]>> = {
-  light: ['light', 'lights', 'lamp', 'lamps', 'lampen', 'licht', 'lichten', 'verlichting'],
-  blind: [
-    'blind',
-    'blinds',
-    'shade',
-    'shades',
-    'curtain',
-    'curtains',
-    'gordijn',
-    'gordijnen',
-    'rolgordijn',
-    'rolgordijnen',
-    'jaloezie',
-    'jaloezieën',
-    'rolluik',
-    'rolluiken',
-    'zonwering',
-  ],
-  climate: ['thermostat', 'heating', 'temperature', 'thermostaat', 'verwarming', 'temperatuur'],
-  sensor: ['sensor', 'sensors', 'sensoren'],
-  plug: ['plug', 'socket', 'stekker', 'stopcontact'],
-};
-const placeWords = [
-  ['downstairs', 'ground floor', 'beneden', 'begane grond'],
-  ['upstairs', 'boven'],
-  ['living room', 'lounge', 'woonkamer', 'huiskamer'],
-  ['kitchen', 'keuken'],
-  ['bedroom', 'slaapkamer'],
-  ['hall', 'hallway', 'hal', 'gang'],
-  ['bathroom', 'badkamer'],
-  ['office', 'study', 'kantoor', 'werkkamer'],
-  ['garden', 'tuin'],
-  ['dining room', 'eetkamer'],
-];
-function aliases(s: string) {
-  const name = normal(s);
-  return placeWords.find((group) => group.includes(name)) ?? [name];
+  floor?: { id: string; names: string[] };
+  names: string[];
+  kinds: string[];
 }
 
 /** No search of raw equipment, shared projections or names from another box. Join only to the person's own room labels. */
@@ -70,26 +34,35 @@ export async function voiceHouse(turn: VoiceTurn) {
   )
     throw Error();
   const overview = await api.call('overview', {});
-  const rooms = new Map<string, { name: string; floor: string }>();
+  const rooms = new Map<string, { name: string; floor: string; floorId: string }>();
   for (const floor of overview.floors)
     for (const room of floor.rooms) {
       if (rooms.has(room.id) || room.floor !== floor.id) throw Error();
-      rooms.set(room.id, { name: room.name, floor: floor.name });
+      rooms.set(room.id, { name: room.name, floor: floor.name, floorId: floor.id });
     }
   const targets: VoiceTarget[] = [];
   for (const t of houseTargetList(house)) {
+    const names = voiceNames(t);
     if (
-      !kinds[t.kind] ||
+      !names ||
       (t.state.basis === 'unknown' && t.state.why === 'private') ||
       (t.state.basis !== 'unknown' && t.state.reading.kind === 'presence')
     )
       continue;
     const room = t.room && rooms.get(t.room);
     if (t.room && !room) continue;
-    const places = room ? [...aliases(room.name), ...aliases(room.floor)] : [];
+    const floor = room ? { id: room.floorId, names: placeNames(room.floor) } : undefined;
+    const places = room && floor ? [...placeNames(room.name), ...floor.names] : [];
     const label = room ? [t.name, room.name].join(' · ') : t.name;
     const binding = JSON.stringify([t.device, t.kind, t.name, t.room, room, t.channels]);
-    targets.push({ t, label, places, ref: { id: t.target, room: t.room, kind: t.kind, binding } });
+    targets.push({
+      t,
+      label,
+      places,
+      floor,
+      ...names,
+      ref: { id: t.target, room: t.room, kind: t.kind, binding },
+    });
   }
   if (!houseCurrent(minor, house, now())) throw Error();
   return {
@@ -132,93 +105,113 @@ function matchesKind(t: LogicalTarget, action: VoiceAction['action']) {
   }
 }
 
-function phrase(subject: string, word: string, places: string[]) {
-  if (subject === word) return true;
-  return places.some(
-    (place) =>
-      subject === `${place} ${word}` ||
-      subject === `${word} ${place}` ||
-      [' in ', ' in the ', ' in de ', ' in het ', ' van de ', ' van het ', ' on the '].some(
-        (link) => subject === word + link + place,
-      ),
-  );
-}
-
 /** All references in a continuation must still denote the same channels. Never drop a missing member of a set. */
 function byRefs(candidates: VoiceTarget[], refs: VoiceRef[]) {
-  const found = candidates.filter(({ ref }) =>
-    refs.some((r) => r.id === ref.id && r.binding === ref.binding),
-  );
+  const bindings = new Map(refs.map((ref) => [ref.id, ref.binding]));
+  const found = candidates.filter(({ ref }) => bindings.get(ref.id) === ref.binding);
   return found.length === refs.length ? found : [];
 }
 
-const plural =
-  /\b(?:lights|lamps|lampen|lichten|verlichting|blinds|shades|curtains|gordijnen|rolgordijnen|rolluiken|jaloezieën|sensors|sensoren)\b/;
 export function isQuestion(intent: VoiceAction) {
   return intent.action === 'state' || intent.action === 'why' || intent.action === 'temperature';
 }
 
-export function selectVoice(house: VoiceHouse, request: VoiceRequest, last?: VoiceContext) {
-  const { intent, subject } = request;
-  const candidates = house.targets.filter(({ t }) =>
+interface Selection {
+  picked: VoiceTarget[];
+  multiple: boolean;
+  suggestion?: boolean;
+}
+
+export function selectVoice(house: VoiceHouse, request: VoiceRequest, last?: VoiceContext): Selection {
+  const { intent, subject, scope } = request;
+  const none = { picked: [], multiple: false };
+  let candidates = house.targets.filter(({ t }) =>
     intent.action === 'state' && intent.power !== undefined
       ? t.kind === 'light'
       : matchesKind(t, intent.action),
   );
   const previous = last?.refs;
-  if (!subject && previous?.length === 0) return { picked: [], multiple: false };
-  if (!subject && previous?.length) {
+  const narrowing = scope === 'selection' || (scope === 'repeat' && last?.picking);
+  const usesContext = !subject || scope;
+  if (usesContext && previous && byRefs(house.targets, previous).length !== previous.length) return none;
+  if (scope === 'other') {
+    if (previous?.length !== 1 || !last?.other) return none;
+    return { picked: byRefs(candidates, [last.other]), multiple: false };
+  }
+  const only = previous?.[0]?.room;
+  const sameRoom = only && previous?.every((p) => p.room === only) ? only : null;
+  if (!subject && previous) {
+    if (!previous.length || (scope === 'selection' && !sameRoom)) return none;
     const picked = byRefs(candidates, previous);
     // A follow-up about a different kind can carry its room, never its channel.
     if (picked.length || !['temperature', 'setpoint'].includes(intent.action))
-      return { picked, multiple: !last?.picking && !request.single };
+      return { picked, multiple: !last?.picking && !request.single, suggestion: last?.suggestion };
     if (
+      last?.picking ||
       previous.some((p) => p.kind === 'climate') ||
-      byRefs(house.targets, previous).length !== previous.length
+      !sameRoom ||
+      (intent.action === 'setpoint' && !intent.relative && previous.some((p) => p.kind !== 'sensor'))
     )
-      return { picked: [], multiple: false };
-    const only = previous[0]?.room;
-    return {
-      picked:
-        only && previous.every((p) => p.room === only) ? candidates.filter((c) => c.t.room === only) : [],
-      multiple: false,
-    };
+      return none;
+    return { picked: candidates.filter((c) => c.t.room === sameRoom), multiple: false };
   }
-  if (!subject)
+  if (!subject) {
+    if (scope) return none;
     return {
       picked: intent.action === 'temperature' || ('relative' in intent && intent.relative) ? candidates : [],
       multiple: false,
     };
-  const all = /^(?:all|alle) (?:the |de |het )?/.test(subject);
-  const key = subject.replace(/^(?:all|alle) (?:the |de |het )?/, '');
-  const rooms = new Set(previous?.map((p) => p.room));
-  const generic = candidates.some((c) => kinds[c.t.kind]?.includes(key));
-  const sameRoom = !all && generic && rooms.size === 1 && previous?.[0]?.room;
-  let picked = candidates.filter(({ t, places }) => {
-    if (sameRoom && t.room !== sameRoom) return false;
-    return phrase(key, normal(t.name), places) || kinds[t.kind]?.some((word) => phrase(key, word, places));
-  });
-  const named = picked.some((c) => phrase(key, normal(c.t.name), c.places));
-  if (!picked.length && !all) {
-    // “In the bedroom instead” keeps the kind of the previous question, even when it could mean several devices.
-    const previousKinds = new Set(previous?.map((p) => p.kind));
-    picked = candidates.filter(
-      (c) =>
-        c.places.includes(key) &&
-        (!isQuestion(intent) ||
-          intent.action === 'temperature' ||
-          !previousKinds.size ||
-          previousKinds.has(c.t.kind)),
-    );
   }
-  if (last?.picking && previous && intent === last.request?.intent) {
-    const prior = byRefs(candidates, previous);
-    picked = picked.filter((c) => prior.includes(c));
+  if (narrowing) {
+    if (!previous?.length) return none;
+    candidates = byRefs(candidates, previous);
   }
-  const samePlace = new Set(picked.map((c) => c.t.room)).size === 1;
-  const multiple =
-    !named && plural.test(key) && (all || isQuestion(intent) || (samePlace && (!generic || !!sameRoom)));
-  return { picked, multiple };
+  const all = /^(?:all|alle) (?:the |de |het )?/;
+  const key = subject.replace(all, '');
+  const match = voiceSubject(key);
+  const generic = !!deviceKind(key);
+  const here = scope === 'room' || (scope === 'repeat' && !narrowing && generic && !all.test(subject));
+  if (here) {
+    if (!sameRoom || last?.picking) return none;
+    candidates = candidates.filter((c) => c.t.room === sameRoom);
+  }
+  const previousKinds = new Set(previous?.map((p) => p.kind));
+  const find = (suggest: boolean) => {
+    const matches = [];
+    for (const candidate of candidates) {
+      const by = match(candidate, suggest);
+      if (!by) continue;
+      if (scope === 'selection' && by !== 'place') continue;
+      if (by === 'place') {
+        if (all.test(subject)) continue;
+        if (scope === 'repeat' && previousKinds.size && !previousKinds.has(candidate.t.kind)) continue;
+      }
+      matches.push({ candidate, by });
+    }
+    return matches;
+  };
+  const exact = find(false);
+  const suggestion = !exact.length;
+  const matches = suggestion ? find(true) : exact;
+  const picked = matches.map((m) => m.candidate);
+  const singleRoom = new Set(picked.map((c) => c.t.room)).size === 1;
+  // “Office” and “Study” might be two rooms. Only a floor or a house-wide request may group both.
+  if (
+    !generic &&
+    !singleRoom &&
+    !picked.every(
+      (c) => c.floor && c.floor.id === picked[0]?.floor?.id && match({ ...c, places: c.floor.names }),
+    )
+  )
+    return { picked, multiple: false, suggestion };
+  const group =
+    matches.every((m) => m.by === 'plural') &&
+    (all.test(subject) || isQuestion(intent) || (singleRoom && (!generic || here)));
+  const list =
+    ((intent.action === 'state' && intent.power !== undefined) ||
+      (scope === 'selection' && !last?.picking && !request.single)) &&
+    matches.every((m) => m.by === 'place');
+  return { picked, multiple: !suggestion && !request.single && (group || list), suggestion };
 }
 
 type Choice = TargetRequest['choice'];
@@ -312,8 +305,8 @@ export interface VoicePlan {
 /** Re-resolve the whole scope. A newly added lamp, different range or new hold also invalidates a preview. */
 export async function recheck(turn: VoiceTurn, plan: VoicePlan) {
   const house = await voiceHouse(turn);
-  const { picked } = selectVoice(house, plan.request, plan.last);
-  if (!picked.length || picked.length !== plan.steps.length) return null;
+  const { picked, suggestion } = selectVoice(house, plan.request, plan.last);
+  if (suggestion || !picked.length || picked.length !== plan.steps.length) return null;
   for (const [i, target] of picked.entries()) {
     const next = voiceStep(house, target, plan.request);
     if (typeof next === 'string' || next.signature !== plan.steps[i]?.signature) return null;

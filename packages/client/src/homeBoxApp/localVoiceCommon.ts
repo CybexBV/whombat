@@ -31,6 +31,8 @@ export interface VoiceContext {
   request?: VoiceRequest;
   refs?: VoiceRef[];
   picking?: boolean;
+  suggestion?: boolean;
+  other?: VoiceRef;
   charger?: { device: string; name: string };
   chargers?: { device: string; name: string }[];
   chargeQuestion?: Extract<VoiceInput, { kind: 'charger' }>;

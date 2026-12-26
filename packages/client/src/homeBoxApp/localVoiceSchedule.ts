@@ -25,19 +25,23 @@ for (const [digits, tens, dutch] of [
   });
 }
 numbers.set('one hundred', 100);
+numbers.set('a hundred', 100);
 numbers.set('honderd', 100);
 
 export function quantity(text: string): number | undefined {
   if (/^\d{1,4}(?:[.,]\d{1,2})?$/.test(text)) return Number(text.replace(',', '.'));
   const word = text.normalize('NFD').replace(/\p{M}/gu, '').replace(/-/g, ' ');
-  const half = / (?:and a half|en een half|en half|point five|komma vijf)$/.exec(word);
-  const number = numbers.get(half ? word.slice(0, half.index) : word);
+  const half = / (?:and a half|en een half|en half|point (?:five|5)|komma (?:vijf|5))$/.exec(word);
+  const whole = half ? word.slice(0, half.index) : word;
+  const number = /^\d{1,4}$/.test(whole) ? Number(whole) : numbers.get(whole);
   return number === undefined ? undefined : number + (half ? 0.5 : 0);
 }
 
 export function secondsOf(text: string): number | undefined {
-  if (/^(?:half (?:an? hour|uur|uurtje)|een half uur|een halfuur|halfuur)$/.test(text)) return 1800;
-  if (/^(?:a quarter of an hour|(?:een )?kwartier)$/.test(text)) return 900;
+  if (/^(?:half (?:an? hour|uur|uurtje)|een half uurtje|een half uur|een halfuur|halfuur)$/.test(text))
+    return 1800;
+  if (/^(?:a quarter of an hour|(?:een )?kwartier(?:tje)?)$/.test(text)) return 900;
+  if (/^(?:an hour and a half|anderhalf uur)$/.test(text)) return 5400;
   const match = /^(.+) (min(?:utes?|uten)?|minuut|hours?|uur|uren|uurtje)$/.exec(text);
   if (!match?.[1]) return;
   const n = /^(?:an?|een)$/.test(match[1]) ? 1 : quantity(match[1]);

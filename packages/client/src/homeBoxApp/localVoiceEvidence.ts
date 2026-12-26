@@ -19,7 +19,8 @@ import {
   type VoiceResponse,
   type VoiceTurn,
 } from './localVoiceCommon';
-import { normal, type VoiceInput } from './localVoiceLanguage';
+import type { VoiceInput } from './localVoiceLanguage';
+import { normal } from './localVoiceNames';
 import { homeRoomWords } from './roomPilot';
 import { fillWords } from './words';
 
