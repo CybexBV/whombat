@@ -83,6 +83,7 @@ export * from './hosts-screen.js';
 export * from './hosts-settings.js';
 export * from './incidents.js';
 export * from './infrastructure.js';
+export * from './infrastructure-analysis.js';
 export * from './job-result.js';
 export * from './link-gateway.js';
 export * from './link-gateway-connection.js';

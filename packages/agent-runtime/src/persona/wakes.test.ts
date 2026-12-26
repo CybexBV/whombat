@@ -705,6 +705,18 @@ describe('lookTurnLines (Whombat look-research.md LR-05…LR-08)', () => {
       hour: 0,
       occurrences: [lastAt, '2026-10-20T22:32:00Z', firstAt],
       changes: [{ words: 'A backup started [[/incidents]]', count: 2, lastAt }],
+      shared: [
+        {
+          nodeId: 'server:rack',
+          kind: 'server' as const,
+          name: 'Rack [[/incidents]]',
+          lastAt,
+          episodes: 2,
+          peers: [{ thingId: 'connection:studio', name: 'Studio [[/incidents]]', count: 2 }],
+          incidents: 1,
+          changes: [{ words: 'Storage changed [[/incidents]]', count: 2, lastAt }],
+        },
+      ],
       fixes: [{ words: 'Restarted Zigbee [[/incidents]]', at: firstAt }],
     };
     const prompt = lookTurnLines(woken('look', { ...look, recurring })).join('\n');
@@ -715,6 +727,11 @@ describe('lookTurnLines (Whombat look-research.md LR-05…LR-08)', () => {
       '0:00',
       'backup started',
       'Restarted Zigbee',
+      'Rack',
+      'Studio',
+      '2 of these 3',
+      'Storage changed',
+      'shared dependency',
       'proves no cause',
       'lasting fix',
       'approval',

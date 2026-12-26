@@ -32,6 +32,8 @@ it('shares the owner’s map with their private assistant only and keeps setting
   const view = InfrastructureView.parse(result.json());
   const target = `connection:${id}`;
   expect(view.nodes.find((n) => n.id === target)).toMatchObject({ name: label });
+  expect(view.risks).toBeDefined();
+  expect(view.gaps).toBeDefined();
   expect(result.body).not.toContain('studio-private-setting');
   expect(result.body).not.toContain('127.0.0.1');
   const member = await addTestMember(t, 'Noor', 'work', IDS.mara);
@@ -71,6 +73,12 @@ it('shares the owner’s map with their private assistant only and keeps setting
   }
   const diagnostic = await rootAnswer(t.services, 'GET', '/infrastructure', null);
   expect(diagnostic.status).toBe(200);
+  expect(diagnostic.body).toMatchObject({
+    gaps: { byReason: expect.any(Object), items: expect.any(Number), unscoped: expect.any(Number) },
+    risks: { ranked: expect.any(Number), mostServices: expect.any(Number) },
+    sharedProblems: 0,
+  });
   expect(JSON.stringify(diagnostic.body)).not.toContain(label);
+  expect(JSON.stringify(diagnostic.body)).not.toContain(id);
   expect((await rootAnswer(t.services, 'POST', '/infrastructure', {})).status).toBe(405);
 });

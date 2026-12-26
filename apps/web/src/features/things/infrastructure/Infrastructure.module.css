@@ -74,6 +74,8 @@
 }
 
 .link:hover,
+.mapLink:hover,
+.showWhy:hover,
 button.use:hover {
   color: var(--ink);
   text-decoration: underline;
@@ -329,6 +331,152 @@ button.use {
   gap: 8px;
 }
 
+.related {
+  flex-basis: 100%;
+  min-width: 0;
+  border-top: 1px solid var(--line);
+}
+
+.related summary,
+.risk summary {
+  padding-inline: 0;
+  color: var(--warn-text);
+}
+
+.risk summary {
+  width: fit-content;
+  min-height: 34px;
+  gap: 4px;
+  padding-block: 0;
+  border-top: 0;
+}
+
+.readings {
+  margin: 0;
+  padding: 0 20px;
+  list-style: none;
+}
+
+.related .readings,
+.risk .readings {
+  padding: 0;
+}
+
+.readings li {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  font: 500 15px / 1.4 var(--font-sans);
+}
+
+.mapLink,
+.showWhy {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 4px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--brand);
+  font: 600 15px / 1.4 var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+}
+
+.showWhy {
+  font-size: 14px;
+}
+
+.showWhy[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+.risks {
+  margin: 0;
+  padding: 0 20px 0 42px;
+}
+
+.risks > li::marker {
+  color: var(--mut);
+  font: 500 13px var(--font-mono);
+}
+
+.risk {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px 12px;
+  padding: 12px 0 16px 4px;
+}
+
+.shared {
+  display: grid;
+  gap: 6px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--line);
+}
+
+.clue {
+  display: grid;
+  gap: 4px;
+  padding-top: 6px;
+}
+
+.clue h3 {
+  margin-top: 8px;
+}
+
+.evidence {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding: 4px 14px;
+  border-radius: var(--radius-button-large);
+  background: var(--bg);
+}
+
+.path,
+.path li,
+.hop {
+  display: flex;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.path {
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 10px 0;
+  list-style: none;
+}
+
+.path li {
+  min-width: 0;
+}
+
+.hop {
+  color: var(--ink2);
+  font: 400 13px / 1.4 var(--font-sans);
+}
+
+.hop span {
+  display: block;
+}
+
+.path .mapLink {
+  font-size: 14px;
+}
+
+.risks > li + li,
+.clue + .clue,
+.path + .path {
+  border-top: 1px solid var(--line);
+}
+
 .stack :is(a, button, h2):focus-visible {
   border-radius: var(--radius-small);
   outline: 2px solid var(--brand);
@@ -355,8 +503,43 @@ button.use {
   }
 }
 
+@container card (max-width: 519px) {
+  .risk {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0 8px;
+  }
+
+  .risk .showWhy {
+    grid-column: 2;
+  }
+
+  .risks {
+    padding-inline: 34px 14px;
+  }
+
+  .path {
+    align-items: start;
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .path li {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .hop {
+    flex-direction: row-reverse;
+  }
+
+  .hop svg {
+    transform: rotate(90deg);
+  }
+}
+
 @media (max-width: 720px), (pointer: coarse) {
   .stack :is(button, a),
+  .risk summary,
   .touch.touch {
     min-height: 44px;
     white-space: normal;

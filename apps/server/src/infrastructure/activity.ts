@@ -1,9 +1,4 @@
-import {
-  type InfrastructureActivity,
-  type InfrastructureGraph,
-  type InfrastructureNode,
-  thingId,
-} from '@whombat/core';
+import { type InfrastructureActivity, type InfrastructureNode, thingId } from '@whombat/core';
 import { externalEffect } from '../commit/scope';
 import { signingOnlyAs } from '../connections/bound-targets';
 import { callTarget } from '../connections/call-target';
@@ -16,10 +11,10 @@ import { hostsFor, WHOMBAT_ACTOR } from '../hosts/service';
 import { sideBySide } from '../lib/side-by-side';
 import type { Services } from '../services';
 import { machineThing } from '../things/causes';
-import { resultOf, truenasCalls } from '../things/kinds/storage/truenas-socket';
-import { within } from '../things/part-of';
+import { missingMethod, truenasCalls } from '../things/kinds/storage/truenas-socket';
 import { rec, str } from '../things/words';
-import { batchDocker, connectionActivity, hostActivity, type Reading } from './activity-readings';
+import { type ActivityGraph, activityReads, failureReason, taskSources } from './activity-gaps';
+import { batchDocker, connectionActivity, hostActivity, missing, type Reading } from './activity-readings';
 
 /** The backup service's live status, already read to locate this box's backup destination. */
 export function boxActivities(running: { op: string } | null, at: string): InfrastructureActivity[] {
@@ -42,11 +37,7 @@ const paths = new Map([
   ['qbittorrent', '/api/v2/torrents/info?filter=active&limit=100'],
 ]);
 
-async function probe(
-  services: Services,
-  row: CatalogConnectionRow,
-  deadlineMs: number,
-): Promise<Reading | null> {
+async function probe(services: Services, row: CatalogConnectionRow, deadlineMs: number): Promise<Reading> {
   if (row.catalogId === 'truenas') {
     // Limit fields at the source. Job arguments can include credentials.
     const [reply] = await truenasCalls(
@@ -55,10 +46,16 @@ async function probe(
       [{ method: 'core.get_jobs', params: [[['state', '=', 'RUNNING']], { select: ['state', 'method'] }] }],
       { deadlineMs },
     );
-    return connectionActivity(row.catalogId, resultOf(reply), services.clock().getTime());
+    if (!reply?.ok) {
+      if (missingMethod(reply)) return missing('unsupported');
+      const code = rec(reply?.error.data).errname;
+      if (code === 'EACCES' || code === 'EPERM' || code === 'ENOTAUTHORIZED') return missing('permission');
+      return missing('unavailable');
+    }
+    return connectionActivity(row.catalogId, reply.result, services.clock().getTime());
   }
   const path = paths.get(row.catalogId);
-  if (!path) return null;
+  if (!path) return missing('unsupported');
   // Home Assistant renders a read-only template by POST. Ask for camera states alone.
   const template = row.catalogId === 'homeassistant';
   const res = await externalEffect(
@@ -86,7 +83,7 @@ async function probe(
       ),
     { idempotent: true },
   );
-  if (res.status !== 200) return null;
+  if (res.status !== 200) return missing(failureReason(res));
   const body = jsonOf(res);
   return connectionActivity(row.catalogId, body, services.clock().getTime());
 }
@@ -98,54 +95,41 @@ async function probe(
 export async function activeUses(
   services: Services,
   burrowId: string,
-  graph: Pick<InfrastructureGraph, 'nodes' | 'partial'>,
+  graph: ActivityGraph,
   taskHosts?: ReadonlyMap<string, boolean>,
 ): Promise<void> {
-  const until = Date.now() + ACTIVITY_MS;
-  async function read<T>(work: (ms: number) => Promise<T | null>): Promise<T | null> {
-    const ms = Math.min(1100, until - Date.now());
-    const value =
-      ms > 0
-        ? await within(
-            Promise.resolve().then(() => work(ms)),
-            ms,
-            null,
-          )
-        : null;
-    if (value == null) graph.partial = true;
-    return value;
-  }
-
+  const { gap, read } = activityReads(graph, Date.now() + ACTIVITY_MS);
   const nodes = new Map(graph.nodes.map((node) => [node.id, node]));
   // Only the box already has a current reading, collected alongside its backup destination.
   for (const node of graph.nodes) if (node.id !== 'whombat') node.activities = [];
   const observations: { node: InfrastructureNode; reading: Reading; at: string }[] = [];
-  function record(node: InfrastructureNode, reading: Reading | null) {
-    if (!reading || reading.partial) graph.partial = true;
-    if (reading) observations.push({ node, reading, at: services.clock().toISOString() });
+  function record(node: InfrastructureNode, reading: Reading | null, sources = [node]) {
+    if (!reading) return;
+    for (const reason of reading.gaps) gap(sources, reason);
+    if (reading.uses.length) observations.push({ node, reading, at: services.clock().toISOString() });
   }
 
   async function connections() {
     // Frigate's camera fps and configuration do not tell us whether it is saving video.
-    if (graph.nodes.some((n) => n.catalogId === 'frigate')) graph.partial = true;
+    for (const node of graph.nodes) if (node.catalogId === 'frigate') gap(node, 'unsupported');
     const targets = graph.nodes.filter(
       (n) => n.catalogId && (paths.has(n.catalogId) || n.catalogId === 'truenas'),
     );
     if (!targets.length) return;
-    const rows = await read(() => visibleConnections(services.db, { burrowId }));
+    const rows = await read(targets, () => visibleConnections(services.db, { burrowId }));
     if (!rows) return;
     const byId = new Map(rows.map((row) => [thingId('connection', row.id), row]));
     await sideBySide(targets, 6, async (node) => {
       const row = byId.get(node.thingId ?? node.id);
-      if (!row || row.burrowId !== burrowId || row.catalogId !== node.catalogId || row.status !== 'active') {
-        graph.partial = true;
-        return;
-      }
-      const reading = await read(async (ms) => {
+      if (!row || row.burrowId !== burrowId || row.catalogId !== node.catalogId)
+        return gap(node, 'unavailable');
+      if (row.status !== 'active')
+        return gap(node, row.status === 'needs_reauth' ? 'permission' : 'unavailable');
+      const reading = await read(node, async (ms) => {
         const { value, refused } = await signingOnlyAs({ [row.id]: callTarget(row) }, () =>
           probe(services, row, ms),
         );
-        return refused ? null : value;
+        return refused ? missing('permission') : value;
       });
       record(node, reading);
     });
@@ -159,21 +143,26 @@ export async function activeUses(
   }
 
   async function servers() {
-    if (!graph.nodes.some((n) => n.kind === 'server')) return;
+    const serverNodes = graph.nodes.filter((n) => n.kind === 'server');
+    if (!serverNodes.length) return;
+    const sourcesFor = taskSources(graph.nodes);
+    const targets = serverNodes.flatMap((server) => sourcesFor(server));
     const hosts = hostsFor(services);
-    const fleet = await read(async () =>
-      hosts.present && (await hosts.serves(burrowId)) ? hosts.fleetRaw() : null,
-    );
-    if (!Array.isArray(fleet?.servers)) {
-      graph.partial = true;
-      return;
-    }
+    if (!hosts.present) return gap(targets, 'unavailable');
+    const served = await read(targets, () => hosts.serves(burrowId));
+    if (served == null) return;
+    if (!served) return gap(targets, 'permission');
+    const fleet = await read(targets, () => hosts.fleetRaw());
+    if (fleet == null) return;
+    if (!Array.isArray(fleet.servers)) return gap(targets, 'incomplete');
+    const remaining = new Set(serverNodes);
+
     const jobs = fleet.servers.flatMap((raw) => {
       const card = rec(raw);
       const id = str(card.id);
       if (!id) return [];
       const node = nodes.get(thingId('server', id));
-      if (node?.kind !== 'server') return [];
+      if (!node || !remaining.delete(node)) return [];
       // A server can run more than one platform, e.g. libvirt alongside Unraid.
       const platforms = new Set<string>();
       const main = card.detail_view === 'proxmox' ? 'pve' : card.detail_view;
@@ -182,35 +171,49 @@ export async function activeUses(
       // Package and application updates run as host tasks on managed Linux servers.
       if (taskHosts?.get(id) && card.os_family === 'linux') platforms.add('host');
       if (!platforms.size) return [];
-      if (card.agent_connected !== true || node.status === 'down' || (taskHosts && !taskHosts.get(id))) {
-        graph.partial = true;
-        return [];
-      }
-      return [...platforms].map((platform) => ({ id, node, platform }));
+      if (card.agent_connected === false || node.status === 'down') gap(sourcesFor(node), 'offline');
+      else if (card.agent_connected !== true || (taskHosts && !taskHosts.has(id)))
+        gap(sourcesFor(node), 'incomplete');
+      else if (taskHosts && !taskHosts.get(id))
+        gap(sourcesFor(node), node.status === 'up' ? 'permission' : 'unavailable');
+      else
+        return [...platforms].map((platform) => ({
+          id,
+          node,
+          platform,
+          sources: sourcesFor(node, platform),
+        }));
+      return [];
     });
+    for (const node of remaining) gap(sourcesFor(node), 'unavailable');
     // A Compose batch names each selected app in the agent's report, even before its turn to restart.
-    async function batchGuests(id: string, started: number) {
+    async function batchGuests(sources: InfrastructureNode[], id: string, started: number) {
       const path = `${HOSTS_API}/servers/${seg(id)}`;
       const now = services.clock().getTime();
-      const detail = await read((timeoutMs) =>
+      const detail = await read(sources, (timeoutMs) =>
         hosts.call<unknown>({ path, actor: WHOMBAT_ACTOR, timeoutMs }),
       );
+      if (detail == null) return [];
       const docker = batchDocker(id, detail, started, now);
-      if (!docker || !Array.isArray(docker.guests)) return [];
+      if (typeof docker === 'string' || !Array.isArray(docker.guests)) {
+        gap(sources, typeof docker === 'string' ? docker : 'incomplete');
+        return [];
+      }
       let guests: unknown[] = docker.guests;
       if (typeof docker.total === 'number' && docker.total > guests.length) {
-        const page = rec(
-          await read((timeoutMs) =>
-            hosts.call<unknown>({
-              path: `${path}/guests`,
-              query: { platform: 'docker', limit: 500 },
-              actor: WHOMBAT_ACTOR,
-              timeoutMs,
-            }),
-          ),
+        const page = await read(sources, (timeoutMs) =>
+          hosts.call<Record<string, unknown>>({
+            path: `${path}/guests`,
+            query: { platform: 'docker', limit: 500 },
+            actor: WHOMBAT_ACTOR,
+            timeoutMs,
+          }),
         );
-        if (Array.isArray(page.guests)) guests = page.guests;
-        if (page.next_cursor || page.total !== guests.length) graph.partial = true;
+        if (page) {
+          if (Array.isArray(page.guests)) guests = page.guests;
+          if (page.next_cursor) gap(sources, 'limit');
+          else if (!Array.isArray(page.guests) || page.total !== guests.length) gap(sources, 'incomplete');
+        }
       }
       const found = new Set<string>();
       for (const raw of guests) {
@@ -224,17 +227,18 @@ export async function activeUses(
           (guest.server != null && guest.server !== id) ||
           !guestNode(id, guest.id)
         ) {
-          graph.partial = true;
+          gap(sources, 'unlinked');
           continue;
         }
         found.add(guest.id);
       }
+      if (found.size < 2) gap(sources, 'incomplete');
       return [...found];
     }
     // The health report keeps the previous task list on errors, so ask the agent for running tasks now.
-    if (jobs.length > 64) graph.partial = true;
-    await sideBySide(jobs.slice(0, 64), 4, async ({ id, node, platform }) => {
-      const reply = await read((timeoutMs) =>
+    for (const { sources } of jobs.slice(64)) gap(sources, 'limit');
+    await sideBySide(jobs.slice(0, 64), 4, async ({ id, node, platform, sources }) => {
+      const reply = await read(sources, (timeoutMs) =>
         hosts.call<unknown>({
           path: `${HOSTS_API}/servers/${seg(id)}/tasks`,
           query: { platform },
@@ -242,18 +246,24 @@ export async function activeUses(
           timeoutMs,
         }),
       );
+      if (reply == null) return;
       const reading = hostActivity(platform, reply);
+      // A batch vzdump has no guest ID. Keep one count on the host and warn on possible copy paths.
+      if (
+        platform === 'pve' &&
+        reading.uses.some((use) => use.kind === 'backup' && (!use.guest || !guestNode(id, use.guest)))
+      )
+        gap(sources, 'unlinked', 'backup');
       const batch = reading.uses.find((use) => use.batchStarted !== undefined);
       if (batch?.batchStarted !== undefined) {
-        const members = await batchGuests(id, batch.batchStarted);
-        if (members.length < 2) reading.partial = true;
+        const members = await batchGuests(sources, id, batch.batchStarted);
         // Count each busy container once. Keep the task on the server only when no member is known.
         if (members.length)
           reading.uses = reading.uses.flatMap((use) =>
             use === batch ? members.map((guest) => ({ kind: use.kind, guest })) : [use],
           );
       }
-      record(node, reading);
+      record(node, reading, sources);
     });
   }
   await Promise.all([connections(), servers()]);
@@ -269,7 +279,7 @@ export async function activeUses(
       if (taskId && counted.has(taskId)) continue;
       if (taskId) counted.add(taskId);
       const owner = (guest && node.serverId && guestNode(node.serverId, guest)) || node;
-      if (owner === node && guest?.startsWith('docker:')) graph.partial = true;
+      if (owner === node && guest) gap(node, 'unlinked');
       const activity = owner.activities.find((a) => a.kind === kind);
       if (activity) activity.count++;
       else owner.activities.push({ kind, count: 1, at });

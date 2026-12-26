@@ -79,6 +79,49 @@ describe('the extra facts on a maintenance approval', () => {
     expect(impactWords(g, { server: 'nas', guests: ['docker:media'] }, settings, now)).toEqual(lines);
   });
 
+  it('only warns about missing readings on the affected branch, even on a partial map', () => {
+    const g = graph();
+    const target = { server: 'nas', guests: ['docker:media'] };
+    const complete = impactWords(g, target, settings, now);
+    g.partial = true;
+    g.gaps = [{ nodeId: 'camera', area: 'activity', reason: 'stale' }];
+    expect(impactWords(g, target, settings, now)).toEqual(complete);
+    g.gaps.push({ nodeId: 'plex', area: 'activity', reason: 'permission' });
+    const en = impactWords(g, target, settings, now).at(-2);
+    expect(en).toContain('Plex');
+    expect(en).toContain('activity');
+    expect(en).toContain('read permissions');
+    expect(en).not.toMatch(/Protect|2 missing/);
+    expect(impactWords(g, target, settings, now, 'nl-NL').at(-2)).toContain('leesrechten');
+  });
+
+  it('distinguishes a missing backup reading from other gaps on the source', () => {
+    const g = graph();
+    const target = { server: 'nas' };
+    const complete = impactWords(g, target, settings, now);
+    g.partial = true;
+    g.gaps = [{ nodeId: 'client', area: 'host', reason: 'stale' }];
+    expect(impactWords(g, target, settings, now)).toEqual(complete);
+    g.gaps.push({ nodeId: 'client', area: 'backup', reason: 'timeout' });
+    const warning = impactWords(g, target, settings, now).at(-2);
+    expect(warning).toContain('Laptop');
+    expect(warning).toContain('Backups');
+    expect(warning).toContain('Try again');
+  });
+
+  it('still explains a global failure for a missing target without exposing its id', () => {
+    const g = graph();
+    g.partial = true;
+    g.gaps = [
+      { nodeId: 'camera', area: 'activity', reason: 'stale' },
+      { area: 'inventory', reason: 'timeout' },
+    ];
+    const words = impactWords(g, { server: 'unknown-server-id', pinned: true }, settings, now).join(' ');
+    expect(words).toContain('couldn’t check');
+    expect(words).toContain('Try again');
+    expect(words).not.toMatch(/unknown-server-id|Protect|streams/);
+  });
+
   it('shows only fresh activity, marks a partial view and keeps the configured window when the map cannot answer', () => {
     const g = graph();
     const stale = new Date(now.getTime() - 180_000).toISOString();
@@ -87,6 +130,7 @@ describe('the extra facts on a maintenance approval', () => {
     plex.activities = [{ kind: 'streaming', count: 6, at: stale }];
     const words = impactWords(g, { server: 'nas' }, settings, now).join(' ');
     expect(words).toContain('couldn’t');
+    expect(words).toContain('Refresh');
     expect(words).toContain('2 cameras');
     expect(words).not.toContain('6 streams');
     expect(impactWords({ ...g, partial: true }, { node: 'camera' }, settings, now).join(' ')).toContain(
@@ -97,6 +141,8 @@ describe('the extra facts on a maintenance approval', () => {
 
   it('resolves every bound app once and says when one is missing', () => {
     const g = graph();
+    g.partial = true;
+    g.gaps = [{ nodeId: 'other', area: 'guest', reason: 'stale' }];
     g.nodes.push(node('more', 'Worker', { kind: 'container', serverId: 'nas', guestId: 'docker:worker' }));
     g.edges.push({ from: 'plex', to: 'more', kind: 'depends_on', evidence: 'settings' });
     g.edges.push({ from: 'camera', to: 'more', kind: 'depends_on', evidence: 'settings' });
@@ -110,13 +156,16 @@ describe('the extra facts on a maintenance approval', () => {
     expect(words.match(/3 streams/g)).toHaveLength(1);
     expect(words).toContain('2 cameras');
     expect(words).toContain('couldn’t');
-    expect(words).not.toMatch(/backup|missing/);
+    expect(words).not.toMatch(/backup|missing|Unrelated|recent reading/);
   });
 
   it('bounds the words on large maps', () => {
     const g = graph();
+    g.partial = true;
+    g.gaps = [{ area: 'inventory', reason: 'limit' }];
     for (let i = 0; i < 100; i++) {
       const id = `worker${i}`;
+      g.gaps.push({ nodeId: id, area: 'guest', reason: 'unsupported' });
       g.nodes.push(
         node(id, `Worker ${i}${'a'.repeat(150)}`, { activities: [{ kind: 'transfer', count: 32, at }] }),
       );
@@ -124,6 +173,8 @@ describe('the extra facts on a maintenance approval', () => {
     }
     const lines = impactWords(g, { server: 'nas' }, settings, now);
     expect(lines.join(' ')).toContain('more');
+    expect(lines.at(-2)).toContain('101 missing');
+    expect(lines.at(-2)).toContain('Worker');
     expect(lines.every((s) => s.length <= 280)).toBe(true);
   });
 });

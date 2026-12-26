@@ -5,8 +5,10 @@ import {
   changeWindowText,
   formatClock,
   formatDate,
+  type InfrastructureGap,
   type InfrastructureGraph,
   type InfrastructureNode,
+  infrastructureGaps,
   infrastructureImpact,
   type RunActionStep,
   thingId,
@@ -155,6 +157,21 @@ function nameOf(node: InfrastructureNode) {
   return name.length > 36 ? `${name.slice(0, 35)}…` : name;
 }
 
+/** Keep the card short. Prefer a named reading over a general warning when both apply. */
+function gapWords(graph: InfrastructureGraph, gaps: InfrastructureGap[], tr: ServerTranslator) {
+  const gap = gaps.find((g) => g.nodeId) ?? gaps[0];
+  if (!gap) return;
+  const node = graph.nodes.find((n) => n.id === gap.nodeId);
+  return [
+    gaps.length > 1 && tr.tp('impact.gaps', gaps.length),
+    node && nameOf(node),
+    tr.t(`impact.area.${gap.area}`),
+    tr.t(`impact.reason.${gap.reason}`),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 export function impactWords(
   graph: InfrastructureGraph | null,
   target: ImpactTarget,
@@ -165,15 +182,13 @@ export function impactWords(
   const tr = serverTranslator(locale);
   const { timeZone } = settings;
   const quiet = tr.t('impact.quiet', { window: changeWindowText(settings.window), zone: timeZone });
-  const unknown = [tr.t('impact.unknown'), quiet];
-  if (!graph) return unknown;
+  if (!graph) return [tr.t('impact.unknown'), quiet];
   const found = rootsOf(graph, target);
-  const roots = new Set(found.filter((n): n is InfrastructureNode => !!n));
-  if (!roots.size) return unknown;
-  let partial = graph.partial || found.includes(undefined);
-  const { affected, active } = infrastructureImpact(
-    graph,
-    [...roots].map((n) => n.id),
+  const ids = found.flatMap((n) => (n ? [n.id] : []));
+  const { affected, active } = infrastructureImpact(graph, ids);
+  const gaps = [...infrastructureGaps(graph, ids)];
+  const stale = new Set(
+    gaps.filter((g) => g.area === 'activity' && g.reason === 'stale').map((g) => g.nodeId),
   );
   const uses: string[] = [];
   let at = now.getTime();
@@ -183,7 +198,10 @@ export function impactWords(
       const seen = Date.parse(activity.at);
       const age = now.getTime() - seen;
       if (!(age >= 0 && age <= 60_000)) {
-        partial = true;
+        if (!stale.has(node.id)) {
+          stale.add(node.id);
+          gaps.push({ nodeId: node.id, area: 'activity', reason: 'stale' });
+        }
         continue;
       }
       at = Math.min(at, seen);
@@ -204,7 +222,10 @@ export function impactWords(
         uses: shortList(uses, 150, tr),
       }),
     );
-  if (partial) lines.push(tr.t('impact.partial'));
+  if (!ids.length) lines.push(tr.t('impact.unknown'));
+  else if (found.includes(undefined)) lines.push(tr.t('impact.partial'));
+  const warning = gapWords(graph, gaps, tr);
+  if (warning) lines.push(warning);
   lines.push(quiet);
   return lines;
 }

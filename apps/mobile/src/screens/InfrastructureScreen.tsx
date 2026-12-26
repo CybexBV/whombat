@@ -4,6 +4,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   infrastructureAskSubject,
   infrastructureDetail,
+  infrastructureGapsFor,
   infrastructureHref,
   infrastructureText,
   thingMark,
@@ -27,12 +28,15 @@ import { useBottomRoom } from '../ui/screenBottom';
 import { StatusMark } from '../ui/statusMark';
 import { Touchable } from '../ui/Touchable';
 import { UnderlineTabs } from '../ui/UnderlineTabs';
-import { DependencyMap, NodeDetails, NodeTile } from './infrastructure/DependencyMap';
+import { DependencyMap, NodeDetails } from './infrastructure/DependencyMap';
+import { MissingReadings } from './infrastructure/MissingReadings';
+import { NodeTile } from './infrastructure/NodeLink';
 import { RecurringProblems } from './infrastructure/RecurringProblems';
+import { Risks } from './infrastructure/Risks';
 import { NewChatSheet } from './NewChatSheet';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Infrastructure'>;
-type Tab = 'map' | 'problems';
+type Tab = 'map' | 'risks' | 'problems';
 
 export function InfrastructureScreen(props: Props) {
   const { t } = useMobileT();
@@ -61,7 +65,10 @@ function OwnerInfrastructure({ navigation, route }: Props) {
   const marks = useMemo(() => new Map(things?.map((t) => [t.id, thingMark(t)])), [things]);
   const id = route.params?.node;
   const detail = useMemo(() => (data && id ? infrastructureDetail(data, id) : null), [data, id]);
-  const tab = route.params?.tab === 'problems' ? 'problems' : 'map';
+  const nodes = useMemo(() => new Map(data?.nodes.map((node) => [node.id, node])), [data?.nodes]);
+  const gaps = useMemo(() => (data ? infrastructureGapsFor(data, id) : []), [data, id]);
+  const requested = route.params?.tab;
+  const tab = requested === 'problems' || (requested === 'risks' && data?.risks) ? requested : 'map';
   const [asking, setAsking] = useState<InfrastructureNode | RecurringProblem | null>(null);
   const [pulling, setPulling] = useState(false);
   const bottom = useBottomRoom();
@@ -76,7 +83,7 @@ function OwnerInfrastructure({ navigation, route }: Props) {
   const backLabel =
     previous === null
       ? (route.params?.back ?? backWordUnder(navigation.getState(), route.key, rawLocale))
-      : (data?.nodes.find((n) => n.id === previous)?.name ?? T.title);
+      : (nodes.get(previous)?.name ?? T.title);
   const back = () => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('ServersPlace'));
   const bar = (
     <BackBar
@@ -124,7 +131,7 @@ function OwnerInfrastructure({ navigation, route }: Props) {
           ) : null}
         </View>
       </View>
-      {data && (stale || data.partial) ? (
+      {data && stale ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
           <StatusMark level="needsLook" />
           <Text
@@ -134,7 +141,7 @@ function OwnerInfrastructure({ navigation, route }: Props) {
             style={{ flex: 1 }}
             accessibilityLiveRegion="polite"
           >
-            {stale ? T.stale : T.partial}
+            {T.stale}
           </Text>
         </View>
       ) : null}
@@ -171,6 +178,9 @@ function OwnerInfrastructure({ navigation, route }: Props) {
     T,
     view: data,
     marks,
+    nodes,
+    currentId: id,
+    uncertain: stale || gaps.length > 0,
     contentContainerStyle: { paddingBottom: bottom + 16 },
     refreshControl: (
       <ThemedRefreshControl
@@ -184,6 +194,7 @@ function OwnerInfrastructure({ navigation, route }: Props) {
     select: (next: InfrastructureNode) => navigation.navigate('Infrastructure', { node: next.id }),
     ask: setAsking,
   };
+  const readings = gaps.length ? <MissingReadings page={page} gaps={gaps} current={node} /> : null;
   // Navigate from this page, so on an unfolded phone the server list stays beside its details.
   const open = (item: InfrastructureNode) => {
     const { serverId, guestId, thingId: thing, name } = item;
@@ -204,6 +215,7 @@ function OwnerInfrastructure({ navigation, route }: Props) {
           onChange={(tab) => navigation.setParams({ tab })}
           tabs={[
             { key: 'map', label: T.map, count: data.nodes.length },
+            ...(data.risks ? [{ key: 'risks' as const, label: T.risks, count: data.risks.length }] : []),
             { key: 'problems', label: T.recurring, count: data.problems.length },
           ]}
         />
@@ -217,12 +229,27 @@ function OwnerInfrastructure({ navigation, route }: Props) {
         {detail ? (
           <NodeDetails
             {...page}
-            head={head}
+            head={
+              <>
+                {head}
+                {readings}
+              </>
+            }
             detail={detail}
             onOpen={infrastructureHref(detail.node) ? () => open(detail.node) : undefined}
           />
         ) : tab === 'map' ? (
-          <DependencyMap {...page} head={top} />
+          <DependencyMap
+            {...page}
+            head={
+              <>
+                {top}
+                {readings}
+              </>
+            }
+          />
+        ) : tab === 'risks' ? (
+          <Risks {...page} head={top} />
         ) : (
           <RecurringProblems
             {...page}

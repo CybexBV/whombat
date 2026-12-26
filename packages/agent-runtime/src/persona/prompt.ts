@@ -530,7 +530,7 @@ function changeWindowLines(ctx: DispatchContext): string[] {
   const w = ctx.changeWindow;
   if (!w || isOutsideTurn(ctx)) return [];
   return [
-    'When infrastructure_map is available, check the exact target before proposing or doing a restart, shutdown or update. Say what could stop, name active streams, recordings or backups, and suggest the quiet hours if busy. Mention gaps. Confirm an ambiguous target. For a repeat failure, check earlier fixes and related changes before proposing a lasting fix.',
+    'When infrastructure_map is available, check the exact target before proposing or doing a restart, shutdown or update. Say what could stop, name active streams, recordings or backups, and suggest the quiet hours if busy. Explain relevant gaps and how to check them. Confirm an ambiguous target. For a repeat failure, investigate shared dependencies, earlier fixes and related changes.',
     `Quiet hours for changes: ${w.start}–${w.end} (${ctx.burrow.timeZone}). Installing updates, restarts and other changes that can wait go in them (schedule them then); say when.`,
   ];
 }

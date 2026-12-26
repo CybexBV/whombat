@@ -184,6 +184,15 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   address check do not count as separate evidence. A usual hour needs two thirds of the episodes on at least three
   local dates. Changes on the thing or its host in the preceding two hours, recorded backup intervals covering the
   start and fixes in the owner's private thread are clues. The [Infrastructure page](servers.md) shows the evidence.
+- `shared.ts` follows the current map through every layer except backup-only links. It looks for incidents on a
+  dependency or another thing that uses it. Starts can differ by five minutes, or up to 15 minutes when the outages
+  overlap. Each incident matches at most one episode. The same peer, a failure on the dependency itself or one
+  kind of nearby change or overlapping backup must recur in at least two episodes and at least half the total.
+  Up to three possible causes include counts and times. Current links cannot prove past causes.
+- The page reuses its map. The watcher checks eligibility without building a map and reads the topology without
+  live activity probes when it starts a recurring investigation. The assistant gets the evidence in private.
+  Retries, replies, approved repairs and the seven-day follow-up omit the earlier shared evidence because the
+  links and quiet settings can change.
 - The look watcher adds the pattern to the relevant line, including for a short outage that cleared in the last
   week. Live problems come first. The same quiet rules, daily limits and consent apply. Even a single suggested
   repair gets a plan card in the thread. A reported fix stores a seven-day watch on that research in the same commit.

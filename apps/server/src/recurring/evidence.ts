@@ -33,34 +33,35 @@ export function backupIntervals(server: string, raw: unknown, now: Date): Backup
   return intervals;
 }
 
-interface Evidence {
+export interface ChangeEvidence {
   changes: readonly (Pick<ThingChangeRow, 'thingId' | 'kind' | 'seenAt'> &
     Partial<Pick<ThingChangeRow, 'fact'>>)[];
   backups: readonly Backup[];
+  locale: string;
+}
+
+interface Evidence extends ChangeEvidence {
   reports: readonly ProblemReport[];
   server?: string;
   now: Date;
-  locale: string;
 }
 
 /**
  * Each observation belongs to the first episode after it, and each category counts just once per episode.
  * The only words about settings, targets and task details that leave here are names of categories.
  */
-function nearby({ problem, episodes }: Pattern, evidence: Evidence): RecurringProblem['changes'] {
+export function nearbyChanges({ episodes }: Pattern, evidence: ChangeEvidence) {
   const categories = new Map<ServerMessageKey, { matches: Set<number>; latest: number }>();
   const record = (kind: ServerMessageKey, at: number, until: number) => {
     const episode = episodes.findIndex((e) => e.start > at);
     const next = episodes[episode];
     if (!next || next.start > until || (episodes[episode - 1]?.end ?? 0) >= at) return;
     const bucket = categories.get(kind) ?? { matches: new Set<number>(), latest: at };
-    bucket.matches.add(episode);
+    bucket.matches.add(next.start);
     bucket.latest = Math.max(at, bucket.latest);
     categories.set(kind, bucket);
   };
-  const involved = (thing: string) => thing === problem.thingId || thing === evidence.server;
   for (const change of evidence.changes) {
-    if (!involved(change.thingId)) continue;
     const at = change.seenAt.getTime();
     // Two changes to the firewall are stronger evidence than one to the firewall and one to the users.
     if (change.fact?.k === 'settings' && change.fact.parts.length) {
@@ -72,22 +73,25 @@ function nearby({ problem, episodes }: Pattern, evidence: Evidence): RecurringPr
       record(change.kind === 'restart' ? 'changes.restart' : `changes.near.${change.kind}`, at, at + LEAD_MS);
   }
   for (const backup of evidence.backups) {
-    if (involved(backup.thingId)) record('changes.near.backup', backup.start, backup.end - 1);
+    record('changes.near.backup', backup.start, backup.end - 1);
   }
-  return [...categories]
+  const top = [...categories]
     .sort(([, a], [, b]) => b.matches.size - a.matches.size || b.latest - a.latest)
-    .slice(0, 3)
-    .map(([kind, { matches, latest }]) => ({
+    .slice(0, 3);
+  return {
+    lastEpisode: Math.max(...top.flatMap(([, bucket]) => [...bucket.matches])),
+    changes: top.map(([kind, { matches, latest }]) => ({
       words: kind.startsWith('changes.part.')
         ? `${tServer(evidence.locale, 'changes.near.settings')} · ${tServer(evidence.locale, kind)}`
         : tServer(evidence.locale, kind),
       count: matches.size,
       lastAt: new Date(latest).toISOString(),
-    }));
+    })),
+  };
 }
 
 /** A proposed plan or an unrelated repair on the same host isn't a fix for this line. */
-export function withEvidence(pattern: Pattern, evidence: Evidence): RecurringProblem {
+export function withReports(pattern: Pattern, evidence: Pick<Evidence, 'reports' | 'now'>): RecurringProblem {
   const { problem } = pattern;
   const rank = problem.nature === 'down' ? 0 : 1;
   const started = Date.parse(problem.firstAt);
@@ -110,10 +114,19 @@ export function withEvidence(pattern: Pattern, evidence: Evidence): RecurringPro
     .sort((a, b) => b.at.localeCompare(a.at))
     .slice(0, 3);
   const threadRootId = reports[0]?.threadRootId;
+  return { ...problem, fixes, ...(threadRootId ? { threadRootId } : {}) };
+}
+
+export function withEvidence(pattern: Pattern, evidence: Evidence): RecurringProblem {
+  const { problem } = pattern;
+  const involved = ({ thingId }: { thingId: string }) =>
+    thingId === problem.thingId || thingId === evidence.server;
   return {
-    ...problem,
-    changes: nearby(pattern, evidence),
-    fixes,
-    ...(threadRootId ? { threadRootId } : {}),
+    ...withReports(pattern, evidence),
+    changes: nearbyChanges(pattern, {
+      locale: evidence.locale,
+      changes: evidence.changes.filter(involved),
+      backups: evidence.backups.filter(involved),
+    }).changes,
   };
 }

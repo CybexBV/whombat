@@ -8,90 +8,132 @@ import type { CatalogConnectionRow } from '../connections/types';
 import { arr, obj, str } from '../hosts/map';
 import { sideBySide } from '../lib/side-by-side';
 import type { Services } from '../services';
+import { machineThing } from '../things/causes';
 import { unifiDevice } from '../things/kinds/unifi';
+import { failureReason } from './activity-gaps';
 import { address, equipmentId, type Graph, Index, label, opaque } from './graph-model';
 import { storageId } from './graph-storage';
 
-type Get = (path: string) => Promise<unknown>;
+type Get = (path: string, nodeId?: string) => Promise<unknown>;
 
-function reader(graph: Graph, services: Services, row: CatalogConnectionRow): Get {
+function reader(
+  graph: Graph,
+  services: Services,
+  row: CatalogConnectionRow,
+  area: 'network' | 'storage' | 'placement',
+): Get {
   let remaining = 20;
-  return async (path) => {
+  return async (path, nodeId = thingId('connection', row.id)) => {
     if (remaining-- <= 0) {
-      graph.partial = true;
+      graph.gap(area, 'limit', nodeId);
       return null;
     }
-    return graph.read(async (deadlineMs) => {
-      const { value: response, refused } = await signingOnlyAs({ [row.id]: callTarget(row) }, () =>
-        externalEffect(
-          'things.read',
-          () =>
-            signedConnectionFetch(
-              services,
-              row,
-              {
-                method: 'GET',
-                url: row.baseUrl.replace(/\/+$/, '') + path,
-                headers: { Accept: 'application/json' },
-              },
-              { deadlineMs, maxBytes: 2 * 1024 * 1024 },
-            ),
-          { idempotent: true },
+    const result = await graph.read(
+      (deadlineMs) =>
+        signingOnlyAs({ [row.id]: callTarget(row) }, () =>
+          externalEffect(
+            'things.read',
+            () =>
+              signedConnectionFetch(
+                services,
+                row,
+                {
+                  method: 'GET',
+                  url: row.baseUrl.replace(/\/+$/, '') + path,
+                  headers: { Accept: 'application/json' },
+                },
+                { deadlineMs, maxBytes: 2 * 1024 * 1024 },
+              ),
+            { idempotent: true },
+          ),
         ),
-      );
-      return !refused && response.status === 200 ? jsonOf(response) : null;
-    }, 900);
+      900,
+      { area, nodeId },
+    );
+    if (!result) return null;
+    const { value: response, refused } = result;
+    if (refused || response.status !== 200) {
+      graph.gap(area, refused ? 'permission' : failureReason(response), nodeId);
+      return null;
+    }
+    const data = jsonOf(response);
+    if (data == null) graph.gap(area, 'incomplete', nodeId);
+    return data;
   };
 }
 
 /** Process one page at a time. Never send the fleet's addresses to a controller. */
-async function pages(graph: Graph, get: Get, path: string, item: (row: Record<string, unknown>) => void) {
+async function pages(
+  graph: Graph,
+  get: Get,
+  nodeId: string,
+  path: string,
+  item: (row: Record<string, unknown>) => void,
+) {
   let offset = 0;
   for (let page = 0; page < 5; page++) {
-    const reply = obj(await get(`${path}?offset=${offset}&limit=200`));
+    const result = await get(`${path}?offset=${offset}&limit=200`);
+    if (result == null) return false;
+    const reply = obj(result);
     if (!Array.isArray(reply.data)) {
-      graph.partial = true;
-      return;
+      graph.gap('network', 'incomplete', nodeId);
+      return false;
     }
-    for (const raw of graph.limited(reply.data, 200)) item(obj(raw));
+    for (const raw of graph.limited(reply.data, 200, 'network', nodeId)) item(obj(raw));
+    if (reply.data.length > 200) return false;
     offset += reply.data.length;
-    if (typeof reply.totalCount === 'number' ? offset >= reply.totalCount : reply.data.length < 200) return;
-    if (!reply.data.length) break;
+    if (typeof reply.totalCount === 'number' ? offset >= reply.totalCount : reply.data.length < 200)
+      return true;
+    if (!reply.data.length) {
+      graph.gap('network', 'incomplete', nodeId);
+      return false;
+    }
   }
-  graph.partial = true;
+  graph.gap('network', 'limit', nodeId);
+  return false;
 }
 
 async function unifi(graph: Graph, get: Get, connectionId: string, uplinks: Index, controllers: Index) {
+  const controller = thingId('connection', connectionId);
   const sites = new Set<string>();
-  await pages(graph, get, '/v1/sites', (site) => {
+  const readSites = await pages(graph, get, controller, '/v1/sites', (site) => {
     const id = str(site.id);
     if (id && /^[a-z\d_-]+$/i.test(id)) sites.add(id);
-    else graph.partial = true;
+    else graph.gap('network', 'incomplete', controller);
   });
-  if (!sites.size) graph.partial = true;
-  for (const site of graph.limited([...sites], 8)) {
+  if (readSites && !sites.size) graph.gap('network', 'incomplete', controller);
+  for (const site of graph.limited([...sites], 8, 'network', controller)) {
     const base = `/v1/sites/${site}`;
     const equipment = new Map<string, string>();
     const parents = new Map<string, string>();
     const missing: string[] = [];
-    await pages(graph, get, `${base}/devices`, (row) => {
+    const readDevices = await pages(graph, get, controller, `${base}/devices`, (row) => {
       const dev = unifiDevice(row);
       if (!dev.id) {
-        graph.partial = true;
+        graph.gap('network', 'incomplete', controller);
         return;
       }
       const id = equipmentId(connectionId, dev.id);
-      equipment.set(dev.id, id);
       const status = dev.state === 'ONLINE' ? 'up' : dev.state === 'OFFLINE' ? 'down' : 'unknown';
-      graph.add({
-        id,
-        kind: 'network',
-        catalogId: 'unifi_network',
-        name: label(dev.name, label(dev.model, 'UniFi')),
-        status,
-        observedAt: graph.now.toISOString(),
-      });
-      if (status !== 'up') return;
+      if (
+        !graph.add(
+          {
+            id,
+            kind: 'network',
+            catalogId: 'unifi_network',
+            name: label(dev.name, label(dev.model, 'UniFi')),
+            status,
+            observedAt: graph.now.toISOString(),
+          },
+          controller,
+        )
+      )
+        return;
+      equipment.set(dev.id, id);
+      if (status !== 'up') {
+        graph.gap('network', status === 'down' ? 'offline' : 'incomplete', id);
+        return;
+      }
       const ip = address(dev.ip ?? '');
       controllers.add(ip, id);
       if (dev.gateway) graph.routers.add(ip, id);
@@ -100,30 +142,38 @@ async function unifi(graph: Graph, get: Get, connectionId: string, uplinks: Inde
       else if (!dev.gateway) missing.push(dev.id);
     });
     // The device list often omits the uplink; the same controller can report it in device detail.
-    await sideBySide(graph.limited(missing, 8), 3, async (id) => {
+    for (const id of missing.slice(8)) graph.gap('network', 'limit', equipmentId(connectionId, id));
+    await sideBySide(missing.slice(0, 8), 3, async (id) => {
+      const nodeId = equipmentId(connectionId, id);
       if (!/^[a-z0-9_-]+$/i.test(id)) {
-        graph.partial = true;
+        graph.gap('network', 'incomplete', nodeId);
         return;
       }
-      const detail = obj(await get(`${base}/devices/${id}`));
+      const result = await get(`${base}/devices/${id}`, nodeId);
+      if (result == null) return;
+      const detail = obj(result);
       const parent = str(obj(detail.uplink).deviceId) ?? str(detail.uplinkDeviceId);
-      if (detail.id === id && parent) parents.set(equipmentId(connectionId, id), parent);
-      else graph.partial = true;
+      if (detail.id === id && parent) parents.set(nodeId, parent);
+      else graph.gap('network', detail.id === id ? 'unlinked' : 'incomplete', nodeId);
     });
     for (const [id, parent] of parents) {
       const to = equipment.get(parent);
       if (to) graph.link(id, to, 'uses_network', 'network');
-      else graph.partial = true;
+      else graph.gap('network', 'unlinked', id);
     }
     if (!equipment.size) continue;
     // Inventory is still loading. Keep a temporary lookup by address hash only, never a list of clients.
-    await pages(graph, get, `${base}/clients`, (row) => {
+    const readClients = await pages(graph, get, controller, `${base}/clients`, (row) => {
       if (row.type !== 'WIRED' && row.type !== 'WIRELESS') return;
       const ip = address(str(row.ipAddress) ?? '');
       if (!ip) return;
       const to = equipment.get(str(row.uplinkDeviceId) ?? '');
       uplinks.add(opaque(ip), to ?? '');
     });
+    // A restart targets the switch or access point. It doesn't target its controller.
+    if (!readDevices || !readClients) {
+      for (const id of equipment.values()) graph.gap('network', 'incomplete', id);
+    }
   }
 }
 
@@ -138,17 +188,21 @@ export async function serviceSettings(graph: Graph, services: Services, rows: Ca
   const sources = rows.filter(
     (r) => r.status === 'active' && ['proxmox', 'nginx_proxy_manager'].includes(r.catalogId),
   );
-  await sideBySide(graph.limited(sources, 12), 3, async (row) => {
+  for (const row of sources.slice(12))
+    graph.gap(row.catalogId === 'proxmox' ? 'storage' : 'placement', 'limit', thingId('connection', row.id));
+  await sideBySide(sources.slice(0, 12), 3, async (row) => {
     const id = thingId('connection', row.id);
-    const get = reader(graph, services, row);
+    const get = reader(graph, services, row, row.catalogId === 'proxmox' ? 'storage' : 'placement');
     if (row.catalogId === 'proxmox') {
-      const result = obj(await get('/api2/json/storage'));
+      const data = await get('/api2/json/storage');
+      if (data == null) return;
+      const result = obj(data);
       if (!Array.isArray(result.data)) {
-        graph.partial = true;
+        graph.gap('storage', 'incomplete', id);
         return;
       }
       const targets: { key: string; host: string }[] = [];
-      for (const item of graph.limited(result.data, 500)) {
+      for (const item of graph.limited(result.data, 500, 'storage', id)) {
         const s = obj(item);
         if (
           s.disable === true ||
@@ -160,24 +214,26 @@ export async function serviceSettings(graph: Graph, services: Services, rows: Ca
         const key = str(s.storage);
         const host = str(s.server);
         if (key && host) targets.push({ key, host: address(host) ?? host.toLowerCase() });
+        else graph.gap('storage', 'incomplete', id);
       }
       stores.set(id, targets);
     } else {
       const result = await get('/api/nginx/proxy-hosts');
+      if (result == null) return;
       if (!Array.isArray(result)) {
-        graph.partial = true;
+        graph.gap('placement', 'incomplete', id);
         return;
       }
-      for (const item of graph.limited(result, 500)) {
+      for (const item of graph.limited(result, 500, 'placement', id)) {
         const proxy = obj(item);
         const target = str(proxy.forward_host);
-        if (
-          !target ||
-          (proxy.enabled !== true && proxy.enabled !== 1) ||
-          obj(proxy.meta).nginx_online === false
-        )
+        if ((proxy.enabled !== true && proxy.enabled !== 1) || obj(proxy.meta).nginx_online === false)
           continue;
-        for (const name of graph.limited(arr(proxy.domain_names), 20)) {
+        if (!target || !arr(proxy.domain_names).length) {
+          graph.gap('placement', 'incomplete', id);
+          continue;
+        }
+        for (const name of graph.limited(arr(proxy.domain_names), 20, 'placement', id)) {
           if (typeof name !== 'string') continue;
           const key = name.toLowerCase();
           const entries = proxies.get(key) ?? [];
@@ -194,22 +250,39 @@ export async function equipment(graph: Graph, services: Services, rows: CatalogC
   const sources = rows.filter((r) => r.status === 'active' && r.catalogId === 'unifi_network');
   const uplinks = new Index();
   const controllers = new Index();
-  await sideBySide(graph.limited(sources, 4), 2, (row) =>
-    unifi(graph, reader(graph, services, row), row.id, uplinks, controllers),
+  for (const row of sources.slice(4)) graph.gap('network', 'limit', thingId('connection', row.id));
+  await sideBySide(sources.slice(0, 4), 2, (row) =>
+    unifi(graph, reader(graph, services, row, 'network'), row.id, uplinks, controllers),
   );
   return { controllers, uplinks };
 }
 
 export function linkEquipment(graph: Graph, { controllers, uplinks }: Awaited<ReturnType<typeof equipment>>) {
+  if (!controllers.entries.size && !uplinks.entries.size) return;
+  for (const ip of graph.hosts.entries.keys()) {
+    if (!address(ip) || controllers.entries.has(ip)) continue;
+    const targets = uplinks.entries.get(opaque(ip));
+    if (!targets) continue;
+    const machines = graph.machines([ip]);
+    // A guest sharing its own host's address already reaches the network through that host.
+    for (const id of machines) {
+      const node = graph.nodes.get(id);
+      if (node?.guestId && node.serverId && machines.has(machineThing(node.serverId, null)))
+        machines.delete(id);
+    }
+    const [machine] = machines;
+    if (!machine) continue;
+    if (machines.size > 1) graph.ambiguous('network', machine, [...machines, ...targets]);
+    else graph.clients.add(ip, machine);
+  }
   for (const [ip, ids] of graph.clients.entries) {
     const gear = controllers.entries.get(ip);
-    const target = graph.unique(gear ?? uplinks.get([opaque(ip)]));
-    if (target === '') graph.partial = true;
-    if (!target) continue;
+    const matches = gear ?? uplinks.get([opaque(ip)]);
     for (const id of ids) {
       // The controller runs on its console. The rest of the equipment keeps working without the controller.
       if (gear && !graph.nodes.get(id)?.catalogId?.startsWith('unifi_')) continue;
-      graph.link(id, target, gear ? 'runs_on' : 'uses_network', 'network');
+      const target = graph.unique(matches, 'network', id);
+      if (target) graph.link(id, target, gear ? 'runs_on' : 'uses_network', 'network');
     }
   }
 }

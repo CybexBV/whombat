@@ -1,4 +1,4 @@
-import { chatThreadHref, type RecurringProblem } from '@whombat/core';
+import { chatThreadHref, type InfrastructureNode, type RecurringProblem } from '@whombat/core';
 import { ChevronRight, History, MessageCircle, Network, Repeat2 } from 'lucide-react';
 import { useMemo } from 'react';
 import { Button } from '../../../components/Button';
@@ -7,22 +7,23 @@ import { Icon } from '../../../components/Icon';
 import { EmptyNote } from '../../../components/ListState';
 import { AppLink, Badge, Card } from '../parts';
 import things from '../Things.module.css';
+import { DependencyPaths, ShowWhy } from './DependencyPaths';
 import styles from './Infrastructure.module.css';
-import { DetailsLink, NodeIcon, type Page, Portion } from './shared';
+import { DetailsLink, MapLink, NodeIcon, type Page, Portion } from './shared';
 
 export function RecurringProblems(page: Page & { now: number }) {
   const {
     view: { nodes, problems, timeZone },
     T,
   } = page;
-  const byId = useMemo(() => new Map(nodes.map((n) => [n.thingId ?? n.id, n])), [nodes]);
+  const byThing = useMemo(() => new Map(nodes.map((n) => [n.thingId ?? n.id, n])), [nodes]);
   if (!problems.length) return <EmptyNote>{T.noProblems}</EmptyNote>;
   return (
     <Portion items={problems} step={8} T={T}>
       {(shown) =>
         shown.map((problem) => {
           const { name, active, words, thingId, followUp, threadRootId } = problem;
-          const node = byId.get(thingId);
+          const node = byThing.get(thingId);
           return (
             <Card
               key={JSON.stringify([thingId, problem.check, problem.subject, problem.nature])}
@@ -56,6 +57,9 @@ export function RecurringProblems(page: Page & { now: number }) {
                   </div>
                 ) : null}
               </div>
+              {problem.shared?.length ? (
+                <SharedEvidence page={page} problem={problem} byThing={byThing} />
+              ) : null}
               <Evidence problem={problem} T={T} timeZone={timeZone} />
               <div className={cx(styles.footer, styles.actions)}>
                 {threadRootId ? (
@@ -93,6 +97,98 @@ export function RecurringProblems(page: Page & { now: number }) {
   );
 }
 
+function SharedEvidence({
+  page,
+  problem,
+  byThing,
+}: {
+  page: Page;
+  problem: RecurringProblem;
+  byThing: ReadonlyMap<string, InfrastructureNode>;
+}) {
+  const {
+    T,
+    view: { timeZone },
+  } = page;
+  return (
+    <section className={styles.shared} aria-label={T.shared}>
+      <h3>
+        <Icon icon={Network} /> {T.shared}
+      </h3>
+      <p className={styles.meta}>{T.sharedHint}</p>
+      <Portion items={problem.shared ?? []} step={3} T={T}>
+        {(shown) =>
+          shown.map((clue) => {
+            const node = page.byId.get(clue.nodeId);
+            const sources = [problem.thingId, ...clue.peers.map((peer) => peer.thingId)].flatMap(
+              (id) => byThing.get(id) ?? [],
+            );
+            const summary = T.clueSummary(clue);
+            return (
+              <div className={styles.clue} key={clue.nodeId}>
+                <div className={styles.line}>
+                  {node ? <MapLink page={page} node={node} /> : <strong>{clue.name}</strong>}
+                  <span className={styles.meta}>
+                    {T.kind[clue.kind]} · <time dateTime={clue.lastAt}>{T.date(clue.lastAt, timeZone)}</time>
+                  </span>
+                </div>
+                {summary ? <p className={styles.words}>{summary}</p> : null}
+                {clue.peers.length ? (
+                  <div className={styles.line}>
+                    {clue.peers.map((peer) => {
+                      const other = byThing.get(peer.thingId);
+                      return other ? (
+                        <MapLink key={peer.thingId} page={page} node={other}>
+                          {T.cluePeer(peer)}
+                        </MapLink>
+                      ) : (
+                        <span key={peer.thingId} className={styles.meta}>
+                          {T.cluePeer(peer)}
+                        </span>
+                      );
+                    })}
+                  </div>
+                ) : null}
+                {clue.incidents ? <p className={styles.words}>{T.clueIncident(clue.incidents)}</p> : null}
+                {clue.changes.length ? <Changes changes={clue.changes} T={T} timeZone={timeZone} /> : null}
+                {node && sources.length ? (
+                  <ShowWhy T={T} name={node.name}>
+                    <DependencyPaths page={page} sources={sources} target={node.id} />
+                  </ShowWhy>
+                ) : null}
+              </div>
+            );
+          })
+        }
+      </Portion>
+    </section>
+  );
+}
+
+function Changes({
+  changes,
+  T,
+  timeZone,
+}: {
+  changes: RecurringProblem['changes'];
+  T: Page['T'];
+  timeZone: string;
+}) {
+  return (
+    <>
+      <h3>{T.changes}</h3>
+      {changes.map((c) => (
+        <div key={JSON.stringify([c.words, c.lastAt])}>
+          <p className={styles.words}>{c.words}</p>
+          <p className={styles.meta}>
+            {T.times(c.count)} · <time dateTime={c.lastAt}>{T.date(c.lastAt, timeZone)}</time>
+          </p>
+        </div>
+      ))}
+    </>
+  );
+}
+
 function Evidence({
   problem: { changes, fixes, occurrences },
   T,
@@ -108,15 +204,7 @@ function Evidence({
         <div className={styles.facts}>
           {changes.length ? (
             <section>
-              <h3>{T.changes}</h3>
-              {changes.map((c) => (
-                <div key={JSON.stringify([c.words, c.lastAt])}>
-                  <p className={styles.words}>{c.words}</p>
-                  <p className={styles.meta}>
-                    {T.times(c.count)} · {T.date(c.lastAt, timeZone)}
-                  </p>
-                </div>
-              ))}
+              <Changes changes={changes} T={T} timeZone={timeZone} />
               <p className={styles.meta}>{T.correlation}</p>
             </section>
           ) : null}

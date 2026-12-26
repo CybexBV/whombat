@@ -34,7 +34,7 @@ import { openIncidents } from '../incidents/store';
 import { agentRuntimeOf, loadAgentRow, type PrincipalRow } from '../read/principals';
 import { incidentStart } from '../recurring/detection';
 import { recurringProblems } from '../recurring/patterns';
-import { type FollowUp, sameIncident } from '../recurring/progress';
+import { type FollowUp, problemKey, sameIncident } from '../recurring/progress';
 import { providerReadiness } from '../runtime/readiness';
 import type { Services } from '../services';
 import { hasCareLines, type LookLine, lineKey, linesCovered, onlyCareLines } from './lines';
@@ -550,7 +550,8 @@ export async function watchBurrow(
   }
   const plan = planPass({
     looks,
-    problems: await recurringProblems(services, burrowId),
+    // A settled problem can stay on the page for a month. Only read the fleet for a new investigation.
+    problems: await recurringProblems(services, burrowId, null),
     recovered,
     live: rows.map(watched),
     ended,
@@ -577,6 +578,15 @@ export async function watchBurrow(
   if (plan.retry) await services.pipeline.commit(retryResearch, { researchId: plan.retry }, as);
   if (plan.start) {
     const { nature: _n, ...found } = plan.start;
+    const pattern = recurringOf(found);
+    if (pattern) {
+      const evidence = await recurringProblems(services, burrowId);
+      const current = evidence.find((p) => problemKey(p) === problemKey(pattern));
+      // The check could have been silenced or the next episode opened between the two reads.
+      if (!current || current.lastAt !== pattern.lastAt || current.active !== pattern.active)
+        return { seen: plan.seen, started };
+      found.lines = found.lines.map((l) => (l.recurring ? { ...l, recurring: current } : l));
+    }
     // A server's missing backups, snapshots or updates are answered by its care plan (care-plan.md): the turn gets it.
     const server = found.kind === 'server' && hasCareLines(found) ? parseThingId(found.key)?.id : null;
     const care = server ? await careOfferFor(services, burrowId, server).catch(() => null) : null;

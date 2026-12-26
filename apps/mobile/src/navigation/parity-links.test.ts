@@ -108,6 +108,8 @@ describe('Servers and Connections as places (servers-connections-places.md)', ()
     expect(appScreenUrlForPath('/infrastructure')).toBe('whombat://infrastructure');
     expect(appScreenUrlForPath('/burrow-hq/infrastructure/')).toBe('whombat://infrastructure');
     expect(appScreenUrlForPath('/infrastructure?tab=problems')).toBe('whombat://infrastructure?tab=problems');
+    expect(appScreenUrlForPath('/infrastructure?tab=risks')).toBe('whombat://infrastructure?tab=risks');
+    expect(appScreenUrlForPath('/infrastructure?tab=unknown')).toBe('whombat://infrastructure');
     expect(appScreenUrlForPath('/infrastructure?node=server%3Apve-02&ask=1')).toBe(
       'whombat://infrastructure?node=server%3Apve-02',
     );

@@ -608,8 +608,24 @@ function recurringBlock(l: NonNullable<DispatchContext['look']>, ctx: DispatchCo
     ...p.changes.map(
       (c) => `Before ${c.count} incidents, last seen ${when(c.lastAt, ctx)}: ${words(c.words)}`,
     ),
+    ...(p.shared ?? []).flatMap((clue) => [
+      `On the current dependency path: ${words(clue.name)} (${clue.kind}). Latest match ${when(clue.lastAt, ctx)}.`,
+      ...(clue.episodes
+        ? [`Other things using it had problems around ${clue.episodes} of these ${p.count} incidents.`]
+        : []),
+      ...clue.peers.map((peer) => `  ${words(peer.name)}: ${peer.count} matches.`),
+      ...(clue.incidents ? [`  The dependency itself had problems around ${clue.incidents} incidents.`] : []),
+      ...clue.changes.map(
+        (c) => `  Related to ${c.count} incidents, last seen ${when(c.lastAt, ctx)}: ${words(c.words)}`,
+      ),
+    ]),
     ...p.fixes.map((f) => `Reported fix on ${when(f.at, ctx)}: ${words(f.words)}`),
     '[[/incidents]]',
+    ...(p.shared?.length
+      ? [
+          'Investigate the shared dependency first. Verify the path at the time, compare other affected services and look for normal periods with the same activity. Distinguish a common cause from coincidence. Stay within the allowed reads.',
+        ]
+      : []),
     'Keep this in the private thread. Check the current state, logs, earlier fixes and related changes. Timing alone proves no cause. Explain what you verified and what is still uncertain.',
   ];
 }

@@ -1,11 +1,11 @@
-import { InfrastructureGraph, infrastructureImpact } from '@whombat/core';
+import { InfrastructureGraph, infrastructureGaps, infrastructureImpact } from '@whombat/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as places from '../backup-places/store';
 import * as http from '../connections/http';
 import * as store from '../connections/store';
 import type { CatalogConnectionRow } from '../connections/types';
 import * as devices from '../devices/store';
-import type { HostsRequest } from '../hosts/client';
+import { HostsError, type HostsRequest } from '../hosts/client';
 import { type HostsService, setHostsFor } from '../hosts/service';
 import { useBoxBackup } from '../managed/box-backup';
 import * as wayOut from '../managed/way-out';
@@ -14,14 +14,22 @@ import { rowOf } from '../things/kinds/media/testing';
 import { fakeServices } from '../things/kinds/storage/test-helpers';
 import * as placement from '../things/runs-on';
 import * as activity from './activity';
-import { infrastructureGraph } from './graph';
+import { infrastructureGraph, infrastructureTopology } from './graph';
 import { equipmentId } from './graph-model';
 
 const at = '2026-10-25T18:00:00.000Z';
 const old = '2026-10-24T18:00:00.000Z';
 const card = (id: string) => ({ id, status: 'online', last_seen: at, agent_connected: true });
 const detail = (id: string, address: string, manage = true) => ({
-  server: { id, address, remote_control: { manage } },
+  server: {
+    id,
+    address,
+    remote_control: { manage },
+    collectors: [
+      { name: 'pve', ok: true },
+      { name: 'incus', ok: true },
+    ],
+  },
 });
 const guest = (vmid: number) => ({
   server: 'one',
@@ -82,6 +90,38 @@ function world(
 const users = (graph: InfrastructureGraph, id: string) =>
   infrastructureImpact(graph, [id]).affected.map((n) => n.id);
 const answer = (data: unknown) => ({ status: 200, headers: {}, body: Buffer.from(JSON.stringify(data)) });
+
+function unifiPage(url: string, clients: string[]) {
+  if (url.includes('/devices?'))
+    return answer({
+      data: [
+        {
+          id: 'hardware-gw',
+          state: 'ONLINE',
+          features: ['gateway'],
+          ipAddress: '10.100.0.1',
+          name: 'Router',
+        },
+        {
+          id: 'hardware-switch',
+          state: 'ONLINE',
+          ipAddress: '10.100.0.2',
+          name: 'Switch',
+          uplinkDeviceId: 'hardware-gw',
+        },
+      ],
+    });
+  if (url.includes('/clients?'))
+    return answer({
+      data: clients.map((ipAddress) => ({
+        ipAddress,
+        type: 'WIRED',
+        name: 'private-name',
+        uplinkDeviceId: 'hardware-switch',
+      })),
+    });
+  return answer({ data: [{ id: 'first' }] });
+}
 
 describe('infrastructureGraph', () => {
   afterEach(() => {
@@ -149,6 +189,7 @@ describe('infrastructureGraph', () => {
     const vm = machineThing('one', 'pve:101');
     expect(InfrastructureGraph.parse(graph)).toEqual(graph);
     expect(graph.partial).toBe(false);
+    expect(graph.gaps).toEqual([]);
     expect(users(graph, 'server:one')).toEqual(
       expect.arrayContaining([vm, 'server:nested', 'connection:plex']),
     );
@@ -178,7 +219,7 @@ describe('infrastructureGraph', () => {
     expect(w.active).toHaveBeenCalledWith(
       w.services,
       'home',
-      { nodes: graph.nodes.filter((n) => n.thingId || n.guestId), partial: false },
+      { nodes: graph.nodes.filter((n) => n.thingId || n.guestId), partial: false, gaps: [] },
       new Map([
         ['one', true],
         ['nested', true],
@@ -206,6 +247,17 @@ describe('infrastructureGraph', () => {
     ]);
     expect(graph.nodes.find((n) => n.catalogId === 'plex')?.status).toBe('down');
     expect(graph.partial).toBe(true);
+    expect(graph.gaps).toHaveLength(4);
+    expect(graph.gaps).toEqual(
+      expect.arrayContaining([
+        { area: 'connection', reason: 'offline', nodeId: 'connection:plex' },
+        ...['connection:plex', 'server:one', 'server:two'].map((nodeId) => ({
+          area: 'placement',
+          reason: 'ambiguous',
+          nodeId,
+        })),
+      ]),
+    );
   });
 
   it('preserves partial inventory without treating old readings or failed host checks as live', async () => {
@@ -235,6 +287,14 @@ describe('infrastructureGraph', () => {
     });
     const graph = await w.read();
     expect(graph.partial).toBe(true);
+    expect(graph.gaps).toEqual(
+      expect.arrayContaining([
+        { area: 'guest', reason: 'unavailable' },
+        { area: 'connection', reason: 'stale', nodeId: 'connection:plex', lastAt: old },
+        { area: 'host', reason: 'stale', nodeId: 'server:one', lastAt: old },
+        { area: 'guest', reason: 'stale', nodeId: machineThing('one', 'pve:101'), lastAt: old },
+      ]),
+    );
     expect(
       graph.nodes
         .filter((n) => n.status === 'unknown')
@@ -245,6 +305,41 @@ describe('infrastructureGraph', () => {
     expect(users(graph, 'server:two')).toEqual([machineThing('two', 'docker:media')]);
     expect(w.call).toHaveBeenCalledTimes(3);
   });
+
+  it.each(['fails', 'names a different host', 'lacks a platform report'])(
+    'marks a retained container unknown when server detail %s despite a fresh heartbeat',
+    async (result) => {
+      const w = world([row('plex', '10.100.0.4'), row('jellyfin', '10.100.0.5')], [card('one')], (path) => {
+        if (path === '/guests')
+          return {
+            guests: [
+              {
+                id: 'docker:media',
+                server: 'one',
+                server_online: true,
+                platform: 'docker',
+                kind: 'container',
+                state: 'running',
+                addresses: ['10.100.0.4'],
+                web_ui: 'https://10.100.0.5',
+              },
+            ],
+          };
+        if (result === 'fails') throw new Error('unavailable');
+        if (result === 'names a different host')
+          return { server: { id: 'two', collectors: [{ name: 'docker', ok: true }] } };
+        return detail('one', '10.100.0.2');
+      });
+      const graph = await w.read();
+      const id = machineThing('one', 'docker:media');
+      expect(graph.nodes.find((n) => n.id === 'server:one')?.status).toBe('up');
+      const container = graph.nodes.find((n) => n.id === id);
+      expect(container?.status).toBe('unknown');
+      expect(container?.observedAt).toBeUndefined();
+      expect(infrastructureGaps(graph, [id])).toEqual([{ area: 'guest', reason: 'unavailable', nodeId: id }]);
+      expect(graph.edges).toEqual([]);
+    },
+  );
 
   it('keeps only infrastructure links on a switch and its gateway, without exposing other clients or equipment identifiers', async () => {
     const w = world([row('unifi_network', '10.100.0.1'), row('plex', '10.100.0.4')], [card('one')], (path) =>
@@ -260,37 +355,11 @@ describe('infrastructureGraph', () => {
         lastReadAt: new Date(at),
       } as devices.DeviceSkillRow,
     ]);
-    const fetch = vi.spyOn(http, 'signedConnectionFetch').mockImplementation(async (_svc, _row, req) => {
-      if (req.url.includes('/devices?'))
-        return answer({
-          data: [
-            {
-              id: 'hardware-gw',
-              state: 'ONLINE',
-              features: ['gateway'],
-              ipAddress: '10.100.0.1',
-              name: 'Router',
-            },
-            {
-              id: 'hardware-switch',
-              state: 'ONLINE',
-              ipAddress: '10.100.0.2',
-              name: 'Switch',
-              uplinkDeviceId: 'hardware-gw',
-            },
-          ],
-        });
-      if (req.url.includes('/clients?'))
-        return answer({
-          data: ['10.100.0.4', '10.100.0.5', '10.100.0.6'].map((ipAddress) => ({
-            ipAddress,
-            type: 'WIRED',
-            name: 'private-name',
-            uplinkDeviceId: 'hardware-switch',
-          })),
-        });
-      return answer({ data: [{ id: 'first' }] });
-    });
+    const fetch = vi
+      .spyOn(http, 'signedConnectionFetch')
+      .mockImplementation(async (_svc, _row, req) =>
+        unifiPage(req.url, ['10.100.0.4', '10.100.0.5', '10.100.0.6']),
+      );
     const graph = await w.read();
     expect(graph.partial).toBe(false);
     const router = equipmentId('unifi_network', 'hardware-gw');
@@ -310,6 +379,55 @@ describe('infrastructureGraph', () => {
     expect(
       fetch.mock.calls.every(([, , req]) => req.method === 'GET' && !req.url.includes('10.100.0.4')),
     ).toBe(true);
+  });
+
+  it('warns the switch and competing servers but recognises a container sharing its own host’s address', async () => {
+    const shared = '10.100.0.4';
+    const host = '10.100.0.5';
+    const network = [{ addresses: ['10.100.0.9'] }]; // Shared too, but the switch never saw this one.
+    const w = world(
+      [row('unifi_network', '10.100.0.1')],
+      [card('one'), card('two'), card('three')],
+      (path) => {
+        if (path === '/guests')
+          return {
+            guests: [
+              {
+                id: 'docker:media',
+                server: 'three',
+                platform: 'docker',
+                kind: 'container',
+                state: 'running',
+                addresses: [host],
+              },
+            ],
+          };
+        if (path === '/servers/three') {
+          const { server } = detail('three', host);
+          return { server: { ...server, collectors: [{ name: 'docker', ok: true }] }, network };
+        }
+        return { ...detail(path.split('/').at(-1) ?? '', shared), network };
+      },
+    );
+    vi.spyOn(http, 'signedConnectionFetch').mockImplementation(async (_svc, _row, req) =>
+      unifiPage(req.url, [shared, host]),
+    );
+    const graph = await w.read();
+    const target = equipmentId('unifi_network', 'hardware-switch');
+    expect(graph.partial).toBe(true);
+    expect(graph.gaps).toHaveLength(3);
+    expect(graph.gaps).toEqual(
+      expect.arrayContaining(
+        [target, 'server:one', 'server:two'].map((nodeId) => ({
+          area: 'network',
+          reason: 'ambiguous',
+          nodeId,
+        })),
+      ),
+    );
+    expect(graph.edges.filter((e) => e.to === target).map((e) => e.from)).toEqual(['server:three']);
+    expect(users(graph, target)).toEqual(['server:three', machineThing('three', 'docker:media')]);
+    expect(infrastructureGaps(graph, ['server:three'])).toEqual([]);
   });
 
   it('keeps current observations when a collector is stale and management is disabled', async () => {
@@ -333,6 +451,7 @@ describe('infrastructureGraph', () => {
         server: {
           ...server,
           collectors: [
+            ...server.collectors,
             { name: 'docker', ok: false },
             { name: 'net', ok: false },
             { name: 'disks', ok: false },
@@ -348,6 +467,16 @@ describe('infrastructureGraph', () => {
     expect(graph.nodes.some((n) => n.kind === 'storage')).toBe(false);
     expect(graph.nodes.find((n) => n.guestId === 'docker:stale')?.status).toBe('unknown');
     expect(users(graph, 'server:one')).toEqual([machineThing('one', 'pve:101'), 'connection:jellyfin']);
+    expect(graph.gaps).toEqual(
+      expect.arrayContaining([
+        { area: 'network', reason: 'unavailable', nodeId: 'server:one' },
+        { area: 'storage', reason: 'unavailable', nodeId: 'server:one' },
+        { area: 'guest', reason: 'unavailable', nodeId: machineThing('one', 'docker:stale') },
+        { area: 'guest', reason: 'permission', nodeId: machineThing('one', 'pve:101') },
+        { area: 'backup', reason: 'permission', nodeId: 'server:one' },
+      ]),
+    );
+    expect(graph.gaps?.every((g) => !!g.nodeId)).toBe(true);
   });
 
   it('attaches an Incus volume and the most specific bind mount only to the actual users', async () => {
@@ -429,6 +558,15 @@ describe('infrastructureGraph', () => {
     expect(graph.partial).toBe(true);
     expect(users(graph, 'connection:proxmox_backup')).toEqual(['storage:one/archive']);
     expect(users(graph, 'connection:synology')).toEqual([]);
+    expect(graph.gaps).toEqual(
+      expect.arrayContaining([
+        ...['storage:one/media', 'connection:proxmox_backup', 'connection:synology'].map((nodeId) => ({
+          area: 'storage',
+          reason: 'ambiguous',
+          nodeId,
+        })),
+      ]),
+    );
   });
 
   it('joins live box backup activity by repository identity and keeps it separate from service outages', async () => {
@@ -439,9 +577,11 @@ describe('infrastructureGraph', () => {
       ...wayOut.systemProbes(),
       gateway: async () => '10.100.0.1',
     });
-    vi.spyOn(places, 'loadPlaceRows').mockResolvedValue([
-      { id: 'connection:synology', repositoryId: 'private-id' } as places.BackupPlaceRow,
-    ]);
+    const saved = vi
+      .spyOn(places, 'loadPlaceRows')
+      .mockResolvedValue([
+        { id: 'connection:synology', repositoryId: 'private-id' } as places.BackupPlaceRow,
+      ]);
     const call = vi.fn().mockResolvedValue({
       status: 200,
       body: {
@@ -478,6 +618,18 @@ describe('infrastructureGraph', () => {
     expect(affected).toEqual([]);
     expect(active).toMatchObject([{ id: 'whombat', activities: [{ kind: 'backup', count: 1, at }] }]);
     expect(JSON.stringify(graph)).not.toContain('private');
+
+    saved.mockResolvedValue([
+      { id: 'connection:synology', repositoryId: 'private-id' } as places.BackupPlaceRow,
+      { id: 'found:10.100.0.24', repositoryId: 'private-id' } as places.BackupPlaceRow,
+    ]);
+    const uncertain = await w.read();
+    expect(uncertain.edges.some((e) => e.kind === 'backs_up_to')).toBe(false);
+    expect(uncertain.gaps).toEqual([
+      { area: 'backup', reason: 'ambiguous', nodeId: 'whombat' },
+      { area: 'backup', reason: 'ambiguous', nodeId: 'connection:synology' },
+    ]);
+    expect(JSON.stringify(uncertain)).not.toMatch(/10\.100|private/);
   });
 
   it('follows an exact proxy route only when the service uses its address, without fetching the backend', async () => {
@@ -529,6 +681,225 @@ describe('infrastructureGraph', () => {
     expect(configs.some(([req]) => req.path.startsWith('/api/v1/servers/two/'))).toBe(true);
     expect(graph.nodes.filter((n) => n.kind === 'vm')).toHaveLength(101);
     expect(graph.partial).toBe(true);
+    expect(graph.gaps).toEqual(
+      guests.slice(79, 100).map((g) => ({
+        area: 'guest',
+        reason: 'limit',
+        nodeId: machineThing('one', g.id),
+      })),
+    );
+  });
+
+  it('collects independent failures without repeating reasons, disclosing errors or guessing permissions', async () => {
+    const w = world(
+      [row('proxmox', '10.100.0.2'), row('plex', '10.100.0.3')],
+      [card('one'), card('two')],
+      (path) => {
+        if (path === '/guests') return { guests: [guest(101), guest(102), guest(103)] };
+        if (path === '/servers/one') return detail('one', '10.100.0.2');
+        if (path === '/servers/two') return detail('two', '10.100.0.3');
+        if (path.endsWith('/backup-jobs')) throw new HostsError(501, 'unsupported', 'private');
+        if (path.endsWith('101/config')) throw new HostsError(403, 'not_allowed', 'private');
+        if (path.endsWith('102/config'))
+          return { values: {}, disks: [{ volume: '/private/a' }, { volume: '/private/b' }] };
+        return { values: [] };
+      },
+    );
+    vi.spyOn(http, 'signedConnectionFetch').mockResolvedValue({ ...answer('private'), status: 401 });
+    const graph = await w.read();
+    expect(graph.partial).toBe(true);
+    expect(graph.gaps).toHaveLength(5);
+    expect(graph.gaps).toEqual(
+      expect.arrayContaining([
+        { area: 'storage', reason: 'permission', nodeId: 'connection:proxmox' },
+        { area: 'backup', reason: 'unsupported', nodeId: 'server:one' },
+        { area: 'guest', reason: 'permission', nodeId: machineThing('one', 'pve:101') },
+        { area: 'storage', reason: 'unlinked', nodeId: machineThing('one', 'pve:102') },
+        { area: 'guest', reason: 'incomplete', nodeId: machineThing('one', 'pve:103') },
+      ]),
+    );
+    expect(JSON.stringify(graph)).not.toMatch(/10\.100|private/);
+    expect(users(graph, 'server:two')).toEqual(['connection:plex']);
+    expect(infrastructureGaps(graph, ['server:two'])).toEqual([]);
+    expect(infrastructureGaps(graph, ['server:one'])).toHaveLength(5);
+  });
+
+  it('does not warn about unrelated collectors, an opted out placement or a stopped guest', async () => {
+    const service = row('plex', 'video.example.com');
+    service.runsOn = { mode: 'none' };
+    const w = world([service], [card('one')], (path) => {
+      if (path === '/guests') return { guests: [{ ...guest(101), state: 'stopped' }] };
+      if (path.endsWith('/backup-jobs')) return { items: [{ enabled: false }] };
+      if (path.endsWith('/config'))
+        return { values: { net0: 'link_down=1,bridge=disabled' }, disks: [{ unused: true }] };
+      return {
+        server: {
+          ...detail('one', '10.100.0.2').server,
+          collectors: [
+            { name: 'pve', ok: true },
+            { name: 'sensors', ok: false },
+            { name: 'image_updates', ok: false },
+          ],
+        },
+      };
+    });
+    const lookup = vi.spyOn(placement, 'connectionAddresses');
+    const graph = await w.read();
+    expect(graph).toMatchObject({ partial: false, gaps: [] });
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  it('records a stale device, a missing reading and a missing chosen guest on the right items', async () => {
+    const missing = row('plex', '10.100.0.9');
+    missing.glanceAt = null;
+    missing.glance = null;
+    const chosen = row('jellyfin', '10.100.0.3');
+    chosen.runsOn = { mode: 'chosen', serverId: 'one', guestId: 'pve:404' };
+    const w = world([missing, chosen], [card('one')], (path) =>
+      path === '/guests' ? { guests: [] } : detail('one', '10.100.0.3'),
+    );
+    w.skills.mockResolvedValue([
+      {
+        connectionId: 'lamp',
+        burrowId: 'home',
+        status: 'on',
+        name: 'Lamp',
+        host: '10.100.0.5',
+        lastReadAt: new Date(old),
+      } as devices.DeviceSkillRow,
+      {
+        connectionId: 'sensor',
+        burrowId: 'home',
+        status: 'on',
+        name: 'Sensor',
+        host: '10.100.0.6',
+        lastReadAt: new Date(old),
+        lastReadError: 'private',
+        updatedAt: new Date(at),
+      } as devices.DeviceSkillRow,
+    ]);
+    const graph = await w.read();
+    expect(graph.gaps).toEqual(
+      expect.arrayContaining([
+        { area: 'device', reason: 'stale', nodeId: 'device:lamp', lastAt: old },
+        { area: 'device', reason: 'unavailable', nodeId: 'device:sensor', lastAt: old },
+        { area: 'connection', reason: 'unavailable', nodeId: 'connection:plex' },
+        { area: 'placement', reason: 'unlinked', nodeId: 'connection:jellyfin' },
+        { area: 'placement', reason: 'unlinked', nodeId: 'server:one' },
+      ]),
+    );
+    expect(graph.gaps?.every((g) => !!g.nodeId)).toBe(true);
+    expect(graph.nodes.find((n) => n.id === 'device:sensor')?.observedAt).toBe(at);
+    expect(JSON.stringify(graph)).not.toContain('private');
+    expect(graph.edges).toEqual([]);
+  });
+
+  it('keeps network gaps on the affected equipment and controller when the client list is denied', async () => {
+    const w = world([row('unifi_network', '10.100.0.1')], [card('one')], (path) =>
+      path === '/guests' ? { guests: [] } : detail('one', '10.100.0.7'),
+    );
+    const fetch = vi.spyOn(http, 'signedConnectionFetch').mockImplementation(async (_svc, _row, req) => {
+      if (req.url.includes('/devices?'))
+        return answer({
+          data: [
+            {
+              id: 'hardware-gw',
+              state: 'ONLINE',
+              features: ['gateway'],
+              ipAddress: '10.100.0.1',
+              name: 'Router',
+            },
+          ],
+        });
+      if (req.url.includes('/clients?')) return { ...answer('private'), status: 403 };
+      return answer({ data: [{ id: 'example' }] });
+    });
+    const graph = await w.read();
+    expect(graph.gaps).toEqual([
+      { area: 'network', reason: 'permission', nodeId: 'connection:unifi_network' },
+      { area: 'network', reason: 'incomplete', nodeId: equipmentId('unifi_network', 'hardware-gw') },
+    ]);
+    expect(JSON.stringify(graph)).not.toMatch(/hardware-|private/);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('reserves live checks for live maps and merges their gaps once', async () => {
+    const w = world([row('plex', '10.100.0.4')], [card('one')], (path) =>
+      path === '/guests' ? { guests: [] } : detail('one', '10.100.0.4'),
+    );
+    const gap = { area: 'activity', reason: 'timeout', nodeId: 'connection:plex' } as const;
+    w.active.mockImplementationOnce(async (_services, _burrow, graph) => {
+      graph.partial = true;
+      graph.gaps?.push(gap, gap);
+    });
+    const topology = await infrastructureTopology(w.services, 'home');
+    expect(users(topology, 'server:one')).toEqual(['connection:plex']);
+    expect(topology).toMatchObject({ partial: false, gaps: [] });
+    expect(w.active).not.toHaveBeenCalled();
+    const graph = await w.read();
+    expect(w.active).toHaveBeenCalledTimes(1);
+    expect(graph).toMatchObject({ partial: true, gaps: [gap] });
+    expect(graph.edges).toEqual(topology.edges);
+    expect(await w.read()).toMatchObject({ partial: false, gaps: [] });
+  });
+
+  it('reads guest configuration and backups while a slow controller consumes the inventory deadline', async () => {
+    vi.useFakeTimers();
+    const w = world(
+      [row('unifi_network', '10.100.0.1'), row('plex', '10.100.0.4')],
+      [card('one')],
+      (path) => {
+        if (path === '/guests') return { guests: [guest(101)] };
+        if (path === '/servers/one') return detail('one', '10.100.0.2');
+        if (path.endsWith('/backup-jobs'))
+          return { items: [{ enabled: true, selection: 'all', storage: 'copies' }] };
+        if (path.endsWith('/config')) return { values: { ipconfig0: 'ip=10.100.0.4/24' } };
+        throw new Error(path);
+      },
+    );
+    vi.spyOn(http, 'signedConnectionFetch').mockImplementation(async (_svc, _row, req) => {
+      await new Promise((resolve) => setTimeout(resolve, 820));
+      return unifiPage(req.url, []);
+    });
+    const id = machineThing('one', 'pve:101');
+    w.active.mockImplementationOnce(async (_services, _burrow, graph) => {
+      graph.nodes.find((n) => n.id === id)?.activities.push({ kind: 'task', count: 1, at });
+    });
+    const pending = w.read();
+    await vi.advanceTimersByTimeAsync(2500);
+    const graph = await pending;
+    expect(graph.gaps?.some((gap) => gap.reason === 'timeout' && gap.area === 'network')).toBe(true);
+    expect(infrastructureGaps(graph, ['server:one'])).toEqual([]);
+    expect(users(graph, id)).toEqual(['connection:plex']);
+    expect(graph.edges).toContainEqual({
+      from: id,
+      to: 'storage:one/copies',
+      kind: 'backs_up_to',
+      evidence: 'backup',
+    });
+    expect(w.active).toHaveBeenCalledTimes(1);
+    expect(graph.nodes.find((n) => n.id === id)?.activities).toEqual([{ kind: 'task', count: 1, at }]);
+  });
+
+  it('starts live checks during a pending guest read and waits for its address before matching links', async () => {
+    vi.useFakeTimers();
+    let finish!: (value: unknown) => void;
+    const config = new Promise((resolve) => {
+      finish = resolve;
+    });
+    const w = world([row('plex', '10.100.0.4')], [card('one')], (path) => {
+      if (path === '/guests') return { guests: [guest(101)] };
+      if (path.endsWith('/backup-jobs')) return { items: [] };
+      if (path.endsWith('/config')) return config;
+      return detail('one', '10.100.0.2');
+    });
+    const pending = w.read();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(w.active).toHaveBeenCalledTimes(1);
+    finish({ values: { ipconfig0: 'ip=10.100.0.4/24' } });
+    const graph = await pending;
+    expect(users(graph, machineThing('one', 'pve:101'))).toEqual(['connection:plex']);
+    expect(graph.gaps).toEqual([]);
   });
 
   it('shares only work in progress, bounds a failed host read and isolates other burrows', async () => {
@@ -550,6 +921,7 @@ describe('infrastructureGraph', () => {
     finish({ servers: [card('late')] });
     await vi.advanceTimersByTimeAsync(1);
     expect(graph.partial).toBe(true);
+    expect(graph.gaps).toEqual([{ area: 'host', reason: 'timeout' }]);
     expect(graph.nodes.map((n) => n.id)).toEqual(['connection:plex']);
     expect((await w.read()).nodes.map((n) => n.id)).toContain('server:one');
     expect(w.fleetRaw).toHaveBeenCalledTimes(2);

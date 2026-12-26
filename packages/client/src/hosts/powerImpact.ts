@@ -1,6 +1,7 @@
 import {
   type InfrastructureNode,
   type InfrastructureView,
+  infrastructureGaps,
   infrastructureImpact,
   thingId,
 } from '@whombat/core/domain';
@@ -35,7 +36,10 @@ export function powerImpact(
   const t = infrastructureText(locale);
   const ids = new Set(targets.map(machineId));
   const { roots, affected, active } = infrastructureImpact(view, ids);
-  const incomplete = view.partial || roots.length !== ids.size;
+  const missing = !ids.size || roots.length !== ids.size;
+  const gaps = infrastructureGaps(view, ids);
+  const gap = gaps.find((g) => g.nodeId) ?? gaps[0];
+  const incomplete = missing || !!gap;
   const lines: PowerImpactLine[] = [];
   if (active.length) {
     lines.push({
@@ -49,7 +53,18 @@ export function powerImpact(
       text: examples(affected, (n) => n.name),
     });
   } else if (!incomplete && !active.length) lines.push({ text: t.noAffected });
-  if (incomplete) lines.push({ text: t.partial });
+  if (missing) {
+    const retry = t.gapAction({ area: 'inventory', reason: 'incomplete' });
+    lines.push({ text: gap ? t.missing : `${t.missing} ${retry}` });
+  }
+  if (gap) {
+    const node = view.nodes.find((n) => n.id === gap.nodeId);
+    lines.push({
+      label:
+        [gaps.length > 1 && t.gapsCount(gaps.length), node?.name].filter(Boolean).join(' · ') || undefined,
+      text: `${t.gapReason(gap)} ${t.gapAction(gap)}`,
+    });
+  }
   lines.push({ label: t.window(view), text: t.windowHint });
   lines.push({ text: t.observed(view.at, view.timeZone) });
   return lines;

@@ -200,6 +200,7 @@ decision gets a row in the section it belongs to.
 | DK-T22…DK-T26 | A Dutch answer at the desk is spoken in Dutch once the person opts in. (`desk-display-talk.md`) |
 | MAP-01…MAP-02 | Infrastructure shows the owner what a change could interrupt, with current activity and quiet hours. (`infrastructure.md`) |
 | MAP-03…MAP-05 | The assistant investigates recurring incidents and watches for a week after a fix. (`infrastructure.md`) |
+| MAP-06…MAP-08 | Explain missing readings where they matter, rank shared dependencies and trace recurring problems to possible common causes. (`infrastructure.md`) |
 | LR-01…LR-12 | The assistant looks into a problem by itself and says what is wrong and what it can do. (`look-research.md`, `handle-it.md`) |
 | LKA-01…LKA-24 | The assistant looks ahead at upcoming plans and incoming mail and tells only a sourced mismatch. (`looks-ahead.md`) |
 | LKA-30…LKA-34 | New mail is looked through as a whole, up to three times a day; one check per mail thread. (`looks-ahead.md`) |

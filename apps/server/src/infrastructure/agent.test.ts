@@ -67,3 +67,64 @@ it('keeps duplicate names ambiguous and counts dependants beyond the answer limi
   expect(answer.nodes).toHaveLength(60);
   expect(answer.edges).toHaveLength(59);
 });
+
+it('keeps the names behind leading risks and gaps, and scopes advice to one interruption', () => {
+  const risk = {
+    nodeId: 'nas',
+    affectedCount: 2,
+    serviceCount: 2,
+    workloadCount: 0,
+    examples: ['media', 'guest'],
+    gapCount: 1,
+  };
+  const gap = { nodeId: 'archive', area: 'backup', reason: 'permission' } as const;
+  const large: InfrastructureView = {
+    ...view,
+    nodes: [...Array.from({ length: 70 }, (_, i) => node(`spare-${i}`)), ...view.nodes],
+    risks: [risk],
+    partial: true,
+    gaps: [gap],
+  };
+  const overview = MCP_TOOLS.infrastructure_map.output.parse(mapAnswer(large));
+  expect(overview).toMatchObject({ risks: [risk], gaps: [gap], truncated: true });
+  if (overview.status !== 'ok') throw new Error('Expected the overview');
+  expect(overview.nodes.map((n) => n.id)).toEqual(
+    expect.arrayContaining(['nas', 'media', 'guest', 'archive']),
+  );
+  expect(mapAnswer(large, 'nas')).toMatchObject({ risks: [risk], gaps: [gap], partial: true });
+  expect(mapAnswer(large, 'media')).toMatchObject({ risks: [], gaps: [], partial: false });
+  expect(mapAnswer({ ...large, gaps: undefined }, 'media')).toMatchObject({ partial: true });
+});
+
+it('keeps the requested machine’s own missing readings and recurring problem ahead of its dependants', () => {
+  const guests = Array.from({ length: 18 }, (_, i) => node(`guest-${i}`));
+  const host = { ...node('host'), thingId: 'server:host' };
+  const gap = { nodeId: host.id, area: 'host', reason: 'permission' } as const;
+  const large: InfrastructureView = {
+    ...view,
+    nodes: [...guests, host],
+    edges: guests.map((g) => ({ from: g.id, to: host.id, kind: 'runs_on', evidence: 'host' })),
+    partial: true,
+    gaps: [...guests.map((g) => ({ nodeId: g.id, area: 'activity', reason: 'timeout' }) as const), gap],
+    problems: [...guests.map((g) => g.id), host.thingId].map((thingId) => ({
+      thingId,
+      name: thingId,
+      check: null,
+      subject: '',
+      nature: 'down',
+      count: 3,
+      words: 'Not answering',
+      firstAt: at,
+      lastAt: at,
+      active: false,
+      changes: [],
+      occurrences: [at],
+      fixes: [],
+    })),
+  };
+  const answer = mapAnswer(large, host.id);
+  expect(answer.truncated).toBe(true);
+  expect(answer.gaps?.[0]).toEqual(gap);
+  expect(answer.problems[0]?.thingId).toBe(host.thingId);
+  expect(large.problems[0]?.thingId).toBe('guest-0');
+});

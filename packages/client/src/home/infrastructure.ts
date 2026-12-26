@@ -1,10 +1,15 @@
 import {
   type ChatSubject,
   type InfrastructureActivity,
+  type InfrastructureClue,
   type InfrastructureEdge,
+  type InfrastructureGap,
   type InfrastructureGraph,
   type InfrastructureNode,
+  type InfrastructureRisk,
   type InfrastructureView,
+  infrastructureDependencies,
+  infrastructureGaps,
   infrastructureImpact,
   parseThingId,
   type RecurringProblem,
@@ -36,6 +41,21 @@ export function infrastructureText(locale?: string | null) {
     window: ({ changeWindow, timeZone }: Pick<InfrastructureView, 'changeWindow' | 'timeZone'>) =>
       `${changeWindow.start}–${changeWindow.end} · ${timeZone}`,
     affectedCount: (n: number) => interpolate(w.affectedCount, { n }),
+    gapReason: ({ area, reason }: InfrastructureGap) => `${w.gapArea[area]} · ${w.gapCause[reason]}`,
+    gapAction: ({ area, reason }: InfrastructureGap) => {
+      if (reason === 'permission' || reason === 'offline' || reason === 'timeout') return w.gapRetry[reason];
+      return w.gapCheck[area];
+    },
+    riskSummary: ({ affectedCount, serviceCount, workloadCount }: InfrastructureRisk) => {
+      const parts = [w.dependentItems(affectedCount)];
+      if (serviceCount) parts.push(w.services(serviceCount));
+      if (workloadCount) parts.push(w.workloads(workloadCount));
+      return parts.join(' · ');
+    },
+    riskExamples: (names: string[]) =>
+      names.length ? interpolate(w.examples, { names: names.join(', ') }) : '',
+    clueSummary: ({ episodes }: InfrastructureClue) => (episodes ? w.overlap(episodes) : ''),
+    cluePeer: ({ name, count }: InfrastructureClue['peers'][number]) => w.peer(count, { name }),
     pattern: (problem: RecurringProblem, timeZone: string) => {
       const parts = [w.times(problem.count), interpolate(w.last, { when: date(problem.lastAt, timeZone) })];
       if (problem.hour !== undefined) {
@@ -102,9 +122,82 @@ export function infrastructureRows(
   return rows.sort((a, b) => KINDS.indexOf(a.node.kind) - KINDS.indexOf(b.node.kind));
 }
 
+/** A matching service can depend on a risk even when it isn't one of the three named examples. */
+export function infrastructureRiskRows(view: InfrastructureView, query: string, locale?: string | null) {
+  const nodes = new Map(view.nodes.map((node) => [node.id, node]));
+  const matches = query.trim()
+    ? new Set(infrastructureRows(view, query, locale).map(({ node }) => node.id))
+    : null;
+  const dependencies = matches && infrastructureDependencies(view, matches);
+  const rows = (view.risks ?? []).flatMap((risk, index) => {
+    const node = nodes.get(risk.nodeId);
+    if (!node || (matches && !matches.has(node.id) && !dependencies?.has(node.id))) return [];
+    const examples = [...new Set(risk.examples)].flatMap((id) => nodes.get(id)?.name ?? []);
+    return [{ node, risk, rank: index + 1, examples }];
+  });
+  return { rows, matches };
+}
+
+/** Show matching paths first, then fill remaining places in the order chosen by the box. */
+export function infrastructureRiskSources(
+  view: InfrastructureView,
+  risk: InfrastructureRisk,
+  matches: ReadonlySet<string> | null,
+): InfrastructureNode[] {
+  const { affected } = infrastructureImpact(view, [risk.nodeId]);
+  const priority = ({ id }: InfrastructureNode) => (matches?.has(id) ? -1 : risk.examples.indexOf(id));
+  return affected
+    .filter(({ id }) => matches?.has(id) || risk.examples.includes(id))
+    .sort((a, b) => priority(a) - priority(b))
+    .slice(0, 3);
+}
+
 export interface InfrastructureLink {
   node: InfrastructureNode;
   edge: InfrastructureEdge;
+}
+
+/** The overview shows every gap. A change only needs the gaps that could affect its outcome. */
+export function infrastructureGapsFor(view: InfrastructureGraph, nodeId?: string): InfrastructureGap[] {
+  const ids = nodeId === undefined ? (view.gaps?.flatMap((gap) => gap.nodeId ?? []) ?? []) : [nodeId];
+  return infrastructureGaps(view, ids);
+}
+
+/** Follow live dependencies breadth first. A backup destination only matters to the copy. */
+export function infrastructurePath(
+  view: InfrastructureGraph,
+  fromId: string,
+  toId: string,
+): InfrastructureNode[] {
+  const nodes = new Map(view.nodes.map((node) => [node.id, node]));
+  const start = nodes.get(fromId);
+  const end = nodes.get(toId);
+  if (!start || !end) return [];
+  if (start === end) return [start];
+
+  const next = new Map<string, InfrastructureNode[]>();
+  for (const edge of view.edges) {
+    if (edge.kind === 'backs_up_to') continue;
+    const target = nodes.get(edge.to);
+    if (!target) continue;
+    const links = next.get(edge.from);
+    if (links) links.push(target);
+    else next.set(edge.from, [target]);
+  }
+
+  // Map iteration visits new entries in order. The first path to each node is a shortest one.
+  const previous = new Map<InfrastructureNode, InfrastructureNode | undefined>([[start, undefined]]);
+  for (const node of previous.keys()) {
+    if (node === end) {
+      const path: InfrastructureNode[] = [];
+      for (let step: InfrastructureNode | undefined = end; step; step = previous.get(step)) path.push(step);
+      return path.reverse();
+    }
+    for (const target of next.get(node.id) ?? []) {
+      if (!previous.has(target)) previous.set(target, node);
+    }
+  }
+  return [];
 }
 
 export function infrastructureDetail(view: InfrastructureGraph, id: string) {

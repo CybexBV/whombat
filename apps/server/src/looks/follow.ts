@@ -65,8 +65,10 @@ export async function beginFollowUp(ctx: ApplyContext, row: LookResearchRow): Pr
         isNotNull(lookResearches.followUp),
       ),
     );
+  // The watch outlives the evidence. A peer can be removed or muted before the week ends.
+  const { shared: _shared, ...watchedProblem } = problem;
   return {
-    problem,
+    problem: watchedProblem,
     progress: {
       state: 'watching',
       startedAt: ctx.now.toISOString(),
