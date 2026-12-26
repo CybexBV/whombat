@@ -170,6 +170,7 @@ export async function transcribeLocalSpeech(
     }
     if (response.state !== 'heard') throw refusal(response);
     id = null;
+    if (response.text.length > HOME_SPEECH_TEXT_LIMIT) throw new LocalSpeechError('invalid');
     const text = response.text.trim();
     if (!text) throw new LocalSpeechError('nothing');
     return text;

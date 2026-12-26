@@ -92,11 +92,13 @@ function speechSession({ app, state, locale, recorder }: SpeechOptions, refresh:
   const draftDeadline = () => deadline(120_000, 'expired');
   const edit = (text: string, heard = false, revise = false) => {
     if (view.phase !== 'idle' || !valid(operation)) return;
+    // Truncating a transcript can drop a qualification or a negation at the end.
+    if (text.length > HOME_SPEECH_TEXT_LIMIT) return cancel('invalid');
     if (text || view.question) draftDeadline();
     else clearTimeout(timer);
     update({
       question: revise ? '' : view.question,
-      draft: text.slice(0, HOME_SPEECH_TEXT_LIMIT),
+      draft: text,
       heard: heard && !!text,
       problem: null,
       reply: null,
