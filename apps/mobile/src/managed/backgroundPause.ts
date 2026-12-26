@@ -10,6 +10,22 @@ export interface AppStateSource {
   addEventListener(type: 'change', listener: (state: string) => void): { remove(): void };
 }
 
+let holds = 0;
+
+/**
+ * Keeps those connections while the app is in the background for something the person is doing: the system's own
+ * screens for setting up a device count as another app, and the Home box is asked in between. Ends with the returned
+ * function; a connection whose grace is over then rests at its next check.
+ */
+export function holdInBackground(): () => void {
+  holds += 1;
+  let held = true;
+  return () => {
+    if (held) holds -= 1;
+    held = false;
+  };
+}
+
 /** Calls `pause` once the app has been in the background for `graceMs`, `resume` when it is active again. */
 export function pauseInBackground(input: {
   pause: () => void;
@@ -27,11 +43,16 @@ export function pauseInBackground(input: {
   const sub = input.appState.addEventListener('change', (next) => {
     if (next === 'background') {
       if (paused || timer) return;
-      timer = setTimeout(() => {
+      const rest = () => {
+        if (holds > 0) {
+          timer = setTimeout(rest, graceMs);
+          return;
+        }
         timer = null;
         paused = true;
         input.pause();
-      }, graceMs);
+      };
+      timer = setTimeout(rest, graceMs);
     } else if (next === 'active') {
       clear();
       if (!paused) return;

@@ -177,7 +177,7 @@ describe.each(variants)('$product build', ({ product, app, id, version }) => {
     const excluded = JSON.stringify(
       isHome
         ? ['expo-share-intent']
-        : ['expo-location', 'expo-task-manager', 'whombat-lan', 'whombat-battery'],
+        : ['expo-location', 'expo-task-manager', 'whombat-lan', 'whombat-battery', 'whombat-matter'],
     );
     const applyTwice = async (mod: FileMod, contents: string) => {
       const once = await mod({ modResults: { contents } });
@@ -213,7 +213,16 @@ describe.each(variants)('$product build', ({ product, app, id, version }) => {
     expect(
       Object.fromEntries(Object.entries(ios.infoPlist).filter(([key]) => key.endsWith('UsageDescription'))),
     ).toEqual(en);
-    expect(ios.infoPlist.NSBonjourServices).toEqual(isHome ? ['_whombat-homebox._tcp'] : undefined);
+    expect(ios.infoPlist.NSBonjourServices).toEqual(
+      isHome ? ['_whombat-homebox._tcp', '_matter._tcp', '_matterc._udp', '_matterd._udp'] : undefined,
+    );
+    // The app's own Keychain group first, or iOS would save its keys where the Matter extension reads.
+    expect(ios.entitlements['keychain-access-groups']).toEqual(
+      isHome ? [`$(AppIdentifierPrefix)${id}`, `$(AppIdentifierPrefix)${id}.matter`] : undefined,
+    );
+    expect(ios.infoPlist.WhombatMatterKeychainGroup).toBe(
+      isHome ? `$(AppIdentifierPrefix)${id}.matter` : undefined,
+    );
     expect(ios.infoPlist.UIBackgroundModes ?? []).toEqual(
       isHome ? expect.arrayContaining(['location', 'fetch']) : [],
     );
