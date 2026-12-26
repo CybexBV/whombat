@@ -381,6 +381,51 @@ describe('infrastructureGraph', () => {
     ).toBe(true);
   });
 
+  it('traces uplinks beyond the first eight devices and keeps the client list when details hit their limit', async () => {
+    const w = world([row('unifi_network', '10.100.0.1')], [card('one')], (path) =>
+      path === '/guests' ? { guests: [] } : detail('one', '10.100.0.4'),
+    );
+    const clients = new Set<string>();
+    const details: string[] = [];
+    const fetch = vi.spyOn(http, 'signedConnectionFetch').mockImplementation(async (_svc, _row, req) => {
+      const path = new URL(req.url).pathname;
+      if (path === '/v1/sites') return answer({ data: [{ id: 'one' }, { id: 'two' }] });
+      const site = path.split('/')[3];
+      if (path.endsWith('/devices'))
+        return answer({
+          data: [
+            { id: `gw-${site}`, features: ['gateway'], state: 'ONLINE' },
+            ...Array.from({ length: 32 }, (_, i) => ({
+              id: `sw-${site}-${i}`,
+              state: 'ONLINE',
+              features: [i < 2 ? 'accessPoint' : 'switching'],
+            })),
+          ],
+        });
+      if (path.endsWith('/clients')) {
+        clients.add(site ?? '');
+        return answer({
+          data:
+            site === 'two' ? [{ type: 'WIRED', ipAddress: '10.100.0.4', uplinkDeviceId: 'sw-two-31' }] : [],
+        });
+      }
+      const id = path.split('/').at(-1) ?? '';
+      details.push(id);
+      return answer({ id, uplink: { deviceId: `gw-${site}` } });
+    });
+    const map = await w.read();
+    expect(users(map, equipmentId('unifi_network', 'gw-two'))).toContain('server:one');
+    expect(clients).toEqual(new Set(['one', 'two']));
+    expect(details).toHaveLength(60);
+    expect(details).not.toContain('sw-one-0');
+    expect(fetch).toHaveBeenCalledTimes(65);
+    expect(map.gaps).toHaveLength(4);
+    expect(
+      map.gaps?.every(({ area, reason, nodeId }) => area === 'network' && reason === 'limit' && nodeId),
+    ).toBe(true);
+    expect(infrastructureGaps(map, ['server:one'])).toEqual([]);
+  });
+
   it('warns the switch and competing servers but recognises a container sharing its own host’s address', async () => {
     const shared = '10.100.0.4';
     const host = '10.100.0.5';

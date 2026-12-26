@@ -24,7 +24,8 @@ Macs and Windows PCs. Whombat sees how each is doing, keeps its machines and app
   matter for this change and anything Whombat couldn’t place. Check again before acting. The usual permission
   still applies.
 - In Missing readings, open an item to see what Whombat couldn’t read, why and what to check. A missing activity
-  reading leaves it unclear whether the item is busy.
+  reading leaves it unclear whether the item is busy. When UniFi leaves links out of its list, Whombat checks
+  up to 60 devices per controller, switches first. For a missing link, check the device’s uplink in UniFi.
 - Risks lists up to 20 shared dependencies, ranked by the number of services and then other machines or devices
   relying on them. Search for a service and use Show why to follow the links. Name the services at risk and check
   whether a spare can take over before calling something a single point of failure.

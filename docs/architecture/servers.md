@@ -101,6 +101,9 @@ ranked dependencies by kind and how many recurring problems have possible common
   of the same box share the build. Missing, stale or incomplete readings mark the answer partial. The map records
   the affected item when known, the area, a reason and any last reading time. The apps explain what to check
   from those fields. Raw errors stay off the map.
+- For each UniFi controller, `graph-network.ts` reads site, device and client lists first. When a list omits a
+  device’s uplink it checks up to 60 individual devices across the sites, switches first, four at a time. Both
+  stages share the inventory deadline. An unread link leaves a gap on that device.
 - `activity.ts` reads current sessions, camera states, backups, transfers and tasks through the existing connections
   and hosts service. Only counts, kinds and times reach the map. Configured recording alone says nothing about
   whether a camera is saving video.
