@@ -3,6 +3,7 @@ import { infrastructureText } from '@whombat/client';
 import type { InfrastructureView } from '@whombat/core';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import type { ComponentProps, ReactNode } from 'react';
+import { Keyboard } from 'react-native';
 import { act } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../data/BurrowProvider';
@@ -92,6 +93,11 @@ async function draw(
     expect(target, label).toBeDefined();
     await act(async () => target?.props.onPress({}));
   };
+  const search = async (query: string, label = infrastructureText(locale).search) => {
+    const field = phone.all('TextInput').find(({ props }) => props.accessibilityLabel === label);
+    expect(field, label).toBeDefined();
+    await act(async () => field?.props.onChangeText(query));
+  };
   return {
     ...phone,
     navigate,
@@ -99,6 +105,7 @@ async function draw(
     setParams,
     reads,
     press,
+    search,
     get view() {
       if (!latest) throw new Error('Expected the map to load');
       return latest;
@@ -117,24 +124,91 @@ describe('Infrastructure on the phone', () => {
     await phone.unmount();
   });
 
-  it('filters the directory by use and name, then opens the chosen node or another tab', async () => {
+  it('starts on Overview with only freshness above the tabs and no selected item or directory', async () => {
     const T = infrastructureText('nl');
     const phone = await draw(undefined, { locale: 'nl' });
-    expect(phone.texts()).toContain(T.gapsCount(2));
+    const { at, timeZone, nodes } = phone.view;
+    const words = phone.texts();
+    expect(words.slice(0, 3)).toEqual([T.title, T.checked(at, new Date(at), timeZone), T.overview]);
+    expect(words).toContain(T.summary(phone.view, false));
+    expect(words).toContain(T.select);
+    expect(words.filter((word) => word === T.gapsCount(2))).toHaveLength(1);
+    expect(words).not.toContain(T.partial);
+    expect(words).not.toContain(T.gapsHint);
+    expect(words).not.toContain(T.ask);
+    expect(words).not.toContain(T.window(phone.view));
+    expect(words.filter((word) => nodes.some((node) => node.name === word))).toEqual([]);
+    expect(phone.navigate).not.toHaveBeenCalled();
+    const tabs = phone.all('Pressable').filter(({ props }) => props.accessibilityRole === 'tab');
+    expect(tabs.map(({ props }) => props.accessibilityLabel)).toEqual(
+      expect.arrayContaining([T.overview, T.explore]),
+    );
+    expect(
+      tabs
+        .filter(({ props }) => props.accessibilityState.selected)
+        .map(({ props }) => props.accessibilityLabel),
+    ).toEqual([T.overview]);
+    await phone.press(T.explore);
+    expect(phone.setParams).toHaveBeenCalledWith({ tab: 'risks' });
+    await phone.press(T.recurring);
+    expect(phone.setParams).toHaveBeenCalledWith({ tab: 'problems' });
+    await phone.unmount();
+  });
+
+  it('hides empty tabs and qualifies the overview when a refresh fails', async () => {
+    const T = infrastructureText('en');
+    const phone = await draw(undefined, {
+      change: () => ({ risks: [], problems: [], gaps: [], partial: false }),
+    });
+    expect(phone.texts()).not.toContain(T.explore);
+    expect(phone.texts()).not.toContain(T.recurring);
+    expect(phone.texts()).toContain(T.summary(phone.view, false));
+    phone.offline();
+    await phone.press(T.refresh);
+    await phone.settle();
+    expect(phone.texts()).toContain(T.summary(phone.view, true));
+    expect(phone.texts()).not.toContain(T.summary(phone.view, false));
+    await phone.unmount();
+  });
+
+  it('honours a direct link to empty recurring problems and can switch back to Overview', async () => {
+    const T = infrastructureText('en');
+    const phone = await draw({ tab: 'problems' }, { change: () => ({ problems: [] }) });
+    expect(phone.texts()).toContain(T.recurring);
+    expect(phone.texts()).toContain(T.noProblems);
+    await phone.press(T.overview);
+    expect(phone.setParams).toHaveBeenCalledWith({ tab: 'map' });
+    await phone.unmount();
+  });
+
+  it('opens the directory on search or a filter and dismisses the keyboard on selection', async ({
+    onTestFinished,
+  }) => {
+    const T = infrastructureText('nl');
+    const phone = await draw(undefined, { locale: 'nl' });
+    expect(phone.all('FlatList')[0]?.props.keyboardShouldPersistTaps).toBe('handled');
+    await phone.search('jellyfin');
+    expect(phone.texts()).toContain('Jellyfin');
+    expect(phone.texts()).not.toContain('blackbox');
+    expect(phone.navigate).not.toHaveBeenCalled();
+    await phone.press(T.clearSearch);
+    expect(phone.texts()).toContain(T.select);
+    expect(phone.texts()).not.toContain('Jellyfin');
+    await phone.press(T.all);
     expect(phone.texts()).toContain('blackbox');
     await phone.press(T.inUse);
     expect(phone.texts()).not.toContain('blackbox');
     expect(phone.texts()).toContain('AgentDVR');
-    await act(async () => phone.all('TextInput')[0]?.props.onChangeText('plex'));
+    await phone.search('plex');
     expect(phone.texts()).not.toContain('AgentDVR');
+    expect(phone.texts()).not.toContain('plex');
+    const dismiss = vi.spyOn(Keyboard, 'dismiss');
+    onTestFinished(() => dismiss.mockRestore());
     await phone.press('Plex');
+    expect(dismiss).toHaveBeenCalled();
     expect(phone.navigate).toHaveBeenCalledWith('Infrastructure', {
       node: 'connection:con_plex',
     });
-    await phone.press(T.risks);
-    expect(phone.setParams).toHaveBeenCalledWith({ tab: 'risks' });
-    await phone.press(T.recurring);
-    expect(phone.setParams).toHaveBeenCalledWith({ tab: 'problems' });
     await phone.unmount();
   });
 
@@ -169,9 +243,11 @@ describe('Infrastructure on the phone', () => {
     const initial = count();
     await phone.press(`${T.showMore}, ${T.gaps}`);
     expect(count()).toBeGreaterThan(initial);
-    const field = phone.all('TextInput').find((input) => input.props.accessibilityLabel === T.gaps);
-    await act(async () => field?.props.onChangeText('jellyfin'));
+    await phone.search('jellyfin', T.gaps);
     expect(count()).toBe(1);
+    expect(phone.texts()).not.toContain('blackbox');
+    expect(phone.texts()).toContain(T.select);
+    await phone.press(T.all);
     expect(phone.texts()).toContain('blackbox');
     await phone.press(`Jellyfin, ${T.map}`);
     expect(phone.navigate).toHaveBeenCalledWith('Infrastructure', { node: 'connection:con_jellyfin' });
@@ -182,12 +258,16 @@ describe('Infrastructure on the phone', () => {
     const T = infrastructureText('en');
     const phone = await draw({ node: 'storage:blackbox/media' });
     expect(phone.texts()).not.toContain(T.partial);
+    expect(phone.texts()).not.toContain(T.gapsCount(2));
+    expect(phone.texts()).not.toContain(T.summary(phone.view, false));
     await phone.press(T.gapsCount(1));
     expect(phone.texts()).toContain(T.relatedGaps);
     expect(phone.texts()).toContain(T.gapReason({ area: 'activity', reason: 'timeout' }));
     expect(phone.texts()).not.toContain(T.gapReason({ area: 'storage', reason: 'stale' }));
     await phone.press(`k3s-master, ${T.map}`);
     expect(phone.navigate).toHaveBeenCalledWith('Infrastructure', { node: 'server:pve-02/guest/pve%3A120' });
+    await phone.press(T.overview);
+    expect(phone.popTo).toHaveBeenCalledWith('Infrastructure', { tab: 'map' });
     await phone.unmount();
   });
 
@@ -207,7 +287,7 @@ describe('Infrastructure on the phone', () => {
     await phone.unmount();
   });
 
-  it('falls back to the map for a risks link on an older box that has no ranking', async () => {
+  it('falls back to Overview for an Explore link on an older box that has no ranking', async () => {
     const T = infrastructureText('en');
     const phone = await draw(
       { tab: 'risks' },
@@ -216,6 +296,8 @@ describe('Infrastructure on the phone', () => {
       },
     );
     expect(phone.texts()).toContain(T.select);
+    expect(phone.texts()).toContain(T.overview);
+    expect(phone.texts()).not.toContain(T.explore);
     expect(phone.texts()).not.toContain(T.risks);
     expect(phone.texts()).not.toContain(T.noRisks);
     await phone.unmount();
@@ -254,21 +336,75 @@ describe('Infrastructure on the phone', () => {
     await phone.unmount();
   });
 
-  it('keeps the rankings when searching for a service and links each step back to the map', async () => {
+  it('previews three shared dependencies and searches beyond them even with the list folded', async () => {
+    const T = infrastructureText('en');
+    const phone = await draw({ tab: 'risks' });
+    const rows = () => phone.texts().filter((line) => line === T.showWhy);
+    expect(rows()).toHaveLength(3);
+    expect(phone.texts()).not.toContain('pve-02');
+    expect(phone.texts().filter((line) => line === T.gapsCount(2))).toHaveLength(1);
+    expect(phone.texts()).not.toContain(T.gapsCount(1));
+    await phone.press(T.showAll);
+    expect(rows()).toHaveLength(4);
+    expect(phone.texts().indexOf('Media')).toBeLessThan(phone.texts().indexOf('pve-02'));
+    await phone.press(T.showLess);
+    expect(phone.texts()).not.toContain('pve-02');
+    await phone.search('jellyfin');
+    expect(rows()).toHaveLength(4);
+    expect(phone.texts()).toContain('pve-02');
+    expect(phone.texts()).not.toContain(T.showAll);
+    await phone.press(T.clearSearch);
+    expect(rows()).toHaveLength(3);
+    await phone.unmount();
+  });
+
+  it('omits Show all when the ranking fits and keeps older partial readings uncertain', async () => {
+    const T = infrastructureText('en');
+    const phone = await draw(
+      { tab: 'risks' },
+      { change: (view) => ({ risks: view.risks?.slice(0, 3), partial: true, gaps: undefined }) },
+    );
+    expect(phone.texts()).not.toContain(T.showAll);
+    expect(phone.texts()).toContain(T.partial);
+    expect(phone.texts()).not.toContain(T.gapsCount(1));
+    await phone.unmount();
+  });
+
+  it('keeps the warning if a refresh loses the ranking during a search', async () => {
+    const T = infrastructureText();
+    let incomplete = false;
+    const phone = await draw(
+      { tab: 'risks' },
+      { change: () => (incomplete ? { risks: [], partial: true } : {}) },
+    );
+    try {
+      await phone.search('plex');
+      incomplete = true;
+      await phone.press(T.refresh);
+      await phone.settle();
+      expect(phone.texts()).toContain(T.noRisksPartial);
+      expect(phone.texts()).not.toContain(T.noResults);
+    } finally {
+      await phone.unmount();
+    }
+  });
+
+  it('shows evidence only on request and links each step back to the map', async () => {
     const T = infrastructureText('nl');
     const phone = await draw({ tab: 'risks' }, { locale: 'nl' });
     const media = phone.view.risks?.find((risk) => risk.nodeId === 'storage:blackbox/media');
     if (!media) throw new Error('Expected Media in the ranking');
     expect(phone.texts()).toContain(T.risksHint);
-    expect(phone.texts()).toContain(T.riskSummary(media));
+    expect(phone.texts()).toContain(T.riskUses(media));
+    expect(phone.texts()).not.toContain(T.riskSummary(media));
     expect(phone.texts()).toContain('Media');
-    expect(phone.texts().indexOf('Media')).toBeLessThan(phone.texts().indexOf('pve-02'));
-    await act(async () => phone.all('TextInput')[0]?.props.onChangeText('plex'));
+    await phone.search('plex');
     expect(phone.texts()).not.toContain('pve-02');
-    await phone.press(`${T.gapsCount(1)}, Media`);
-    expect(phone.texts()).toContain(T.gapAction({ area: 'activity', reason: 'timeout' }));
+    expect(phone.texts()).not.toContain('Plex');
+    expect(phone.texts()).not.toContain(T.gapsCount(1));
     await phone.press(`${T.showWhy}, Media`);
     const words = phone.texts();
+    expect(words).toContain(T.riskSummary(media));
     expect(words).toContain(`${T.relation.runs_on} · ${T.evidence.connection}`);
     expect(words).toContain(`${T.relation.stores_on} · ${T.evidence.mount}`);
     expect(words).toContain('Plex');
@@ -292,6 +428,7 @@ describe('Infrastructure on the phone', () => {
           change: (view) => ({ partial, gaps: partial ? view.gaps : [], risks: [] }),
         },
       );
+      expect(phone.texts()).toContain(T.explore);
       expect(phone.texts()).toContain(partial ? T.noRisksPartial : T.noRisks);
       await phone.unmount();
     },
@@ -367,7 +504,7 @@ describe('Infrastructure on the phone', () => {
     const phone = await draw({ node: 'server:removed' });
     expect(phone.texts()).toContain(T.missing);
     expect(phone.buttons().map((button) => button.label)).not.toContain(T.ask);
-    await phone.press(T.map);
+    await phone.press(T.overview);
     expect(phone.popTo).toHaveBeenCalledWith('Infrastructure', { tab: 'map' });
     await phone.unmount();
   });

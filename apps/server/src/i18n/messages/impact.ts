@@ -1,7 +1,27 @@
 import { splitPairs } from './pairs';
 
-/** Extra facts shown only to the owner on a pending maintenance request. */
+/** Advice shown only to the owner on a pending maintenance request. */
 export const IMPACT = splitPairs({
+  'impact.advice.backup': [
+    'A backup was running. I’d wait for it to finish.',
+    'Er liep een back-up. Ik zou wachten tot die klaar is.',
+  ],
+  'impact.advice.transfer': [
+    'A file transfer was in progress. I’d wait for it to finish.',
+    'Er werden bestanden overgezet. Ik zou wachten tot dat klaar is.',
+  ],
+  'impact.advice.task': [
+    'A task was running. I’d wait for it to finish.',
+    'Er liep een taak. Ik zou wachten tot die klaar is.',
+  ],
+  'impact.advice.recording': [
+    'A camera was recording. I’d check before interrupting it.',
+    'Een camera nam op. Ik zou eerst kijken of je de opname kunt onderbreken.',
+  ],
+  'impact.advice.streaming': [
+    'Someone was streaming. I’d wait until they’re done.',
+    'Iemand was aan het streamen. Ik zou wachten tot die klaar is.',
+  ],
   'impact.mayInterrupt': ['This could interrupt {names}.', 'Dit kan {names} onderbreken.'],
   'impact.checked': ['Active on {date} at {time} · {uses}.', 'Actief op {date} om {time} · {uses}.'],
   'impact.use': ['{name} ({counts})', '{name} ({counts})'],
@@ -92,6 +112,7 @@ export const IMPACT = splitPairs({
     'The source is offline. Check that Whombat can reach it.',
     'De bron is offline. Controleer of Whombat erbij kan.',
   ],
+  'impact.window': ['Your quiet hours are {window} ({zone}).', 'Je rustige uren zijn {window} ({zone}).'],
   'impact.quiet': [
     'If this can wait, I’d use your quiet hours, {window} ({zone}).',
     'Als dit kan wachten, zou ik je rustige uren kiezen, {window} ({zone}).',

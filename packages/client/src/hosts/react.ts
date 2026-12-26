@@ -38,7 +38,7 @@ import {
 import { commitOutcomeText, hostErrorInfo } from './errors';
 import { INSTALL_POLL_MS, installRunning } from './install';
 import { macStepText } from './macos';
-import { type PowerImpactLine, type PowerTarget, powerImpact } from './powerImpact';
+import { IMPACT_WAIT_MS, type PowerTarget, powerImpact } from './powerImpact';
 import { type RepointView, repointView } from './repoint';
 import type { Verdict } from './verdict';
 
@@ -57,20 +57,12 @@ function useHostsLocale(): string | null {
   return displayLanguage === 'en' ? null : rawLocale;
 }
 
-/** Allow a slow live check to finish, but keep a broken connection from trapping the person here. */
-const IMPACT_WAIT_MS = 8_000;
-
 /** Mount only inside an open question. Never present a previous check as live on reopening. */
-export function usePowerImpact(
-  burrow: string,
-  targets: readonly PowerTarget[],
-): {
-  checking: boolean;
-  lines: PowerImpactLine[];
-} {
+export function usePowerImpact(burrow: string, targets: readonly PowerTarget[]) {
   const locale = useHostsLocale();
   const q = useInfrastructure(burrow, { fresh: true });
   const [timedOut, setTimedOut] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   // A previous error can remain in the cache while the new check runs. Wait for its own answer.
   const waiting = !q.negotiated || (q.supported && !q.isFetchedAfterMount && !q.isPaused);
   useEffect(() => {
@@ -79,12 +71,54 @@ export function usePowerImpact(
     return () => clearTimeout(timer);
   }, [waiting]);
 
-  if (q.supported && q.isFetchedAfterMount && !q.isError && !q.isPaused && q.data)
-    return { checking: false, lines: powerImpact(q.data, targets, locale) };
+  // The clocks can disagree. Count the time spent waiting for the box as well as time on screen.
+  const requested = useRef<number | null>(null);
+  useEffect(() => {
+    requested.current = q.isFetching ? Date.now() : null;
+  }, [q.isFetching]);
+  const stamp = q.data?.at;
+  const last = useRef<{ stamp: string; startedAt: number } | null>(null);
+  const startedAt =
+    last.current && last.current.stamp === stamp
+      ? last.current.startedAt
+      : Math.min(requested.current ?? q.dataUpdatedAt, q.dataUpdatedAt);
+  useEffect(() => {
+    if (stamp) last.current = { stamp, startedAt };
+  }, [stamp, startedAt]);
+  const [, tick] = useState(0);
+  const impact =
+    q.supported && q.isFetchedAfterMount && !q.isError && !q.isPaused && q.data
+      ? powerImpact(q.data, targets, locale, Date.now() - startedAt)
+      : undefined;
+  const expires = impact?.validForMs === undefined ? undefined : startedAt + impact.validForMs;
+  useEffect(() => {
+    if (expires === undefined) return;
+    const timer = setTimeout(() => tick((n) => n + 1), Math.max(0, expires - Date.now()) + 1);
+    return () => clearTimeout(timer);
+  }, [expires]);
+
   const t = infrastructureText(locale);
   const checking = waiting && !timedOut;
-  const text = checking ? t.loading : q.negotiated && !q.supported ? t.older : q.data ? t.stale : t.failed;
-  return { checking, lines: [{ text }] };
+  const fallback = checking
+    ? t.loading
+    : q.negotiated && !q.supported
+      ? t.older
+      : q.data
+        ? t.stale
+        : t.failed;
+  return {
+    checking,
+    advice: impact?.advice,
+    notice: impact ? impact.notice : fallback,
+    details: impact?.details.length
+      ? {
+          expanded,
+          label: expanded ? t.hideDetails : t.showDetails,
+          toggle: () => setExpanded((open) => !open),
+          lines: impact.details,
+        }
+      : undefined,
+  };
 }
 
 /** Every server with its status and load, the totals, open alerts and hints. */

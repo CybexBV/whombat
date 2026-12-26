@@ -1,5 +1,5 @@
 import { type PowerTarget, usePowerImpact } from '@whombat/client/hosts/react';
-import type { ComponentProps } from 'react';
+import { type ComponentProps, useId } from 'react';
 import { ConfirmDialog } from '../parts';
 import styles from '../Things.module.css';
 
@@ -13,25 +13,39 @@ export function MaintenanceDialog(props: Props) {
   return props.open ? <OpenMaintenanceDialog {...props} /> : null;
 }
 
-function OpenMaintenanceDialog({ burrow, targets, children, ...dialog }: Props) {
-  const { checking, lines } = usePowerImpact(burrow, targets);
+function OpenMaintenanceDialog({ burrow, targets, body, children, ...dialog }: Props) {
+  const { checking, advice, notice, details } = usePowerImpact(burrow, targets);
+  const detailsId = useId();
   return (
     <ConfirmDialog {...dialog} confirmDisabled={checking}>
-      <div
-        role="status"
-        className={styles.dialogBody}
-        style={{ display: 'grid', gap: 8, overflowWrap: 'anywhere' }}
-      >
-        {lines.map(({ label, text }) => (
-          <div key={label ?? text}>
-            {label ? (
-              <>
-                <strong>{label}</strong> ·{' '}
-              </>
-            ) : null}
-            {text}
+      <div className={styles.dialogBody} style={{ display: 'grid', gap: 8, overflowWrap: 'anywhere' }}>
+        <div role="status">
+          {advice ? <strong>{advice}</strong> : null}
+          {notice ? <div>{notice}</div> : null}
+        </div>
+        {body ? <div>{body}</div> : null}
+        {details ? (
+          <button
+            type="button"
+            className={styles.cardLink}
+            style={{ marginLeft: 0, justifySelf: 'start', minHeight: 44 }}
+            aria-expanded={details.expanded}
+            aria-controls={details.expanded ? detailsId : undefined}
+            onClick={details.toggle}
+          >
+            {details.label}
+          </button>
+        ) : null}
+        {details?.expanded ? (
+          <div id={detailsId} style={{ display: 'grid', gap: 8 }}>
+            {details.lines.map(({ label, text }) => (
+              <div key={label ?? text}>
+                {label ? <strong>{label} · </strong> : null}
+                {text}
+              </div>
+            ))}
           </div>
-        ))}
+        ) : null}
       </div>
       {children}
     </ConfirmDialog>

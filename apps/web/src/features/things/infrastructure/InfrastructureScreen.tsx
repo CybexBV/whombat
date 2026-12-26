@@ -44,7 +44,7 @@ function InfrastructurePage({ burrow }: { burrow: string }) {
   const { tag } = useWebI18n();
   const T = useLocaleWords(infrastructureText);
   const now = useNow(30_000);
-  const { supported, data, isError, isPaused, isFetching, refetch } = useInfrastructure(burrow);
+  const { supported, pageData: data, isError, isPaused, isFetching, refetch } = useInfrastructure(burrow);
   const view = supported ? data : undefined;
   const stale = isError || isPaused;
   const refresh = () => void refetch({ cancelRefetch: false });
@@ -60,7 +60,7 @@ function InfrastructurePage({ burrow }: { burrow: string }) {
           facts={
             view ? (
               <time dateTime={view.at} title={T.date(view.at, view.timeZone)}>
-                {T.items(view.nodes.length)} · {T.checked(view.at, now, view.timeZone)}
+                {T.checked(view.at, now, view.timeZone)}
               </time>
             ) : null
           }
@@ -81,15 +81,7 @@ function InfrastructurePage({ burrow }: { burrow: string }) {
         {!supported ? (
           <EmptyNote>{T.older}</EmptyNote>
         ) : view ? (
-          <>
-            {stale || (view.partial && !view.gaps?.length) ? (
-              <p className={styles.notice} role="status">
-                <StatusMark level="needsLook" />
-                <span>{stale ? T.stale : T.partial}</span>
-              </p>
-            ) : null}
-            <Explore burrow={burrow} view={view} now={now} stale={stale} />
-          </>
+          <InfrastructureTabs burrow={burrow} view={view} now={now} stale={stale} />
         ) : isError || isPaused ? (
           <ErrorNote message={T.failed} retryLabel={T.retry} onRetry={refresh} />
         ) : (
@@ -108,7 +100,7 @@ interface Draft {
   fill: { text: string; key: number };
 }
 
-function Explore({
+function InfrastructureTabs({
   burrow,
   view,
   now,
@@ -124,7 +116,13 @@ function Explore({
   const search = useRouterState({ select: (s) => s.location.search }) as Record<string, unknown>;
   const update = useSearchUpdate();
   const tab = search.tab === 'problems' || (search.tab === 'risks' && view.risks) ? search.tab : 'map';
-  const node = typeof search.node === 'string' ? search.node : undefined;
+  const node = typeof search.node === 'string' && search.node ? search.node : undefined;
+  const overview = tab === 'map' && !node;
+  const partial = view.partial && !view.gaps?.length;
+  const changeTab = (next: 'map' | 'risks' | 'problems') =>
+    void update((prev) => ({ ...prev, node: undefined, tab: next === 'map' ? undefined : next }), {
+      replace: true,
+    });
   const focus = useRef<string | null>(null);
   const choose = (id: string) => {
     focus.current = id;
@@ -149,16 +147,14 @@ function Explore({
     <>
       <Tabs<'map' | 'risks' | 'problems'>
         tabs={[
-          { key: 'map', label: T.map },
-          ...(view.risks
-            ? [{ key: 'risks' as const, label: T.risks, meta: view.risks.length || undefined }]
+          { key: 'map', label: T.overview },
+          ...(view.risks?.length || tab === 'risks' ? [{ key: 'risks' as const, label: T.explore }] : []),
+          ...(view.problems.length || tab === 'problems'
+            ? [{ key: 'problems' as const, label: T.recurring, meta: view.problems.length || undefined }]
             : []),
-          { key: 'problems', label: T.recurring, meta: view.problems.length || undefined },
         ]}
         value={tab}
-        onChange={(next) =>
-          void update((prev) => ({ ...prev, tab: next === 'map' ? undefined : next }), { replace: true })
-        }
+        onChange={changeTab}
         label={T.title}
         idPrefix="infrastructure-tab"
         panelId="infrastructure-panel"
@@ -171,12 +167,28 @@ function Explore({
         aria-labelledby={`infrastructure-tab-${tab}`}
         className={styles.stack}
       >
+        {!overview && (stale || (tab !== 'risks' && partial)) ? (
+          <p className={styles.notice} role="status">
+            <StatusMark level="needsLook" />
+            <span>{stale ? T.stale : T.partial}</span>
+          </p>
+        ) : null}
         {tab === 'problems' ? (
           <RecurringProblems {...page} now={now} />
         ) : tab === 'risks' ? (
           <Risks {...page} />
         ) : (
-          <DependencyMap {...page} selected={node} focus={focus} stale={stale} />
+          <DependencyMap
+            key={node}
+            {...page}
+            selected={node}
+            focus={focus}
+            stale={stale}
+            onOverview={() => {
+              changeTab('map');
+              document.getElementById('infrastructure-tab-map')?.focus();
+            }}
+          />
         )}
       </div>
       {draft ? (

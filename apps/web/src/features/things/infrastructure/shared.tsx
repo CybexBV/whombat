@@ -34,6 +34,7 @@ export interface Page {
 
 export function SearchField({
   T,
+  label = T.search,
   value,
   onChange,
   clear,
@@ -41,6 +42,7 @@ export function SearchField({
   input,
 }: {
   T: Page['T'];
+  label?: string;
   value: string;
   onChange: (value: string) => void;
   clear: () => void;
@@ -52,8 +54,8 @@ export function SearchField({
       <Icon icon={Search} size={17} />
       <Input
         ref={input}
-        aria-label={T.search}
-        placeholder={T.search}
+        aria-label={label}
+        placeholder={label}
         value={value}
         type="search"
         onChange={(e) => onChange(e.target.value)}
@@ -70,13 +72,15 @@ export function MapLink({
   page,
   node,
   children,
+  ref,
 }: {
   page: Page;
   node: InfrastructureNode;
   children?: ReactNode;
+  ref?: Ref<HTMLButtonElement>;
 }) {
   return (
-    <button className={styles.mapLink} type="button" onClick={() => page.choose(node.id)}>
+    <button ref={ref} className={styles.mapLink} type="button" onClick={() => page.choose(node.id)}>
       {children ?? node.name} <Icon icon={ArrowRight} size={14} />
     </button>
   );

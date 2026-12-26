@@ -7,10 +7,18 @@ import {
   infrastructureImpact,
 } from './infrastructure.js';
 import {
+  infrastructureAdvice,
   infrastructureDependencies,
   infrastructureGaps,
   infrastructureRisks,
 } from './infrastructure-analysis.js';
+
+it('gives one recommendation for concurrent work, prioritising copies over sessions', () => {
+  expect(infrastructureAdvice([])).toBeUndefined();
+  expect(infrastructureAdvice(['streaming', 'task', 'recording', 'backup', 'transfer'])).toBe('backup');
+  expect(infrastructureAdvice(['task', 'transfer', 'recording'])).toBe('transfer');
+  expect(infrastructureAdvice(['streaming', 'recording'])).toBe('recording');
+});
 
 const at = '2026-10-12T10:00:00Z';
 

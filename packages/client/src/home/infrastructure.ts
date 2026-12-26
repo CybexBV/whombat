@@ -30,6 +30,10 @@ export function infrastructureText(locale?: string | null) {
   const date = (at: string, timeZone: string) =>
     `${formatDate(at, timeZone, { year: 'never' }, locale)}, ${formatClock(at, timeZone)}`;
   const activity = (a: InfrastructureActivity) => w.activity[a.kind](a.count);
+  const riskUses = ({ serviceCount, workloadCount }: InfrastructureRisk) =>
+    [serviceCount && w.services(serviceCount), workloadCount && w.workloads(workloadCount)]
+      .filter(Boolean)
+      .join(' · ');
   return {
     ...w,
     date,
@@ -37,6 +41,22 @@ export function infrastructureText(locale?: string | null) {
     activities: (node: InfrastructureNode) => node.activities.map(activity).join(' · '),
     checked: (at: string, now: Date | number, timeZone: string) =>
       interpolate(w.checked, { when: formatUpdated(at, now, timeZone, locale) }),
+    summary: ({ problems, partial, gaps }: InfrastructureView, stale = false) => {
+      if (stale) return w.stale;
+      // The dependency ranking describes possible impact. Only an open incident is happening now.
+      const active = problems.filter((problem) => problem.active);
+      const current = active.length === 1 ? active[0] : undefined;
+      const report = current
+        ? interpolate(w.currentProblem, { name: current.name })
+        : active.length
+          ? w.currentProblems(active.length)
+          : problems.length
+            ? w.pastProblems
+            : w.noProblems;
+      if (gaps?.length) return `${report} ${w.beforeChanges}`;
+      if (partial) return active.length ? `${report} ${w.partial}` : w.partial;
+      return report;
+    },
     observed: (at: string, timeZone: string) => interpolate(w.observed, { when: date(at, timeZone) }),
     window: ({ changeWindow, timeZone }: Pick<InfrastructureView, 'changeWindow' | 'timeZone'>) =>
       `${changeWindow.start}–${changeWindow.end} · ${timeZone}`,
@@ -46,14 +66,9 @@ export function infrastructureText(locale?: string | null) {
       if (reason === 'permission' || reason === 'offline' || reason === 'timeout') return w.gapRetry[reason];
       return w.gapCheck[area];
     },
-    riskSummary: ({ affectedCount, serviceCount, workloadCount }: InfrastructureRisk) => {
-      const parts = [w.dependentItems(affectedCount)];
-      if (serviceCount) parts.push(w.services(serviceCount));
-      if (workloadCount) parts.push(w.workloads(workloadCount));
-      return parts.join(' · ');
-    },
-    riskExamples: (names: string[]) =>
-      names.length ? interpolate(w.examples, { names: names.join(', ') }) : '',
+    riskUses,
+    riskSummary: (risk: InfrastructureRisk) =>
+      [w.dependentItems(risk.affectedCount), riskUses(risk)].filter(Boolean).join(' · '),
     clueSummary: ({ episodes }: InfrastructureClue) => (episodes ? w.overlap(episodes) : ''),
     cluePeer: ({ name, count }: InfrastructureClue['peers'][number]) => w.peer(count, { name }),
     pattern: (problem: RecurringProblem, timeZone: string) => {
@@ -122,8 +137,15 @@ export function infrastructureRows(
   return rows.sort((a, b) => KINDS.indexOf(a.node.kind) - KINDS.indexOf(b.node.kind));
 }
 
-/** A matching service can depend on a risk even when it isn't one of the three named examples. */
-export function infrastructureRiskRows(view: InfrastructureView, query: string, locale?: string | null) {
+const PREVIEW_SIZE = 3;
+
+/** Search every ranked item, including services outside its three named examples. */
+export function infrastructureRiskRows(
+  view: InfrastructureView,
+  query: string,
+  locale?: string | null,
+  expanded = false,
+) {
   const nodes = new Map(view.nodes.map((node) => [node.id, node]));
   const matches = query.trim()
     ? new Set(infrastructureRows(view, query, locale).map(({ node }) => node.id))
@@ -132,10 +154,20 @@ export function infrastructureRiskRows(view: InfrastructureView, query: string, 
   const rows = (view.risks ?? []).flatMap((risk, index) => {
     const node = nodes.get(risk.nodeId);
     if (!node || (matches && !matches.has(node.id) && !dependencies?.has(node.id))) return [];
-    const examples = [...new Set(risk.examples)].flatMap((id) => nodes.get(id)?.name ?? []);
-    return [{ node, risk, rank: index + 1, examples }];
+    return [{ node, risk, rank: index + 1 }];
   });
-  return { rows, matches };
+  const t = infrastructureText(locale);
+  const note = view.gaps?.length
+    ? t.gapsCount(infrastructureGapsFor(view).length)
+    : view.partial
+      ? t.partial
+      : null;
+  return {
+    rows: expanded || matches ? rows : rows.slice(0, PREVIEW_SIZE),
+    matches,
+    firstExtraIndex: !matches && rows.length > PREVIEW_SIZE ? PREVIEW_SIZE : undefined,
+    note,
+  };
 }
 
 /** Show matching paths first, then fill remaining places in the order chosen by the box. */

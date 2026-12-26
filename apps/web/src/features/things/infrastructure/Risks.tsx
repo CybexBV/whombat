@@ -1,23 +1,37 @@
 import { infrastructureRiskRows, infrastructureRiskSources } from '@whombat/client';
 import type { InfrastructureRisk } from '@whombat/core';
-import { useMemo, useState } from 'react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Button } from '../../../components/Button';
+import { Icon } from '../../../components/Icon';
 import { EmptyNote } from '../../../components/ListState';
 import { useWebI18n } from '../../../i18n/provider';
 import { Card } from '../parts';
 import { DependencyPaths, ShowWhy } from './DependencyPaths';
 import styles from './Infrastructure.module.css';
-import { RelatedReadings } from './MissingReadings';
 import { MapLink, NodeIcon, type Page, SearchField } from './shared';
 
 export function Risks(page: Page) {
   const { T, view } = page;
   const { tag } = useWebI18n();
   const [query, setQuery] = useState('');
-  const { rows, matches } = useMemo(() => infrastructureRiskRows(view, query, tag), [view, query, tag]);
-  if (!view.risks?.length) return <EmptyNote>{view.partial ? T.noRisksPartial : T.noRisks}</EmptyNote>;
+  const [expanded, setExpanded] = useState(false);
+  const { rows, matches, firstExtraIndex, note } = useMemo(
+    () => infrastructureRiskRows(view, query, tag, expanded),
+    [view, query, tag, expanded],
+  );
+  const firstExtra = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (expanded) firstExtra.current?.focus();
+  }, [expanded]);
+  if (!view.risks?.length) return <EmptyNote>{note ? T.noRisksPartial : T.noRisks}</EmptyNote>;
   return (
     <>
-      <p className={styles.words}>{T.risksHint}</p>
+      <div className={styles.clue}>
+        <h2 className={styles.name}>{T.risks}</h2>
+        <p className={styles.words}>{T.risksHint}</p>
+        {note ? <p className={styles.meta}>{note}</p> : null}
+      </div>
       <div className={styles.toolbar}>
         <SearchField
           T={T}
@@ -37,26 +51,40 @@ export function Risks(page: Page) {
       {rows.length ? (
         <Card>
           <ol className={styles.risks} aria-label={T.risks}>
-            {rows.map(({ node, risk, rank, examples }) => (
+            {rows.map(({ node, risk, rank }, index) => (
               <li key={node.id} value={rank}>
                 <div className={styles.risk}>
                   <NodeIcon node={node} marks={page.marks} />
                   <div className={styles.text}>
                     <div className={styles.line}>
-                      <MapLink page={page} node={node} />
+                      <MapLink
+                        page={page}
+                        node={node}
+                        ref={index === firstExtraIndex ? firstExtra : undefined}
+                      />
                       <span className={styles.meta}>{T.kind[node.kind]}</span>
                     </div>
-                    <p className={styles.words}>{T.riskSummary(risk)}</p>
-                    {examples.length ? <p className={styles.meta}>{T.riskExamples(examples)}</p> : null}
-                    {risk.gapCount ? <RelatedReadings page={page} risk={risk} /> : null}
+                    <p className={styles.words}>{T.riskUses(risk)}</p>
                   </div>
                   <ShowWhy T={T} name={node.name}>
+                    <p className={styles.meta}>{T.riskSummary(risk)}</p>
                     <RiskDetail page={page} risk={risk} matches={matches} />
                   </ShowWhy>
                 </div>
               </li>
             ))}
           </ol>
+          {firstExtraIndex !== undefined ? (
+            <Button
+              className={styles.more}
+              variant="link"
+              aria-expanded={expanded}
+              iconEnd={<Icon icon={expanded ? ChevronUp : ChevronDown} />}
+              onClick={() => setExpanded(!expanded)}
+            >
+              {expanded ? T.showLess : T.showAll}
+            </Button>
+          ) : null}
         </Card>
       ) : null}
     </>

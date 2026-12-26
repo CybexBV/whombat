@@ -1,4 +1,4 @@
-/** Only the directory is filtered. Following a link always uses the complete graph returned by the box. */
+/** Search and filters reveal choices. Only opening one reads its connections from the complete graph. */
 import type { MarkLike } from '@whombat/brand';
 import {
   type InfrastructureRow,
@@ -120,38 +120,20 @@ function NodeRow({
 }
 
 export function DependencyMap(page: Page) {
-  const { view, T, head, nodes, refreshControl, contentContainerStyle } = page;
+  const { view, T, head, refreshControl, contentContainerStyle } = page;
   const theme = useTheme();
   const { rawLocale } = useI18n();
   const [query, setQuery] = useState('');
   const search = useDeferredValue(query);
-  const [inUse, setInUse] = useState(false);
+  const [filter, setFilter] = useState<'all' | 'active' | null>(null);
   const rows = useMemo(() => infrastructureRows(view, search, rawLocale), [view, search, rawLocale]);
   const active = useMemo(() => rows.filter((r) => r.activity), [rows]);
-  // Show one direct link even for things that only have incoming links, such as a gateway.
-  const links = useMemo(() => {
-    const lines = new Map<string, string>();
-    const incoming = new Map<string, string>();
-    for (const edge of view.edges) {
-      const name = nodes.get(edge.to)?.name;
-      const source = nodes.get(edge.from)?.name;
-      if (!name || !source || edge.to === edge.from) continue;
-      if (!lines.has(edge.from)) lines.set(edge.from, `${T.relation[edge.kind]} ${name}`);
-      if (!incoming.has(edge.to)) incoming.set(edge.to, `${T.usedBy} ${source}`);
-    }
-    return { lines, incoming };
-  }, [T, nodes, view.edges]);
+  const browsing = !!filter || !!search.trim();
   return (
     <FlatList
-      data={inUse ? active : rows}
+      data={browsing ? (filter === 'active' ? active : rows) : []}
       keyExtractor={(row) => row.node.id}
-      renderItem={({ item }) => (
-        <NodeRow
-          row={item}
-          page={page}
-          link={links.lines.get(item.node.id) ?? links.incoming.get(item.node.id)}
-        />
-      )}
+      renderItem={({ item }) => <NodeRow row={item} page={page} />}
       contentContainerStyle={contentContainerStyle}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
@@ -161,19 +143,19 @@ export function DependencyMap(page: Page) {
           {head}
           {view.nodes.length ? (
             <View style={{ paddingHorizontal: 16, gap: 8 }}>
-              <Text size={14} lh={1.4} color={theme.colors.ink2}>
-                {T.select}
-              </Text>
               <SearchField
                 value={query}
-                onChange={setQuery}
+                onChange={(value) => {
+                  setQuery(value);
+                  if (!value) setFilter(null);
+                }}
                 label={T.search}
                 clearLabel={T.clearSearch}
                 autoFocus={false}
               />
               <View
                 accessibilityRole="tablist"
-                accessibilityLabel={T.map}
+                accessibilityLabel={T.search}
                 style={{
                   flexDirection: 'row',
                   flexWrap: 'wrap',
@@ -182,8 +164,18 @@ export function DependencyMap(page: Page) {
                   paddingVertical: 8,
                 }}
               >
-                <Chip label={T.all} count={rows.length} active={!inUse} onPress={() => setInUse(false)} />
-                <Chip label={T.inUse} count={active.length} active={inUse} onPress={() => setInUse(true)} />
+                <Chip
+                  label={T.all}
+                  count={rows.length}
+                  active={filter === 'all'}
+                  onPress={() => setFilter(filter === 'all' ? null : 'all')}
+                />
+                <Chip
+                  label={T.inUse}
+                  count={active.length}
+                  active={filter === 'active'}
+                  onPress={() => setFilter(filter === 'active' ? null : 'active')}
+                />
               </View>
             </View>
           ) : null}
@@ -192,10 +184,12 @@ export function DependencyMap(page: Page) {
       ListEmptyComponent={
         !view.nodes.length ? (
           <QuietText>{T.empty}</QuietText>
-        ) : search.trim() ? (
+        ) : !browsing ? (
+          <Text size={14} lh={1.4} color={theme.colors.ink2} style={{ paddingHorizontal: 16 }}>
+            {T.select}
+          </Text>
+        ) : (
           <QuietText>{T.noResults}</QuietText>
-        ) : page.uncertain ? null : (
-          <QuietText>{T.noActivity}</QuietText>
         )
       }
     />
@@ -207,7 +201,12 @@ type Neighbour = { node: InfrastructureNode; edge?: InfrastructureEdge };
 const PREVIEW = 4;
 
 /** The map's neighbours and potential interruptions can each number in the thousands. Only draw visible rows. */
-export function NodeDetails({ detail, onOpen, ...page }: Page & { detail: Detail; onOpen?: () => void }) {
+export function NodeDetails({
+  detail,
+  onOpen,
+  onOverview,
+  ...page
+}: Page & { detail: Detail; onOpen?: () => void; onOverview?: () => void }) {
   const theme = useTheme();
   const { view, T, head, refreshControl, contentContainerStyle } = page;
   const { rawLocale } = useI18n();
@@ -267,6 +266,7 @@ export function NodeDetails({ detail, onOpen, ...page }: Page & { detail: Detail
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
               <Button label={T.ask} onPress={() => page.ask(node)} wrap />
               {onOpen ? <Button label={T.details} onPress={onOpen} variant="secondary" wrap /> : null}
+              {onOverview ? <Button label={T.overview} onPress={onOverview} variant="quiet" wrap /> : null}
             </View>
           </View>
           <Section>

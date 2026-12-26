@@ -5,12 +5,11 @@ import { FlatList, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
-import { QuietText, Section } from '../../ui/primitives';
+import { Button, QuietText, Section } from '../../ui/primitives';
 import { SearchField } from '../SearchScreen';
 import type { Page } from './DependencyMap';
 import { PathList } from './DependencyPaths';
 import { Disclosure } from './Disclosure';
-import { MissingReadings } from './MissingReadings';
 import { NodeLink } from './NodeLink';
 
 /** Keep the box's service-first order, even while looking for what one service depends on. */
@@ -19,11 +18,13 @@ export function Risks(page: Page) {
   const { rawLocale } = useI18n();
   const { T, head, view, refreshControl, contentContainerStyle } = page;
   const [query, setQuery] = useState('');
+  const [expanded, setExpanded] = useState(false);
   const search = useDeferredValue(query);
-  const { rows, matches } = useMemo(
-    () => infrastructureRiskRows(view, search, rawLocale),
-    [view, search, rawLocale],
+  const { rows, matches, firstExtraIndex, note } = useMemo(
+    () => infrastructureRiskRows(view, search, rawLocale, expanded),
+    [view, search, rawLocale, expanded],
   );
+  const toggle = expanded ? T.showLess : T.showAll;
   return (
     <FlatList
       data={rows}
@@ -36,9 +37,17 @@ export function Risks(page: Page) {
           {head}
           {view.risks?.length ? (
             <View style={{ paddingHorizontal: 16, paddingBottom: 14, gap: 8 }}>
+              <Text size={17} weight={600} accessibilityRole="header">
+                {T.risks}
+              </Text>
               <Text size={14} lh={1.4} color={theme.colors.ink2}>
                 {T.risksHint}
               </Text>
+              {note ? (
+                <Text size={13.5} lh={1.4} color={theme.colors.mut}>
+                  {note}
+                </Text>
+              ) : null}
               <SearchField
                 value={query}
                 onChange={setQuery}
@@ -51,23 +60,35 @@ export function Risks(page: Page) {
         </>
       }
       ListEmptyComponent={
-        <QuietText>{matches ? T.noResults : view.partial ? T.noRisksPartial : T.noRisks}</QuietText>
+        <QuietText>
+          {view.risks?.length && matches ? T.noResults : note ? T.noRisksPartial : T.noRisks}
+        </QuietText>
+      }
+      ListFooterComponent={
+        firstExtraIndex !== undefined ? (
+          <Button
+            label={toggle}
+            variant="quiet"
+            wrap
+            accessibilityLabel={`${toggle}, ${T.risks}`}
+            accessibilityState={{ expanded }}
+            onPress={() => setExpanded(!expanded)}
+            style={{ marginHorizontal: 16 }}
+          />
+        ) : null
       }
       keyExtractor={({ node }) => node.id}
-      renderItem={({ item: { node, risk, rank, examples } }) => (
+      renderItem={({ item: { node, risk, rank } }) => (
         <Section>
-          <View style={{ padding: 16, gap: 6 }}>
+          <View style={{ paddingHorizontal: 16, paddingVertical: 8, gap: 4 }}>
             <NodeLink page={page} node={node} label={node.name} detail={`${rank} · ${T.kind[node.kind]}`} />
             <Text size={15.5} lh={1.4}>
-              {T.riskSummary(risk)}
+              {T.riskUses(risk)}
             </Text>
-            {examples.length ? (
-              <Text size={14} lh={1.4} color={theme.colors.ink2}>
-                {T.riskExamples(examples)}
-              </Text>
-            ) : null}
-            {risk.gapCount ? <MissingReadings page={page} count={risk.gapCount} current={node} /> : null}
             <Disclosure label={T.showWhy} less={T.showLess} context={node.name}>
+              <Text size={13.5} lh={1.4} color={theme.colors.mut}>
+                {T.riskSummary(risk)}
+              </Text>
               <RiskPaths page={page} node={node} risk={risk} matches={matches} />
             </Disclosure>
           </View>

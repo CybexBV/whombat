@@ -12,7 +12,7 @@ import {
 import { useHomeOverview, useInfrastructure } from '@whombat/client/react';
 import { type InfrastructureNode, type RecurringProblem, thingId } from '@whombat/core';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, ScrollView, View } from 'react-native';
+import { ActivityIndicator, Keyboard, ScrollView, View } from 'react-native';
 import { useBurrowBase, useNowLabel } from '../data/BurrowProvider';
 import { useIsOwner } from '../data/role';
 import { useI18n, useMobileT } from '../i18n';
@@ -23,11 +23,11 @@ import { useTheme } from '../theme/theme';
 import { BackBar, Screen } from '../ui/headers';
 import { RefreshCw } from '../ui/icons';
 import { KeyboardAvoidingView } from '../ui/keyboard';
-import { Button, ErrorState, QuietText, SkeletonRows, ThemedRefreshControl } from '../ui/primitives';
+import { Button, ErrorState, QuietText, Section, SkeletonRows, ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { StatusMark } from '../ui/statusMark';
 import { Touchable } from '../ui/Touchable';
-import { UnderlineTabs } from '../ui/UnderlineTabs';
+import { type UnderlineTab, UnderlineTabs } from '../ui/UnderlineTabs';
 import { DependencyMap, NodeDetails } from './infrastructure/DependencyMap';
 import { MissingReadings } from './infrastructure/MissingReadings';
 import { NodeTile } from './infrastructure/NodeLink';
@@ -58,17 +58,25 @@ function OwnerInfrastructure({ navigation, route }: Props) {
   const { slug } = useBurrowBase();
   const { rawLocale } = useI18n();
   const T = useMemo(() => infrastructureText(rawLocale), [rawLocale]);
-  const { supported, data, isError, isPaused, isFetching, refetch } = useInfrastructure(slug);
+  const { supported, pageData: data, isError, isPaused, isFetching, refetch } = useInfrastructure(slug);
   // Links can open the map before Servers has loaded the installed systems' marks and custom logos.
   const things = useHomeOverview({ params: { burrow: slug } }, { enabled: supported, retry: false }).data
     ?.things;
   const marks = useMemo(() => new Map(things?.map((t) => [t.id, thingMark(t)])), [things]);
-  const id = route.params?.node;
+  const id = route.params?.node || undefined;
   const detail = useMemo(() => (data && id ? infrastructureDetail(data, id) : null), [data, id]);
   const nodes = useMemo(() => new Map(data?.nodes.map((node) => [node.id, node])), [data?.nodes]);
-  const gaps = useMemo(() => (data ? infrastructureGapsFor(data, id) : []), [data, id]);
-  const requested = route.params?.tab;
-  const tab = requested === 'problems' || (requested === 'risks' && data?.risks) ? requested : 'map';
+  const labels = { map: T.overview, risks: T.explore, problems: T.recurring };
+  const tabFor = (requested?: Tab): Tab =>
+    requested === 'problems' || (requested === 'risks' && data?.risks) ? requested : 'map';
+  const tab = tabFor(route.params?.tab);
+  const overview = !id && tab === 'map';
+  const gaps = useMemo(() => {
+    if (!data) return [];
+    if (id) return infrastructureGapsFor(data, id);
+    // The summary already warns about older boxes that report only a partial flag.
+    return overview && data.gaps?.length ? infrastructureGapsFor(data) : [];
+  }, [data, id, overview]);
   const [asking, setAsking] = useState<InfrastructureNode | RecurringProblem | null>(null);
   const [pulling, setPulling] = useState(false);
   const bottom = useBottomRoom();
@@ -78,13 +86,16 @@ function OwnerInfrastructure({ navigation, route }: Props) {
   const previous = useNavigationState((state) => {
     const index = state.routes.findIndex((r) => r.key === route.key);
     const under = state.routes[index - 1];
-    return under?.name === 'Infrastructure' ? ((under.params as Props['route']['params'])?.node ?? '') : null;
+    return under?.name === 'Infrastructure' ? (under.params as Props['route']['params']) : null;
   });
-  const backLabel =
-    previous === null
-      ? (route.params?.back ?? backWordUnder(navigation.getState(), route.key, rawLocale))
-      : (nodes.get(previous)?.name ?? T.title);
+  const previousTab = previous !== null && !previous?.node ? tabFor(previous?.tab) : null;
+  const backLabel = previousTab
+    ? labels[previousTab]
+    : previous?.node
+      ? (nodes.get(previous.node)?.name ?? T.title)
+      : (route.params?.back ?? backWordUnder(navigation.getState(), route.key, rawLocale));
   const back = () => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('ServersPlace'));
+  const showOverview = () => navigation.popTo('Infrastructure', { tab: 'map' });
   const bar = (
     <BackBar
       label={backLabel}
@@ -111,6 +122,11 @@ function OwnerInfrastructure({ navigation, route }: Props) {
     />
   );
   const node = detail?.node;
+  const notice = stale
+    ? T.stale
+    : tab === 'problems' && !id && data?.partial && !data.gaps?.length
+      ? T.partial
+      : null;
   const head = (
     <View style={{ paddingHorizontal: 16, paddingTop: 6, paddingBottom: 12, gap: 10 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -131,7 +147,7 @@ function OwnerInfrastructure({ navigation, route }: Props) {
           ) : null}
         </View>
       </View>
-      {data && stale ? (
+      {data && notice && !overview ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
           <StatusMark level="needsLook" />
           <Text
@@ -141,7 +157,7 @@ function OwnerInfrastructure({ navigation, route }: Props) {
             style={{ flex: 1 }}
             accessibilityLiveRegion="polite"
           >
-            {T.stale}
+            {notice}
           </Text>
         </View>
       ) : null}
@@ -158,12 +174,7 @@ function OwnerInfrastructure({ navigation, route }: Props) {
           ) : data ? (
             <View style={{ alignItems: 'center', paddingHorizontal: 16 }}>
               <QuietText>{T.missing}</QuietText>
-              <Button
-                label={T.map}
-                variant="secondary"
-                wrap
-                onPress={() => navigation.popTo('Infrastructure', { tab: 'map' })}
-              />
+              <Button label={T.overview} variant="secondary" wrap onPress={showOverview} />
             </View>
           ) : stale ? (
             <ErrorState text={T.failed} onRetry={() => void refetch()} />
@@ -191,7 +202,10 @@ function OwnerInfrastructure({ navigation, route }: Props) {
         }}
       />
     ),
-    select: (next: InfrastructureNode) => navigation.navigate('Infrastructure', { node: next.id }),
+    select: (next: InfrastructureNode) => {
+      Keyboard.dismiss();
+      navigation.navigate('Infrastructure', { node: next.id });
+    },
     ask: setAsking,
   };
   const readings = gaps.length ? <MissingReadings page={page} gaps={gaps} current={node} /> : null;
@@ -204,6 +218,10 @@ function OwnerInfrastructure({ navigation, route }: Props) {
       navigation.navigate('Thing', { thingId: thingId('server', serverId), back });
     else if (thing) navigation.navigate('Thing', { thingId: thing, title: name, back });
   };
+  const tabs: UnderlineTab<Tab>[] = [{ key: 'map', label: labels.map }];
+  if (data.risks?.length || tab === 'risks') tabs.push({ key: 'risks', label: labels.risks });
+  if (data.problems.length || tab === 'problems')
+    tabs.push({ key: 'problems', label: labels.problems, count: data.problems.length || undefined });
   const top = (
     <>
       {head}
@@ -213,11 +231,7 @@ function OwnerInfrastructure({ navigation, route }: Props) {
           bleed={16}
           value={tab}
           onChange={(tab) => navigation.setParams({ tab })}
-          tabs={[
-            { key: 'map', label: T.map, count: data.nodes.length },
-            ...(data.risks ? [{ key: 'risks' as const, label: T.risks, count: data.risks.length }] : []),
-            { key: 'problems', label: T.recurring, count: data.problems.length },
-          ]}
+          tabs={tabs}
         />
       </View>
     </>
@@ -232,10 +246,11 @@ function OwnerInfrastructure({ navigation, route }: Props) {
             head={
               <>
                 {head}
-                {readings}
+                {readings ? <Section>{readings}</Section> : null}
               </>
             }
             detail={detail}
+            onOverview={previousTab === 'map' ? undefined : showOverview}
             onOpen={infrastructureHref(detail.node) ? () => open(detail.node) : undefined}
           />
         ) : tab === 'map' ? (
@@ -244,7 +259,18 @@ function OwnerInfrastructure({ navigation, route }: Props) {
             head={
               <>
                 {top}
-                {readings}
+                <Section>
+                  <Text
+                    size={15.5}
+                    lh={1.45}
+                    weight={500}
+                    accessibilityLiveRegion="polite"
+                    style={{ padding: 14, paddingBottom: readings ? 4 : 14 }}
+                  >
+                    {T.summary(data, stale)}
+                  </Text>
+                  {readings}
+                </Section>
               </>
             }
           />
