@@ -886,6 +886,10 @@ from `updates.rehearsal`. It shows the version, time, coverage, changed routines
 including missed heating commands. Refresh reads the saved result and never asks the box to install anything.
 All these views drop private results on a session change.
 
+A request for a room temperature by a deadline goes through `energy.warmup` on Home API 2.66.
+The client extracts just the room, local time, target in °C and language. This reads an estimate.
+It never starts control or creates a confirmation. Older versions get no request.
+
 Ask Home runs its English and Dutch dialogue in the client. A typed request needs no microphone. For speech,
 the phone uses `homeRecorder` and the browser captures mono audio. The app streams short chunks of one finished
 recording through `voice.listen` on a direct home network connection. A paired browser can ask to connect

@@ -91,6 +91,15 @@ for (const theme of THEMES) {
       expect(await sheet.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       await preview.getByRole('button').filter({ hasNotText: w.cancel }).click();
       await expect(sheet.locator('[data-speech-reply="done"]')).toContainText('Reading lamp');
+      await input.fill(
+        language === 'nl'
+          ? 'Ik wil dat de woonkamer om zeven uur 21 graden is.'
+          : 'I want the living room at 21°C by 7 AM',
+      );
+      await press(w.submit);
+      await expect(sheet.locator('[data-speech-reply="answer"]')).toContainText('05:45');
+      expect(await sheet.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      await shot('warmup');
       await press(w.clear);
       await press(w.speak);
       await expect(sheet.getByRole('timer')).toBeVisible();
