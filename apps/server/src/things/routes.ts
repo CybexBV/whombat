@@ -7,10 +7,12 @@
 import { api, parseThingId } from '@whombat/core';
 import { settingsCopyFile } from '../changes/copies/download';
 import { viewerOf } from '../connections/routes';
+import { isThePerson } from '../domain/the-person';
 import { exposureView } from '../exposure/view';
 import { setServerWatchLimit } from '../hosts/quiet';
 import { thingHistory } from '../incidents/history';
 import { cancelThingWatch } from '../incidents/thing-watch';
+import { infrastructureView } from '../infrastructure/view';
 import { badRequest, forbidden } from '../lib/errors';
 import { commitAs } from '../routes/burrows';
 import { type RouteDef, route } from '../routes/define';
@@ -93,6 +95,15 @@ export const thingRoutes: RouteDef[] = [
   route(api.things.exposure, async (ctx) => {
     if (ctx.access.principal.kind !== 'person') throw forbidden('Only you can see pages here.');
     return exposureView(ctx.services, await viewerOf(ctx), ctx.access.burrow.timeZone);
+  }),
+  route(api.things.infrastructure, async ({ services, access }) => {
+    if (
+      access.principal.kind !== 'person' ||
+      access.principal.memberAccess !== null ||
+      !(await isThePerson(services.db, access.burrow.id, access.principal.id))
+    )
+      throw forbidden('Only the owner can see the infrastructure map.');
+    return infrastructureView(services, access.burrow);
   }),
   // Known security problems in what the person runs (security-watch.md).
   route(api.things.security, async (ctx) => {

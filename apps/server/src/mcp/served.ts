@@ -751,6 +751,8 @@ export interface ServedSelection {
    * stays the owner's, whatever the member may do with the assistant. Absent: no.
    */
   memberAsked?: boolean;
+  /** A private conversation with the owner, including a look into their own servers and services. */
+  infrastructure?: boolean;
   /** The burrow has a Custom connection (an MCP server or API set up by hand): `connection_look`. Absent: no. */
   customConnections?: boolean;
   /**
@@ -833,6 +835,11 @@ function listedOwnTool(name: McpToolName, sel: ServedSelection): boolean {
   if (name === 'propose_connection_actions' && !sel.proposes) return false;
   // What the assistant found out about a look: only in a look's turns (look-research.md LR-05).
   if (name === 'look_report' && !sel.looks) return false;
+  if (
+    name === 'infrastructure_map' &&
+    (!sel.infrastructure || sel.memberAsked || sel.automationStep || sel.turn.answer)
+  )
+    return false;
   // The person's word on what Looks ahead told them: only in their turn in its thread (looks-ahead.md).
   if (name === 'ahead_feedback' && !sel.aheadThread) return false;
   // Read-only Paperless/Notion search in a Looks ahead check: only when one is connected.

@@ -62,9 +62,9 @@ agent-net is the proxy for the agent's commands. More: [Processes, layout and da
 | Automations: made by talking, recipes, triggers, mail and smart home triggers, runs, report trackers | [automations.md](docs/architecture/automations.md) |
 | The person's prompts, GitHub, software work handed to T3 Code and one Chat | [software-work.md](docs/architecture/software-work.md) |
 | Connections: the catalog, signing in, setting up from the chat, found on the network, accounts, websites; the Vault | [connections.md](docs/architecture/connections.md) |
-| Servers through the hosts service, care plans, app updates, quiet hours for changes | [servers.md](docs/architecture/servers.md) |
+| Servers through the hosts service, dependency map, care plans, app updates, quiet hours for changes | [servers.md](docs/architecture/servers.md) |
 | Finance, the owner's books: the switch and owner only, settings, the archive of originals, the journal and its guards | [finance.md](docs/architecture/finance.md) |
-| What Whombat watches, keeping quiet, causes, looks, looks ahead, incidents, does it really work, what changed | [watching.md](docs/architecture/watching.md) |
+| What Whombat watches, keeping quiet, causes, looks, looks ahead, recurring incidents and follow-up, does it really work, what changed | [watching.md](docs/architecture/watching.md) |
 | Plans, Chat, search, canvas, files, voice typing, notifications, Home and the Inbox, weather and news, Feedback, shared links, reports to the team | [server-features.md](docs/architecture/server-features.md) |
 | The web app, the phone app, the shared client, languages | [apps.md](docs/architecture/apps.md) |
 | Development, tests and quality gates, CI, production | [development.md](docs/architecture/development.md) |

@@ -115,6 +115,7 @@ export function parseShellLocation(pathname: string, search?: Record<string, unk
     case 'servers':
     case 'internet':
     case 'security':
+    case 'infrastructure':
       return id ? { kind: 'other' } : { kind: 'place', place: 'servers' };
     case 'connected':
       return id ? { kind: 'other' } : { kind: 'place', place: 'connections' };

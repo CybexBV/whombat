@@ -59,6 +59,7 @@ import { assistantAgent, createAssistantFixtures } from './assistant';
 import { createAutomationFixtures } from './automations';
 import { createCapabilityFixtures } from './capabilities';
 import { createChannelFixtures } from './channels';
+import { CHAT_ROOTS } from './chatChannel';
 import { createFinancePhoneFixtures, financeFromEnv } from './finance';
 import { createParityFixtures } from './parity';
 import { createPromptFixtures, type PromptFixtureOptions } from './prompts';
@@ -369,7 +370,7 @@ export function createFixtureServer(options: FixtureServerOptions): FixtureServe
   const pending = new Set<string>();
   const readNotifications = new Set<string>();
   // Plans, activity and the work overview (contracts 0.12), shared with the web's fixture mode.
-  const work = createWorkFixtures({ now });
+  const work = createWorkFixtures({ now, memoryThread: CHAT_ROOTS.memory });
 
   const parity = createParityFixtures();
   const automations = createAutomationFixtures();
@@ -675,7 +676,12 @@ export function createFixtureServer(options: FixtureServerOptions): FixtureServe
       : null;
     if (protectedAnswer) return json(protectedAnswer.body, protectedAnswer.status);
 
-    if (id?.startsWith('plans.') || id === 'activity.list' || id === 'work.overview') {
+    if (
+      id?.startsWith('plans.') ||
+      id === 'activity.list' ||
+      id === 'work.overview' ||
+      id === 'things.infrastructure'
+    ) {
       const supervised = await work.handle(new Request(url.toString(), init));
       if (supervised) return supervised;
     }

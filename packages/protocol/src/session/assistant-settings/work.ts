@@ -332,6 +332,7 @@ export const WORK_SETTINGS = {
   'things.watch': read('overview', 'Read what Whombat watches on a connection or device'),
   'things.history': read('overview', 'Read what went wrong with a server, connection or device lately'),
   'things.exposure': read('overview', 'Read what the internet can reach'),
+  'things.infrastructure': NONE,
   // The assistant reads findings with security_check; ignoring one is the person's word, on the page.
   'things.security': NONE,
   'things.ignoreSecurity': NONE,

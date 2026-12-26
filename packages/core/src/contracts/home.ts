@@ -34,6 +34,7 @@ import {
 } from '../domain/home.js';
 import { HomeQuestion } from '../domain/home-question.js';
 import { ThingHistory, ThingHistoryQuery } from '../domain/incidents.js';
+import { InfrastructureView } from '../domain/infrastructure.js';
 import { LookResearch } from '../domain/look-research.js';
 import { Message, MessageTextInput } from '../domain/message.js';
 import { ArrangeOverviewBody, OverviewLayout, OverviewViewsQuery } from '../domain/overview-layout.js';
@@ -595,6 +596,15 @@ export const thingEndpoints = {
       'Open to the internet (session minor 22): every opening Whombat finds in the settings of what it is connected to (proxy hosts, Cloudflare tunnels, port forwards, Tailscale Funnel), what each leads to, what guards it, what is new and what is worth a look, and which places Whombat read or can’t see. Read from those settings only; nothing is checked from outside the house.',
     params: B,
     response: ExposureView,
+  }),
+  infrastructure: endpoint({
+    id: 'things.infrastructure',
+    method: 'GET',
+    path: '/burrows/:burrow/infrastructure',
+    summary:
+      'The owner’s live dependency map, current activity, quiet hours, repeat problems and repair follow-ups.',
+    params: B,
+    response: InfrastructureView,
   }),
   security: endpoint({
     id: 'things.security',

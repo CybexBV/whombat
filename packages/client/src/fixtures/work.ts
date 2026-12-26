@@ -1,7 +1,7 @@
 /**
  * `@whombat/client/work-fixtures` — work supervision (contracts 0.12) for the fixture worlds of the web app and the
  * Android app, which `@whombat/fixtures`' `createFixtureFetch()` doesn't cover: plans (`plans.*`), observed activity
- * (`activity.list`) and the Work view (`work.overview`), over the real REST contract. The world is the mock's at
+ * (`activity.list`), the Work view (`work.overview`) and the infrastructure map. The world is the mock's at
  * 11:22: the “Invoice PDF export” plan (its card is Dusty's 09:13 message in Mara's Chat), Dusty's live Run #1907
  * with an activity feed, the staging approval, a queued turn, a failed automation run and a finished run. One agent
  * does all of it (one-agent.md AP-4909).
@@ -27,11 +27,16 @@ import {
   workHealth,
 } from '@whombat/core';
 import { at, BURROW_ID, burrow, canvas, dusty, mara, plan as seedPlan } from '@whombat/fixtures';
+import { infrastructureFixture } from './infrastructure';
 
 const API_BASE = '/api/v1';
 
 const ENDPOINTS = API_ENDPOINTS.filter(
-  (e) => e.id.startsWith('plans.') || e.id === 'activity.list' || e.id === 'work.overview',
+  (e) =>
+    e.id.startsWith('plans.') ||
+    e.id === 'activity.list' ||
+    e.id === 'work.overview' ||
+    e.id === 'things.infrastructure',
 );
 
 /** Mara's Chat with the agent, where the plan and the runs are talked about. */
@@ -41,6 +46,8 @@ const IN_CHAT = { type: 'dm', room: 'chat' } as const;
 export interface WorkFixtureOptions {
   /** The world's clock (the fixture world is 23 September 2026, 11:22 in Amsterdam). */
   now?: () => Date;
+  /** The phone and web fixtures give the conversation about pve-02's memory different ids. */
+  memoryThread?: string;
 }
 
 export interface WorkFixtures {
@@ -192,6 +199,9 @@ interface Store {
 
 export function createWorkFixtures(options: WorkFixtureOptions = {}): WorkFixtures {
   const now = options.now ?? (() => new Date(at('11:22')));
+  // The map's age is compared to the app clock. Keep its incident history still across refreshes.
+  const mapNow = options.now ?? (() => new Date());
+  const mapStartedAt = mapNow();
   const store: Store = {
     plans: seedPlans(),
     activity: seedActivity(),
@@ -372,6 +382,7 @@ export function createWorkFixtures(options: WorkFixtureOptions = {}): WorkFixtur
     string,
     (p: Record<string, string>, q: URLSearchParams, body: Body) => Response | null | Promise<Response | null>
   > = {
+    'things.infrastructure': () => json(infrastructureFixture(mapNow(), mapStartedAt, options.memoryThread)),
     'plans.list': (_p, q) => {
       const conversationId = q.get('conversationId');
       const all = q.get('status') === 'all';

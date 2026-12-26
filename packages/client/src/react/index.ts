@@ -21,6 +21,7 @@ export * from './exposure';
 export * from './files';
 export * from './handoffs';
 export * from './home';
+export * from './infrastructure';
 export * from './keptSites';
 export * from './looks';
 export * from './looksAhead';

@@ -15,6 +15,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   clientTranslator,
   exposureText,
+  infrastructureText,
   placeWords as listWords,
   type PlaceRowTone,
   type PlaceSummaryPart,
@@ -27,7 +28,12 @@ import {
 } from '@whombat/client';
 import { useProtectedSupported, useSessionProtocol } from '@whombat/client/react';
 import { protectedPageWords } from '@whombat/core';
-import { EXPOSURE_MINOR, protocolAtLeast, SECURITY_MINOR } from '@whombat/protocol/session';
+import {
+  EXPOSURE_MINOR,
+  INFRASTRUCTURE_MINOR,
+  protocolAtLeast,
+  SECURITY_MINOR,
+} from '@whombat/protocol/session';
 import type { NativeTheme as Theme } from '@whombat/tokens';
 import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
@@ -35,6 +41,7 @@ import { DustyMoment } from '../avatars/DustyMoment';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { listPlaceOfScreen, type PhonePlaceRow } from '../data/places';
 import { parseThingRowPick, renameCopy, thingRowMenu } from '../data/rename';
+import { useIsOwner } from '../data/role';
 import { type Tab, tabWords } from '../data/shell';
 import { useLastInPlace, usePlaceLists } from '../data/usePlaceLists';
 import { type ThingRenaming, useThingRename } from '../data/useThingRename';
@@ -48,7 +55,7 @@ import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { ThingIcon } from '../ui/assistant';
 import { BackBar, Screen } from '../ui/headers';
-import { Globe, Plus, ShieldAlert, ShieldCheck } from '../ui/icons';
+import { Globe, Network, Plus, ShieldAlert, ShieldCheck } from '../ui/icons';
 import { InlineRename } from '../ui/inlineRename';
 import { KeyboardAvoidingView } from '../ui/keyboard';
 import { hasNativeMenu, MenuSheet, NativeMenu } from '../ui/nativeMenu';
@@ -88,6 +95,11 @@ export function PlaceScreen({ navigation, route }: Props) {
   const protectedSupported = useProtectedSupported();
   const internet = place === 'servers' && protocolAtLeast(protocol, EXPOSURE_MINOR);
   const security = place === 'servers' && protocolAtLeast(protocol, SECURITY_MINOR);
+  const owner = useIsOwner();
+  const infrastructure =
+    owner && place === 'servers' && protocolAtLeast(protocol, INFRASTRUCTURE_MINOR)
+      ? infrastructureText(rawLocale)
+      : null;
   const protectedShown = protectedSupported && place === 'servers' && rows.length > 0;
 
   const open = (row: PhonePlaceRow) => {
@@ -276,9 +288,20 @@ export function PlaceScreen({ navigation, route }: Props) {
                 onPress={() => navigation.navigate('Security', { back: words.title })}
               />
             ) : null}
+            {infrastructure ? (
+              <OwnRow
+                first={!internet && !security}
+                icon={Network}
+                title={infrastructure.title}
+                line={infrastructure.row}
+                wrap
+                selected={beside?.name === 'Infrastructure'}
+                onPress={() => navigation.navigate('Infrastructure', { back: words.title })}
+              />
+            ) : null}
             {protectedShown ? (
               <ProtectedRow
-                first={!internet && !security}
+                first={!internet && !security && !infrastructure}
                 selected={beside?.name === 'Protected'}
                 onPress={() => navigation.navigate('Protected', { back: words.title })}
               />
@@ -570,6 +593,7 @@ function OwnRow({
   icon: Glyph,
   title,
   line,
+  wrap = false,
   selected,
   onPress,
 }: {
@@ -577,6 +601,7 @@ function OwnRow({
   icon: typeof Globe;
   title: string;
   line: string;
+  wrap?: boolean;
   selected: boolean;
   onPress: () => void;
 }) {
@@ -620,7 +645,7 @@ function OwnRow({
           <Text size={15} weight={600} tracking={-0.005} numberOfLines={1}>
             {title}
           </Text>
-          <Text size={13} color={theme.colors.mut} numberOfLines={1}>
+          <Text size={13} color={theme.colors.mut} numberOfLines={wrap ? undefined : 1}>
             {line}
           </Text>
         </View>

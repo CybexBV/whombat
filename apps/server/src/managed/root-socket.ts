@@ -78,6 +78,7 @@
  *   GET  /sessions/routes                       sessions opened per way in (local network, Tailscale, own address,
  *                                               open route, relay) and per app build: the day so far and the last
  *                                               whole day; counts only, never an address, a PeerId or an account
+ *   GET  /infrastructure                        counts from a fresh read of the owner’s map, without names or addresses
  *   GET  /security                              the Security page as the owner sees it, and how far each finding is:
  *                                               judged or not, told, ignored, where it runs
  *   POST /security                              `{compare: true}`: read the public lists and compare now, instead of
@@ -110,12 +111,15 @@ import {
   FinanceAdministrationInput,
   FinanceMailSourceUpsertBody,
   FinanceMailTrialBody,
+  InfrastructureView,
   PostalAddress,
 } from '@whombat/core';
+import { asc } from 'drizzle-orm';
 import { z } from 'zod';
 import { proposeAutomationPlanFromRoot } from '../automations/plans';
 import { archivedRoomText } from '../automations/visibility';
 import { managedAppOrigin } from '../config';
+import { burrowColumns, burrows } from '../db/schema/index';
 import type { DeskService } from '../desk/service';
 import { softwareRootAnswer } from '../desk/software-root';
 import { thePerson } from '../domain/the-person';
@@ -136,6 +140,7 @@ import {
 } from '../finance/root-reads';
 import { todoRootAnswer } from '../finance/todo-root';
 import { findMyRootAnswer } from '../hosts/findmy-root';
+import { infrastructureView } from '../infrastructure/view';
 import { ApiError, conflict } from '../lib/errors';
 import { enableGatewayRecovery, gatewayRootAnswer } from '../link-gateway/root';
 import { loadConversationRow } from '../read/conversations';
@@ -253,6 +258,27 @@ export async function rootAnswer(
     return ok({ today: counts.today(), lastDay: counts.lastDay() });
   }
   if (parts[0] === 'own-address' && parts.length === 1) return ownAddressAnswer(services, method, body);
+  if (pathname === '/infrastructure') {
+    if (method !== 'GET') return problem(405, 'method_not_allowed', 'GET.');
+    const [burrow] = await services.db
+      .select(burrowColumns)
+      .from(burrows)
+      .orderBy(asc(burrows.createdAt), asc(burrows.id))
+      .limit(1);
+    if (!burrow) return problem(404, 'not_found', 'This Whombat isn’t set up yet.');
+    const view = InfrastructureView.parse(await infrastructureView(services, burrow));
+    const counts = (kinds: string[]) =>
+      Object.fromEntries([...new Set(kinds)].map((k) => [k, kinds.filter((x) => x === k).length]));
+    return ok({
+      at: view.at,
+      partial: view.partial,
+      nodes: counts(view.nodes.map((n) => n.kind)),
+      links: counts(view.edges.map((e) => e.kind)),
+      busy: view.nodes.filter((n) => n.activities.length).length,
+      problems: view.problems.length,
+      followUps: counts(view.problems.flatMap((p) => (p.followUp ? [p.followUp.state] : []))),
+    });
+  }
   if (parts[0] === 'security') return securityRootAnswer(services, method, parts.slice(1), body);
   if (parts[0] === 'find-my') return findMyRootAnswer(services, method, parts.slice(1));
   if (parts[0] === 'finance' && parts[1] === 'businesses')

@@ -87,6 +87,25 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   the page and the live rows). The apps give a PC Summary, Storage and System (the phone its Summary) and Technical
   details' This PC (`@whombat/client/hosts` `windows.ts`).
 
+## Infrastructure
+
+The owner opens Servers → Infrastructure on web or phone. The apps read `things.infrastructure` every 30 seconds
+while open. The owner's private assistant can ask `infrastructure_map` for one target or a bounded overview.
+`apps/server/src/infrastructure/view.ts` joins the map, the box's change window and [recurring problems](watching.md).
+The support socket's `GET /infrastructure` gives counts only.
+
+- `graph.ts` joins host and guest reports, mounts and pools, backup destinations, configured connections, device
+  reports and network equipment. Edges point from a user to what it uses and carry their source. A chosen machine
+  takes precedence. Ambiguous automatic matches stay unlinked. Work is bounded by time and size. Concurrent reads
+  of the same box share the build. Missing, stale or incomplete readings mark the answer partial.
+- `activity.ts` reads current sessions, camera states, backups, transfers and tasks through the existing connections
+  and hosts service. Only counts, kinds and times reach the map. Configured recording alone says nothing about
+  whether a camera is saving video.
+- Core's `infrastructureImpact` follows reverse links once across all targets. A backup-only link carries an
+  interrupted copy. The source machine and its other work stay separate. Manual power confirmations fetch a fresh
+  reading. Pending approval cards and the Inbox use the actual saved call or automation step, with a short deadline
+  and a warning on failure. The advice changes neither the approval nor the action.
+
 ## Care, app updates and quiet hours
 
 - **A care plan when a server is added** (`apps/server/src/care/`, [care-plan.md](../decisions/care-plan.md)): every

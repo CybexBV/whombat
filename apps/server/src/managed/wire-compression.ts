@@ -67,6 +67,7 @@ export const COMPRESSIBLE_READ_OPS: ReadonlySet<string> = new Set([
   'things.watch',
   'things.history',
   'things.exposure',
+  'things.infrastructure',
   'things.security',
   'widgets.list',
   'changes.list',

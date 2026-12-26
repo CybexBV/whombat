@@ -257,6 +257,8 @@ export type RootStackParamList = DashParams & {
   Internet: { back?: string } | undefined;
   /** Known security problems in what the person runs (Whombat security-watch.md), from the end of Servers. */
   Security: { back?: string } | undefined;
+  /** The dependency map and recurring problems, or one item on the map by its id. */
+  Infrastructure: { node?: string; tab?: 'map' | 'problems'; back?: string } | undefined;
   /** The audit log (MQ-03): filters as the web's `?actor=&kind=&who=&open=`, strings checked by the screen. */
   AuditLog: { actor?: string; kind?: string; who?: string; open?: string } | undefined;
   /**
@@ -471,6 +473,7 @@ export const SCREEN_IDS = {
   Approval: ({ params }: { params?: RootStackParamList['Approval'] }) =>
     params ? String(params.number) : undefined,
   Thread: ({ params }: { params?: RootStackParamList['Thread'] }) => params?.messageId,
+  Infrastructure: ({ params }: { params?: RootStackParamList['Infrastructure'] }) => params?.node ?? '',
   // Another report (or Needs you item) opened from a push while one is open is a screen of its own.
   TeamReport: ({ params }: { params?: RootStackParamList['TeamReport'] }) => params?.reportId,
   NeedsYouItem: ({ params }: { params?: RootStackParamList['NeedsYouItem'] }) => params?.itemId,
@@ -702,6 +705,7 @@ export const LINKING_SCREENS = {
   // navigator reads a link (`homeForward.ts`, docs/decisions/product-apps.md).
   Internet: 'internet',
   Security: 'security',
+  Infrastructure: 'infrastructure',
   AuditLog: 'log',
   // Settings' pages (docs/decisions/settings-pages.md): each page's own address, beside the older ones it always had.
   // The assistant's page, at a part (`?part=memory`); an older app's `settings/agent/memory` opens that part too.
@@ -1049,11 +1053,18 @@ export function appScreenUrlForPath(path: string): string | null {
  * Servers and Connections as places (servers-connections-places.md): the web's `/servers` and `/connected`, burrow-less
  * or after a burrow (a first segment that is a screen's isn't one: `/things/servers` is the old servers' list).
  * `/servers?add=1` is Add a server, `?repoint=1` Point them here. `/internet` is Open to the internet and
- * `/security` Security.
+ * `/security` Security. Infrastructure opens the dependency map and recurring problems.
  */
 function placeScreenUrl(pathname: string, query: Map<string, string>): string | null {
-  const m = /^(?:\/([^/]+))?\/(servers|connected|internet|security)\/?$/.exec(pathname);
+  const m = /^(?:\/([^/]+))?\/(servers|connected|internet|security|infrastructure)\/?$/.exec(pathname);
   if (!m || (m[1] !== undefined && BURROW_SECTIONS.includes(m[1]))) return null;
+  if (m[2] === 'infrastructure') {
+    // The map's item id and view are the only choices a link can make.
+    const node = query.get('node');
+    const page = `${APP_SCHEME}://infrastructure`;
+    if (node && node.length <= 2048) return `${page}?node=${encodeURIComponent(node)}`;
+    return query.get('tab') === 'problems' ? `${page}?tab=problems` : page;
+  }
   return m[2] === 'servers' ? serverAskUrl(query) : `${APP_SCHEME}://${m[2]}`;
 }
 

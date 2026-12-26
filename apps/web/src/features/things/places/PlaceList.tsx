@@ -3,14 +3,15 @@
  * the heading, the line of what it holds, the `+` that adds one, then a row each: the logo, the name (a server's in the
  * row's sans face as the mock draws it), a server's processor at the end, and under the name how it is, with its status mark when it isn't fine.
  * A row is a link to its page (read while the pointer rests on it, page-speed.md); right-click offers Open and
- * Rename, F2 renames the row in focus (server-names.md). Under Servers' rows, the place's own rows side by side, Open
- * to the internet (internet-exposure.md), Security (security-watch.md) and What's protected (backup-trust.md), then a
+ * Rename, F2 renames the row in focus (server-names.md). Under Servers' rows, the place's own pages, then a
  * server that ran the install command and waits to be added, with Review (Add a server's waiting list).
  */
 import { BrandMark } from '@whombat/brand/react';
 import {
   EXPOSURE_PATH,
   exposureText,
+  INFRASTRUCTURE_PATH,
+  infrastructureText,
   type PlaceRow,
   placeSummaryParts,
   placeWords,
@@ -19,10 +20,15 @@ import {
   type ThingPlace,
   thingRenameTarget,
 } from '@whombat/client';
-import { useProtectedSupported, useSessionProtocol } from '@whombat/client/react';
+import { useMyRole, useProtectedSupported, useSessionProtocol } from '@whombat/client/react';
 import { protectedPageWords } from '@whombat/core';
-import { EXPOSURE_MINOR, protocolAtLeast, SECURITY_MINOR } from '@whombat/protocol/session';
-import { Globe, type LucideIcon, Plus, ShieldAlert, ShieldCheck } from 'lucide-react';
+import {
+  EXPOSURE_MINOR,
+  INFRASTRUCTURE_MINOR,
+  protocolAtLeast,
+  SECURITY_MINOR,
+} from '@whombat/protocol/session';
+import { Globe, type LucideIcon, Network, Plus, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { Fragment, type KeyboardEvent, type MouseEvent } from 'react';
 import { useNavigateHref } from '../../../app/routing/navigation';
 import { useRowMenu } from '../../../app/shell/ContextMenu';
@@ -82,9 +88,15 @@ export function PlaceList({
   const headId = `place-${place}-title`;
   // The place's own rows under Servers' rows: the first of them is set apart by a rule.
   const protocol = useSessionProtocol();
+  const viewer = useMyRole(burrow);
   const protectedSupported = useProtectedSupported();
   const internet = place === 'servers' && protocolAtLeast(protocol, EXPOSURE_MINOR);
   const security = place === 'servers' && protocolAtLeast(protocol, SECURITY_MINOR);
+  const infrastructure =
+    place === 'servers' &&
+    viewer.known &&
+    viewer.role === 'owner' &&
+    protocolAtLeast(protocol, INFRASTRUCTURE_MINOR);
   const protectedShown = protectedSupported && place === 'servers' && rows.length > 0;
   const waiting = pending > 0 && !!addHref;
   // Dusty with his toolbox only when there is nothing yet, once it is known: not over a failed read, and not while a
@@ -173,7 +185,17 @@ export function PlaceList({
             selected={selected === SECURITY_PATH}
           />
         ) : null}
-        {protectedShown ? <ProtectedRow first={!internet && !security} /> : null}
+        {infrastructure ? (
+          <OwnPageRow
+            id="infrastructure"
+            href={INFRASTRUCTURE_PATH}
+            icon={Network}
+            words={infrastructureText(i18n.tag)}
+            first={!internet && !security}
+            selected={selected === INFRASTRUCTURE_PATH}
+          />
+        ) : null}
+        {protectedShown ? <ProtectedRow first={!internet && !security && !infrastructure} /> : null}
         {waiting ? (
           <div className={styles.waiting} data-server-waiting={pending}>
             <div className={styles.waitingText}>
@@ -191,10 +213,7 @@ export function PlaceList({
   );
 }
 
-/**
- * One of the place's own pages at the end of Servers, only on a Whombat that has it: Open to the internet (Whombat
- * internet-exposure.md) and Security (security-watch.md). Set apart by the rule when it is the first of them.
- */
+/** One of the place's own pages, set apart by a rule when it is the first. */
 function OwnPageRow({
   id,
   href,

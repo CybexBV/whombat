@@ -28,9 +28,9 @@ behind the code around it. `docs/decisions/README.md` says which decision file c
 | Automations | [automations.md](architecture/automations.md), `bp-automations.md`, `automation-chat.md`, `automation-recipes.md` (AR-59: automations follow an update), guide [automations.md](automations.md) |
 | GitHub, prompts, T3 Code | [software-work.md](architecture/software-work.md), `t3code.md`, `prompts.md`, `factory.md`, `github-gh.md`, guide [github.md](github.md) |
 | Connections and the Vault | [connections.md](architecture/connections.md), `connections-catalog.md`, `connect-in-chat.md`, `vault-simplify.md` |
-| Servers and the hosts service | [servers.md](architecture/servers.md), `one-whombat-servers.md`, [hosts/CLAUDE.md](../hosts/CLAUDE.md), [hosts/README.md](../hosts/README.md) |
+| Servers and the hosts service | [servers.md](architecture/servers.md), `infrastructure.md`, `one-whombat-servers.md`, [hosts/CLAUDE.md](../hosts/CLAUDE.md), [hosts/README.md](../hosts/README.md) |
 | Finance (the owner's books) | [finance.md](architecture/finance.md), `finance.md` |
-| What Whombat watches, looks, incidents | [watching.md](architecture/watching.md), `watch-defaults.md`, `monitoring.md`, `look-research.md`, `security-watch.md` |
+| What Whombat watches, looks, incidents | [watching.md](architecture/watching.md), `watch-defaults.md`, `monitoring.md`, `look-research.md`, `infrastructure.md`, `security-watch.md` |
 | Chat, the Inbox, Home, search, files, Feedback, shared links | [server-features.md](architecture/server-features.md), `chat-channel.md`, `inbox.md`, `needs-you-list.md`, guide [feedback.md](feedback.md) |
 | Moving from Home Assistant to Whombat Home | [Home API move](contracts/home-move-in.md), [apps](architecture/apps.md), [Home decisions](decisions/home.md) |
 | The desk screen | [box-and-sessions.md](architecture/box-and-sessions.md) (“The desk screen”), `desk-display.md` |
