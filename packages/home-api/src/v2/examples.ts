@@ -63,6 +63,7 @@ import { MOVE_IN_CALL_EXAMPLES, MOVE_IN_REFUSED } from './move-in-examples.js';
 import { ONLINE_SIGN_IN_CALL_EXAMPLES, ONLINE_SIGN_IN_REFUSED } from './online-sign-in-examples.js';
 import { OPERATION_CALL_EXAMPLES, OPERATION_REFUSED } from './operation-reviews-examples.js';
 import { PEOPLE_2_8_CALL_EXAMPLES, PEOPLE_2_8_REFUSED } from './people-2-8-examples.js';
+import { PREVENTION_CALL_EXAMPLES, PREVENTION_REFUSED } from './prevention-examples.js';
 import { REMOTE_HELP_CALL_EXAMPLES, REMOTE_HELP_REFUSED } from './remote-help-examples.js';
 import { RULE_CHECK_CALL_EXAMPLES, RULE_CHECK_REFUSED } from './rule-checks-examples.js';
 import { RULE_CALL_EXAMPLES, RULE_LIVE_EXAMPLES, RULE_REFUSED } from './rules-examples.js';
@@ -155,6 +156,7 @@ export {
   CONNECTOR_SOURCE,
   DISCOVERED_2_9,
 } from './connectors-examples.js';
+export * from './contract-advisor-examples.js';
 export * from './dashboard-planner-examples.js';
 export {
   DASHBOARD_ALL_OFF,
@@ -320,6 +322,7 @@ export {
   PEOPLE_2_8_LIVE,
   PRESENCE_STATES,
 } from './people-2-8-examples.js';
+export * from './prevention-examples.js';
 export {
   REMOTE_HELP_ERRORS,
   REMOTE_HELP_LIVE,
@@ -833,6 +836,23 @@ export const CALL_EXAMPLES = {
   ...MEDIA_CALL_EXAMPLES,
   ...FLOW_CALL_EXAMPLES,
   ...EQUIPMENT_CALL_EXAMPLES,
+  'devices.guide': {
+    input: { device: 'desk' },
+    output: {
+      device: 'desk',
+      protocol: 'zigbee',
+      room: null,
+      matches: [],
+      more: false,
+      controls: [{ value: 'desk.on', action: 'power' }],
+      light: 'desk.on',
+      swap: null,
+    },
+  },
+  'devices.replace': {
+    input: { device: 'desk', original: 'reading', review: 'af'.repeat(32) },
+    output: { original: 'reading', paused: true },
+  },
   ...DASHBOARD_PLANNER_CALL_EXAMPLES,
   ...ONLINE_SIGN_IN_CALL_EXAMPLES,
   ...ASSISTANT_HOST_CALL_EXAMPLES,
@@ -843,6 +863,7 @@ export const CALL_EXAMPLES = {
   'connectors.address': CONNECTOR_ADDRESS_EXAMPLES.look,
   ...BRING_CALL_EXAMPLES,
   ...INSIGHTS_CALL_EXAMPLES,
+  ...PREVENTION_CALL_EXAMPLES,
   ...ADVICE_CALL_EXAMPLES,
   'connections.setup': CONNECTIONS_SETUP_EXAMPLES.summary,
   'weather.setup': WEATHER_SETUP_EXAMPLES.status,
@@ -1317,6 +1338,7 @@ export const OTHER_JOINS = [
 export const REFUSED = [
   ...BRING_REFUSED,
   ...INSIGHTS_REFUSED,
+  ...PREVENTION_REFUSED,
   ...ADVICE_REFUSED,
   {
     call: 'boxes.add',
@@ -1409,6 +1431,12 @@ export const REFUSED = [
   ...MEDIA_REFUSED,
   ...FLOWS_REFUSED,
   ...EQUIPMENT_REVIEW_REFUSED,
+  { call: 'devices.guide', input: { device: 'desk', original: 'desk' }, why: 'two different devices' },
+  {
+    call: 'devices.replace',
+    input: { device: 'desk', original: 'reading' },
+    why: 'a confirmation needs its review',
+  },
   ...DASHBOARD_PLANNER_REFUSED,
   ...ONLINE_SIGN_IN_REFUSED,
   ...ASSISTANT_HOST_REFUSED,

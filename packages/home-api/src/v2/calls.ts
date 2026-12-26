@@ -91,6 +91,7 @@ import { ClearImportInput, ClearImportResult, HOME_CLEAR_IMPORT_MINOR } from './
 import { CONNECTIONS_SETUP_CALL_SPECS } from './connections-setup.js';
 import { CONNECTOR_ADDRESS_CALL_SPECS } from './connector-address.js';
 import { CONNECTOR_CALL_SPECS, CONNECTOR_SETUP_CALL_SPECS } from './connector-calls.js';
+import { CONTRACT_ADVISOR_CALL_SPECS } from './contract-advisor.js';
 import {
   DashboardPlanner,
   DashboardPlannerInput,
@@ -114,6 +115,13 @@ import {
   HomeDashboardsNothing,
 } from './dashboards.js';
 import { DeviceChannelsInput, DeviceChannelsOutput, HOME_CHANNEL_SETUP_MINOR } from './device-channels.js';
+import {
+  DeviceGuideInput,
+  DeviceGuideOutput,
+  DeviceReplaceInput,
+  DeviceReplaceOutput,
+  HOME_DEVICE_GUIDE_MINOR,
+} from './device-guide.js';
 import {
   HOME_DEVICE_SETUP_MINOR,
   HuePairInput,
@@ -331,6 +339,7 @@ import {
   PresencePlacesInput,
   PresencePlacesOutput,
 } from './presence-places.js';
+import { PREVENTION_CALL_SPECS } from './prevention.js';
 import { PushSetupInput, PushSetupOutput } from './push-setup.js';
 import {
   HOME_REMOTE_HELP_MINOR,
@@ -1275,6 +1284,18 @@ const earlierCalls = {
    * From 2.25, what stands behind each value and who writes it (`device-channels.ts`), and local push setup
    * (`push-setup.ts`): the owner's alone, reads too, in their own session on the home network or the box's own Link.
    */
+  'devices.guide': {
+    ...read(DeviceGuideInput, DeviceGuideOutput),
+    ...owner,
+    changes: 'devices',
+    since: HOME_DEVICE_GUIDE_MINOR,
+  },
+  'devices.replace': {
+    ...read(DeviceReplaceInput, DeviceReplaceOutput),
+    ...owner,
+    changes: 'devices',
+    since: HOME_DEVICE_GUIDE_MINOR,
+  },
   'devices.channels': {
     ...read(DeviceChannelsInput, DeviceChannelsOutput),
     ...owner,
@@ -1427,6 +1448,7 @@ const callsFrom231 = {
   /* From 2.62, a Whombat's own for its owner: what it is connected to that Home can use too (`bring-along.ts`). */
   ...BRING_CALL_SPECS,
   ...INSIGHTS_CALL_SPECS,
+  ...PREVENTION_CALL_SPECS,
   ...ADVICE_CALL_SPECS,
   ...WEATHER_SETUP_CALL_SPECS,
   ...EVENTS_SETUP_CALL_SPECS,
@@ -1434,6 +1456,7 @@ const callsFrom231 = {
   /** 2.48. Dutch electricity prices for members and the dynamic contract for admins. */
   ...ENERGY_PRICE_CALL_SPECS,
   /** 2.49. Admins can choose a dated Dutch plan from a local catalogue. */
+  ...CONTRACT_ADVISOR_CALL_SPECS,
   ...ENERGY_PROVIDER_CALL_SPECS,
   /** 2.52. A car charger, what past charges took and how Home charges the car. */
   ...CHARGER_CALL_SPECS,
